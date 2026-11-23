@@ -444,7 +444,8 @@ membership, serves framed replays through the same per-archive pacer, and sends 
 latency p50/p90 and request/reply bytes are the per-request M1/M2/M3. A request may be addressed to
 the nearest archive, broadcast without a claim, or broadcast with the deterministic claim rule: each
 archive waits `hash(archive, request_id) mod 8 s`, the first claim wins, and any archive hearing a
-claim or a frame for the request stands down. R2 is still not modelled.
+claim or a frame for the request stands down. Lying archives add a fixed offset to `heard_ago_s`, so
+the client's placement error (M9) is measurable; R2 is still not modelled.
 
 ### Admin sessions
 
