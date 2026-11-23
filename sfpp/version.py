@@ -214,6 +214,17 @@ HISTORY = [
         "counted are now aborted once the hour's TX share reaches the limit. Runs left on US (100%) "
         "are unchanged unless --no-duty-cycle or an override was used.",
     ),
+    (
+        "1.14.0",
+        "D1's arms are the firmware's: A sends a capacity-4 sketch advert at 1/h and falls back to "
+        "C's directed exchange on a failed decode; C sends a sketch-less count+checksum+scope "
+        "detector, pulls from the receiver of a mismatch, places recovered objects in the requested "
+        "bucket, probes a short-ID collision and suppresses a still-divergent bucket; D remains the "
+        "chain. One per-archive pacer (one frame per 10 s, 30 per 10 min, shared) serves every path.",
+        "INVALIDATES every earlier `--protocol sr`/enumeration result: capacity and cadence changed, "
+        "the old checksum-only enum arm is now C, and served frames are paced. Chain runs are "
+        "unchanged except for the shared pacer not applying to them.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
