@@ -2550,8 +2550,8 @@ class D1Arms(unittest.TestCase):
         self.assertTrue(offsets)
         self.assertTrue(any(abs(o) > 0 for o in offsets))
 
-    def test_archives_get_sixteen_reassembly_slots_and_clients_two(self):
-        """G20: two slots on embedded, sixteen on an archive."""
+    def test_archives_default_to_two_reassembly_slots_and_clients_two(self):
+        """G20: the firmware archive has two slots; the plan's sixteen is behind a flag."""
         from . import campaign as C
 
         c = self._campaign("enum")
@@ -2561,6 +2561,18 @@ class D1Arms(unittest.TestCase):
             c._frame_slot(client, f"c{i}".encode(), 2)
         self.assertEqual(len(c.frame_slots[c.authority]), C.FRAME_SLOTS_ARCHIVE)
         self.assertEqual(len(c.frame_slots[client]), C.FRAME_SLOTS_EMBEDDED)
+
+    def test_an_archive_can_have_sixteen_slots_by_flag(self):
+        from .campaign import Campaign, build_parser
+
+        opts = build_parser().parse_args(
+            ["--nodes", "12", "--servers", "1", "--protocol", "enum",
+             "--archive-frame-slots", "16", "--no-charts", "--hours", "0.1"]
+        )
+        c = Campaign(opts, seed=2)
+        for i in range(3):
+            c._frame_slot(c.authority, f"f{i}".encode(), 2)
+        self.assertEqual(len(c.frame_slots[c.authority]), 3)
 
     def test_a_matching_checksum_does_not_pull(self):
         c = self._campaign("enum")
