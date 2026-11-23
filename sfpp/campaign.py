@@ -269,6 +269,11 @@ class Counters:
         "chain_walks_completed",
         "chain_walks_abandoned",
         "dm_via_transport",
+        "paced_frames",
+        "paced_wait_ms",
+        "collision_probes",
+        "collision_suspected",
+        "enum_suppressed",
     )
 
     def __init__(self):
@@ -288,6 +293,33 @@ class Counters:
         d = {f: getattr(self, f) for f in self.FIELDS}
         d["sr_bytes"] = self.sr_bytes()
         return d
+
+
+class Pacer:
+    """One per-archive budget for every path that answers a request with several packets.
+
+    D11's default is one frame per 10 s and at most 30 per 10 min, shared across replay frames,
+    enum lists and item frames so concurrent exchanges cannot add up (plan §10). The chain is
+    stop-and-wait and does not use it.
+    """
+
+    def __init__(self, interval_s=10.0, window_s=600.0, max_frames=30):
+        self.interval_ms = float(interval_s) * 1000.0
+        self.window_ms = float(window_s) * 1000.0
+        self.max_frames = int(max_frames)
+        self.last_ms = None
+        self.times = []
+
+    def reserve(self, now):
+        """The earliest time this archive may put the next served frame on the air."""
+        while self.times and self.times[0] <= now - self.window_ms:
+            self.times.pop(0)
+        ready = now if self.last_ms is None else max(now, self.last_ms)
+        if self.max_frames > 0 and len(self.times) >= self.max_frames:
+            ready = max(ready, self.times[0] + self.window_ms)
+        self.last_ms = ready + self.interval_ms
+        self.times.append(ready)
+        return ready
 
 
 class Server:
@@ -314,6 +346,19 @@ class Server:
         # message_hash -> (first_heard_ms, [claims]). Holding both the heard copy and every claim
         # is what makes drift measurable, and what would catch a peer lying.
         self.provenance = {}
+        self.pacer = Pacer(
+            interval_s=getattr(opts, "pacer_interval_s", 10.0),
+            window_s=getattr(opts, "pacer_window_s", 600.0),
+            max_frames=getattr(opts, "pacer_max_frames", 30),
+        )
+        # (peer, bucket) -> expiry for an enumeration exchange already in flight.
+        self.pending_exchanges = {}
+        # (peer, bucket) -> advertised checksum, so a collision probe can tell when it is done.
+        self.peer_checksum = {}
+        # bucket -> (peer, expiry) while probing a short-ID collision.
+        self.probing = {}
+        # bucket -> (count, checksum) to suppress a bucket that is still divergent.
+        self.collision_poison = {}
 
     def members(self, bucket):
         return {h for h, b in self.bucket.items() if b == bucket}
@@ -423,6 +468,17 @@ class Campaign:
     def __init__(self, opts, seed):
         self.opts = opts
         self.seed = seed
+        # D1's arms: A = sketch advert, C = detector + enumeration, D = chain. `sr` is the old name
+        # for A and is kept for stored blocks; `none` is the paired baseline.
+        self.arm = {
+            "none": "none",
+            "chain": "chain",
+            "sr": "sketch",
+            "sketch": "sketch",
+            "enum": "enum",
+        }[opts.protocol]
+        self.arm_capacity = int(getattr(opts, "capacity", 4))
+        self.authority = None
         self.rng = random.Random(seed)
         self.region = getattr(opts, "region", "US")
         self.conf = M.make_config(
@@ -667,6 +723,9 @@ class Campaign:
             self.mesh, wanted, self.placement_rng, self.opts.hops_apart, **extra
         )
         self.designated = sorted(indexes)
+        # D1's C arm is the bench's authority -> follower shape: one archive advertises, the rest
+        # compare. The lowest-index archive is the authority, matching the bench's stratum 0.
+        self.authority = self.designated[0] if self.designated else None
         # Both figures, because a role-bounded strategy returning a shorter list silently is how
         # "6 servers" and "4 servers" become one row. TRAPS 6.
         self.servers_requested = wanted
@@ -1153,13 +1212,16 @@ class Campaign:
             # not now. It will be picked up by the next interval tick inside the window.
             self.counters.adverts_deferred += 1
             return
-        capacity = self.opts.capacity
+        capacity = self.arm_capacity
         summary = server.summary(self.root_hash, bucket, capacity, self.width)
         if summary is None:
+            # The advertising side skips an empty bucket (enum plan review, answer 2); a receiver
+            # with stale extras there cannot be repaired by this arm.
             return
-        if self.opts.resolve == "enum":
-            # The explicit arm advertises a checksum and a count and nothing else, so a peer
-            # learns that it differs but not how. Resolution is a round trip longer by design.
+        if self.arm == "enum":
+            # Arm C's detector is scope + count + checksum, no sketch. The firmware still puts a
+            # capacity-4 sketch on the wire because its parser refuses an empty one; the sim
+            # measures the detector the plan defines, and logs the sketch separately on the bench.
             length = SR_ENVELOPE + SR_CHECKSUM
             body = None
         else:
@@ -1208,13 +1270,80 @@ class Campaign:
             length,
         )
 
+    def _recv_advert_enum(self, server, payload):
+        """Arm C: a receiver of a mismatching advert pulls, always.
+
+        The local empty bucket is count 0/checksum 0, not "skip" (enum plan review, change 2), which
+        is the T2 shape: a follower was away while the authority filled a new bucket. A bucket that
+        survived a collision probe is suppressed until the advertised pair changes (change 5).
+        """
+        bucket = payload["bucket"]
+        peer = payload["src"]
+        self.counters.exchanges += 1
+        local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width)
+        local_count = local.count if local is not None else 0
+        local_checksum = local.checksum if local is not None else 0
+        if (local_count, local_checksum) == (payload["count"], payload["checksum"]):
+            server.matched.add((peer, bucket))
+            server.pending_exchanges.pop((peer, bucket), None)
+            server.probing.pop((peer, bucket), None)
+            server.collision_poison.pop(bucket, None)
+            self.counters.checksum_closed += 1
+            self._verify(server, payload, bucket)
+            return
+        self.counters.checksum_open += 1
+        server.peer_checksum[(peer, bucket)] = (
+            payload["count"],
+            payload["checksum"],
+        )
+        if server.collision_poison.get(bucket) == (
+            payload["count"],
+            payload["checksum"],
+        ):
+            self.counters.enum_suppressed += 1
+            return
+        probe_expiry = server.probing.get((peer, bucket))
+        if probe_expiry is not None:
+            if self.mesh.now < probe_expiry:
+                self.counters.enum_suppressed += 1
+                return
+            server.collision_poison[bucket] = (
+                payload["count"],
+                payload["checksum"],
+            )
+            server.probing.pop((peer, bucket), None)
+            self.counters.collision_suspected += 1
+            return
+        expiry = server.pending_exchanges.get((peer, bucket))
+        if expiry is not None and self.mesh.now < expiry:
+            self.counters.enum_suppressed += 1
+            return
+        self._start_enum_pull(server, peer, bucket)
+
+    def _start_enum_pull(self, server, peer, bucket):
+        """One directed ENUM_REQUEST, suppressed for the exchange's own window."""
+        server.pending_exchanges[(peer, bucket)] = self.mesh.now + 120_000.0
+        length = SR_ENVELOPE
+        self.counters.enum_requests += 1
+        self.counters.enum_request_bytes += length
+        self._sr_send(
+            server.index,
+            "sr:enum_request",
+            {"src": server.index, "dst": peer, "bucket": bucket},
+            length,
+            dst=peer,
+        )
+
     def _recv_advert(self, server, payload):
         if payload.get("window"):
             self._recv_advert_window(server, payload)
             return
         self.counters.adverts_heard += 1
         bucket = payload["bucket"]
-        local = server.summary(self.root_hash, bucket, self.opts.capacity, self.width)
+        if self.arm == "enum":
+            self._recv_advert_enum(server, payload)
+            return
+        local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width)
         self.counters.exchanges += 1
 
         if local is not None and local.checksum == payload["checksum"]:
@@ -1232,7 +1361,6 @@ class Campaign:
 
         difference = local.difference(payload["sketch"].sketch())
         if difference is None:
-            self.counters.decode_failures += 1
             self._escalate(server, payload["src"], bucket)
             return
 
@@ -1252,7 +1380,7 @@ class Campaign:
         for sid in mine:
             for message_hash in self._hashes_for(server, sid, bucket):
                 if message_hash in server.held and message_hash not in peer.held:
-                    self._send_object(server, peer_index, message_hash)
+                    self._send_object(server, peer_index, message_hash, bucket=bucket)
                     moved += 1
         if theirs:
             length = SR_ENVELOPE + 4 * len(theirs)
@@ -1309,7 +1437,27 @@ class Campaign:
             offset += len(part)
         return frames
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta):
+    def _send_served(self, server, kind, payload, length, dst=None):
+        """Put one served frame on the air through this archive's single pacer.
+
+        Every path that answers a request with several packets draws from the same budget, so two
+        concurrent exchanges cannot each spend the whole limit.
+        """
+        when = server.pacer.reserve(self.mesh.now)
+        if when <= self.mesh.now:
+            self._sr_send(server.index, kind, payload, length, dst=dst)
+            return
+        self.counters.paced_frames += 1
+        self.counters.paced_wait_ms += when - self.mesh.now
+        # Copy: the caller may reuse the dict for the next frame.
+        self.mesh.at(
+            when,
+            lambda p=dict(payload), k=kind, n=length, d=dst, s=server.index: self._sr_send(
+                s, k, p, n, dst=d
+            ),
+        )
+
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -1326,17 +1474,18 @@ class Campaign:
             "encap_to": obj.destination,
             "encap_from": obj.sender,
             "packet_id": obj.packet_id,
+            "bucket": bucket,
         }
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
         if self.opts.provide_transport == "broadcast":
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
-            self._sr_send(server.index, "sr:item_frame", payload, length)
+            self._send_served(server, "sr:item_frame", payload, length)
             return
-        self._sr_send(server.index, "sr:item_frame", payload, length, dst=peer_index)
+        self._send_served(server, "sr:item_frame", payload, length, dst=peer_index)
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         obj = self.generator.objects[message_hash]
         frames = self._split_object(obj)
@@ -1351,7 +1500,15 @@ class Campaign:
             if only_indexes is not None:
                 self.counters.frames_resent += 1
             self._send_frame(
-                server, peer_index, message_hash, heard_ago_s, index, total, part, meta
+                server,
+                peer_index,
+                message_hash,
+                heard_ago_s,
+                index,
+                total,
+                part,
+                meta,
+                bucket=bucket,
             )
 
     def _recv_item_request(self, server, payload):
@@ -1362,13 +1519,20 @@ class Campaign:
                     h for h in server.held if truncated_short_id(h, self.width) == sid
                 ]:
                     if not peer.holds(message_hash):
-                        self._send_object(server, payload["src"], message_hash)
+                        self._send_object(
+                            server, payload["src"], message_hash, bucket=payload.get("bucket")
+                        )
             return
         for sid in payload["ids"]:
             for message_hash in self._hashes_for(server, sid, payload["bucket"]):
                 peer = self.servers[payload["src"]]
                 if message_hash not in peer.held:
-                    self._send_object(server, payload["src"], message_hash)
+                    self._send_object(
+                        server,
+                        payload["src"],
+                        message_hash,
+                        bucket=payload.get("bucket"),
+                    )
 
     def _frame_key(self, message_hash):
         return bytes(message_hash)[:FRAME_HASH_BYTES]
@@ -1393,6 +1557,7 @@ class Campaign:
                 "requested": False,
                 "sender": None,
                 "full_hash": None,
+                "bucket": None,
             }
             slots[key] = slot
         slot["last_used"] = now
@@ -1418,6 +1583,7 @@ class Campaign:
         if payload.get("meta") and slot["meta"] is None:
             slot["meta"] = payload
             slot["full_hash"] = message_hash
+            slot["bucket"] = payload.get("bucket")
         if len(slot["parts"]) < total or slot["meta"] is None:
             if total > 1 and not slot["requested"] and slot["meta"] is not None:
                 slot["requested"] = True
@@ -1442,7 +1608,10 @@ class Campaign:
         self.counters.frame_reassemblies += 1
         if node_index in self.servers:
             self._store_reassembled(
-                self.servers[node_index], full, int(meta.get("heard_ago_s", 0))
+                self.servers[node_index],
+                full,
+                int(meta.get("heard_ago_s", 0)),
+                bucket=slot.get("bucket"),
             )
         else:
             self._file_bystander(
@@ -1469,6 +1638,7 @@ class Campaign:
                 "hash": slot.get("full_hash") or key,
                 "ids": missing,
                 "total": slot["total"],
+                "bucket": slot.get("bucket"),
             },
             length,
             dst=sender,
@@ -1486,9 +1656,10 @@ class Campaign:
             payload["src"],
             message_hash,
             only_indexes=set(payload.get("ids") or []),
+            bucket=payload.get("bucket"),
         )
 
-    def _store_reassembled(self, server, message_hash, heard_ago_s):
+    def _store_reassembled(self, server, message_hash, heard_ago_s, bucket=None):
         # Recorded before deciding whether to store: a server that already holds the message is
         # the case worth keeping both for, since that is what makes drift measurable.
         claimed_ms = self.mesh.now - heard_ago_s * 1000.0
@@ -1496,53 +1667,59 @@ class Campaign:
         if message_hash in server.held:
             return
 
-        counter, bucket, _ = self._assign(server, message_hash)
+        counter, assigned_bucket, _ = self._assign(server, message_hash)
         if counter is None:
             return
-        if self.opts.replay_ordering == "heard":
-            # Filed where it belongs in this server's own stream, not at the tip: otherwise the
-            # bucket it came from can never agree with the peer's. MODEL.md.
-            placed = server.bucket_at(claimed_ms)
-            if placed is not None:
-                bucket = placed
-                self.counters.replays_backfiled += 1
+        if bucket is None:
+            if self.opts.replay_ordering == "heard":
+                # Filed where it belongs in this server's own stream, not at the tip: otherwise the
+                # bucket it came from can never agree with the peer's. MODEL.md.
+                placed = server.bucket_at(claimed_ms)
+                if placed is not None:
+                    bucket = placed
+                    self.counters.replays_backfiled += 1
+            if bucket is None:
+                bucket = assigned_bucket
         if server.store.insert(self.generator.objects[message_hash], counter):
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             self.counters.objects_moved += 1
+            self._check_collision_probe(server, bucket)
+
+    def _check_collision_probe(self, server, bucket):
+        """Close or poison a collision probe, once the requested objects have had time to land."""
+        for (peer, probed), expiry in list(server.probing.items()):
+            if probed != bucket:
+                continue
+            local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width)
+            target = server.peer_checksum.get((peer, bucket))
+            if local is not None and target == (local.count, local.checksum):
+                server.probing.pop((peer, probed), None)
+                return
+            if self.mesh.now >= expiry:
+                server.collision_poison[bucket] = target
+                server.probing.pop((peer, probed), None)
+                self.counters.collision_suspected += 1
+                return
 
     def _escalate(self, server, peer_index, bucket):
-        """Ask for the whole short-ID list. Correct, and priced by the bucket rather than the gap."""
-        if self.opts.resolve == "sketch":
-            # The pure-sketch arm has nowhere to escalate to; a failed decode simply waits for the
-            # next advert. Keeping the arm honest means counting that, not quietly enumerating.
-            self.counters.escalations += 1
-            return
+        """Arm A's failed decode falls back to arm C's directed list exchange."""
         self.counters.escalations += 1
-        server.poisoned.add(bucket)
-        length = SR_ENVELOPE
-        self.counters.enum_requests += 1
-        self.counters.enum_request_bytes += length
-        self._sr_send(
-            server.index,
-            "sr:enum_request",
-            {"src": server.index, "dst": peer_index, "bucket": bucket},
-            length,
-            dst=peer_index,
-        )
+        self.counters.decode_failures += 1
+        self._start_enum_pull(server, peer_index, bucket)
 
     def _recv_enum_request(self, server, payload):
         bucket = payload["bucket"]
         members = sorted(server.members(bucket))
         ids = [truncated_short_id(h, self.width) for h in members]
-        per_frame = max(1, (MAX_PAYLOAD - SR_ENVELOPE) // 4)
+        per_frame = max(1, min(40, (MAX_PAYLOAD - SR_ENVELOPE) // 4))
         for start in range(0, max(1, len(ids)), per_frame):
             chunk = ids[start : start + per_frame]
             length = SR_ENVELOPE + 4 * len(chunk)
             self.counters.enum_provides += 1
             self.counters.enum_provide_bytes += length
-            self._sr_send(
-                server.index,
+            self._send_served(
+                server,
                 "sr:enum_provide",
                 {
                     "src": server.index,
@@ -1556,21 +1733,57 @@ class Campaign:
             )
 
     def _recv_enum_provide(self, server, payload):
-        """Explicit resolution: name what the peer has that we do not, and ask for exactly that."""
+        """Explicit resolution: name what the peer has that we do not, and ask for exactly that.
+
+        If the lists agree but the checksum does not, the bucket has a short-ID collision: ask for
+        every object carrying the shared IDs, and suppress the bucket if that does not close it
+        (enum plan review, change 5).
+        """
         bucket = payload["bucket"]
+        peer = payload["src"]
+        server.pending_exchanges.pop((peer, bucket), None)
+        local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width)
+        local_pair = (
+            (local.count, local.checksum) if local is not None else (0, 0)
+        )
+        peer_pair = server.peer_checksum.get((peer, bucket))
         wanted = [h for h in payload["hashes"] if h not in server.held]
-        if not wanted:
+        if wanted:
+            ids = [truncated_short_id(h, self.width) for h in wanted]
+            length = SR_ENVELOPE + 4 * len(ids)
+            self.counters.item_requests += 1
+            self.counters.item_request_bytes += length
+            self._sr_send(
+                server.index,
+                "sr:item_request",
+                {
+                    "src": server.index,
+                    "dst": peer,
+                    "bucket": bucket,
+                    "ids": ids,
+                },
+                length,
+                dst=peer,
+            )
             return
-        ids = [truncated_short_id(h, self.width) for h in wanted]
-        length = SR_ENVELOPE + 4 * len(ids)
+        if peer_pair is None or local_pair == peer_pair:
+            return
+        shared = sorted({truncated_short_id(h, self.width) for h in payload["hashes"]})
+        if not shared:
+            return
+        # The lists matched by short ID but the checksum still differs: probe every object with a
+        # shared short ID. The authority's by-short-ID lookup returns all of them (change 5).
+        server.probing[(peer, bucket)] = self.mesh.now + 120_000.0
+        self.counters.collision_probes += 1
+        length = SR_ENVELOPE + 4 * len(shared)
         self.counters.item_requests += 1
         self.counters.item_request_bytes += length
         self._sr_send(
             server.index,
             "sr:item_request",
-            {"src": server.index, "dst": payload["src"], "bucket": bucket, "ids": ids},
+            {"src": server.index, "dst": peer, "bucket": bucket, "ids": shared},
             length,
-            dst=payload["src"],
+            dst=peer,
         )
 
     def _verify(self, server, payload, bucket):
@@ -1596,10 +1809,10 @@ class Campaign:
             for b in keys[i + 1 :]:
                 for bucket in buckets:
                     sa = self.servers[a].summary(
-                        self.root_hash, bucket, self.opts.capacity, self.width
+                        self.root_hash, bucket, self.arm_capacity, self.width
                     )
                     sb = self.servers[b].summary(
-                        self.root_hash, bucket, self.opts.capacity, self.width
+                        self.root_hash, bucket, self.arm_capacity, self.width
                     )
                     if sa is None or sb is None:
                         continue
@@ -1944,6 +2157,16 @@ class Campaign:
             for server in self.servers.values():
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._chain_tick(s))
+        elif self.arm in ("sketch", "enum") and not self.opts.baseline:
+            tick_servers = (
+                [self.servers[self.authority]]
+                if self.arm == "enum" and self.authority in self.servers
+                else list(self.servers.values())
+            )
+            for server in tick_servers:
+                server.interval_ms = self.opts.advert_interval_s * 1000.0
+                start = self.rng.uniform(0, server.interval_ms)
+                self.mesh.at(start, lambda s=server: self._tick(s))
         elif not self.opts.baseline and self.opts.trigger in (
             "interval",
             "aimd",
@@ -3490,8 +3713,9 @@ def build_parser():
     ap.add_argument(
         "--protocol",
         default="sr",
-        choices=("none", "chain", "sr"),
-        help="none is the paired baseline; chain is today's SF++ announce-and-walk; sr is the sketch",
+        choices=("none", "chain", "sr", "sketch", "enum"),
+        help="D1's arms: sketch (A, `sr` is the old name), enum (C), chain (D); none is the paired "
+        "baseline",
     )
     ap.add_argument(
         "--chain-walk-cap",
@@ -3537,7 +3761,7 @@ def build_parser():
         default=1800.0,
         help="window width for --bucket-mode time",
     )
-    ap.add_argument("--capacity", type=int, default=32)
+    ap.add_argument("--capacity", type=int, default=4)
     ap.add_argument("--short-id-bits", type=int, default=32)
     ap.add_argument(
         "--signed",
@@ -3552,9 +3776,27 @@ def build_parser():
         choices=("bucket", "interval", "aimd", "bucket+interval"),
     )
     ap.add_argument("--resolve", default="hybrid", choices=("sketch", "enum", "hybrid"))
-    ap.add_argument("--advert-interval-s", type=float, default=300.0)
+    ap.add_argument("--advert-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-max-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-jitter-s", type=float, default=30.0)
+    ap.add_argument(
+        "--pacer-interval-s",
+        type=float,
+        default=10.0,
+        help="one served frame per this many seconds, shared by every serving path (D11)",
+    )
+    ap.add_argument(
+        "--pacer-window-s",
+        type=float,
+        default=600.0,
+        help="the sliding window for --pacer-max-frames",
+    )
+    ap.add_argument(
+        "--pacer-max-frames",
+        type=int,
+        default=30,
+        help="served frames per archive per --pacer-window-s; 0 removes the count cap",
+    )
 
     ap.add_argument("--seed", type=int, help="omit to draw one at random and record it")
     ap.add_argument("--repeats", type=int, default=1)

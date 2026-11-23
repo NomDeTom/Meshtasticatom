@@ -626,7 +626,7 @@ class TrafficManagementGate(unittest.TestCase):
 
     def test_a_duty_bound_node_does_not_compose(self):
         mesh = self._mesh(duty_cycle_percent=10.0, region_name="EU_868")
-        mesh.nodes[0].tx_ring[0] = 400_000.0
+        mesh.nodes[0].tx_ring[0] = 400_000.0  # 11.1% of the hour
         self.assertIsNone(mesh.originate(0, 1, 40))
         self.assertEqual(mesh.stats["duty_blocked_sends"], 1)
 
@@ -647,7 +647,8 @@ class TrafficManagementGate(unittest.TestCase):
         for role, limit in ((M.ROUTER, 10.0), (M.CLIENT, 2.5)):
             with self.subTest(role=role):
                 mesh.nodes[0].role = role
-                mesh.nodes[0].tx_ring[0] = 240_000.0
+                mesh.nodes[0].tx_ring[0] = 0.0
+                mesh.nodes[0].tx_ring[0] = 240_000.0  # 6.7% of the hour
                 self.assertEqual(mesh._duty_allows(0), limit == 10.0)
 
     def test_a_duty_cycle_of_none_means_disabled(self):
@@ -2351,7 +2352,7 @@ class FrameReplay(unittest.TestCase):
         c.servers = {0: object()}
         c.stored = []
         c._store_reassembled = (
-            lambda server, message_hash, heard_ago: c.stored.append(
+            lambda server, message_hash, heard_ago, bucket=None: c.stored.append(
                 (message_hash, heard_ago)
             )
         )
@@ -2400,6 +2401,112 @@ class FrameReplay(unittest.TestCase):
         self.assertEqual(c.stored, [])
         self.assertEqual(c.counters.frame_hash_mismatches, 1)
 
+
+class D1Arms(unittest.TestCase):
+    """Arm A's capacity-4 advert and arm C's detector/exchange, and the one per-archive pacer."""
+
+    def _campaign(self, protocol="enum", seed=2):
+        from .campaign import Campaign, build_parser
+
+        opts = build_parser().parse_args(
+            [
+                "--nodes", "12", "--servers", "3", "--protocol", protocol,
+                "--no-charts", "--hours", "0.1",
+            ]
+        )
+        return Campaign(opts, seed)
+
+    def test_the_pacer_is_one_frame_per_interval_and_a_window_cap(self):
+        from .campaign import Pacer
+
+        pacer = Pacer(interval_s=10.0, window_s=600.0, max_frames=3)
+        self.assertEqual([pacer.reserve(0.0) for _ in range(3)], [0.0, 10_000.0, 20_000.0])
+        self.assertEqual(pacer.reserve(30_000.0), 600_000.0)
+        self.assertEqual(pacer.reserve(600_000.0), 610_000.0)
+
+    def test_an_enum_advert_is_sketch_less(self):
+        from .campaign import SR_CHECKSUM, SR_ENVELOPE
+
+        c = self._campaign("enum")
+        c.servers[c.authority].held[b"x" * 16] = 1
+        c.servers[c.authority].bucket[b"x" * 16] = 0
+        sent = []
+        c._sr_send = lambda *a, **k: sent.append((a, k))
+        c._advertise(c.servers[c.authority], 0)
+        self.assertEqual(len(sent), 1)
+        payload = sent[0][0][2]
+        self.assertIsNone(payload["sketch"])
+        self.assertEqual(sent[0][0][3], SR_ENVELOPE + SR_CHECKSUM)
+
+    def test_an_arm_a_advert_carries_a_capacity_four_sketch(self):
+        from .campaign import SR_CHECKSUM, SR_ENVELOPE, sketch_bytes
+
+        c = self._campaign("sketch")
+        c.servers[c.authority].held[b"x" * 16] = 1
+        c.servers[c.authority].bucket[b"x" * 16] = 0
+        sent = []
+        c._sr_send = lambda *a, **k: sent.append((a, k))
+        c._advertise(c.servers[c.authority], 0)
+        payload = sent[0][0][2]
+        self.assertIsNotNone(payload["sketch"])
+        self.assertEqual(
+            sent[0][0][3],
+            SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(4, c.width),
+        )
+
+    def test_an_empty_local_bucket_pulls_in_arm_c(self):
+        c = self._campaign("enum")
+        follower = next(i for i in c.servers if i != c.authority)
+        c._recv_advert_enum(
+            c.servers[follower],
+            {
+                "src": c.authority,
+                "bucket": 0,
+                "count": 1,
+                "checksum": 1234,
+                "sketch": None,
+                "members": set(),
+            },
+        )
+        self.assertEqual(c.counters.enum_requests, 1)
+        self.assertIn((c.authority, 0), c.servers[follower].pending_exchanges)
+
+    def test_a_recovered_object_lands_in_the_requested_bucket(self):
+        from . import traffic as T
+
+        c = self._campaign("enum")
+        follower = c.servers[next(i for i in c.servers if i != c.authority)]
+        payload = b"x" * 20
+        message_hash = T.message_hash_of(payload, 0xFFFFFFFF, 1, 2)
+        obj = T.TextObject(
+            destination=0xFFFFFFFF,
+            sender=1,
+            packet_id=2,
+            rx_time=0,
+            root_hash=c.root_hash,
+            encrypted_bytes=payload,
+            message_hash=message_hash,
+            commit_hash=b"\0" * 16,
+        )
+        c.generator.objects[message_hash] = obj
+        c._store_reassembled(follower, message_hash, 60, bucket=3)
+        self.assertEqual(follower.bucket[message_hash], 3)
+
+    def test_a_matching_checksum_does_not_pull(self):
+        c = self._campaign("enum")
+        follower = next(i for i in c.servers if i != c.authority)
+        c._recv_advert_enum(
+            c.servers[follower],
+            {
+                "src": c.authority,
+                "bucket": 0,
+                "count": 0,
+                "checksum": 0,
+                "sketch": None,
+                "members": set(),
+            },
+        )
+        self.assertEqual(c.counters.enum_requests, 0)
 
 class TracerouteLegs(unittest.TestCase):
     """RouteDiscovery keeps the way out and the way home in separate arrays."""
