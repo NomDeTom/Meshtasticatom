@@ -1701,7 +1701,9 @@ class Campaign:
         slot = slots.get(key)
         if slot is None:
             limit = (
-                self.servers[node_index].frame_slots
+                getattr(
+                    self.servers[node_index], "frame_slots", FRAME_SLOTS_ARCHIVE
+                )
                 if node_index in self.servers
                 else FRAME_SLOTS_EMBEDDED
             )
