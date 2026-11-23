@@ -55,7 +55,9 @@ FRAME_ENVELOPE_META = 25
 FRAME_ENVELOPE_REST = 17
 FRAME_DEADLINE_MS = 120_000.0
 FRAME_REQUEST_DELAY_MS = 5_000.0
-FRAME_SLOTS_PER_NODE = 16
+FRAME_SLOTS_ARCHIVE = 16
+FRAME_SLOTS_EMBEDDED = 2
+RETENTION_ROWS_DEFAULT = 1000
 STORE_FORWARD_PLUSPLUS_APP = 35
 # An AdminMessage request and its reply. Both small; the multi-packet config payloads a real session
 # carries are not modelled, so this is the deliverability of the round trip rather than its cost.
@@ -73,6 +75,9 @@ ADMIN_DEFAULT_ATTEMPTS = 3
 CLIENT_REQUEST_BYTES = SR_ENVELOPE + 12
 CLIENT_REQUEST_MAX_ITEMS = 50
 CLIENT_REQUEST_PAGE_DELAY_MS = 2_000.0
+# G10's bounded retry: one more ENUM_REQUEST, and ITEM_REQUEST for still-missing IDs twice.
+ENUM_RETRY_MS = 30_000.0
+ENUM_ITEM_RETRIES = 2
 
 # Above this node count the per-node reach vectors are summarised and dropped rather than kept: a
 # distribution is the honest reading of a large mesh anyway, and one vector per class per cell is
@@ -278,6 +283,8 @@ class Counters:
         "collision_probes",
         "collision_suspected",
         "enum_suppressed",
+        "enum_retries",
+        "item_retries",
     )
 
     def __init__(self):
@@ -357,12 +364,23 @@ class Server:
         )
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
+        self.enum_pending_items = {}
+        self.enum_pull_retried = set()
         # (peer, bucket) -> advertised checksum, so a collision probe can tell when it is done.
         self.peer_checksum = {}
         # bucket -> (peer, expiry) while probing a short-ID collision.
         self.probing = {}
         # bucket -> (count, checksum) to suppress a bucket that is still divergent.
         self.collision_poison = {}
+        # Enum followers hold live-heard texts in scratch; only the authority assigns counters.
+        self.scratch = set()
+        # Firmware retention: a row cap, oldest insertion first.
+        self.retention_rows = int(
+            getattr(opts, "retention_rows", RETENTION_ROWS_DEFAULT)
+        )
+        self.insert_order = []
+        # A deliberately wrong per-archive clock, for D3/M9 (the plan's archives are NTP-synced).
+        self.clock_offset_ms = 0.0
 
     def members(self, bucket):
         return {h for h, b in self.bucket.items() if b == bucket}
@@ -483,6 +501,10 @@ class Campaign:
         }[opts.protocol]
         self.arm_capacity = int(getattr(opts, "capacity", 4))
         self.authority = None
+        if self.arm == "enum":
+            # Firmware enum buckets are the authority's counters; a per-server local numbering is
+            # a different, symmetric protocol (G2).
+            self.opts.bucket_mode = "local"
         self.rng = random.Random(seed)
         self.region = getattr(opts, "region", "US")
         self.conf = M.make_config(
@@ -638,6 +660,7 @@ class Campaign:
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
         self.placement_rng = random.Random(int(seed) ^ 0x504C4143)
+        self.clock_rng = random.Random(int(seed) ^ 0x434C4F43)  # "CLOC"
         self.counters = Counters()
         # packet id -> (hops, latency_ms) for DMs that reached the node they were addressed to.
         self.dm_delivered = {}
@@ -666,6 +689,7 @@ class Campaign:
             "request_bytes": 0,
             "reply_bytes": 0,
             "outages": 0,
+            "placement_error_ms": [],
         }
         # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
         # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
@@ -761,7 +785,11 @@ class Campaign:
             # of the mesh keeps `--signature-policy`, so `--signed` does not sign every broadcast.
             self.mesh.nodes[i].signature_policy = self.archive_signature_policy
             store = SfppStore(os.path.join(self.db_dir, f"s{i}.db"), i)
-            self.servers[i] = Server(i, store, self.opts)
+            server = Server(i, store, self.opts)
+            skew = float(getattr(self.opts, "clock_skew_ms", 0.0) or 0.0)
+            if skew:
+                server.clock_offset_ms = self.clock_rng.gauss(0.0, skew)
+            self.servers[i] = server
             if self.chain is not None:
                 self.chain.attach(i, store)
 
@@ -934,6 +962,11 @@ class Campaign:
             self._archive_text(server, message_hash)
 
     def _archive_text(self, server, message_hash):
+        if self.arm == "enum" and server.index != self.authority:
+            # A follower hears live text into scratch; only the authority's counters are chain
+            # counters, and enumeration is the only repair path (G2).
+            server.scratch.add(message_hash)
+            return
         if self.chain is not None:
             cs = self.chain.servers[server.index]
             self.chain.on_text(cs, message_hash)
@@ -946,7 +979,9 @@ class Campaign:
         if server.store.insert(obj, counter):
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
+            server.insert_order.append(message_hash)
             server.note_direct(message_hash, self.mesh.now, bucket)
+            self._trim_server(server)
             if sealed is not None and self.opts.trigger in (
                 "bucket",
                 "bucket+interval",
@@ -961,6 +996,18 @@ class Campaign:
                     )
                 else:
                     self._maybe_advertise_on_close(server, sealed)
+
+    def _trim_server(self, server):
+        """Firmware retention: a row cap, dropping the oldest insertion first (G17)."""
+        cap = server.retention_rows
+        if cap <= 0 or self.arm == "chain":
+            return
+        while len(server.held) > cap and server.insert_order:
+            old = server.insert_order.pop(0)
+            server.held.pop(old, None)
+            server.bucket.pop(old, None)
+            server.provenance.pop(old, None)
+            server.store.delete(old)
 
     def _on_overheard_replay(self, node, packet):
         """A non-server node overhearing a chain link gets to keep it.
@@ -982,16 +1029,19 @@ class Campaign:
             self.heard_text[node_index].add(message_hash)
             self.counters.bystander_pickups += 1
             self.pickups_per_node[node_index] += 1
+            # How far out the replay header's account is. The claim is the archive's receive
+            # time, so some error is expected; this asks whether filing stays correct.
+            claimed = self.mesh.now - heard_ago_s * 1000.0
+            true_ms = self.generator.objects[message_hash].rx_time
             if watch is not None:
                 watch["overheard"].add(message_hash)
-                # How far out the replay header's account is. The claim is the archive's receive
-                # time, so some error is expected; this asks whether filing stays correct.
-                claimed = self.mesh.now - heard_ago_s * 1000.0
-                true_ms = self.generator.objects[message_hash].rx_time
                 watch["placement_error_s"].append(abs(claimed - true_ms) / 1000.0)
             state = self.client_requests.get(node_index)
             if state is not None:
                 self.client_metrics["recovered"] += 1
+                self.client_metrics["placement_error_ms"].append(
+                    abs(claimed - true_ms)
+                )
                 if state.get("pending_ms") is not None:
                     self.client_metrics["recovered_latency_ms"].append(
                         self.mesh.now - state["pending_ms"]
@@ -1271,7 +1321,13 @@ class Campaign:
             # capacity-4 sketch on the wire because its parser refuses an empty one; the sim
             # measures the detector the plan defines, and logs the sketch separately on the bench.
             length = SR_ENVELOPE + SR_CHECKSUM
-            body = None
+            if getattr(self.opts, "enum_advert_sketch", False):
+                # The firmware's advert carries a 16-byte capacity-4 sketch; the plan's C does
+                # not. Run both and price the difference (G15).
+                length += 16
+                body = summary
+            else:
+                body = None
         else:
             length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
             body = summary
@@ -1379,6 +1435,27 @@ class Campaign:
             "sr:enum_request",
             {"src": server.index, "dst": peer, "bucket": bucket},
             length,
+            dst=peer,
+        )
+        self.mesh.at(
+            self.mesh.now + ENUM_RETRY_MS,
+            lambda: self._retry_enum_pull(server, peer, bucket),
+        )
+
+    def _retry_enum_pull(self, server, peer, bucket):
+        """One bounded ENUM_REQUEST retry while the exchange is still pending (G10)."""
+        if (peer, bucket) not in server.pending_exchanges:
+            return
+        if (peer, bucket) in server.enum_pull_retried:
+            server.pending_exchanges.pop((peer, bucket), None)
+            return
+        server.enum_pull_retried.add((peer, bucket))
+        self.counters.enum_retries += 1
+        self._sr_send(
+            server.index,
+            "sr:enum_request",
+            {"src": server.index, "dst": peer, "bucket": bucket},
+            SR_ENVELOPE,
             dst=peer,
         )
 
@@ -1542,7 +1619,10 @@ class Campaign:
         if frames is None:
             self.counters.frames_oversize += 1
             return
-        heard_ago_s = max(0, int((self.mesh.now - obj.rx_time) / 1000.0))
+        heard_ago_s = max(
+            0,
+            int((self.mesh.now + server.clock_offset_ms - obj.rx_time) / 1000.0),
+        )
         self.counters.provides += 1
         for index, total, part, meta in frames:
             if only_indexes is not None and index not in only_indexes:
@@ -1595,7 +1675,12 @@ class Campaign:
             slots.pop(stale, None)
         slot = slots.get(key)
         if slot is None:
-            if len(slots) >= FRAME_SLOTS_PER_NODE:
+            limit = (
+                FRAME_SLOTS_ARCHIVE
+                if node_index in self.servers
+                else FRAME_SLOTS_EMBEDDED
+            )
+            if len(slots) >= limit:
                 oldest = min(slots, key=lambda k: slots[k]["last_used"])
                 slots.pop(oldest, None)
             slot = {
@@ -1635,7 +1720,8 @@ class Campaign:
             slot["full_hash"] = message_hash
             slot["bucket"] = payload.get("bucket")
         if len(slot["parts"]) < total or slot["meta"] is None:
-            if total > 1 and not slot["requested"] and slot["meta"] is not None:
+            can_retry = not (self.arm == "enum" and node_index in self.servers)
+            if total > 1 and can_retry and not slot["requested"] and slot["meta"] is not None:
                 slot["requested"] = True
                 self.mesh.at(
                     self.mesh.now + FRAME_REQUEST_DELAY_MS,
@@ -1733,8 +1819,38 @@ class Campaign:
         if server.store.insert(self.generator.objects[message_hash], counter):
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
+            server.insert_order.append(message_hash)
             self.counters.objects_moved += 1
+            sid = truncated_short_id(message_hash, self.width)
+            for state in server.enum_pending_items.values():
+                state["ids"].discard(sid)
+            self._trim_server(server)
             self._check_collision_probe(server, bucket)
+
+    def _retry_enum_items(self, server, peer, bucket):
+        """Re-ask for still-missing IDs, twice, then give up (G10)."""
+        state = server.enum_pending_items.get((peer, bucket))
+        if not state or not state["ids"]:
+            server.enum_pending_items.pop((peer, bucket), None)
+            return
+        if state["retries"] >= ENUM_ITEM_RETRIES:
+            server.enum_pending_items.pop((peer, bucket), None)
+            return
+        state["retries"] += 1
+        self.counters.item_retries += 1
+        ids = sorted(state["ids"])
+        length = SR_ENVELOPE + 4 * len(ids)
+        self._sr_send(
+            server.index,
+            "sr:item_request",
+            {"src": server.index, "dst": peer, "bucket": bucket, "ids": ids},
+            length,
+            dst=peer,
+        )
+        self.mesh.at(
+            self.mesh.now + ENUM_RETRY_MS,
+            lambda: self._retry_enum_items(server, peer, bucket),
+        )
 
     def _check_collision_probe(self, server, bucket):
         """Close or poison a collision probe, once the requested objects have had time to land."""
@@ -1792,14 +1908,19 @@ class Campaign:
         bucket = payload["bucket"]
         peer = payload["src"]
         server.pending_exchanges.pop((peer, bucket), None)
+        server.enum_pull_retried.discard((peer, bucket))
         local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width)
         local_pair = (
             (local.count, local.checksum) if local is not None else (0, 0)
         )
         peer_pair = server.peer_checksum.get((peer, bucket))
-        wanted = [h for h in payload["hashes"] if h not in server.held]
-        if wanted:
-            ids = [truncated_short_id(h, self.width) for h in wanted]
+        local_ids = {
+            truncated_short_id(h, self.width) for h in server.members(bucket)
+        }
+        peer_ids = list(payload.get("ids") or [])
+        missing_ids = [sid for sid in peer_ids if sid not in local_ids]
+        if missing_ids:
+            ids = missing_ids
             length = SR_ENVELOPE + 4 * len(ids)
             self.counters.item_requests += 1
             self.counters.item_request_bytes += length
@@ -1815,10 +1936,18 @@ class Campaign:
                 length,
                 dst=peer,
             )
+            server.enum_pending_items[(peer, bucket)] = {
+                "ids": set(ids),
+                "retries": 0,
+            }
+            self.mesh.at(
+                self.mesh.now + ENUM_RETRY_MS,
+                lambda: self._retry_enum_items(server, peer, bucket),
+            )
             return
         if peer_pair is None or local_pair == peer_pair:
             return
-        shared = sorted({truncated_short_id(h, self.width) for h in payload["hashes"]})
+        shared = sorted(set(peer_ids))
         if not shared:
             return
         # The lists matched by short ID but the checksum still differs: probe every object with a
@@ -2088,6 +2217,11 @@ class Campaign:
             "request_bytes": self.client_metrics["request_bytes"],
             "reply_bytes": self.client_metrics["reply_bytes"],
             "outages": self.client_metrics["outages"],
+            "placement_error_p50_ms": (
+                round(sorted(self.client_metrics["placement_error_ms"])[len(self.client_metrics["placement_error_ms"]) // 2], 1)
+                if self.client_metrics["placement_error_ms"]
+                else None
+            ),
         }
 
     def _schedule_admin_sessions(self):
@@ -2352,10 +2486,12 @@ class Campaign:
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._chain_tick(s))
         elif self.arm in ("sketch", "enum") and not self.opts.baseline:
+            # One advertising authority for both arms: the firmware has one root and one stratum-0
+            # writer, and a symmetric multi-advertiser mesh is not a protocol it can build (G2).
             tick_servers = (
                 [self.servers[self.authority]]
-                if self.arm == "enum" and self.authority in self.servers
-                else list(self.servers.values())
+                if self.authority in self.servers
+                else []
             )
             for server in tick_servers:
                 server.interval_ms = self.opts.advert_interval_s * 1000.0
@@ -4011,6 +4147,24 @@ def build_parser():
         type=float,
         default=600.0,
         help="the sliding window for --pacer-max-frames",
+    )
+    ap.add_argument(
+        "--retention-rows",
+        type=int,
+        default=RETENTION_ROWS_DEFAULT,
+        help="archive row cap; the oldest inserted rows are trimmed first (firmware 1,000)",
+    )
+    ap.add_argument(
+        "--clock-skew-ms",
+        type=float,
+        default=0.0,
+        help="standard deviation of a deliberate per-archive clock offset, for D3/M9",
+    )
+    ap.add_argument(
+        "--enum-advert-sketch",
+        action="store_true",
+        help="charge arm C's advert the firmware's 16-byte capacity-4 sketch as well as its "
+        "count+checksum detector",
     )
     ap.add_argument(
         "--pacer-max-frames",

@@ -252,6 +252,19 @@ HISTORY = [
         "INVALIDATES every chain bystander-pickup and text_reception figure: walked links are now "
         "overheard like any replay, so a chain run's reach and pickup counts rise.",
     ),
+    (
+        "1.18.0",
+        "The arms follow the firmware's authority model (G2): one root, only the authority assigns "
+        "counters while followers keep live text in scratch, collected objects land in the requested "
+        "bucket, enum archives do not retry missing frames, and arm C classifies and probes by "
+        "32-bit short ID. The list exchange retries ENUM_REQUEST once and still-missing ITEM_REQUEST "
+        "IDs twice, as the firmware does. Arm C can charge the firmware's 16 B advert sketch (G15); stores trim by "
+        "the 1,000-row insertion-order cap (G17); archives can carry a deliberate clock offset "
+        "(G18); an archive gets 16 reassembly slots and an embedded client 2 (G20).",
+        "INVALIDATES every D1 arm result: the topology, counter source, enum content and retention "
+        "all changed. Runs without `--protocol enum`/`sketch` still move through G17/G18 only if "
+        "those flags are set.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
