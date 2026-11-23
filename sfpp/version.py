@@ -285,6 +285,12 @@ HISTORY = [
         "serves are counted when the claim is off.",
         "ADDS request modes; a run on the default nearest is unchanged.",
     ),
+    (
+        "1.21.0",
+        "Lying archives (--liar-archives, --liar-offset-s) for D3/M9: a selected archive moves its "
+        "heard_ago_s claim by a fixed offset, and the client reports the placement error.",
+        "ADDS the liar arm; runs with --liar-archives 0 are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

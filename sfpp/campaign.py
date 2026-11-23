@@ -390,6 +390,7 @@ class Server:
         self.insert_order = []
         # A deliberately wrong per-archive clock, for D3/M9 (the plan's archives are NTP-synced).
         self.clock_offset_ms = 0.0
+        self.liar = False
         self.frame_slots = int(
             getattr(opts, "archive_frame_slots", FRAME_SLOTS_ARCHIVE)
         )
@@ -807,6 +808,10 @@ class Campaign:
             self.servers[i] = server
             if self.chain is not None:
                 self.chain.attach(i, store)
+        liars = int(getattr(self.opts, "liar_archives", 0) or 0)
+        if liars > 0:
+            for i in self.rng.sample(sorted(self.servers), min(liars, len(self.servers))):
+                self.servers[i].liar = True
 
     def _place_observers(self):
         """Pick ordinary nodes spread through the mesh, preferring the middle over the fringe."""
@@ -1634,9 +1639,14 @@ class Campaign:
         if frames is None:
             self.counters.frames_oversize += 1
             return
+        lie = (
+            float(getattr(self.opts, "liar_offset_s", 3600.0)) * 1000.0
+            if server.liar
+            else 0.0
+        )
         heard_ago_s = max(
             0,
-            int((self.mesh.now + server.clock_offset_ms - obj.rx_time) / 1000.0),
+            int((self.mesh.now + server.clock_offset_ms + lie - obj.rx_time) / 1000.0),
         )
         self.counters.provides += 1
         for index, total, part, meta in frames:
@@ -2285,6 +2295,7 @@ class Campaign:
             "request_bytes": self.client_metrics["request_bytes"],
             "reply_bytes": self.client_metrics["reply_bytes"],
             "outages": self.client_metrics["outages"],
+            "liar_archives": sum(1 for server in self.servers.values() if server.liar),
             "claims": self.counters.claims,
             "claim_suppressed": self.counters.claim_suppressed,
             "placement_error_p50_ms": (
@@ -4248,6 +4259,18 @@ def build_parser():
         type=int,
         default=FRAME_SLOTS_ARCHIVE,
         help="reassembly slots on an archive; the firmware's default is 2, the plan's 16 is a flag",
+    )
+    ap.add_argument(
+        "--liar-archives",
+        type=int,
+        default=0,
+        help="make this many archives lie about heard_ago_s by --liar-offset-s (D3/M9)",
+    )
+    ap.add_argument(
+        "--liar-offset-s",
+        type=float,
+        default=3600.0,
+        help="how far a lying archive moves its heard_ago_s claim",
     )
     ap.add_argument(
         "--clock-skew-ms",

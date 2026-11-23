@@ -54,6 +54,28 @@ class ClientRecovery(unittest.TestCase):
         self.assertGreater(report["client"]["claims"], 0)
         self.assertEqual(report["sfpp"]["duplicate_serves"], 0)
 
+    def test_a_lying_archive_shows_up_in_placement_error(self):
+        opts = build_parser().parse_args(
+            [
+                "--nodes", "8",
+                "--area", "1000",
+                "--min-dist", "20",
+                "--servers", "1",
+                "--protocol", "enum",
+                "--client-requests-per-hour", "6",
+                "--client-fraction", "0.8",
+                "--client-outage-hours", "0.4",
+                "--liar-archives", "1",
+                "--liar-offset-s", "3600",
+                "--hours", "1.0",
+                "--advert-interval-s", "30",
+                "--pacer-interval-s", "1",
+                "--pacer-max-frames", "100",
+                "--no-charts",
+            ]
+        )
+        client = run_once(opts, seed=5)["client"]
+        self.assertGreater(client["placement_error_p50_ms"], 1_000_000.0)
 
 
 if __name__ == "__main__":
