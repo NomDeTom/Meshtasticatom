@@ -479,7 +479,7 @@ class Campaign:
             router_late_fraction=getattr(opts, "router_late_fraction", 0.0),
             client_base_fraction=getattr(opts, "client_base_fraction", 0.0),
             favourite_routers=getattr(opts, "favourite_routers", False),
-            rebroadcast_mode=getattr(opts, "rebroadcast_mode", M.REBROADCAST_ALL),
+            rebroadcast_mode=getattr(opts, "rebroadcast_mode", None),
             max_num_nodes=_hot_store_size(opts),
             warm_num_nodes=getattr(opts, "warm_num_nodes", None),
             hop_target_nodes=getattr(opts, "hop_target_nodes", None),
@@ -2667,7 +2667,9 @@ def build_parser():
     )
     ap.add_argument(
         "--rebroadcast-mode",
-        default=M.REBROADCAST_ALL,
+        default=None,
+        help="mesh-wide override for every node. Left unset, each node keeps its role default: a "
+        "ROUTER on CORE_PORTNUMS_ONLY (NodeDB.cpp:1864) and every other role on ALL",
         choices=(
             M.REBROADCAST_ALL,
             M.REBROADCAST_ALL_SKIP_DECODING,

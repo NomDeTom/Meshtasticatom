@@ -2445,6 +2445,7 @@ class Mesh:
             "opaque_relays": 0,
             "hops_exhausted": 0,
             "rebroadcast_suppressed_by_mode": 0,
+            "dropped_nonstandard_portnum": 0,
             "nodes_taken_down": 0,
             "nodes_brought_up": 0,
             "links_severed": 0,
@@ -3720,22 +3721,29 @@ class Mesh:
 
     # ---- routers (FloodingRouter.cpp, NextHopRouter.cpp) -------------------------------
 
+    def core_portnum_allowed(self, node, packet):
+        """Router.cpp:1605-1615 at d0f409678: the CORE_PORTNUMS_ONLY allow-list.
+
+        A portnum outside the list is consumed at receive and not relayed or delivered. SF++'s 35
+        joins the list only from v2.7.18 (`core_portnums_sfpp`), so a 2.5/2.6 router still drops it.
+        """
+        if (
+            node.rebroadcast_mode != REBROADCAST_CORE_PORTNUMS_ONLY
+            or not node.profile.core_portnums_mode
+        ):
+            return True
+        return packet.portnum in CORE_PORTNUMS or (
+            packet.portnum == CORE_PORTNUM_SFPP and node.profile.core_portnums_sfpp
+        )
+
     def is_rebroadcaster(self, rx, packet=None):
         """FloodingRouter::isRebroadcaster, plus the portnum gates the modes imply."""
         node = self.nodes[rx]
         if node.role == CLIENT_MUTE or node.rebroadcast_mode == REBROADCAST_NONE:
             return False
-        if (
-            packet is not None
-            and node.rebroadcast_mode == REBROADCAST_CORE_PORTNUMS_ONLY
-            and node.profile.core_portnums_mode
-        ):
-            core = packet.portnum in CORE_PORTNUMS or (
-                packet.portnum == CORE_PORTNUM_SFPP and node.profile.core_portnums_sfpp
-            )
-            if not core:
-                self.stats["rebroadcast_suppressed_by_mode"] += 1
-                return False
+        if packet is not None and not self.core_portnum_allowed(node, packet):
+            self.stats["rebroadcast_suppressed_by_mode"] += 1
+            return False
         if packet is not None and node.rebroadcast_mode in (
             REBROADCAST_KNOWN_ONLY,
             REBROADCAST_LOCAL_ONLY,
@@ -3925,6 +3933,13 @@ class Mesh:
             # Never enters history, NodeDB, or the app layer. The only thing 2.8 does with a packet
             # it cannot decrypt is relay the outer header and let hop exhaustion bound it.
             self._relay_opaque(rx, heard)
+            return
+
+        if not self.core_portnum_allowed(node, heard):
+            # Router.cpp:1605-1615: consumed at receive, skipped and its queued relay cancelled.
+            self.stats["dropped_nonstandard_portnum"] += 1
+            self._cancel_sending(rx, packet.id)
+            node.pending.pop(packet.id, None)
             return
 
         record = node.history.get(packet.id)
@@ -4893,7 +4908,7 @@ def build(
     client_base_fraction=0.0,
     role_mix=None,
     favourite_routers=False,
-    rebroadcast_mode=REBROADCAST_ALL,
+    rebroadcast_mode=None,
     max_num_nodes=None,
     warm_num_nodes=None,
     hop_target_nodes=None,
@@ -4986,7 +5001,6 @@ def build(
             )
         )
     for node in nodes:
-        node.rebroadcast_mode = rebroadcast_mode
         if node.profile.hop_scaling:
             # A per-node hash seed, so two nodes do not collide on the same pair of peers. The
             # firmware seeds it randomly at first boot and persists it.
@@ -5111,6 +5125,17 @@ def build(
         elif node.role == CLIENT_BASE and not node.profile.client_base_role:
             node.role = CLIENT
             mesh.stats["role_unavailable_in_version"] += 1
+
+    # NodeDB::installRoleDefaults at d0f409678: a ROUTER's factory mode is CORE_PORTNUMS_ONLY.
+    # Applied after the role is final, because a recorded or version-filtered role decides it. An
+    # explicit --rebroadcast-mode is a mesh-wide override for a sweep; the default is per role.
+    for node in nodes:
+        if rebroadcast_mode is not None:
+            node.rebroadcast_mode = rebroadcast_mode
+        elif node.role == ROUTER and node.profile.core_portnums_mode:
+            node.rebroadcast_mode = REBROADCAST_CORE_PORTNUMS_ONLY
+        else:
+            node.rebroadcast_mode = REBROADCAST_ALL
 
     if favourite_routers:
         # Hop preservation fires only between mutual favourites, so every router-like node
