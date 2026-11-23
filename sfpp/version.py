@@ -265,6 +265,18 @@ HISTORY = [
         "all changed. Runs without `--protocol enum`/`sketch` still move through G17/G18 only if "
         "those flags are set.",
     ),
+    (
+        "1.19.0",
+        "The chain arm matches SFPP-SR 01c069d01: followers keep live texts in scratch and offer one "
+        "per authority announce, the authority commits a scratch provide and re-injects the original, "
+        "a walk is buffered and committed root-first, the next announce retries a lost link or "
+        "request, the BacklogLimit dumps a chain more than 100 behind, LINK_PROVIDE splits over 180 B "
+        "with a 30 s second half, and every recovered original is re-injected. Archive reassembly "
+        "slots default to the firmware's 2, with --archive-frame-slots 16 behind the flag (G20).",
+        "INVALIDATES every chain-arm figure: T16 now recovers from scratch, T2 walks in chain order, "
+        "and re-injection adds airtime and reach. The reassembly default changes only concurrent "
+        "frame sets.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

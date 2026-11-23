@@ -437,11 +437,14 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--retention-rows`    | 1000        | archive row cap; the oldest inserted rows are trimmed first                                                    |
 | `--clock-skew-ms`     | 0           | standard deviation of a deliberate per-archive clock offset, for D3/M9                                        |
 | `--enum-advert-sketch`| off         | charge arm C's advert the firmware's 16-byte capacity-4 sketch as well as its detector                       |
+| `--archive-frame-slots`| 2          | reassembly slots on an archive; the firmware default is 2, the plan's 16 is a flag                            |
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | or `broadcast`, so bystanders can file replays                                                                         |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
+| `--backlog-limit`     | 100         | a follower more links behind than this dumps its chain and restarts from the tip                                       |
+| `--rebroadcast-timeout-s` | 3600    | re-inject a recovered original only if it is younger than this                                                         |
 
 ### 4.7 Run control
 

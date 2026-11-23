@@ -2559,7 +2559,7 @@ class D1Arms(unittest.TestCase):
         for i in range(3):
             c._frame_slot(c.authority, f"s{i}".encode(), 2)
             c._frame_slot(client, f"c{i}".encode(), 2)
-        self.assertEqual(len(c.frame_slots[c.authority]), 3)
+        self.assertEqual(len(c.frame_slots[c.authority]), C.FRAME_SLOTS_ARCHIVE)
         self.assertEqual(len(c.frame_slots[client]), C.FRAME_SLOTS_EMBEDDED)
 
     def test_a_matching_checksum_does_not_pull(self):
