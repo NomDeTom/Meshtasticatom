@@ -49,9 +49,12 @@ REBROADCAST_KNOWN_ONLY = "KNOWN_ONLY"
 REBROADCAST_NONE = "NONE"
 REBROADCAST_CORE_PORTNUMS_ONLY = "CORE_PORTNUMS_ONLY"
 
-# The portnums CORE_PORTNUMS_ONLY lets through. Nothing the SR protocol invents is among them, so
-# under this mode no node relays an advert or a replay.
-CORE_PORTNUMS = frozenset({1, 3, 4, 5, 67, 70})
+# Router.cpp: the portnums CORE_PORTNUMS_ONLY lets through - text (1, 7), position, nodeinfo, routing,
+# admin, waypoint, alert, key verification, store-and-forward (65), telemetry and traceroute.
+CORE_PORTNUMS = frozenset({1, 3, 4, 5, 6, 7, 8, 11, 12, 65, 67, 70})
+# STORE_FORWARD_PLUSPLUS_APP joined that list in #9127 (v2.7.18); before it, a router in that mode
+# dropped every SF++ advert and replay. Gated by the profile flag `core_portnums_sfpp`.
+CORE_PORTNUM_SFPP = 35
 
 # RadioInterface.h: the window is sized from SNR so the distant nodes go first. This tree's
 # values; CW_BOUNDS and SNR_BOUNDS carry the earlier series.
@@ -95,6 +98,7 @@ EXPECTED_TAG = "v2.8.0-expected"
 
 FEATURE_TAG = {
     "core_portnums_mode": ("2.5", "v2.5.8"),
+    "core_portnums_sfpp": ("2.7", "v2.7.18"),
     "queue_late_first": ("2.5", "v2.5.18"),
     "late_window": ("2.5", "v2.5.18"),
     "router_late_role": ("2.5", "v2.5.18"),
@@ -499,6 +503,7 @@ class Profile:
         "router_late_role",
         "client_base_role",
         "core_portnums_mode",
+        "core_portnums_sfpp",
         "late_window",
         "preserve_hops",
         "hop_upgrade",
@@ -590,6 +595,7 @@ class Profile:
         self.router_late_role = self.at_least("2.5")
         self.client_base_role = self.at_least("2.7")
         self.core_portnums_mode = self.at_least("2.5")
+        self.core_portnums_sfpp = self.at_least("2.7")
         self.late_window = self.at_least("2.5")
         self.role_aware_cancel = self.at_least("2.7")
         self.preserve_hops = self.at_least("2.7")
@@ -674,6 +680,7 @@ class Profile:
         self.router_late_role = False
         self.client_base_role = False
         self.core_portnums_mode = False
+        self.core_portnums_sfpp = False
         self.late_window = False
         self.role_aware_cancel = False
         self.preserve_hops = False
@@ -3655,7 +3662,10 @@ class Mesh:
             and node.rebroadcast_mode == REBROADCAST_CORE_PORTNUMS_ONLY
             and node.profile.core_portnums_mode
         ):
-            if packet.portnum not in CORE_PORTNUMS:
+            core = packet.portnum in CORE_PORTNUMS or (
+                packet.portnum == CORE_PORTNUM_SFPP and node.profile.core_portnums_sfpp
+            )
+            if not core:
                 self.stats["rebroadcast_suppressed_by_mode"] += 1
                 return False
         if packet is not None and node.rebroadcast_mode in (

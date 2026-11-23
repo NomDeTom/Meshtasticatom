@@ -110,8 +110,10 @@ does: the operator puts a router where it can hear the most.
 ### 2.4 Rebroadcast mode
 
 `config.device.rebroadcast_mode`, orthogonal to role, six values. `ALL` is the default;
-`CORE_PORTNUMS_ONLY` (2.5+) relays only portnums 1, 3, 4, 5, 67 and 70 - nothing the SR protocol
-invents is among them, so under that mode no node relays an advert or a replay. `KNOWN_ONLY` and
+`CORE_PORTNUMS_ONLY` (2.5+) relays only portnums 1, 3, 4, 5, 6, 7, 8, 11, 12, 65, 67 and 70, plus
+SF++'s 35 from 2.7 (v2.7.18, #9127). Before that release a router in this mode relayed no advert and no
+replay; from it, every portnum this simulator generates is on the list, so the mode differs from `ALL`
+only for a pre-2.7 node. `KNOWN_ONLY` and
 `LOCAL_ONLY` require the originator to be in this node's NodeDB, which makes them **subject to
 eviction**: forgetting a node stops relaying for it until it is heard again. `NONE` relays nothing.
 

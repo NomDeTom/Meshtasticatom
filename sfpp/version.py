@@ -128,6 +128,17 @@ HISTORY = [
         "another. Output only; no behaviour changes and no measurement moves.",
         None,
     ),
+    (
+        "1.6.2",
+        "CORE_PORTNUMS_ONLY matches Router.cpp. The set was {1, 3, 4, 5, 67, 70} and said nothing the "
+        "SR protocol sends is on it; the firmware list also carries 6, 7, 8, 11, 12 and 65, and SF++'s "
+        "own portnum 35 since #9127 (v2.7.18). A router in that mode on a 2.7 or 2.8 profile now relays "
+        "adverts and replays, as the firmware does; a 2.6 or older one still drops them.",
+        "INVALIDATES the `CORE_PORTNUMS_ONLY` arm of every block that sweeps `--rebroadcast-mode` "
+        "(`RT-rebroadcast`) on a 2.7 or 2.8 profile: its archive figures (held, union, replays, "
+        "bystander pickups) were understated because no router in that arm relayed SF++ traffic. "
+        "Runs with every node on `ALL`, the default, are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
