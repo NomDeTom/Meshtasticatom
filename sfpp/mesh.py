@@ -19,7 +19,7 @@ import math
 import os
 import random
 import sys
-from collections import OrderedDict
+from collections import OrderedDict, deque
 
 from .vendor import ensure_on_path
 
@@ -1317,6 +1317,7 @@ class Node:
         "repeat_counts",
         "repeat_slot",
         "route_cache",
+        "tm_rate",
         "hop_scaling",
         "observed_hops",
         "required_hop",
@@ -1422,6 +1423,8 @@ class Node:
         # TrafficManagementModule's overflow cache of next-hop hints, unbounded by the hot store,
         # so it can hold a route for a node the NodeDB evicted or never admitted.
         self.route_cache = {}
+        # TrafficManagementModule's per-sender rate window: origin node number -> receive times.
+        self.tm_rate = {}
         # The firmware's estimator, when this node's release has it, and the exhaustive count the
         # transport can take for free. Reporting both is what says how far apart they are.
         self.hop_scaling = None
@@ -2285,6 +2288,9 @@ class Mesh:
         ducting=None,
         profile="2.8",
         terrain=None,
+        tm_rate_window_s=0.0,
+        tm_rate_max_packets=0,
+        duty_cycle_percent=None,
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2298,6 +2304,13 @@ class Mesh:
         # The mesh-wide default. Individual nodes carry their own and may disagree with it; this
         # is what a node gets when nothing said otherwise, and what the report labels the run with.
         self.profile = profile if isinstance(profile, Profile) else Profile(profile)
+        # TrafficManagementModule's per-sender rate limit, and the region duty cycle when a run
+        # asks for it to be enforced rather than only reported.
+        self.tm_rate_window_s = float(tm_rate_window_s or 0.0)
+        self.tm_rate_max_packets = int(tm_rate_max_packets or 0)
+        self.duty_cycle_percent = (
+            None if duty_cycle_percent is None else float(duty_cycle_percent)
+        )
         for node in nodes:
             if node.profile is None:
                 node.profile = self.profile
@@ -2446,6 +2459,8 @@ class Mesh:
             "hops_exhausted": 0,
             "rebroadcast_suppressed_by_mode": 0,
             "dropped_nonstandard_portnum": 0,
+            "tm_rate_limit_drops": 0,
+            "duty_blocked_sends": 0,
             "nodes_taken_down": 0,
             "nodes_brought_up": 0,
             "links_severed": 0,
@@ -3025,6 +3040,9 @@ class Mesh:
         radio = self.nodes[node]
         if not radio.online:
             self.stats["sends_while_offline"] += 1
+            return None
+        if not self._duty_allows(node):
+            self.stats["duty_blocked_sends"] += 1
             return None
         entry = QueueEntry(packet)
         if len(radio.queue) >= QUEUE_DEPTH:
@@ -3913,6 +3931,33 @@ class Mesh:
             health = self.nodes[rx].route_health[destination]
         health.consecutive_failures += 1
 
+    def _tm_rate_limited(self, rx, packet):
+        """TrafficManagementModule.cpp:1168-1183 at d0f409678: per sender, ROUTING/ADMIN exempt.
+
+        The firmware counts a packet against the sender's window and consumes it, so it is neither
+        delivered nor relayed. The window is coarse in the firmware (5-minute ticks); the sim uses
+        the exact receive times, which is the conservative side at a boundary.
+        """
+        if self.tm_rate_window_s <= 0 or self.tm_rate_max_packets <= 0:
+            return False
+        if packet.portnum in (ROUTING_PORTNUM, ADMIN_PORTNUM):
+            return False
+        window_ms = self.tm_rate_window_s * 1000.0
+        seen = self.nodes[rx].tm_rate.setdefault(packet.origin, deque())
+        cutoff = self.now - window_ms
+        while seen and seen[0] <= cutoff:
+            seen.popleft()
+        if len(seen) >= self.tm_rate_max_packets:
+            return True
+        seen.append(self.now)
+        return False
+
+    def _duty_allows(self, node):
+        """Router.cpp:492-514 at d0f409678: abort a send over the effective duty cycle."""
+        if self.duty_cycle_percent is None:
+            return True
+        return self.nodes[node].utilization_tx_percent(self.now) <= self.duty_cycle_percent
+
     # ---- reception ---------------------------------------------------------------------
 
     def _receive(self, rx, packet, rssi):
@@ -3938,6 +3983,12 @@ class Mesh:
         if not self.core_portnum_allowed(node, heard):
             # Router.cpp:1605-1615: consumed at receive, skipped and its queued relay cancelled.
             self.stats["dropped_nonstandard_portnum"] += 1
+            self._cancel_sending(rx, packet.id)
+            node.pending.pop(packet.id, None)
+            return
+
+        if self._tm_rate_limited(rx, heard):
+            self.stats["tm_rate_limit_drops"] += 1
             self._cancel_sending(rx, packet.id)
             node.pending.pop(packet.id, None)
             return
@@ -4762,6 +4813,9 @@ class Mesh:
         ):
             self.stats["dm_blocked_no_key"] += 1
             return None
+        if not self._duty_allows(node):
+            self.stats["duty_blocked_sends"] += 1
+            return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
             # it asks for an ACK, then text/admin are raised to HIGH, a response to RESPONSE, and
@@ -4926,6 +4980,9 @@ def build(
     ducting=None,
     scenario=None,
     terrain=None,
+    tm_rate_window_s=0.0,
+    tm_rate_max_packets=0,
+    duty_cycle_percent=None,
 ):
     """A mesh with positions drawn from `rng` and a share of the nodes promoted to ROUTER.
 
@@ -5023,6 +5080,9 @@ def build(
         ducting=ducting,
         profile=profile,
         terrain=terrain,
+        tm_rate_window_s=tm_rate_window_s,
+        tm_rate_max_packets=tm_rate_max_packets,
+        duty_cycle_percent=duty_cycle_percent,
     )
     # The per-link policies' knobs. Set here rather than in Mesh's signature: they belong to a
     # proposal, and a transport that has never been asked for one should not carry three more

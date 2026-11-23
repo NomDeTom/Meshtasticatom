@@ -598,6 +598,45 @@ class RebroadcastMode(unittest.TestCase):
         self.assertEqual(mesh.nodes[0].queue, [])
 
 
+class TrafficManagementGate(unittest.TestCase):
+    """TrafficManagementModule.cpp:1168-1183 and Router.cpp:492-514 at d0f409678."""
+
+    def _mesh(self, **kwargs):
+        mesh = small_mesh(nodes=8, **kwargs)
+        return mesh
+
+    def _packet(self, packet_id, portnum=1, origin=1):
+        packet = M.Packet(packet_id, origin, portnum, 40, hop_limit=3)
+        packet.hop_start = 3
+        return packet
+
+    def test_a_sender_over_the_window_is_consumed(self):
+        mesh = self._mesh(tm_rate_window_s=600.0, tm_rate_max_packets=1)
+        mesh._receive(0, self._packet(1), -50.0)
+        mesh._receive(0, self._packet(2), -50.0)
+        self.assertIn(1, mesh.nodes[0].history)
+        self.assertNotIn(2, mesh.nodes[0].history)
+        self.assertEqual(mesh.stats["tm_rate_limit_drops"], 1)
+
+    def test_routing_and_admin_are_exempt(self):
+        mesh = self._mesh(tm_rate_window_s=600.0, tm_rate_max_packets=1)
+        for packet_id, portnum in ((1, M.ROUTING_PORTNUM), (2, M.ADMIN_PORTNUM)):
+            mesh._receive(0, self._packet(packet_id, portnum=portnum), -50.0)
+        self.assertEqual(mesh.stats["tm_rate_limit_drops"], 0)
+
+    def test_a_duty_bound_node_does_not_compose(self):
+        mesh = self._mesh(duty_cycle_percent=0.0)
+        mesh.nodes[0].tx_ring[0] = 1.0
+        self.assertIsNone(mesh.originate(0, 1, 40))
+        self.assertEqual(mesh.stats["duty_blocked_sends"], 1)
+
+    def test_duty_is_reported_but_not_enforced_by_default(self):
+        mesh = self._mesh()
+        mesh.nodes[0].tx_ring[0] = 1.0
+        self.assertIsNotNone(mesh.originate(0, 1, 40))
+        self.assertEqual(mesh.stats["duty_blocked_sends"], 0)
+
+
 class LastByteResolution(unittest.TestCase):
     """NodeDB::resolveLastByte - unique, ambiguous, or unknown."""
 
