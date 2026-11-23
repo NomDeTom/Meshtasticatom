@@ -125,6 +125,9 @@ def _result(c, scenario, arm, preset, **extra):
                 "chain_round_trips",
                 "paced_frames",
                 "paced_wait_ms",
+                "coded_frames",
+                "coded_bytes",
+                "coded_recovered",
             )
         },
         "baseline": report.get("baseline"),

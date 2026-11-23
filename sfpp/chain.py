@@ -108,7 +108,9 @@ class ChainProtocol:
     # ---- announce ---------------------------------------------------------------------
 
     def announce(self, server):
-        if not self._authority(server) or server.tip is None:
+        # A follower announces its own tip too; the authority's announce is what triggers a
+        # follower's scratch offer (SFPP-SR runOnce).
+        if server.tip is None:
             return
         self.c.counters.adverts += 1
         self.c.counters.advert_bytes += ANNOUNCE_BYTES

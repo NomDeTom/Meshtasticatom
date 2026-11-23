@@ -35,6 +35,13 @@ class T2CatchUp(unittest.TestCase):
         )
         self.assertIsNotNone(result["authority_catchup_s"])
 
+    def test_arm_e_coded_repair_catches_a_follower_up(self):
+        result = bench.scenario_t2(
+            arm="coded", preset="SHORT_FAST", n=5, seed=3, hours=1.0
+        )
+        self.assertIsNotNone(result["catchup_s"])
+        self.assertGreater(result["sfpp"]["coded_frames"], 0)
+
     def test_t7_runs_the_churn_and_audits_at_rest(self):
         result = bench.scenario_t7(
             arm="chain", preset="SHORT_FAST", seed=3, hours=0.2
