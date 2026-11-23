@@ -625,16 +625,35 @@ class TrafficManagementGate(unittest.TestCase):
         self.assertEqual(mesh.stats["tm_rate_limit_drops"], 0)
 
     def test_a_duty_bound_node_does_not_compose(self):
-        mesh = self._mesh(duty_cycle_percent=0.0)
-        mesh.nodes[0].tx_ring[0] = 1.0
+        mesh = self._mesh(duty_cycle_percent=10.0, region_name="EU_868")
+        mesh.nodes[0].tx_ring[0] = 400_000.0
         self.assertIsNone(mesh.originate(0, 1, 40))
         self.assertEqual(mesh.stats["duty_blocked_sends"], 1)
 
-    def test_duty_is_reported_but_not_enforced_by_default(self):
-        mesh = self._mesh()
+    def test_a_us_region_has_no_effective_duty_abort(self):
+        mesh = self._mesh(duty_cycle_percent=100.0)
         mesh.nodes[0].tx_ring[0] = 1.0
         self.assertIsNotNone(mesh.originate(0, 1, 40))
         self.assertEqual(mesh.stats["duty_blocked_sends"], 0)
+
+    def test_no_duty_cycle_disables_enforcement(self):
+        mesh = self._mesh(duty_cycle_percent=None, region_name="EU_868")
+        mesh.nodes[0].tx_ring[0] = 1_000_000.0
+        self.assertIsNotNone(mesh.originate(0, 1, 40))
+        self.assertEqual(mesh.stats["duty_blocked_sends"], 0)
+
+    def test_eu_866_gives_a_router_ten_percent_and_a_client_two_and_a_half(self):
+        mesh = self._mesh(duty_cycle_percent=2.5, region_name="EU_866")
+        for role, limit in ((M.ROUTER, 10.0), (M.CLIENT, 2.5)):
+            with self.subTest(role=role):
+                mesh.nodes[0].role = role
+                mesh.nodes[0].tx_ring[0] = 240_000.0
+                self.assertEqual(mesh._duty_allows(0), limit == 10.0)
+
+    def test_a_duty_cycle_of_none_means_disabled(self):
+        mesh = self._mesh(duty_cycle_percent=None)
+        mesh.nodes[0].tx_ring[0] = 1_000_000.0
+        self.assertTrue(mesh._duty_allows(0))
 
 
 class LastByteResolution(unittest.TestCase):

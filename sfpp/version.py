@@ -205,6 +205,15 @@ HISTORY = [
         "archive: those arms were measured without the drop or the abort. Runs that set neither "
         "knob are unchanged.",
     ),
+    (
+        "1.13.0",
+        "Duty cycle is enforced by default at the selected region's own limit, as Router.cpp:492-514 "
+        "does (EU_866 keeps its 10% router / 2.5% other split). New --region selects the plan; "
+        "--duty-cycle-percent overrides the limit and --no-duty-cycle disables enforcement.",
+        "INVALIDATES every earlier run in a region with a duty cycle below 100%: sends that were "
+        "counted are now aborted once the hour's TX share reaches the limit. Runs left on US (100%) "
+        "are unchanged unless --no-duty-cycle or an override was used.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

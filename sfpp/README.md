@@ -37,9 +37,10 @@ looking for firmware behaviour, it is in `sfpp/mesh.py` and nowhere else.
 
 **It is not** regulatory evidence, a substitute for hardware, or a model of mobility. Terrain and
 clutter are modelled only when `--scenario` asks for them (§5.10); without it the world is flat.
-Duty cycle is reported, not enforced by default: airtime figures are what the protocol _asks for_,
-not what a region permits, though `node_air_util_tx_percent` reports what each node would have to
-declare and `--duty-cycle-percent` enforces an explicit cap.
+Duty cycle is enforced at the region's own limit by default, as the firmware does: airtime figures
+are what the protocol _asks for_, and a send over the cap aborts. `node_air_util_tx_percent` reports
+what each node would have to declare; `--duty-cycle-percent` overrides the limit and
+`--no-duty-cycle` disables enforcement.
 **§10 is the full list of what is simplified, assumed and absent, and every result from this tool is
 bounded by it.**
 
@@ -291,6 +292,7 @@ block sweep for mechanism and the cross for deployment advice.
 
 | Flag                        | Default      | Meaning                                                                                          |
 | --------------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
+| `--region`                  | `US`         | regulatory region; sets the frequency plan, power ceiling and default duty cycle. See §5.5 |
 | `--preset`                  | `LONG_FAST`  | modem preset, **one per mesh**. **Changes reception, not just airtime** - see §6 and §5.4. Seven the firmware ships were missing from the vendored table and are now present; two more are ours and not upstream |
 | `--tx-power`                | region limit | transmit power in dBm. The region limit is a ceiling an operator may use, not one they must    |
 | `--path-loss-model`         | `3gpp-suburban` | which of the seven path-loss models to use, by name. This was pinned to `3gpp-suburban` with no way to change it and no record in the report: at 1.5 m antennas its exponent is 4.49 and the raw budget gives no link past about a kilometre, which is why a fitted scenario calibration replaces it rather than correcting it. `docs/radio_model.md` has the table |
@@ -305,7 +307,8 @@ block sweep for mechanism and the cross for deployment advice.
 | `--archive-signature-policy`| -            | signing policy for the designated archives only; unset follows `--signature-policy`, and `--signed` is the shorthand for BALANCED archives |
 | `--tm-rate-window-s`        | 0            | TrafficManagementModule's per-sender rate window in seconds; 0 is off                           |
 | `--tm-rate-max-packets`     | 0            | packets per sender per window before the rest are consumed and not relayed; 0 is off            |
-| `--duty-cycle-percent`      | off          | enforce a per-node duty cycle on every send; unset only reports `node_air_util_tx_percent`      |
+| `--duty-cycle-percent`      | region limit | override the region's duty cycle for every node                                                 |
+| `--no-duty-cycle`           | off          | do not enforce the duty cycle; `node_air_util_tx_percent` is still reported                    |
 | `--traceroute-per-hour`     | 0.0          | route discoveries per node per hour - what seeding next-hop routing costs                        |
 | `--trace-interval-s`        | 0            | sample every adaptive quantity per node this often and keep the series; 0 disables               |
 | `--no-adopt-hop-recommendation` | off      | compute the hop recommendation but do not apply it, as the control                               |
@@ -1617,8 +1620,8 @@ depend on it is not evidence.
 - **No client hydration path.** Archives reconcile with each other; nothing models a client asking a
   server for what it missed, so `held` and `union` are what an archive _has_, not what a user _gets_.
   The only measured end-user gain is bystander pickup.
-- **No region duty cycle by default.** Airtime figures are what the protocol asks for, not what a
-  region permits; a run can exceed what is legal unless `--duty-cycle-percent` sets a cap.
+- **No region duty cycle only with `--no-duty-cycle`.** The default enforces the selected region's
+  limit; without the flag a run can exceed what is legal only if the region's own limit allows it.
 - **No MQTT, no internet-connected nodes**, and so no packets arriving without RF provenance beyond
   the one place the traceroute guard tests for them.
 - **No terrain and no clutter _unless `--scenario` asks for them_** (§5.10). Without it the world is

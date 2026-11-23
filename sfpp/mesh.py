@@ -2207,11 +2207,15 @@ def make_config(
     tx_power=None,
     noise_model="thermal",
     shadowing=True,
+    region="US",
 ):
     from lib.config import Config
     from lib.phy import path_loss_model_id
 
     conf = Config()
+    if region not in conf.regions:
+        raise ValueError(f"unknown region {region!r}; known: {', '.join(sorted(conf.regions))}")
+    conf.REGION = dict(conf.regions[region])
     conf.MODEM_PRESETS = dict(conf.MODEM_PRESETS)
     conf.MODEM_PRESETS.update(EXTRA_PRESETS)
     conf.MODEM_PRESET = preset
@@ -2291,6 +2295,7 @@ class Mesh:
         tm_rate_window_s=0.0,
         tm_rate_max_packets=0,
         duty_cycle_percent=None,
+        region_name="US",
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2311,6 +2316,7 @@ class Mesh:
         self.duty_cycle_percent = (
             None if duty_cycle_percent is None else float(duty_cycle_percent)
         )
+        self.region_name = region_name
         for node in nodes:
             if node.profile is None:
                 node.profile = self.profile
@@ -3953,10 +3959,17 @@ class Mesh:
         return False
 
     def _duty_allows(self, node):
-        """Router.cpp:492-514 at d0f409678: abort a send over the effective duty cycle."""
+        """Router.cpp:492-514 at d0f409678: abort a send over the effective duty cycle.
+
+        The limit is the region's own by default (`getEffectiveDutyCycle`); EU_866 gives a router
+        10% and everything else 2.5% (`RadioInterface.cpp:783-798`). `--no-duty-cycle` disables it.
+        """
         if self.duty_cycle_percent is None:
             return True
-        return self.nodes[node].utilization_tx_percent(self.now) <= self.duty_cycle_percent
+        duty = self.duty_cycle_percent
+        if self.region_name == "EU_866" and self.nodes[node].role in (ROUTER, ROUTER_LATE):
+            duty = max(duty, 10.0)
+        return self.nodes[node].utilization_tx_percent(self.now) <= duty
 
     # ---- reception ---------------------------------------------------------------------
 
@@ -4983,6 +4996,7 @@ def build(
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
     duty_cycle_percent=None,
+    region_name="US",
 ):
     """A mesh with positions drawn from `rng` and a share of the nodes promoted to ROUTER.
 
@@ -5083,6 +5097,7 @@ def build(
         tm_rate_window_s=tm_rate_window_s,
         tm_rate_max_packets=tm_rate_max_packets,
         duty_cycle_percent=duty_cycle_percent,
+        region_name=region_name,
     )
     # The per-link policies' knobs. Set here rather than in Mesh's signature: they belong to a
     # proposal, and a transport that has never been asked for one should not carry three more
