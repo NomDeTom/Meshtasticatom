@@ -489,7 +489,7 @@ for A/B/C and sliding windows 16/32/64 for A. It writes one JSON per run under
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-840 runs. Expect roughly 30–90 minutes wall-clock on a quiet machine (most T2/T6 runs are a second;
+780 runs. Expect roughly 30–90 minutes wall-clock on a quiet machine (most T2/T6 runs are a second;
 T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per run; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
