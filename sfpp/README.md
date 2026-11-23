@@ -417,7 +417,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 
 | Flag                  | Default     | Meaning                                                                                                                |
 | --------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `--protocol`          | `sr`        | arms: `sketch`/`sr` (A), `enum` (C), `chain` (D), `coded` (E, random linear combinations); `none` is the paired baseline |
+| `--protocol`          | `sr`        | arms: `sketch`/`sr` (A), `detector` (B, sketch on demand), `enum` (C), `chain` (D), `coded` (E, random linear combinations); `none` is the paired baseline |
 | `--baseline`          | off         | no servers **and no observers** - a plain mesh. `--protocol none` is the paired control; this is the unpaired one     |
 | `--servers`           | 3           | archive count                                                                                                          |
 | `--place`             | `spread`    | see §5.11. Placement draws from its own RNG stream, so a randomised strategy carries the same offered load as the control - it did not before 1.1.0 (TRAPS.md #12) |
@@ -474,6 +474,24 @@ rather than what it simulates:
 | `--no-charts` | off     | skip chart rendering. The JSON and the text report are written either way |
 | `--reception-bin-s` | 0 | bin reception and load into windows of this many **simulated** seconds and keep the series, so a diurnal cycle is readable rather than averaged away. 3600 suits a multi-day run; 0 disables it |
 | `--mesh-map`  | off     | draw an SVG map of this run's mesh beside the JSON. **Off by default because it is one file per run** - a Batumi map is about 250 kB, and a swept round is hundreds of runs. Needs `--out` |
+
+---
+
+### The D1 arms campaign
+
+`sfpp/run-d1-arms.sh` is the pre-registered D1 sweep as a runnable script, not a block: T2 (N = 1/5/20),
+T6, T16 (K = 5) and T7 (2 h) for arms A `sketch`, B `detector`, C `enum`, D `chain` and E `coded`, on
+SHORT_FAST and MEDIUM_SLOW, ten seeds, plus `--short-id-salt per-advert` and `--ground-collision`
+for A/B/C and sliding windows 16/32/64 for A/B. It writes one JSON per run under
+`/home/user/Meshtasticatom-sim-results/d1-arms/`, skipping a file that already exists.
+
+```bash
+bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
+```
+
+840 runs. Expect roughly 30–90 minutes wall-clock on a quiet machine (most T2/T6 runs are a second;
+T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per run; every run is
+launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
 ---
 

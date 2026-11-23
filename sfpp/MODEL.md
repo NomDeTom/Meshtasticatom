@@ -435,6 +435,10 @@ and charges it, so a collision is a property of one advert rather than of the wh
 sizes 16/32/64 is re-validated beside `local` buckets; the run reports collisions met, wrong decodes
 and the usual holdings/catch-up.
 
+**Arm B (sketch on demand).** The advert is C's count + checksum + scope detector; on a mismatch the
+follower asks for a sketch sized to the count difference, decodes it into an `ITEM_REQUEST`, and
+falls back to C's list when the decode or the item fetch does not close.
+
 **Arm E (coded broadcast repair).** The authority broadcasts random linear combinations of one
 bucket's objects, padded to one frame with a coefficient header, through the same pacer. A follower
 decodes from what it holds after `missing` combinations; with several behind followers one broadcast
