@@ -415,10 +415,16 @@ The three repair arms are the firmware's. **A** sends a capacity-4 sketch advert
 resolves a small difference with `ITEM_REQUEST`; when the sketch cannot decode, it falls back to C's
 exchange. **C** sends a count + checksum + scope detector (no sketch on the sim's wire), and the
 receiver of a mismatching advert pulls: `ENUM_REQUEST` → `ENUM_PROVIDE` → `ITEM_REQUEST` →
-`ITEM_FRAME`. An empty local bucket is count 0/checksum 0 and therefore pulls, which is the T2
-shape. Arms A and C recover into the advertised bucket, not the local tip, or the summary would never
+`ITEM_FRAME`. The list request is retried once and still-missing item IDs twice, as the firmware
+does; there is no missing-frame retry in the enum path. An empty local bucket is count 0/checksum 0
+and therefore pulls, which is the T2 shape. Arms A and C recover into the advertised bucket, not the local tip, or the summary would never
 agree. If the short-ID lists match but the checksum does not, C probes every object carrying a shared
 ID and suppresses the bucket until the advertised pair changes. **D** is the chain.
+
+Only the authority assigns counters; a follower's live-heard texts stay in scratch until an
+exchange fills the bucket (G2). Stores trim by a 1,000-row insertion-order cap (G17), each archive
+can carry a deliberate clock offset for D3/M9 (G18), and an archive holds 16 reassembly slots while an
+embedded client holds 2 (G20).
 
 Every path that answers one request with several packets - replay frames, enum lists and item
 frames - draws on one per-archive pacer: one frame per 10 s and at most 30 per 10 min, shared, so two

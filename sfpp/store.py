@@ -172,6 +172,13 @@ class SfppStore:
 
     # --- queries the simulator needs that the firmware gets from its own state ---
 
+    def delete(self, message_hash):
+        """Drop one row, as the firmware's retention trim does."""
+        self.db.execute(
+            "delete from channel_messages where message_hash=?;", (message_hash,)
+        )
+        self.db.commit()
+
     def holds(self, message_hash):
         return (
             self.db.execute(

@@ -2492,6 +2492,76 @@ class D1Arms(unittest.TestCase):
         c._store_reassembled(follower, message_hash, 60, bucket=3)
         self.assertEqual(follower.bucket[message_hash], 3)
 
+    def test_an_enum_follower_keeps_live_text_in_scratch(self):
+        """G2: only the authority assigns counters; a follower repairs through enumeration."""
+        from . import traffic as T
+
+        c = self._campaign("enum")
+        follower = next(i for i in c.servers if i != c.authority)
+        payload = b"y" * 20
+        message_hash = T.message_hash_of(payload, 0xFFFFFFFF, 1, 2)
+        packet = M.Packet(1, 1, 1, 20, kind="text", payload=message_hash)
+        c._on_text(c.mesh.nodes[follower], packet)
+        self.assertIn(message_hash, c.servers[follower].scratch)
+        self.assertNotIn(message_hash, c.servers[follower].held)
+
+    def test_arm_c_can_charge_the_firmware_sketch(self):
+        """G15: the firmware's C advert carries a 16-byte capacity-4 sketch."""
+        from .campaign import SR_CHECKSUM, SR_ENVELOPE, Campaign, build_parser
+
+        opts = build_parser().parse_args(
+            ["--nodes", "12", "--servers", "3", "--protocol", "enum",
+             "--enum-advert-sketch", "--no-charts", "--hours", "0.1"]
+        )
+        c = Campaign(opts, seed=2)
+        c.servers[c.authority].held[b"x" * 16] = 1
+        c.servers[c.authority].bucket[b"x" * 16] = 0
+        sent = []
+        c._sr_send = lambda *a, **k: sent.append((a, k))
+        c._advertise(c.servers[c.authority], 0)
+        self.assertEqual(sent[0][0][3], SR_ENVELOPE + SR_CHECKSUM + 16)
+
+    def test_retention_drops_the_oldest_rows(self):
+        """G17: firmware row cap, oldest insertion first."""
+        from . import campaign as C
+
+        c = self._campaign("enum")
+        server = c.servers[c.authority]
+        server.retention_rows = 5
+        for i in range(7):
+            server.held[f"h{i}".encode()] = i + 1
+            server.bucket[f"h{i}".encode()] = 0
+            server.insert_order.append(f"h{i}".encode())
+        c._trim_server(server)
+        self.assertEqual(len(server.held), 5)
+        self.assertNotIn(b"h0", server.held)
+        self.assertIn(b"h6", server.held)
+
+    def test_a_clock_skew_is_per_archive(self):
+        """G18: a deliberately wrong archive clock is visible in heard_ago_s."""
+        from .campaign import Campaign, build_parser
+
+        opts = build_parser().parse_args(
+            ["--nodes", "12", "--servers", "3", "--protocol", "enum",
+             "--clock-skew-ms", "5000", "--no-charts", "--hours", "0.1"]
+        )
+        c = Campaign(opts, seed=2)
+        offsets = {s.clock_offset_ms for s in c.servers.values()}
+        self.assertTrue(offsets)
+        self.assertTrue(any(abs(o) > 0 for o in offsets))
+
+    def test_archives_get_sixteen_reassembly_slots_and_clients_two(self):
+        """G20: two slots on embedded, sixteen on an archive."""
+        from . import campaign as C
+
+        c = self._campaign("enum")
+        client = next(i for i in range(len(c.mesh.nodes)) if i not in c.servers)
+        for i in range(3):
+            c._frame_slot(c.authority, f"s{i}".encode(), 2)
+            c._frame_slot(client, f"c{i}".encode(), 2)
+        self.assertEqual(len(c.frame_slots[c.authority]), 3)
+        self.assertEqual(len(c.frame_slots[client]), C.FRAME_SLOTS_EMBEDDED)
+
     def test_a_matching_checksum_does_not_pull(self):
         c = self._campaign("enum")
         follower = next(i for i in c.servers if i != c.authority)

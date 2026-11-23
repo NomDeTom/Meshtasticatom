@@ -420,7 +420,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--place`             | `spread`    | see §5.11. Placement draws from its own RNG stream, so a randomised strategy carries the same offered load as the control - it did not before 1.1.0 (TRAPS.md #12) |
 | `--hops-apart`        | 3           | target separation for `hops-apart`                                                                                     |
 | `--place-stride`      | 3           | the step `--place every-nth` takes along the mesh's principal axis                                                      |
-| `--bucket-mode`       | `local`     | `local` is what the firmware does; `global` is a labelled fiction; `time` and `window` need no agreement               |
+| `--bucket-mode`       | `local`     | `local` is what the firmware does; `global` is a labelled fiction; `time` and `window` need no agreement. Arm C forces `local` (the authority's counters) |
 | `--capacity`          | 4           | sketch capacity; arm A's advert is capacity 4                                                                    |
 | `--window-size`       | 32          | objects in the sliding window                                                                                          |
 | `--time-bucket-s`     | 1800        | window width for `time`                                                                                                |
@@ -434,6 +434,9 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--pacer-interval-s`  | 10          | one served frame per archive per this many seconds, shared by every serving path (D11)                          |
 | `--pacer-window-s`    | 600         | sliding window for `--pacer-max-frames`                                                                         |
 | `--pacer-max-frames`  | 30          | served frames per archive per window; 0 removes the count cap                                                  |
+| `--retention-rows`    | 1000        | archive row cap; the oldest inserted rows are trimmed first                                                    |
+| `--clock-skew-ms`     | 0           | standard deviation of a deliberate per-archive clock offset, for D3/M9                                        |
+| `--enum-advert-sketch`| off         | charge arm C's advert the firmware's 16-byte capacity-4 sketch as well as its detector                       |
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | or `broadcast`, so bystanders can file replays                                                                         |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
