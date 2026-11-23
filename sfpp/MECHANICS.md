@@ -927,6 +927,9 @@ and it decides **both** what a node sends and what it accepts: since #12191, COM
 signature, BALANCED and STRICT sign a broadcast (and NodeInfo/position unicasts), and an AES-CCM
 channel never signs. Only STRICT refuses an unsigned packet, and it exempts routing and key
 verification; AEAD overrides it. BALANCED no longer drops an unsigned broadcast from a known signer.
+The mesh and its designated archives may run different policies: `--signature-policy` sets the mesh,
+`--archive-signature-policy` (or `--signed`) changes only the archives, because D2 is about what an
+archive emits and a signed arm must not add 66 bytes to every ordinary node's text.
 
 A packet the policy refuses is neither delivered nor relayed - and deliberately **does not cancel a
 queued rebroadcast** either. Cancelling would hand an attacker a way to silence a relay by sending an
