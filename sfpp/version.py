@@ -194,6 +194,17 @@ HISTORY = [
         "168-byte frames, a long text now takes more than one packet, the time claim is finer, and "
         "the offered load has a real tail (140 B and 200 B texts now occur).",
     ),
+    (
+        "1.12.0",
+        "Traffic Management's per-sender rate limit is modelled (`--tm-rate-window-s`, "
+        "`--tm-rate-max-packets`; TrafficManagementModule.cpp:1168-1183 at d0f409678): a packet over "
+        "the limit is consumed and neither delivered nor relayed, with ROUTING/ADMIN exempt. The "
+        "duty-cycle report and enforcement are now distinct: `node_air_util_tx_percent` is always "
+        "reported, and `--duty-cycle-percent` enforces the abort at Router.cpp:492-514.",
+        "INVALIDATES any earlier run that intended to model a rate-limited relay or a duty-bound "
+        "archive: those arms were measured without the drop or the abort. Runs that set neither "
+        "knob are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

@@ -518,6 +518,9 @@ class Campaign:
             ducting=_ducting(opts, seed, self.area),
             scenario=self.scenario,
             terrain=self.terrain,
+            tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
+            tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
+            duty_cycle_percent=getattr(opts, "duty_cycle_percent", None),
         )
         self.root_hash = bytes(range(16))
         # Who anyone types on, assigned before the DM pool is picked and at random: having a user
@@ -2980,6 +2983,27 @@ def build_parser():
         help="adaptive recomputes the broadcast throttle per node from that node's own online "
         "count at the moment it sends, as the firmware does; static applies one mesh-wide "
         "coefficient for the whole run",
+    )
+    ap.add_argument(
+        "--tm-rate-window-s",
+        type=float,
+        default=0.0,
+        help="TrafficManagementModule's per-sender rate window in seconds; 0 disables the model. "
+        "A packet over rate_limit_max_packets in the window is consumed and not relayed "
+        "(TrafficManagementModule.cpp:1168-1183)",
+    )
+    ap.add_argument(
+        "--tm-rate-max-packets",
+        type=int,
+        default=0,
+        help="TrafficManagementModule's rate_limit_max_packets; 0 disables the model",
+    )
+    ap.add_argument(
+        "--duty-cycle-percent",
+        type=float,
+        default=None,
+        help="enforce this per-node duty cycle on every send, as Router.cpp:492-514 does; unset "
+        "reports node_air_util_tx_percent without aborting a send",
     )
     ap.add_argument(
         "--signature-policy",

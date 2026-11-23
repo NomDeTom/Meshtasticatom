@@ -302,6 +302,9 @@ block sweep for mechanism and the cross for deployment advice.
 | `--warm-num-nodes`          | from board   | `WARM_NODE_COUNT`: identities kept for peers evicted from hot, so a DM still encrypts. 0 disables |
 | `--signature-policy`        | `COMPATIBLE` | `config.security.packet_signature_policy`, sending and receiving: `COMPATIBLE` (never signs), `BALANCED`, `STRICT` |
 | `--archive-signature-policy`| -            | signing policy for the designated archives only; unset follows `--signature-policy`, and `--signed` is the shorthand for BALANCED archives |
+| `--tm-rate-window-s`        | 0            | TrafficManagementModule's per-sender rate window in seconds; 0 is off                           |
+| `--tm-rate-max-packets`     | 0            | packets per sender per window before the rest are consumed and not relayed; 0 is off            |
+| `--duty-cycle-percent`      | off          | enforce a per-node duty cycle on every send; unset only reports `node_air_util_tx_percent`      |
 | `--traceroute-per-hour`     | 0.0          | route discoveries per node per hour - what seeding next-hop routing costs                        |
 | `--trace-interval-s`        | 0            | sample every adaptive quantity per node this often and keep the series; 0 disables               |
 | `--no-adopt-hop-recommendation` | off      | compute the hop recommendation but do not apply it, as the control                               |

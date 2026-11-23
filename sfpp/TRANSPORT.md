@@ -412,6 +412,19 @@ one never does.
 not cancel - that is the role's point - but it moves to the back of the window, so it only speaks if
 the mesh still needs it.
 
+### Rate limiting and duty
+
+`TrafficManagementModule` rate-limits per sender: `rate_limit_window_secs` and
+`rate_limit_max_packets` (`TrafficManagementModule.cpp:1168-1183` at d0f409678). A packet over the
+limit is consumed - neither delivered nor relayed - and ROUTING_APP and ADMIN_APP are exempt. The
+sim's `--tm-rate-window-s`/`--tm-rate-max-packets` model that window exactly; the firmware's clock is
+coarse (5-minute ticks), the sim uses receive times, which is the conservative side at a boundary.
+
+`Router::send` also aborts a packet over the effective region duty cycle and reports a retry delay
+(`Router.cpp:492-514`). The sim reports `node_air_util_tx_percent` on every run and enforces the
+limit only when `--duty-cycle-percent` is set, so a pacing arm can show the cost without silently
+turning the mesh off.
+
 ### Arduino arithmetic
 
 `arduino_map()` reproduces Arduino's `map()`, and two details decide the answer where Python's
