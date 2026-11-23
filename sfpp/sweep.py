@@ -462,7 +462,7 @@ DESCRIPTIONS = {
     "SF-jitter-global": "Spread applied to bucket-close under global numbering, where every archive seals the same bucket at the same moment and fires together.",
     "SF-capacity": "How many differences one sketch can decode before it fails and the exchange escalates.",
     "SF-width": "Sketch member width. Narrower identifiers collide more often, and a collision cancels in the sketch without cancelling in the checksum.",
-    "SF-signed": "Whether the advert carries its 66-byte signature.",
+    "SF-signed": "The archive's signing policy: COMPATIBLE, where 2.8 sends no signature, against BALANCED, which signs every broadcast and costs 66 bytes.",
     "DG-loss": "A flat loss floor on every reception - degradation spread evenly across every bucket.",
     "DG-burst": "The same nominal loss delivered in 60-second stretches of deafness, which puts a whole bucket's divergence into one sketch instead of spreading it.",
     "DG-outage": "Burst loss at half an hour rather than a minute - most of a bucket, which is the outage that actually matters to an archive.",

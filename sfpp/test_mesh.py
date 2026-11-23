@@ -2033,31 +2033,55 @@ class ExtraRepeats(unittest.TestCase):
 
 
 class PacketSigning(unittest.TestCase):
-    """Router.cpp: a 64-byte XEdDSA signature, the size gate, and the three receive policies."""
+    """Router.cpp:1246-1264 and :720-789 at d0f409678 (2.8.3).
+
+    Compatible never signs; Balanced and Strict do; an AES-CCM channel never signs and its tag
+    overrides Strict; Strict exempts routing and key-verification; Balanced has no downgrade rule.
+    """
 
     def test_the_size_gate_is_the_frame_budget(self):
         """signedDataFits: payload + 66 + 16 <= 255, so 173 bytes is the last that signs."""
         self.assertTrue(M.signed_data_fits(173))
         self.assertFalse(M.signed_data_fits(174))
 
-    def test_a_broadcast_carries_the_signature_in_its_airtime(self):
+    def test_compatible_never_signs_a_broadcast(self):
         mesh = small_mesh(nodes=6)
+        packet = mesh.originate(0, 1, 60)
+        self.assertFalse(packet.xeddsa_signed)
+        self.assertEqual(packet.length, 60)
+        self.assertEqual(mesh.stats["packets_signed"], 0)
+
+    def test_balanced_signs_a_broadcast_and_pays_one_field(self):
+        mesh = small_mesh(
+            nodes=6, signature_policy=M.SIGNATURE_POLICY_BALANCED
+        )
         packet = mesh.originate(0, 1, 60)
         self.assertTrue(packet.xeddsa_signed)
         self.assertEqual(packet.length, 60 + M.XEDDSA_SIGNATURE_FIELD_BYTES)
         self.assertEqual(mesh.stats["packets_signed"], 1)
 
+    def test_an_aead_channel_is_never_signed_even_under_balanced(self):
+        mesh = small_mesh(
+            nodes=6, signature_policy=M.SIGNATURE_POLICY_BALANCED
+        )
+        packet = mesh.originate(0, 1, 60, aead_channel=True)
+        self.assertFalse(packet.xeddsa_signed)
+
     def test_an_oversized_payload_goes_unsigned_rather_than_undelivered(self):
         """The gate exists so a packet that would not fit signed is sent as it is."""
-        mesh = small_mesh(nodes=6)
+        mesh = small_mesh(
+            nodes=6, signature_policy=M.SIGNATURE_POLICY_BALANCED
+        )
         packet = mesh.originate(0, 1, 200)
         self.assertFalse(packet.xeddsa_signed)
         self.assertEqual(packet.length, 200)
         self.assertEqual(mesh.stats["packets_too_large_to_sign"], 1)
 
     def test_a_dm_is_not_signed(self):
-        """Signing covers unencrypted broadcasts; a unicast only when the operator is licensed."""
-        mesh = small_mesh(nodes=6)
+        """Signing covers broadcasts and NodeInfo/position unicasts, not a PKI DM."""
+        mesh = small_mesh(
+            nodes=6, signature_policy=M.SIGNATURE_POLICY_BALANCED
+        )
         heard(mesh, 0, 1).has_key = True
         packet = mesh.originate(0, 1, 40, destination=1, pki=True)
         self.assertFalse(packet.xeddsa_signed)
@@ -2084,13 +2108,29 @@ class PacketSigning(unittest.TestCase):
         heard(mesh, 0, 3).has_key = True
         self.assertTrue(mesh._signature_policy_admits(0, signed))
 
-    def test_strict_drops_unsigned_traffic_outright(self):
+    def test_strict_drops_unsigned_text(self):
         mesh = small_mesh(nodes=6)
         mesh.nodes[0].signature_policy = M.SIGNATURE_POLICY_STRICT
         self.assertFalse(
             mesh._signature_policy_admits(0, self._packet(mesh, signed=False))
         )
         self.assertEqual(mesh.stats["dropped_unsigned_strict"], 1)
+
+    def test_strict_admits_unsigned_routing_and_key_verification(self):
+        """Router.cpp:778-779 at d0f409678: acks and key verification are exempt."""
+        mesh = small_mesh(nodes=6)
+        mesh.nodes[0].signature_policy = M.SIGNATURE_POLICY_STRICT
+        for portnum in (M.ROUTING_PORTNUM, M.KEY_VERIFICATION_PORTNUM):
+            packet = self._packet(mesh, signed=False, portnum=portnum)
+            self.assertTrue(mesh._signature_policy_admits(0, packet), portnum)
+
+    def test_an_aead_channel_overrides_strict(self):
+        """Router.cpp:722-726 at d0f409678."""
+        mesh = small_mesh(nodes=6)
+        mesh.nodes[0].signature_policy = M.SIGNATURE_POLICY_STRICT
+        packet = self._packet(mesh, signed=False)
+        packet.aead_channel = True
+        self.assertTrue(mesh._signature_policy_admits(0, packet))
 
     def test_a_signed_nodeinfo_bootstraps_its_own_key(self):
         """verifyFirstContactNodeInfo: the packet carries the key its node number is derived from."""
@@ -2101,32 +2141,17 @@ class PacketSigning(unittest.TestCase):
         self.assertTrue(mesh.nodes[0].nodedb[3].has_key)
         self.assertEqual(mesh.stats["signature_bootstraps"], 1)
 
-    def test_balanced_drops_only_a_downgrade_from_a_known_signer(self):
-        mesh = small_mesh(nodes=6)
-        mesh.nodes[0].signature_policy = M.SIGNATURE_POLICY_BALANCED
-        plain = self._packet(mesh, signed=False)
-        self.assertTrue(
-            mesh._signature_policy_admits(0, plain), "not a known signer yet"
-        )
-        record = heard(mesh, 0, 3)
-        record.has_key = True
-        self.assertTrue(mesh._signature_policy_admits(0, self._packet(mesh)))
-        self.assertTrue(record.xeddsa_signed, "verifying marks the sender as a signer")
-        self.assertFalse(mesh._signature_policy_admits(0, plain))
-        self.assertEqual(mesh.stats["dropped_downgrade"], 1)
-
-    def test_a_payload_too_big_to_sign_escapes_the_downgrade_rule(self):
-        """The gate an attacker inflates past, and the reason a growing signable type breaks."""
+    def test_balanced_accepts_an_unsigned_copy_from_a_known_signer(self):
+        """The pre-#12191 downgrade rule is gone; identity is what NodeDB guards now."""
         mesh = small_mesh(nodes=6)
         mesh.nodes[0].signature_policy = M.SIGNATURE_POLICY_BALANCED
         record = heard(mesh, 0, 3)
         record.has_key = True
         record.xeddsa_signed = True
-        self.assertFalse(
+        self.assertTrue(
             mesh._signature_policy_admits(0, self._packet(mesh, signed=False))
         )
-        big = self._packet(mesh, signed=False, length=200)
-        self.assertTrue(mesh._signature_policy_admits(0, big))
+        self.assertEqual(mesh.stats["dropped_downgrade"], 0)
 
     def test_compatible_takes_everything(self):
         mesh = small_mesh(nodes=6)

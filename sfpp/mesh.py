@@ -226,6 +226,7 @@ BUSY_DIRECT_ACTIVE_NODES = 10
 # it is where a node learns whom it can encrypt to.
 NODEINFO_PORTNUM = 4
 ROUTING_PORTNUM = 5  # ROUTING_APP, which is what an ACK is
+KEY_VERIFICATION_PORTNUM = 12  # KEY_VERIFICATION_APP, exempt from STRICT like routing
 TRACEROUTE_PORTNUM = 70  # TRACEROUTE_APP, whose payload is a RouteDiscovery
 ADMIN_PORTNUM = 6  # ADMIN_APP. PKI-encrypted to the target, so it needs the target's key
 
@@ -801,6 +802,7 @@ class Packet:
         "request_id",
         "reply_id",
         "opaque",
+        "aead_channel",
     )
 
     def __init__(
@@ -818,6 +820,7 @@ class Packet:
         request_id=0,
         reply_id=0,
         opaque=False,
+        aead_channel=False,
     ):
         self.id = packet_id
         self.origin = origin
@@ -857,6 +860,9 @@ class Packet:
         # A packet this node cannot decrypt. It never enters packet history or the app layer; the
         # only thing 2.8 does with it is relay the outer header (NextHopRouter::relayOpaquePacket).
         self.opaque = opaque
+        # An AES-CCM channel authenticates every packet, so Strict does not require a signature on
+        # one and the sender does not add a redundant one (Router.cpp:722-726, :1246-1258).
+        self.aead_channel = aead_channel
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
@@ -880,6 +886,7 @@ class Packet:
             request_id=self.request_id,
             reply_id=self.reply_id,
             opaque=self.opaque,
+            aead_channel=self.aead_channel,
         )
         clone.hop_start = self.hop_start
         clone.relay_node = self.relay_node
@@ -3611,15 +3618,19 @@ class Mesh:
         return record
 
     def _signature_policy_admits(self, rx, packet):
-        """Router::checkXeddsaReceivePolicy - does this node accept the packet as it arrived?
+        """Router::checkXeddsaReceivePolicy at d0f409678 - does this node accept the packet?
 
-        Three policies, and the size test that is BALANCED's sharp edge - TRANSPORT.md.
+        Only Strict refuses an unsigned packet, and only for a portnum that is not routing or key
+        verification; an AES-CCM channel overrides Strict. Balanced accepts the unsigned broadcast
+        a known signer sends, since #12191 moved that guard to identity. The firmware's line for
+        this is Router.cpp:720-789.
         """
         node = self.nodes[rx]
         if not node.profile.signing or packet.pki_encrypted:
             # PKI encryption authenticates the sender on its own, so no policy inspects it.
             return True
         policy = node.signature_policy
+        strict = policy == SIGNATURE_POLICY_STRICT and not packet.aead_channel
         if packet.xeddsa_signed:
             if packet.origin == rx:
                 # Our own relay coming back. We hold our own key, so it verifies, and there is no
@@ -3640,24 +3651,15 @@ class Mesh:
                 self.stats["signature_bootstraps"] += 1
                 return True
             # A signature we have no key to check. Strict refuses to guess.
-            if policy == SIGNATURE_POLICY_STRICT:
+            if strict:
                 self.stats["dropped_unverifiable"] += 1
                 return False
             return True
-        if policy == SIGNATURE_POLICY_STRICT:
+        if strict and packet.portnum not in (ROUTING_PORTNUM, KEY_VERIFICATION_PORTNUM):
             self.stats["dropped_unsigned_strict"] += 1
             return False
-        if policy == SIGNATURE_POLICY_COMPATIBLE:
-            return True
-        record = node.nodedb.get(packet.origin)
-        known_signer = record is not None and record.xeddsa_signed
-        if (
-            known_signer
-            and packet.destination == BROADCAST
-            and signed_data_fits(packet.length)
-        ):
-            self.stats["dropped_downgrade"] += 1
-            return False
+        # Compatible and Balanced both accept unsigned traffic. Balanced's old downgrade rule is
+        # gone; NodeDB::refusesUnsignedIdentity guards a known signer's identity instead.
         return True
 
     def _cache_cold_key(self, rx, peer):
@@ -4725,6 +4727,7 @@ class Mesh:
         opaque=False,
         pki=False,
         assume_key=False,
+        aead_channel=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -4757,10 +4760,21 @@ class Mesh:
             elif request_id:
                 priority = PRIORITY_RESPONSE
         signed = False
-        if radio.profile.signing and not pki and destination == BROADCAST:
-            # Router.cpp:1145. Unencrypted broadcasts from a keyed node are signed - a unicast only
-            # when the operator is licensed, which is not modelled - and only while the payload
-            # still fits a frame with 66 more bytes on it.
+        # Router.cpp:1246-1264 at d0f409678: only a policy other than COMPATIBLE signs, never on an
+        # AES-CCM channel, and a unicast only for NodeInfo/position (a licensed unicast is not
+        # modelled). The 168-byte body cap leaves room for this signature.
+        signable_destination = destination == BROADCAST or portnum in (
+            NODEINFO_PORTNUM,
+            3,  # POSITION_APP
+        )
+        if (
+            radio.profile.signing
+            and radio.signature_policy != SIGNATURE_POLICY_COMPATIBLE
+            and not pki
+            and not aead_channel
+            and signable_destination
+            and portnum != TRACEROUTE_PORTNUM
+        ):
             if signed_data_fits(length):
                 signed = True
                 length += XEDDSA_SIGNATURE_FIELD_BYTES
@@ -4781,6 +4795,7 @@ class Mesh:
             request_id=request_id,
             reply_id=reply_id,
             opaque=opaque,
+            aead_channel=aead_channel,
         )
         self._apply_hop_policy(radio, packet)
         packet.xeddsa_signed = signed

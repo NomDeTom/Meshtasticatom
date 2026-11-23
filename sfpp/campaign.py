@@ -41,7 +41,6 @@ from .store import SfppStore
 # Wire sizes from the frozen format. See sfpp-sr-wire-format.md.
 SR_ENVELOPE = 18
 SR_CHECKSUM = 9
-SR_SIGNATURE = 66
 OBJECT_OVERHEAD = 14
 # One field outside the encryption wrapper: heard_ago, in 64-second ticks, 2 bytes. Its presence
 # is the flag - fresh traffic carries none - and 16 bits of ticks buys 48 days. MODEL.md.
@@ -451,6 +450,15 @@ class Campaign:
             # structure is sized from it, and the report records opts as the run. MODEL.md.
             opts.nodes = self.scenario.node_count
             self.area = max(self.area, 2.0 * self.scenario.extent())
+        # `--signed` is the archive-policy arm: under the default COMPATIBLE sender policy a 2.8
+        # node never signs, so a signed advert means the node runs BALANCED (which signs broadcasts
+        # and accepts everything, since #12191). An explicit STRICT still wins.
+        signature_policy = getattr(
+            opts, "signature_policy", M.SIGNATURE_POLICY_COMPATIBLE
+        )
+        if getattr(opts, "signed", False) and signature_policy == M.SIGNATURE_POLICY_COMPATIBLE:
+            signature_policy = M.SIGNATURE_POLICY_BALANCED
+        self.signature_policy = signature_policy
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -478,9 +486,7 @@ class Campaign:
             coding_rate_var_margin_db=getattr(opts, "coding_rate_var_margin_db", 10.0),
             tx_power_var_headroom_db=getattr(opts, "tx_power_var_headroom_db", 6.0),
             tx_power_var_broadcast=getattr(opts, "tx_power_var_broadcast", False),
-            signature_policy=getattr(
-                opts, "signature_policy", M.SIGNATURE_POLICY_COMPATIBLE
-            ),
+            signature_policy=signature_policy,
             platform_mix=getattr(opts, "platform_mix", "uniform"),
             siting_mix=getattr(opts, "siting_mix", "uniform"),
             role_placement=getattr(opts, "role_placement", "degree"),
@@ -1005,8 +1011,6 @@ class Campaign:
         length = (
             SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(self.opts.capacity, self.width)
         )
-        if self.opts.signed:
-            length += SR_SIGNATURE
         payload = {
             "src": server.index,
             "dst": None,
@@ -1105,8 +1109,6 @@ class Campaign:
         else:
             length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
             body = summary
-        if self.opts.signed:
-            length += SR_SIGNATURE
         # A broadcast advert is relayed by every node in earshot, where a DM pays per peer.
         # An advert is itself the discovery mechanism, so peers are known after the first.
         if self.opts.advert_transport == "dm":
@@ -3278,7 +3280,12 @@ def build_parser():
     )
     ap.add_argument("--capacity", type=int, default=32)
     ap.add_argument("--short-id-bits", type=int, default=32)
-    ap.add_argument("--signed", action="store_true")
+    ap.add_argument(
+        "--signed",
+        action="store_true",
+        help="run the archives under BALANCED instead of the default COMPATIBLE signing policy, "
+        "so their broadcasts carry the 66-byte field; COMPATIBLE sends none since #12191",
+    )
     ap.add_argument(
         "--trigger",
         default="bucket",

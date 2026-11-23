@@ -920,8 +920,10 @@ A packet this node cannot decrypt never enters history, the NodeDB, or the app l
 
 An XEdDSA signature is 64 bytes plus two for the protobuf field, so a Data payload signs only under
 173 bytes - the gate `signed_data_fits()` applies. The policy is `COMPATIBLE`, `BALANCED` or `STRICT`
-and **only affects what a node accepts, never what it sends**: a node signs whatever it can whichever
-policy it runs.
+and it decides **both** what a node sends and what it accepts: since #12191, COMPATIBLE sends no
+signature, BALANCED and STRICT sign a broadcast (and NodeInfo/position unicasts), and an AES-CCM
+channel never signs. Only STRICT refuses an unsigned packet, and it exempts routing and key
+verification; AEAD overrides it. BALANCED no longer drops an unsigned broadcast from a known signer.
 
 A packet the policy refuses is neither delivered nor relayed - and deliberately **does not cancel a
 queued rebroadcast** either. Cancelling would hand an attacker a way to silence a relay by sending an
