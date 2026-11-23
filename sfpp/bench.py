@@ -22,10 +22,10 @@ from . import mesh as M
 from . import traffic as T
 
 BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
-ARMS = ("chain", "sketch", "enum")
+ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
-def _opts(arm, preset, hours, advert_interval_s, loss=0.0):
+def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None):
     args = [
         "--nodes", "4",
         "--topology", "uniform",
@@ -47,11 +47,15 @@ def _opts(arm, preset, hours, advert_interval_s, loss=0.0):
     ]
     if loss:
         args += ["--extra-loss", str(loss)]
+    if extra:
+        args += list(extra)
     return C.build_parser().parse_args(args)
 
 
-def _campaign(arm, preset, hours, seed, advert_interval_s, loss=0.0):
-    return C.Campaign(_opts(arm, preset, hours, advert_interval_s, loss=loss), seed)
+def _campaign(arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None):
+    return C.Campaign(
+        _opts(arm, preset, hours, advert_interval_s, loss=loss, extra=extra), seed
+    )
 
 
 def _inject(c, origin, length=60):
@@ -128,6 +132,9 @@ def _result(c, scenario, arm, preset, **extra):
                 "coded_frames",
                 "coded_bytes",
                 "coded_recovered",
+                "sketch_requests",
+                "sketch_provides",
+                "enum_requests",
             )
         },
         "baseline": report.get("baseline"),
@@ -136,9 +143,11 @@ def _result(c, scenario, arm, preset, **extra):
     return out
 
 
-def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0, loss=0.0):
+def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0, loss=0.0, extra=None):
     """A follower off-air while N texts arrive at the authority, then returns."""
-    c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60, loss=loss)
+    c = _campaign(
+        arm, preset, hours, seed, 300 if arm == "chain" else 60, loss=loss, extra=extra
+    )
     c.generator.text_scale = 0.0
     authority = c.authority
     follower = next(i for i in c.servers if i != authority)
@@ -170,16 +179,20 @@ def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0, loss=0
     return result
 
 
-def scenario_t6(arm="chain", preset="SHORT_FAST", n=5, seed=1):
+def scenario_t6(arm="chain", preset="SHORT_FAST", n=5, seed=1, extra=None):
     """T2 then the at-rest convergence audit; the audit is the result."""
-    result = scenario_t2(arm=arm, preset=preset, n=n, seed=seed, hours=2.0)
+    result = scenario_t2(
+        arm=arm, preset=preset, n=n, seed=seed, hours=2.0, extra=extra
+    )
     result["scenario"] = "T6"
     return result
 
 
-def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0):
+def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0, extra=None):
     """The authority off-air while one follower hears K texts; then the authority returns."""
-    c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60)
+    c = _campaign(
+        arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
+    )
     c.generator.text_scale = 0.0
     authority = c.authority
     followers = [i for i in c.servers if i != authority]
@@ -218,10 +231,11 @@ def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0):
     return result
 
 
-def scenario_t7(arm="chain", preset="SHORT_FAST", seed=1, hours=2.0):
+def scenario_t7(arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None):
     """Two hours of steady text and random follower power cycles, then the audit."""
-    c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60)
-    c.generator.text_scale = 0.0
+    c = _campaign(
+        arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
+    )
     authority = c.authority
     followers = [i for i in c.servers if i != authority]
     rng = random.Random(seed ^ 0x42454E43)  # "BENC"
@@ -262,10 +276,26 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--hours", type=float, default=None)
     ap.add_argument("--out")
+    ap.add_argument("--short-id-salt", default="none", choices=("none", "per-advert"))
+    ap.add_argument("--ground-collision", action="store_true")
+    ap.add_argument("--bucket-mode", default="local", choices=("local", "window"))
+    ap.add_argument("--window-size", type=int, default=32)
+    ap.add_argument("--pacer-budget", default="firmware", choices=("firmware", "d11"))
     args = ap.parse_args(argv)
+    extra = []
+    if args.short_id_salt != "none":
+        extra += ["--short-id-salt", args.short_id_salt]
+    if args.ground_collision:
+        extra.append("--ground-collision")
+    if args.bucket_mode != "local":
+        extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
+    if args.pacer_budget != "firmware":
+        extra += ["--pacer-budget", args.pacer_budget]
     kwargs = {}
     if args.hours is not None:
         kwargs["hours"] = args.hours
+    if extra:
+        kwargs["extra"] = extra
     if args.scenario in ("T2", "T6"):
         kwargs["n"] = args.n
     if args.scenario == "T16":

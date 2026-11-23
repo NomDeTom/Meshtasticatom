@@ -313,6 +313,12 @@ HISTORY = [
         "INVALIDATES every A/C/D and evaluation-arm result; the topology, advert cadence, pacer and "
         "counter placement all changed.",
     ),
+    (
+        "1.24.0",
+        "Arm B: a count+checksum detector advert, a sketch request sized to the count difference, "
+        "decode into a pull, and fallback to C's list. Adds the runnable D1 campaign script.",
+        "ADDS the B arm; the other arms are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

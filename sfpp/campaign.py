@@ -297,6 +297,10 @@ class Counters:
         "coded_frames",
         "coded_bytes",
         "coded_recovered",
+        "sketch_requests",
+        "sketch_request_bytes",
+        "sketch_provides",
+        "sketch_provide_bytes",
         "enum_retries",
         "item_retries",
         "claims",
@@ -524,11 +528,12 @@ class Campaign:
             "sketch": "sketch",
             "enum": "enum",
             "coded": "coded",
+            "detector": "detector",
         }[opts.protocol]
         self.arm_capacity = int(getattr(opts, "capacity", 4))
         self.coded_interval_s = float(getattr(opts, "coded_interval_s", 60.0))
         self.authority = None
-        if self.arm in ("enum", "sketch"):
+        if self.arm in ("enum", "sketch", "detector"):
             # Firmware enum buckets are the authority's counters; a per-server local numbering is
             # a different, symmetric protocol (G2). A/C also have only the interval tick, not a
             # bucket-close advert.
@@ -1028,7 +1033,7 @@ class Campaign:
             self._archive_text(server, message_hash)
 
     def _archive_text(self, server, message_hash):
-        if self.arm in ("enum", "sketch") and server.index != self.authority:
+        if self.arm in ("enum", "sketch", "detector") and server.index != self.authority:
             # A follower hears live text into scratch; only the authority's counters are chain
             # counters, and enumeration is the only repair path (G2).
             server.scratch.add(message_hash)
@@ -1264,6 +1269,8 @@ class Campaign:
             "sr:request_done": self._recv_request_done,
             "sr:enum_request": self._recv_enum_request,
             "sr:enum_provide": self._recv_enum_provide,
+            "sr:sketch_request": self._recv_sketch_request,
+            "sr:sketch_provide": self._recv_sketch_provide,
         }[kind]
         handler(server, payload)
 
@@ -1398,12 +1405,14 @@ class Campaign:
             # The advertising side skips an empty bucket (enum plan review, answer 2); a receiver
             # with stale extras there cannot be repaired by this arm.
             return
-        if self.arm == "enum":
+        if self.arm in ("enum", "detector"):
             # Arm C's detector is scope + count + checksum, no sketch. The firmware still puts a
             # capacity-4 sketch on the wire because its parser refuses an empty one; the sim
             # measures the detector the plan defines, and logs the sketch separately on the bench.
             length = SR_ENVELOPE + SR_CHECKSUM
-            if getattr(self.opts, "enum_advert_sketch", False):
+            if self.arm == "enum" and getattr(
+                self.opts, "enum_advert_sketch", False
+            ):
                 # The firmware's advert carries a 16-byte capacity-4 sketch; the plan's C does
                 # not. Run both and price the difference (G15).
                 length += 16
@@ -1511,6 +1520,84 @@ class Campaign:
             return
         self._start_enum_pull(server, peer, bucket)
 
+    def _recv_advert_detector(self, server, payload):
+        """Arm B: a count+checksum advert; on mismatch ask for a sketch sized to the difference."""
+        bucket = payload["bucket"]
+        peer = payload["src"]
+        salt = int(payload.get("salt", 0))
+        self.counters.exchanges += 1
+        local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width, salt=salt)
+        local_count = local.count if local is not None else 0
+        local_checksum = local.checksum if local is not None else 0
+        if (local_count, local_checksum) == (payload["count"], payload["checksum"]):
+            server.matched.add((peer, bucket))
+            self.counters.checksum_closed += 1
+            self._verify(server, payload, bucket)
+            return
+        self.counters.checksum_open += 1
+        capacity = max(1, min(32, abs(payload["count"] - local_count)))
+        length = SR_ENVELOPE + 4 + (2 if salt else 0)
+        self.counters.sketch_requests += 1
+        self.counters.sketch_request_bytes += length
+        self._sr_send(
+            server.index,
+            "sr:sketch_request",
+            {
+                "src": server.index,
+                "dst": peer,
+                "bucket": bucket,
+                "capacity": capacity,
+                "salt": salt,
+            },
+            length,
+            dst=peer,
+        )
+
+    def _recv_sketch_request(self, server, payload):
+        bucket = payload["bucket"]
+        salt = int(payload.get("salt", 0))
+        capacity = max(1, min(32, int(payload.get("capacity", 1))))
+        summary = server.summary(self.root_hash, bucket, capacity, self.width, salt=salt)
+        if summary is None:
+            return
+        length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width) + (
+            2 if salt else 0
+        )
+        self.counters.sketch_provides += 1
+        self.counters.sketch_provide_bytes += length
+        self._send_served(
+            server,
+            "sr:sketch_provide",
+            {
+                "src": server.index,
+                "dst": payload["src"],
+                "bucket": bucket,
+                "capacity": capacity,
+                "sketch": summary,
+                "count": summary.count,
+                "checksum": summary.checksum,
+                "salt": salt,
+            },
+            length,
+            dst=payload["src"],
+        )
+
+    def _recv_sketch_provide(self, server, payload):
+        bucket = payload["bucket"]
+        salt = int(payload.get("salt", 0))
+        capacity = max(1, min(32, int(payload.get("capacity", 1))))
+        local = server.summary(self.root_hash, bucket, capacity, self.width, salt=salt)
+        difference = (
+            local.difference(payload["sketch"].sketch())
+            if local is not None
+            else None
+        )
+        if difference is None or not difference:
+            self.counters.wrong_decodes_met += 1
+            self._start_enum_pull(server, payload["src"], bucket, salt)
+            return
+        self._resolve(server, payload["src"], bucket, difference, salt)
+
     def _start_enum_pull(self, server, peer, bucket, salt=0):
         """One directed ENUM_REQUEST, suppressed for the exchange's own window."""
         server.pending_exchanges[(peer, bucket)] = self.mesh.now + ENUM_EXCHANGE_TIMEOUT_MS
@@ -1555,6 +1642,9 @@ class Campaign:
         salt = int(payload.get("salt", 0))
         if self.arm == "enum":
             self._recv_advert_enum(server, payload)
+            return
+        if self.arm == "detector":
+            self._recv_advert_detector(server, payload)
             return
         local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width, salt=salt)
         self.counters.exchanges += 1
@@ -2716,7 +2806,7 @@ class Campaign:
             for server in self.servers.values():
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._chain_tick(s))
-        elif self.arm in ("sketch", "enum") and not self.opts.baseline:
+        elif self.arm in ("sketch", "enum", "detector") and not self.opts.baseline:
             # One advertising authority for both arms: the firmware has one root and one stratum-0
             # writer, and a symmetric multi-advertiser mesh is not a protocol it can build (G2).
             tick_servers = (
@@ -4308,7 +4398,7 @@ def build_parser():
     ap.add_argument(
         "--protocol",
         default="sr",
-        choices=("none", "chain", "sr", "sketch", "enum", "coded"),
+        choices=("none", "chain", "sr", "sketch", "enum", "coded", "detector"),
         help="D1's arms: sketch (A, `sr` is the old name), enum (C), chain (D); none is the paired "
         "baseline",
     )
