@@ -347,6 +347,9 @@ thirds of rebroadcast attempts.
 | `--diurnal`                                   | `commuter`    | `flat`, `sinusoid`, `commuter` (17:1 peak-to-trough). Applies to text, position and DMs - human traffic - not to telemetry or nodeinfo, which a device reports on a timer regardless of the hour. **Nearly inert on a run shorter than a day**: a 2 h run samples two hours of a 24 h curve |
 | `--dm-per-hour`                               | 0.0           | direct messages per originating node per hour. Both ends drawn from CLIENT and CLIENT_MUTE only - a router is infrastructure, and the addressed traffic it sees in the field is an admin session. PKI, `want_ack`, so they exercise next-hop routing and the retry ladder rather than the flood |
 | `--dm-originator-fraction`                    | 1.0           | share of nodes anyone ever types on. Below 1.0 sprinkles unattended nodes - a solar repeater, a sensor, an owner who reads and never writes - which still relay and are still valid destinations, but never start a conversation |
+| `--client-requests-per-hour`                  | 0.0           | ordinary clients that ask an archive for missed texts (R1); 0 disables the path                                     |
+| `--client-fraction`                            | 0.1           | share of non-archive nodes that are clients when requests are enabled                                                |
+| `--client-outage-hours`                        | 0.0           | mean length of a client's one outage, drawn 0..2x. **An assumption**, not a measured distribution; calibrate from D7 |
 | `--archive-dms`                               | off           | put DMs in the archive as well as on the air. Off by default because SF++ archives broadcast text on the primary channel, so a DM is contention the archive cannot help with; turning it on measures a protocol change rather than the shipped one |
 | `--start-hour`                                | 8.0           | so a run does not always begin in the quietest part of the day                                                                               |
 | `--congestion-input`                          | `hotstore`    | what drives the throttle: `hotstore` (what the firmware does, and saturates), `truesize` (the unbounded ideal), `utilisation`                |
@@ -958,6 +961,7 @@ diameter column reads fragmented rather than a number.
 | `designated`   | the archive-sited nodes' own reception, with the archive off or on, plus held and the reconciled gain                                                                                                                 |
 | `observers`    | per-observer direct against overheard, and replay placement error                                                                                                                                                     |
 | `sfpp`         | held, union, adverts, objects moved, bytes and airtime by message type, decode failures, misdecodes, escalations, bystander pickups, **`silent_losses`**, the at-rest audit, drift telemetry, and the stretch metrics |
+| `client`       | R1 requests, recovered texts, p50/p90 latency, request/reply bytes, and the one-outage assumption |
 | `admin`        | per hop of separation, and **per session rather than per request** - a change that took on the third press is a change that took: `sessions`, `requests_sent`, `attempts_per_session`, `request_delivered`, `session_completed`, `success_rate`, `completed_on_attempt` (everything in `1` means the retries are dead weight), and **`failed_because`** splitting `request_lost` / `reply_lost`, counted once per failed session on its final attempt. Present only with `--admin-probes-per-hour` |
 | `dm`           | direct messages, judged **at the node addressed** - `composed`, `delivered`, `reception`, `lost`, plus `no_key` and `no_addressable_peer` (nobody in the node list yet) and `reception_of_attempted` over all three outcomes. `hops` and `latency_ms` distributions at the recipient, and the population - `eligible_nodes` / `originating_nodes` / `emitting_nodes`. Present only with `--dm-per-hour` |
 | `models`       | the resolved model stack, by name: `path_loss` (`--path-loss-model`), `noise` (`--noise-model`), `payload_loss` (the PER curve's own name, null when off), and `link_calibration` / `capture_collision` / `asymmetric_links`. Every one of these has a weaker default, and a run that does not name them cannot be compared with one measured under different physics |
@@ -1622,9 +1626,9 @@ the mechanism is not modelled at all and any question about it has no answer her
 Nothing below is modelled. A question about any of it has no answer here, and a result that would
 depend on it is not evidence.
 
-- **No client hydration path.** Archives reconcile with each other; nothing models a client asking a
-  server for what it missed, so `held` and `union` are what an archive _has_, not what a user _gets_.
-  The only measured end-user gain is bystander pickup.
+- **R1 only, no R2.** A client can ask for a window of missed texts and be served framed replays; the
+  reply/reaction-target fetch (R2) and the claim rule are not modelled. `held` and `union` are still
+  archive inventory; `client.recovered` is what an R1 request actually delivered.
 - **No region duty cycle only with `--no-duty-cycle`.** The default enforces the selected region's
   limit; without the flag a run can exceed what is legal only if the region's own limit allows it.
 - **No MQTT, no internet-connected nodes**, and so no packets arriving without RF provenance beyond
