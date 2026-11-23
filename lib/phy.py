@@ -4,9 +4,10 @@ import random
 
 logger = logging.getLogger(__name__)
 
-# checked as of 2.8.0 (version.properties), commit 51eadb7, in the meshtastic-firmware repo
-NUM_SYM_CAD = 2
-NUM_SYM_CAD_24GHZ = 4
+# RadioInterface.h:107-131, checked at meshtastic-upstream/develop d0f409678 (2.8.3).
+# SX126x/LR11x0/LR20x0 scan four sub-GHz symbols; the RF95/SX127x scans two.
+NUM_SYM_CAD = 4
+NUM_SYM_CAD_24GHZ = 8
 
 # Demodulator floor per spreading factor, from the SX1262 datasheet (rev 2.1, table 13-11). These
 # are the numbers the preset sensitivities are built from: a preset's sensitivity is kTB for its
@@ -73,10 +74,9 @@ def get_current_slot_time(conf): # from RadioInterface::computeSlotTimeMsec
     symbol_time = (2.0 ** conf.current_preset["sf"]) / firmware_bw
 
     if conf.REGION['wide_lora']:
-        # currently only 2.4GHz LoRa. `(2 * sf + 3) / 32` is integer division in the firmware, where
-        # sf is a uint8_t - so the term is 0 for every legal spreading factor, 2*14+3 being 31.
-        # True division here made the 2.4 GHz slot time 13% long at SF7 and 21% at SF12.
-        return (NUM_SYM_CAD_24GHZ + (2 * conf.current_preset['sf'] + 3) // 32) * symbol_time + sum_prop_turnaround_mac_time
+        # currently only 2.4GHz LoRa. RadioInterface.cpp:1488-1492 uses float division for the
+        # post-scan processing window, so the term is not zero at high spreading factors.
+        return (NUM_SYM_CAD_24GHZ + (2 * conf.current_preset['sf'] + 3) / 32) * symbol_time + sum_prop_turnaround_mac_time
     else:
         return max(2.25, NUM_SYM_CAD + 0.5) * symbol_time + sum_prop_turnaround_mac_time
 

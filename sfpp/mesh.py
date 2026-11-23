@@ -61,6 +61,30 @@ CORE_PORTNUM_SFPP = 35
 CW_MIN, CW_MAX = 3, 8
 SNR_MIN_DB, SNR_MAX_DB = -20.0, 10.0
 
+# RadioInterface.h: the CAD window is a property of the radio, not the region. The firmware's
+# modern sub-GHz parts all scan four symbols (SX126x, LR11x0, LR20x0) and only the RF95/SX127x
+# scans two; 2.4 GHz parts scan eight. The sim's platform names are MCUs, so every board in the
+# census maps to the modern family; a test or a future board census can name an RF95 explicitly.
+RADIO_CAD_SYMBOLS = {"sx126x": 4, "lr11x0": 4, "lr20x0": 4, "rf95": 2}
+RADIO_CAD_WIDE_SYMBOLS = {"sx126x": 8, "lr11x0": 8, "lr20x0": 8, "rf95": 8}
+PLATFORM_RADIO = {
+    "stm32wl": "sx126x",  # STM32WL is the SX126x modem
+    "nrf52840": "sx126x",
+    "esp32s3_4mb": "sx126x",
+    "esp32s3_8mb": "sx126x",
+    "esp32s3_16mb": "sx126x",
+}
+DEFAULT_RADIO = "sx126x"
+
+# meshtastic_MeshPacket_Priority: the values the queue order distinguishes. RESPONSE and HIGH
+# are applied by Router::fixPriority to an UNSET client packet; see MeshPacketQueue.cpp:43-67.
+PRIORITY_BACKGROUND = 10
+PRIORITY_DEFAULT = 64
+PRIORITY_RELIABLE = 70
+PRIORITY_RESPONSE = 80
+PRIORITY_HIGH = 100
+PRIORITY_ACK = 120
+
 # The release series a Profile can be named for, each carrying the rules of that series' final
 # release. FEATURE_TAG records the release each mechanism shipped in. TRANSPORT.md.
 VERSIONS = ("2.4", "2.5", "2.6", "2.7", "2.8")
@@ -216,9 +240,25 @@ TEXT_PORTNUMS = frozenset({1, 8})  # TEXT_MESSAGE_APP and TEXT_MESSAGE_COMPRESSE
 # else. A text message keeps whatever hop limit its operator set.
 VARIABLE_HOP_PORTNUMS = frozenset({3, 4, 67, 71})  # POSITION, NODEINFO, TELEMETRY, NEIGHBORINFO
 
-# HopScalingModule: reporting roles stay reachable on a dense mesh whatever the histogram says.
-# None of the roles this transport models maps to one of these, so the floor is zero throughout.
-ROLE_HOP_FLOOR = {"TRACKER": 2, "TAK_TRACKER": 2, "SENSOR": 1}
+# HopScalingModule: reporting roles stay reachable on a dense mesh whatever the histogram says,
+# and the infrastructure roles keep a floor of 3 (HopScalingModule.h:120, :451).
+ROLE_HOP_FLOOR = {
+    "TRACKER": 2,
+    "TAK_TRACKER": 2,
+    "SENSOR": 1,
+    ROUTER: 3,
+    ROUTER_LATE: 3,
+    CLIENT_BASE: 3,
+}
+
+# HopScalingModule.cpp:392-407 - the recommendation is only applied while the smoothed channel
+# utilisation is above the engage threshold, and released below the release threshold after three
+# consecutive 5-minute ticks. The politeness numerator reads the same figure (:238-246).
+HOP_CONGESTION_ENGAGE_PCT = 20
+HOP_CONGESTION_RELEASE_PCT = 12
+HOP_CONGESTION_CONFIRM_RUNS = 3
+HOP_CONGESTION_STRICT_PCT = 25
+HOP_TICK_SEC = 300
 
 # 4/5 is the fastest the firmware's presets use and 4/8 the slowest, so a per-link choice moves
 # inside the range a receiver can already demodulate - LoRa carries the coding rate in an explicit
@@ -469,13 +509,6 @@ MAX_PAYLOAD_BYTES = 237
 # Overflow is the queue's only drop: setTransmitDelay reschedules indefinitely, so congestion is
 # a full queue and latency rather than an evaporated packet. TRANSPORT.md.
 QUEUE_DEPTH = 16
-
-# meshtastic_MeshPacket_Priority, only the values the queue order actually distinguishes.
-PRIORITY_BACKGROUND = 10
-PRIORITY_DEFAULT = 64
-PRIORITY_RELIABLE = 70
-PRIORITY_ACK = 120
-
 
 class Profile:
     """Which firmware's rules to obey, named for a release series and carrying its final release.
@@ -972,9 +1005,10 @@ class HopScaling:
     POLITENESS_GENEROUS = 4
     POLITENESS_DEFAULT = 2
     POLITENESS_STRICT = 1
-    ACTIVITY_WEIGHT_SCALE = 10
-    ACTIVITY_WEIGHT_GENEROUS_MAX_NUMER = 9
-    ACTIVITY_WEIGHT_STRICT_MIN_NUMER = 12
+    CONGESTION_ENGAGE_PCT = HOP_CONGESTION_ENGAGE_PCT
+    CONGESTION_RELEASE_PCT = HOP_CONGESTION_RELEASE_PCT
+    CONGESTION_CONFIRM_RUNS = HOP_CONGESTION_CONFIRM_RUNS
+    CONGESTION_STRICT_PCT = HOP_CONGESTION_STRICT_PCT
 
     __slots__ = (
         "hash_seed",
@@ -992,6 +1026,9 @@ class HopScaling:
         "polite_numer",
         "rolls",
         "dropped_full",
+        "congested",
+        "congestion_confirm_runs",
+        "utilization_avg",
     )
 
     def __init__(self, hash_seed=0, target_nodes=None, max_target_nodes=None):
@@ -1016,9 +1053,13 @@ class HopScaling:
         self.last_total = 0
         self.last_scaled_per_hop = [0] * (self.MAX_HOP + 1)
         self.last_suggested_hop = self.MAX_HOP
-        self.polite_numer = self.POLITENESS_DEFAULT
+        self.polite_numer = self.POLITENESS_GENEROUS
         self.rolls = 0
         self.dropped_full = 0
+        # The gate is off at boot, as the firmware's is until three ticks see the channel busy.
+        self.congested = False
+        self.congestion_confirm_runs = 0
+        self.utilization_avg = 0.0
 
     def hash_node_id(self, node_num):
         """Knuth's multiplicative hash, folded to 16 bits and seeded per node."""
@@ -1077,6 +1118,27 @@ class HopScaling:
             if self.passes_filter(node_hash, self.sampling_denominator)
         }
 
+    def update_congestion(self, util_pct):
+        """HopScalingModule::updateCongestion - engage/release with a three-tick confirmation.
+
+        The firmware samples this every runOnce() (5 minutes) and compares the rounded smoothed
+        utilisation. The sim's channel-utilization ring is the same quantity without the vendored
+        EMA, which is the one simplification here.
+        """
+        self.utilization_avg = float(util_pct)
+        util = int(min(self.utilization_avg + 0.5, 255.0))
+        wants_flip = (
+            util <= self.CONGESTION_RELEASE_PCT
+            if self.congested
+            else util >= self.CONGESTION_ENGAGE_PCT
+        )
+        self.congestion_confirm_runs = (
+            self.congestion_confirm_runs + 1 if wants_flip else 0
+        )
+        if self.congestion_confirm_runs >= self.CONGESTION_CONFIRM_RUNS:
+            self.congested = not self.congested
+            self.congestion_confirm_runs = 0
+
     def roll_hour(self):
         """The hourly pass: summarise, recommend, then shift every bitmap along by one hour."""
         self.denominator_history = [
@@ -1085,13 +1147,7 @@ class HopScaling:
 
         per_hop = [0] * (self.MAX_HOP + 1)
         total = 0
-        hourly_raw = [0] * self.HOURS_TRACKED
         for node_hash, (hops, seen) in self.entries.items():
-            for hour in range(self.HOURS_TRACKED):
-                if (seen & (1 << hour)) and self.passes_filter(
-                    node_hash, self.denominator_history[hour]
-                ):
-                    hourly_raw[hour] += 1
             if not self.passes_filter(node_hash, self.filtering_denominator):
                 continue
             if seen:
@@ -1100,19 +1156,15 @@ class HopScaling:
         self.last_per_hop = per_hop
         self.last_total = total
 
-        # How fast the mesh is turning over decides how generous the walk is allowed to be.
-        recent = hourly_raw[0] + hourly_raw[1]
-        older = hourly_raw[1] + hourly_raw[2]
-        if older > 1 and recent > 1:
-            scaled_recent = recent * self.ACTIVITY_WEIGHT_SCALE
-            if scaled_recent < older * self.ACTIVITY_WEIGHT_GENEROUS_MAX_NUMER:
-                self.polite_numer = self.POLITENESS_GENEROUS
-            elif scaled_recent > older * self.ACTIVITY_WEIGHT_STRICT_MIN_NUMER:
-                self.polite_numer = self.POLITENESS_STRICT
-            else:
-                self.polite_numer = self.POLITENESS_DEFAULT
-        else:
+        # Politeness reads the same smoothed utilisation as the gate (HopScalingModule.cpp:238-246):
+        # busy means strict, the engage band means the midpoint, a quiet channel means generous.
+        util = int(min(self.utilization_avg + 0.5, 255.0))
+        if util >= self.CONGESTION_STRICT_PCT:
+            self.polite_numer = self.POLITENESS_STRICT
+        elif util >= self.CONGESTION_ENGAGE_PCT:
             self.polite_numer = self.POLITENESS_DEFAULT
+        else:
+            self.polite_numer = self.POLITENESS_GENEROUS
 
         self.last_suggested_hop = self._walk(per_hop, total)
         self.last_scaled_per_hop = [
@@ -1244,6 +1296,7 @@ class Node:
         "signature_policy",
         "history_max",
         "platform",
+        "radio",
         "profile",
         "online",
         "route_health",
@@ -1319,6 +1372,10 @@ class Node:
         self.nodedb = {}
         # Which board this is, and therefore how much of the mesh it can hold in RAM.
         self.platform = platform
+        # Which radio family sits on that board. The platform name is an MCU, not a radio; every
+        # board the census names is modelled as the modern SX126x family, whose CAD scan is what
+        # RadioInterface.h:107-131 reports. A test can name an RF95 on one node.
+        self.radio = PLATFORM_RADIO.get(platform, DEFAULT_RADIO)
         # Which firmware this node is running. Per-node, because a real mesh is never all on one
         # version.
         self.profile = profile if profile is not None else Profile("2.8")
@@ -2362,6 +2419,9 @@ class Mesh:
             "hop_samples": 0,
             "hop_rolls": 0,
             "hop_dropped_full": 0,
+            "hop_congestion_ticks": 0,
+            "hop_congested_rolls": 0,
+            "hop_unthrottled_rolls": 0,
             # The recommendation actually taking effect, and the zero-hop list doing the same.
             "hop_limit_lowered": 0,
             "hop_limit_zeroed": 0,
@@ -2803,17 +2863,23 @@ class Mesh:
             self.conf, p["sf"], coding_rate or p["cr"], length, p["bw"]
         )
 
-    def slot_time_ms(self):
+    def slot_time_ms(self, node=None):
         """RadioInterface::computeSlotTimeMsec. 0.2 + 0.4 + 7 ms of propagation, turnaround and MAC.
 
-        The CAD term differs on the 2.4 GHz parts, per AN1200.22.
+        The CAD term is the radio's own scan length (`getCadSymbolCountSubGhz()` /
+        `...WideLora()`), not one constant: SX126x/LR11x0/LR20x0 scan four sub-GHz symbols and
+        the RF95/SX127x scans two, while the 2.4 GHz parts scan eight. The wide-LoRa processing
+        term is a float division in the firmware (RadioInterface.cpp:1483-1497).
         """
+        radio = self.nodes[node].radio if node is not None else DEFAULT_RADIO
         p = self.conf.current_preset
         sf = p["sf"]
         symbol_ms = (2.0**sf) / (p["bw"] / 1000.0)
         if self._wide_lora():
-            return (4 + (2 * sf + 3) // 32) * symbol_ms + 7.6
-        return max(2.25, 2 + 0.5) * symbol_ms + 7.6
+            cad = RADIO_CAD_WIDE_SYMBOLS.get(radio, 8)
+            return (cad + (2.0 * sf + 3) / 32.0) * symbol_ms + 7.6
+        cad = RADIO_CAD_SYMBOLS.get(radio, 4)
+        return max(2.25, cad + 0.5) * symbol_ms + 7.6
 
     def _wide_lora(self):
         """`myRegion->wideLora` - a property of the configured region, not of the bandwidth.
@@ -2851,10 +2917,10 @@ class Mesh:
         """
         profile = self.nodes[node].profile
         if not profile.util_backoff:
-            return self.slot_time_ms() * self.rng.uniform(1, 4)
+            return self.slot_time_ms(node) * self.rng.uniform(1, 4)
         util = self.nodes[node].channel_utilization_percent(self.now)
         cw = arduino_map(util, 0, 100, profile.cw_min, profile.cw_max)
-        return self._draw_slots(node, 2**cw) * self.slot_time_ms()
+        return self._draw_slots(node, 2**cw) * self.slot_time_ms(node)
 
     def _rebroadcasts_early(self, node, packet=None):
         """RadioInterface::shouldRebroadcastEarlyLikeRouter - who skips the router offset.
@@ -2880,7 +2946,7 @@ class Mesh:
         """
         profile = self.nodes[node].profile
         cw = self.cw_size(node, snr)
-        slot = self.slot_time_ms()
+        slot = self.slot_time_ms(node)
         if self._rebroadcasts_early(node, packet):
             if profile.router_cw_floor:
                 return self._draw_slots(node, 2**profile.cw_min) * slot
@@ -2894,7 +2960,7 @@ class Mesh:
         The whole definition of "late": ROUTER_LATE relays where everyone else has given up.
         """
         profile = self.nodes[node].profile
-        return (2 * profile.cw_max + 2 ** self.cw_size(node, snr)) * self.slot_time_ms()
+        return (2 * profile.cw_max + 2 ** self.cw_size(node, snr)) * self.slot_time_ms(node)
 
     def retransmission_msec(self, node, packet):
         """RadioInterface::getRetransmissionMsec - long enough for a send and an ACK to come back.
@@ -2905,7 +2971,7 @@ class Mesh:
         util = self.nodes[node].channel_utilization_percent(self.now)
         profile = self.nodes[node].profile
         cw = arduino_map(util, 0, 100, profile.cw_min, profile.cw_max)
-        slot = self.slot_time_ms()
+        slot = self.slot_time_ms(node)
         return (
             2 * airtime
             + (
@@ -4500,11 +4566,14 @@ class Mesh:
         return base
 
     def start_hop_scaling(self, first_roll_ms=None):
-        """Arm the hourly pass on every node that has the module.
+        """Arm the hourly roll and the 5-minute congestion ticks on every node with the module.
 
-        Offset per node, since nothing synchronises boot times.
+        Offset per node, since nothing synchronises boot times. The gate is sampled every
+        HOP_TICK_SEC and the recommendation is applied only while congested; a quiet mesh hands a
+        hop back one per roll rather than jumping to HOP_MAX (HopScalingModule.cpp:415-451).
         """
         hour = 3600_000.0
+        tick = HOP_TICK_SEC * 1000.0
         for node in self.nodes:
             if node.hop_scaling is None:
                 continue
@@ -4512,20 +4581,37 @@ class Mesh:
                 self.rng.uniform(0, hour) if first_roll_ms is None else first_roll_ms
             )
 
+            def congestion(index=node.index, at=start):
+                target = self.nodes[index]
+                if target.hop_scaling is None:
+                    return
+                target.hop_scaling.update_congestion(
+                    target.channel_utilization_percent(self.now)
+                )
+                self.stats["hop_congestion_ticks"] += 1
+                self.at(self.now + tick, congestion)
+
             def roll(index=node.index, at=start):
                 target = self.nodes[index]
                 if target.hop_scaling is None:
                     return
-                target.hop_scaling.roll_hour()
-                # lastRequiredHop = max(suggested, roleFloor), and stays at HOP_MAX until the
-                # histogram has something in it to walk.
-                suggested = (
-                    target.hop_scaling.last_suggested_hop
-                    if target.hop_scaling.rolls > 0 and target.hop_scaling.entries
-                    else HopScaling.MAX_HOP
-                )
-                target.required_hop = max(suggested, ROLE_HOP_FLOOR.get(target.role, 0))
+                hs = target.hop_scaling
+                hs.roll_hour()
                 self.stats["hop_rolls"] += 1
+                if not hs.congested:
+                    self.stats["hop_unthrottled_rolls"] += 1
+                    if target.required_hop < HopScaling.MAX_HOP:
+                        target.required_hop += 1
+                else:
+                    self.stats["hop_congested_rolls"] += 1
+                    suggested = (
+                        hs.last_suggested_hop
+                        if hs.rolls > 0 and hs.entries
+                        else HopScaling.MAX_HOP
+                    )
+                    target.required_hop = max(
+                        suggested, ROLE_HOP_FLOOR.get(target.role, 0)
+                    )
                 self.stats["hop_dropped_full"] = sum(
                     n.hop_scaling.dropped_full
                     for n in self.nodes
@@ -4533,6 +4619,7 @@ class Mesh:
                 )
                 self.at(self.now + hour, roll)
 
+            self.at(start, congestion)
             self.at(start, roll)
 
     def start_adaptive_trace(self, interval_ms=1800_000.0, generator=None):
@@ -4657,6 +4744,18 @@ class Mesh:
         ):
             self.stats["dm_blocked_no_key"] += 1
             return None
+        if priority is None:
+            # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
+            # it asks for an ACK, then text/admin are raised to HIGH, a response to RESPONSE, and
+            # a request that wants a response to RELIABLE. The app sends text with UNSET (Android
+            # CommandSenderImpl.sendNow), so this is the priority a real text queues at.
+            priority = PRIORITY_RELIABLE if want_ack else PRIORITY_DEFAULT
+            if portnum == ROUTING_PORTNUM:
+                priority = PRIORITY_ACK
+            elif portnum in TEXT_PORTNUMS or portnum == ADMIN_PORTNUM:
+                priority = PRIORITY_HIGH
+            elif request_id:
+                priority = PRIORITY_RESPONSE
         signed = False
         if radio.profile.signing and not pki and destination == BROADCAST:
             # Router.cpp:1145. Unencrypted broadcasts from a keyed node are signed - a unicast only

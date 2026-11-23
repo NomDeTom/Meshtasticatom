@@ -139,6 +139,19 @@ HISTORY = [
         "bystander pickups) were understated because no router in that arm relayed SF++ traffic. "
         "Runs with every node on `ALL`, the default, are unchanged.",
     ),
+    (
+        "1.7.0",
+        "The transport is re-pinned to develop d0f409678. The sub-GHz slot uses the radio's own CAD "
+        "scan: four symbols (4.5 with the half-symbol) on the SX126x/LR11x0/LR20x0 family and two "
+        "(2.5) on an RF95/SX127x, with eight symbols on 2.4 GHz, where the post-scan term is float. "
+        "Hop scaling now applies only while the smoothed channel utilisation is congested (#11826), "
+        "reads politeness from that utilisation, hands a hop back one per roll on a quiet mesh, and "
+        "floors the infrastructure roles at 3. An UNSET client text or admin packet is raised to HIGH "
+        "and a response to RESPONSE, as MeshPacketQueue::fixPriority does.",
+        "INVALIDATES every earlier result: slot time sets the contention window, the router offset, "
+        "the late window and the retransmission timer, and the hop-scaling gate changes the hop "
+        "limits a run actually adopts.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
