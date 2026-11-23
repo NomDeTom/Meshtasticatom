@@ -31,6 +31,30 @@ class ClientRecovery(unittest.TestCase):
         self.assertIsNotNone(client["latency_p50_ms"])
         self.assertGreater(client["reply_bytes"], 0)
 
+    def test_the_claim_rule_lets_one_archive_answer(self):
+        opts = build_parser().parse_args(
+            [
+                "--nodes", "10",
+                "--area", "1000",
+                "--min-dist", "20",
+                "--servers", "3",
+                "--protocol", "enum",
+                "--client-requests-per-hour", "4",
+                "--client-fraction", "0.5",
+                "--client-outage-hours", "0.2",
+                "--client-request-selection", "claim",
+                "--hours", "1.0",
+                "--advert-interval-s", "30",
+                "--pacer-interval-s", "1",
+                "--pacer-max-frames", "100",
+                "--no-charts",
+            ]
+        )
+        report = run_once(opts, seed=5)
+        self.assertGreater(report["client"]["claims"], 0)
+        self.assertEqual(report["sfpp"]["duplicate_serves"], 0)
+
+
 
 if __name__ == "__main__":
     unittest.main()
