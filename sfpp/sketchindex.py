@@ -67,6 +67,8 @@ class BucketSummary:
         self.members = pinsketch.Sketch(capacity)
         self.checksum = 0
         self.count = 0
+        self.ids = set()
+        self.collisions = 0
 
     def add_object(self, object_id):
         self.add(short_id(object_id), checksum_contribution(object_id))
@@ -75,8 +77,11 @@ class BucketSummary:
         self.remove(short_id(object_id), checksum_contribution(object_id))
 
     def add(self, id_, contribution):
+        if id_ in self.ids:
+            self.collisions += 1
         if not self.members.add(id_):
             return
+        self.ids.add(id_)
         self.checksum ^= contribution
         self.count += 1
 
@@ -104,3 +109,5 @@ class BucketSummary:
         self.members.clear()
         self.checksum = 0
         self.count = 0
+        self.ids.clear()
+        self.collisions = 0

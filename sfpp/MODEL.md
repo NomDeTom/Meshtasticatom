@@ -429,6 +429,17 @@ exchange fills the bucket (G2). Stores trim by a 1,000-row insertion-order cap (
 can carry a deliberate clock offset for D3/M9 (G18), and an archive holds 16 reassembly slots while an
 embedded client holds 2 (G20).
 
+**Salted IDs and windows.** `--short-id-salt per-advert` draws a fresh 16-bit salt for each advert
+and charges it, so a collision is a property of one advert rather than of the whole run;
+`--ground-collision` forces the first two objects onto one unsalted ID. `--bucket-mode window` with
+sizes 16/32/64 is re-validated beside `local` buckets; the run reports collisions met, wrong decodes
+and the usual holdings/catch-up.
+
+**Arm E (coded broadcast repair).** The authority broadcasts random linear combinations of one
+bucket's objects, padded to one frame with a coefficient header, through the same pacer. A follower
+decodes from what it holds after `missing` combinations; with several behind followers one broadcast
+serves them all, so the comparison against A/C/D is airtime as the number behind rises.
+
 Every path that answers one request with several packets - replay frames, enum lists and item
 frames - draws on one per-archive pacer: one frame per 10 s and at most 30 per 10 min, shared, so two
 concurrent exchanges cannot each spend the whole budget. The chain is stop-and-wait and does not use

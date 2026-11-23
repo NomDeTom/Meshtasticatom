@@ -417,7 +417,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 
 | Flag                  | Default     | Meaning                                                                                                                |
 | --------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `--protocol`          | `sr`        | D1 arms: `sketch`/`sr` (A, capacity-4 advert), `enum` (C, detector + short-ID enumeration), `chain` (D, the incumbent); `none` is the paired baseline |
+| `--protocol`          | `sr`        | arms: `sketch`/`sr` (A), `enum` (C), `chain` (D), `coded` (E, random linear combinations); `none` is the paired baseline |
 | `--baseline`          | off         | no servers **and no observers** - a plain mesh. `--protocol none` is the paired control; this is the unpaired one     |
 | `--servers`           | 3           | archive count                                                                                                          |
 | `--place`             | `spread`    | see §5.11. Placement draws from its own RNG stream, so a randomised strategy carries the same offered load as the control - it did not before 1.1.0 (TRAPS.md #12) |
@@ -428,18 +428,22 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--window-size`       | 32          | objects in the sliding window                                                                                          |
 | `--time-bucket-s`     | 1800        | window width for `time`                                                                                                |
 | `--short-id-bits`     | 32          | sketch member width                                                                                                    |
+| `--short-id-salt`     | `none`      | `none` is the firmware; `per-advert` draws a fresh 16-bit salt and charges it in the advert                            |
+| `--ground-collision`  | off         | force the first two objects onto one unsalted short ID, for the collision arm                                          |
 | `--signed`            | off         | the designated archives run BALANCED rather than the mesh policy, so their broadcasts carry the 66-byte field; every other node keeps `--signature-policy` (COMPATIBLE sends none) |
 | `--trigger`           | `bucket`    | legacy bucket protocol; the D1 arms advertise on an interval tick                                                   |
 | `--resolve`           | `hybrid`    | legacy bucket protocol resolution; arm A falls back to arm C on a failed decode                                    |
 | `--advert-interval-s` | 3600        | advert tick for arms A and C, and the AIMD floor; 1/h                                                             |
 | `--advert-max-interval-s` | 3600    | AIMD ceiling. Only read by `--trigger aimd`                                                                            |
 | `--advert-jitter-s`   | 30          | spread on bucket-close. **A bucket seals on a global counter, so every archive fires at once - seconds is too little** |
-| `--pacer-interval-s`  | 10          | one served frame per archive per this many seconds, shared by every serving path (D11)                          |
+| `--pacer-interval-s`  | 20          | one served frame per archive per this many seconds; firmware default, shared by every serving path             |
 | `--pacer-window-s`    | 600         | sliding window for `--pacer-max-frames`                                                                         |
-| `--pacer-max-frames`  | 30          | served frames per archive per window; 0 removes the count cap                                                  |
+| `--pacer-max-frames`  | 0           | served frames per archive per window; 0 is the firmware’s uniform spacing with no count cap                     |
+| `--pacer-budget`      | `firmware`  | `firmware` = 20 s uniform; `d11` = 10 s and 30 per 10 min                                                       |
+| `--coded-interval-s`  | 60          | arm E's bucket-combination cadence                                                                            |
 | `--retention-rows`    | 1000        | archive row cap; the oldest inserted rows are trimmed first                                                    |
 | `--clock-skew-ms`     | 0           | standard deviation of a deliberate per-archive clock offset, for D3/M9                                        |
-| `--enum-advert-sketch`| off         | charge arm C's advert the firmware's 16-byte capacity-4 sketch as well as its detector                       |
+| `--enum-advert-sketch`| on          | charge arm C's advert the firmware's 16-byte capacity-4 sketch; `--no-enum-advert-sketch` is the plan's sketch-less C |
 | `--archive-frame-slots`| 2          | reassembly slots on an archive; the firmware default is 2, the plan's 16 is a flag                            |
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | or `broadcast`, so bystanders can file replays                                                                         |

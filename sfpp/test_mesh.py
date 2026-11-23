@@ -2405,16 +2405,14 @@ class FrameReplay(unittest.TestCase):
 class D1Arms(unittest.TestCase):
     """Arm A's capacity-4 advert and arm C's detector/exchange, and the one per-archive pacer."""
 
-    def _campaign(self, protocol="enum", seed=2):
+    def _campaign(self, protocol="enum", seed=2, extra=None):
         from .campaign import Campaign, build_parser
 
-        opts = build_parser().parse_args(
-            [
-                "--nodes", "12", "--servers", "3", "--protocol", protocol,
-                "--no-charts", "--hours", "0.1",
-            ]
-        )
-        return Campaign(opts, seed)
+        args = [
+            "--nodes", "12", "--servers", "3", "--protocol", protocol,
+            "--no-charts", "--hours", "0.1",
+        ] + list(extra or [])
+        return Campaign(build_parser().parse_args(args), seed)
 
     def test_the_pacer_is_one_frame_per_interval_and_a_window_cap(self):
         from .campaign import Pacer
@@ -2427,7 +2425,7 @@ class D1Arms(unittest.TestCase):
     def test_an_enum_advert_is_sketch_less(self):
         from .campaign import SR_CHECKSUM, SR_ENVELOPE
 
-        c = self._campaign("enum")
+        c = self._campaign("enum", extra=["--no-enum-advert-sketch"])
         c.servers[c.authority].held[b"x" * 16] = 1
         c.servers[c.authority].bucket[b"x" * 16] = 0
         sent = []
@@ -2573,6 +2571,41 @@ class D1Arms(unittest.TestCase):
         for i in range(3):
             c._frame_slot(c.authority, f"f{i}".encode(), 2)
         self.assertEqual(len(c.frame_slots[c.authority]), 3)
+
+    def test_a_per_advert_salt_is_charged_and_carried(self):
+        from .campaign import Campaign, build_parser
+
+        opts = build_parser().parse_args(
+            ["--nodes", "12", "--servers", "3", "--protocol", "sketch",
+             "--short-id-salt", "per-advert", "--no-charts", "--hours", "0.1"]
+        )
+        c = Campaign(opts, seed=2)
+        c.servers[c.authority].held[b"x" * 16] = 1
+        c.servers[c.authority].bucket[b"x" * 16] = 0
+        sent = []
+        c._sr_send = lambda *a, **k: sent.append((a, k))
+        c._advertise(c.servers[c.authority], 0)
+        self.assertGreater(sent[0][0][2]["salt"], 0)
+
+    def test_the_ground_collision_maps_two_objects_to_one_id(self):
+        c = self._campaign("enum")
+        c.ground_collision = True
+        c._note_collision(b"first-object")
+        c._note_collision(b"second-object")
+        self.assertEqual(
+            c._sid(b"first-object"), c._sid(b"second-object")
+        )
+
+    def test_a_sliding_window_run_holds_and_audits(self):
+        from .campaign import build_parser, run_once
+
+        opts = build_parser().parse_args(
+            ["--nodes", "8", "--servers", "2", "--protocol", "sketch",
+             "--bucket-mode", "window", "--window-size", "16", "--hours", "0.2",
+             "--advert-interval-s", "60", "--no-charts"]
+        )
+        report = run_once(opts, seed=4)
+        self.assertIn("window_checksum_closed", report["sfpp"])
 
     def test_a_matching_checksum_does_not_pull(self):
         c = self._campaign("enum")

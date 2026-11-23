@@ -291,6 +291,28 @@ HISTORY = [
         "heard_ago_s claim by a fixed offset, and the client reports the placement error.",
         "ADDS the liar arm; runs with --liar-archives 0 are unchanged.",
     ),
+    (
+        "1.22.0",
+        "Three evaluation arms: salted short IDs (`--short-id-salt per-advert`, with collision, "
+        "wrong-decode and persistence counters and a `--ground-collision` case); sliding windows "
+        "re-validated beside local buckets; and arm E, random linear combinations of a bucket's "
+        "objects padded to one frame and served through the shared pacer.",
+        "ADDS arms and metrics. Runs on the firmware's unsalted local buckets are unchanged unless "
+        "the new flags are set.",
+    ),
+    (
+        "1.23.0",
+        "Arms A and C follow the firmware's second-pass review: one advertising authority, followers "
+        "scratch live text, no bucket-close adverts (interval only); A is pull-only and falls back to "
+        "C on an empty difference or exhausted item retries; C's default pacer is the firmware's "
+        "20 s uniform spacing (D11's 10 s/30 per 10 min behind --pacer-budget d11), the exchange "
+        "idle timeout is 15 min refreshed on activity, the probe idle is 30 s, a recovered object is "
+        "stored at bucket*32+1, the bucket audit reads counters, C's advert carries the 16 B sketch "
+        "by default, and a clock offset also moves the stored rx_time. The chain's follower announce "
+        "is restored. Also adds salted short IDs, sliding-window validation and arm E coded repair.",
+        "INVALIDATES every A/C/D and evaluation-arm result; the topology, advert cadence, pacer and "
+        "counter placement all changed.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
