@@ -225,6 +225,17 @@ HISTORY = [
         "the old checksum-only enum arm is now C, and served frames are paced. Chain runs are "
         "unchanged except for the shared pacer not applying to them.",
     ),
+    (
+        "1.15.0",
+        "The bench scenarios (T2/T6/T16/T7) and a --min-dist flag so their short links can be "
+        "placed. The chain arm now has the bench's one stratum-0 writer: only the authority "
+        "announces, where every archive used to, so a follower's tip can no longer repair the "
+        "writer's missed messages. A server also archives its own originated text, which no "
+        "reception could reach.",
+        "INVALIDATES every chain-arm catch-up result: the writer-missed (T16) shape no longer "
+        "recovers through a follower, matching the firmware; and an archive now holds the texts it "
+        "originated, so its chain/bucket counts are higher than before.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

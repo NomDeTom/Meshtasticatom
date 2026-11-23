@@ -2323,6 +2323,9 @@ class Mesh:
         # A hook the traffic-management arm sets: fn(packet) -> bool, forcing one relay at
         # hop_limit 0 (TrafficManagementModule::shouldExhaustHops).
         self.should_exhaust_hops = None
+        # Called for a packet this node composed, before it reaches the air. The campaign uses it
+        # to archive a server's own text, which no receive path can deliver to its originator.
+        self.on_originate = None
         # A flat loss floor on every reception, standing in for what the physics does not carry.
         # The knob the capacity-against-loss sweep turns. TRANSPORT.md.
         self.extra_loss = extra_loss
@@ -4911,6 +4914,8 @@ class Mesh:
                 ),
             )
         self.send(node, packet)
+        if self.on_originate is not None:
+            self.on_originate(node, packet)
         return packet
 
 
