@@ -12,6 +12,7 @@ set -euo pipefail
 ROOT=/home/user/Meshtasticatom-wt/sim-current-reality
 PY=/home/user/Meshtasticatom/.venv/bin/python
 OUT=/home/user/Meshtasticatom-sim-results/d1-arms
+FAILURES="$OUT/failures.log"
 SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
 PRESETS=${PRESETS:-"SHORT_FAST MEDIUM_SLOW"}
 ARMS=${ARMS:-"sketch detector enum chain coded"}
@@ -32,10 +33,15 @@ run() {
         return 0
     fi
     echo "run  $name"
-    systemd-run --user --scope -q \
+    if ! systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $*"
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $*"; then
+        local status=$?
+        printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
+            >> "$FAILURES"
+        echo "FAIL $name (status $status; logged to $FAILURES)"
+    fi
 }
 
 for preset in $PRESETS; do
@@ -74,3 +80,6 @@ for preset in $PRESETS; do
 done
 
 echo "done: $(find "$OUT" -name '*.json' | wc -l) results in $OUT"
+if [[ -s "$FAILURES" ]]; then
+    echo "failures: $(wc -l < "$FAILURES") (see $FAILURES)"
+fi
