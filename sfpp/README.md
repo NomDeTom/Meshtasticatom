@@ -300,7 +300,8 @@ block sweep for mechanism and the cross for deployment advice.
 | `--rebroadcast-mode`        | per role     | mesh-wide override: `ALL`, `ALL_SKIP_DECODING`, `LOCAL_ONLY`, `KNOWN_ONLY`, `CORE_PORTNUMS_ONLY`, `NONE`. Unset, a ROUTER is on `CORE_PORTNUMS_ONLY` (`NodeDB.cpp:1864`) and every other role on `ALL` |
 | `--max-num-nodes`           | 120          | modelled `MAX_NUM_NODES`. Sizes the hot store **and** bounds the congestion input                |
 | `--warm-num-nodes`          | from board   | `WARM_NODE_COUNT`: identities kept for peers evicted from hot, so a DM still encrypts. 0 disables |
-| `--signature-policy`        | `COMPATIBLE` | `config.security.packet_signature_policy` on receive: `COMPATIBLE`, `BALANCED`, `STRICT`         |
+| `--signature-policy`        | `COMPATIBLE` | `config.security.packet_signature_policy`, sending and receiving: `COMPATIBLE` (never signs), `BALANCED`, `STRICT` |
+| `--archive-signature-policy`| -            | signing policy for the designated archives only; unset follows `--signature-policy`, and `--signed` is the shorthand for BALANCED archives |
 | `--traceroute-per-hour`     | 0.0          | route discoveries per node per hour - what seeding next-hop routing costs                        |
 | `--trace-interval-s`        | 0            | sample every adaptive quantity per node this often and keep the series; 0 disables               |
 | `--no-adopt-hop-recommendation` | off      | compute the hop recommendation but do not apply it, as the control                               |
@@ -412,7 +413,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--window-size`       | 32          | objects in the sliding window                                                                                          |
 | `--time-bucket-s`     | 1800        | window width for `time`                                                                                                |
 | `--short-id-bits`     | 32          | sketch member width                                                                                                    |
-| `--signed`            | off         | the archive runs BALANCED rather than the default COMPATIBLE signing policy, so its broadcasts carry the 66-byte field (and are signed once; #12191 makes COMPATIBLE send none) |
+| `--signed`            | off         | the designated archives run BALANCED rather than the mesh policy, so their broadcasts carry the 66-byte field; every other node keeps `--signature-policy` (COMPATIBLE sends none) |
 | `--trigger`           | `bucket`    | `bucket`, `interval`, `aimd`, `bucket+interval`                                                                        |
 | `--resolve`           | `hybrid`    | `sketch`, `enum`, `hybrid`                                                                                             |
 | `--advert-interval-s` | 300         | interval-trigger period, and the AIMD floor                                                                            |
@@ -1580,7 +1581,7 @@ the mechanism is not modelled at all and any question about it has no answer her
 
 | Thing                     | What the firmware does                                           | What this does                                                                                                                        |
 | ------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Cryptography              | real X25519/AES-CCM, real XEdDSA over the encoded payload        | key **possession** and byte **cost** only. Nothing is enciphered and no signature is computed; a node holding a peer's key verifies, one without it does not. `--signed` selects BALANCED so the 66-byte field is sent; `signedDataFits()` is applied for real |
+| Cryptography              | real X25519/AES-CCM, real XEdDSA over the encoded payload        | key **possession** and byte **cost** only. Nothing is enciphered and no signature is computed; a node holding a peer's key verifies, one without it does not. `--signed` selects BALANCED for the archives so their 66-byte field is sent; `signedDataFits()` is applied for real |
 | Packet encoding           | protobuf, with field-by-field sizes                              | payload lengths are computed from the wire layout, but nothing is serialised. Length is right; encoding cost is not modelled          |
 | CAD and channel sensing   | per-symbol CAD against a threshold                               | a slot-time model - `computeSlotTimeMsec` with the region's `wideLora` flag - plus a channel-busy test at the moment of transmit      |
 | Collisions                | analogue capture at the receiver                                 | overlap in time on a shared channel, with the vendored capture-aware check. No partial-packet recovery                                |

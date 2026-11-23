@@ -174,6 +174,14 @@ HISTORY = [
         "delivered under the default. Before v2.7.18 the SF++ portnum 35 is not on the list, so a "
         "2.5/2.6 router now drops it at receive as the firmware does.",
     ),
+    (
+        "1.10.0",
+        "Signed is an archive policy, not a mesh one. `--signed` (and the new "
+        "`--archive-signature-policy`) changes the designated archives only; every other node keeps "
+        "--signature-policy, so a signed arm no longer adds 66 bytes to every broadcast on the mesh.",
+        "INVALIDATES every earlier `--signed`/SF-signed run: its non-archive broadcasts were signed "
+        "and 66 bytes too long. Runs without `--signed` are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

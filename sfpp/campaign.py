@@ -450,15 +450,22 @@ class Campaign:
             # structure is sized from it, and the report records opts as the run. MODEL.md.
             opts.nodes = self.scenario.node_count
             self.area = max(self.area, 2.0 * self.scenario.extent())
-        # `--signed` is the archive-policy arm: under the default COMPATIBLE sender policy a 2.8
-        # node never signs, so a signed advert means the node runs BALANCED (which signs broadcasts
-        # and accepts everything, since #12191). An explicit STRICT still wins.
+        # Two signing policies, because an archive is the sender whose adverts and replays D2 is
+        # about and the rest of the mesh is not. `--signature-policy` is the mesh default (and the
+        # receive policy everywhere); `--signed`/`--archive-signature-policy` changes the archives
+        # only. A 2.8 node with COMPATIBLE sends no signature at all (#12191).
         signature_policy = getattr(
             opts, "signature_policy", M.SIGNATURE_POLICY_COMPATIBLE
         )
-        if getattr(opts, "signed", False) and signature_policy == M.SIGNATURE_POLICY_COMPATIBLE:
-            signature_policy = M.SIGNATURE_POLICY_BALANCED
+        archive_policy = getattr(opts, "archive_signature_policy", None)
+        if archive_policy is None:
+            archive_policy = (
+                M.SIGNATURE_POLICY_BALANCED
+                if getattr(opts, "signed", False)
+                else signature_policy
+            )
         self.signature_policy = signature_policy
+        self.archive_signature_policy = archive_policy
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -636,6 +643,9 @@ class Campaign:
             return
         for i in indexes:
             self.mesh.nodes[i].is_server = True
+            # The archive's own send/receive policy. Only designated archives get this; the rest
+            # of the mesh keeps `--signature-policy`, so `--signed` does not sign every broadcast.
+            self.mesh.nodes[i].signature_policy = self.archive_signature_policy
             store = SfppStore(os.path.join(self.db_dir, f"s{i}.db"), i)
             self.servers[i] = Server(i, store, self.opts)
             if self.chain is not None:
@@ -2796,8 +2806,19 @@ def build_parser():
             M.SIGNATURE_POLICY_BALANCED,
             M.SIGNATURE_POLICY_STRICT,
         ),
-        help="config.security.packet_signature_policy, applied on receive: what a node does with "
-        "an unsigned or unverifiable packet",
+        help="config.security.packet_signature_policy for the mesh and every receiver: what a "
+        "node sends and what it accepts under an unsigned or unverifiable packet",
+    )
+    ap.add_argument(
+        "--archive-signature-policy",
+        default=None,
+        choices=(
+            M.SIGNATURE_POLICY_COMPATIBLE,
+            M.SIGNATURE_POLICY_BALANCED,
+            M.SIGNATURE_POLICY_STRICT,
+        ),
+        help="signing policy for the designated archives only; unset follows --signature-policy, "
+        "and --signed is the shorthand for BALANCED archives",
     )
     ap.add_argument(
         "--warm-num-nodes",
@@ -3286,7 +3307,8 @@ def build_parser():
         "--signed",
         action="store_true",
         help="run the archives under BALANCED instead of the default COMPATIBLE signing policy, "
-        "so their broadcasts carry the 66-byte field; COMPATIBLE sends none since #12191",
+        "so their broadcasts carry the 66-byte field; the rest of the mesh still follows "
+        "--signature-policy and COMPATIBLE sends none since #12191",
     )
     ap.add_argument(
         "--trigger",

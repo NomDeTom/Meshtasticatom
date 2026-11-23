@@ -2200,6 +2200,29 @@ class PacketSigning(unittest.TestCase):
         packet.pki_encrypted = True
         self.assertTrue(mesh._signature_policy_admits(0, packet))
 
+    def test_signed_is_an_archive_policy_not_a_mesh_policy(self):
+        """`--signed` makes the designated archives BALANCED and leaves every other node alone."""
+        from .campaign import Campaign, build_parser
+
+        opts = build_parser().parse_args(
+            [
+                "--nodes", "12", "--servers", "2", "--signed", "--protocol", "sr",
+                "--no-charts",
+            ]
+        )
+        campaign = Campaign(opts, seed=1)
+        archives = sorted(campaign.servers)
+        other = next(i for i in range(len(campaign.mesh.nodes)) if i not in archives)
+        for i in archives:
+            self.assertEqual(
+                campaign.mesh.nodes[i].signature_policy, M.SIGNATURE_POLICY_BALANCED
+            )
+        self.assertEqual(
+            campaign.mesh.nodes[other].signature_policy, M.SIGNATURE_POLICY_COMPATIBLE
+        )
+        self.assertTrue(campaign.mesh.originate(archives[0], 1, 40).xeddsa_signed)
+        self.assertFalse(campaign.mesh.originate(other, 1, 40).xeddsa_signed)
+
 
 class TracerouteLegs(unittest.TestCase):
     """RouteDiscovery keeps the way out and the way home in separate arrays."""
