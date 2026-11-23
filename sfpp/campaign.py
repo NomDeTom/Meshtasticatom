@@ -41,13 +41,21 @@ from .store import SfppStore
 # Wire sizes from the frozen format. See sfpp-sr-wire-format.md.
 SR_ENVELOPE = 18
 SR_CHECKSUM = 9
-OBJECT_OVERHEAD = 14
-# One field outside the encryption wrapper: heard_ago, in 64-second ticks, 2 bytes. Its presence
-# is the flag - fresh traffic carries none - and 16 bits of ticks buys 48 days. MODEL.md.
-REPLAY_TICK_S = 64
-REPLAY_HEADER = 2
-REPLAY_MAX_TICKS = (1 << 16) - 1
 MAX_PAYLOAD = 233
+# Framed replay, from src/modules/Native/SfppFrame.h at sfpp-vectors ebb2ef477. An ITEM_FRAME's
+# encoded body is held to 168 B so an XEdDSA signature still fits (R-sign); the key is the first
+# eight bytes of the message hash, up to four frames are allowed, and reassembly is all or nothing.
+FRAME_BODY_MAX = 168
+FRAME_MAX = 4
+FRAME_HASH_BYTES = 8
+# Body overhead for the first frame (type, key, frame field, to/from/id, heard_ago_s, verified) and
+# for the rest (type, key, frame field, message). The plan's envelope is ~25 B, leaving ~143 B of
+# ciphertext in the first frame; the rest carry less.
+FRAME_ENVELOPE_META = 25
+FRAME_ENVELOPE_REST = 17
+FRAME_DEADLINE_MS = 120_000.0
+FRAME_REQUEST_DELAY_MS = 5_000.0
+FRAME_SLOTS_PER_NODE = 16
 STORE_FORWARD_PLUSPLUS_APP = 35
 # An AdminMessage request and its reply. Both small; the multi-packet config payloads a real session
 # carries are not modelled, so this is the deliverability of the round trip rather than its cost.
@@ -233,6 +241,12 @@ class Counters:
         "item_request_bytes",
         "provides",
         "provide_bytes",
+        "frames_sent",
+        "frame_requests",
+        "frames_resent",
+        "frames_oversize",
+        "frame_reassemblies",
+        "frame_hash_mismatches",
         "enum_requests",
         "enum_request_bytes",
         "enum_provides",
@@ -560,6 +574,9 @@ class Campaign:
         # node, not just as a total, because the two delivery paths reach different nodes: the
         # flood favours the middle of a mesh and a replay favours whoever sits beside an archive.
         self.pickups_per_node = [0] * opts.nodes
+        # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
+        # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
+        self.frame_slots = {}
         # Every class, not just the archived one: anything charged airtime needs its receptions
         # measured before an airtime share can be quoted against it.
         self.heard_by_class = {}
@@ -731,13 +748,10 @@ class Campaign:
             return
         if packet.kind == "text":
             self._on_text(node, packet)
-        elif packet.kind == "sr:item_provide" and packet.payload is not None:
-            # Useful to whoever hears it, not only to whoever asked, so both paths run:
-            # returning here would stop servers ingesting broadcast replays.
-            if node.index in self.servers:
-                self._on_sr(node, packet)
-            else:
-                self._on_overheard_replay(node, packet)
+        elif packet.kind == "sr:item_frame" and packet.payload is not None:
+            # Useful to whoever hears it, not only to whoever asked: every node reassembles a
+            # frame set, and a complete set is stored by an archive or filed by a bystander.
+            self._offer_frame(node.index, packet.payload)
         elif packet.kind and packet.kind.startswith("chain:"):
             if node.index in self.servers:
                 self._on_sr(node, packet)
@@ -839,23 +853,30 @@ class Campaign:
                     self._maybe_advertise_on_close(server, sealed)
 
     def _on_overheard_replay(self, node, packet):
-        """A non-server node overhearing a replayed object gets to keep it.
+        """A non-server node overhearing a chain link gets to keep it.
 
-        Only because the replay header sits outside the encryption wrapper - MODEL.md.
+        Only because the replay header sits outside the encryption wrapper - MODEL.md. A frame
+        replay reaches `_file_bystander` through `_offer_frame` instead.
         """
         message_hash = packet.payload.get("hash")
         if message_hash is None:
             return
-        watch = self.observers.get(node.index)
-        if message_hash not in self.heard_text[node.index]:
-            self.heard_text[node.index].add(message_hash)
+        self._file_bystander(
+            node.index, message_hash, int(packet.payload.get("heard_ago_s", 0))
+        )
+
+    def _file_bystander(self, node_index, message_hash, heard_ago_s):
+        """File a complete replay at an ordinary node, and record how far its time claim is out."""
+        watch = self.observers.get(node_index)
+        if message_hash not in self.heard_text[node_index]:
+            self.heard_text[node_index].add(message_hash)
             self.counters.bystander_pickups += 1
-            self.pickups_per_node[node.index] += 1
+            self.pickups_per_node[node_index] += 1
             if watch is not None:
                 watch["overheard"].add(message_hash)
                 # How far out the replay header's account is. The claim is the archive's receive
                 # time, so some error is expected; this asks whether filing stays correct.
-                claimed = self.mesh.now - packet.payload.get("heard_ago_s", 0) * 1000.0
+                claimed = self.mesh.now - heard_ago_s * 1000.0
                 true_ms = self.generator.objects[message_hash].rx_time
                 watch["placement_error_s"].append(abs(claimed - true_ms) / 1000.0)
 
@@ -974,7 +995,7 @@ class Campaign:
         if (
             payload.get("dst") is not None
             and payload["dst"] != node.index
-            and kind != "sr:item_provide"
+            and kind not in ("sr:item_frame",)
         ):
             # A replay is the one thing that is not a two-party conversation: a server should
             # keep one addressed elsewhere, which is most of the argument for broadcasting them.
@@ -989,10 +1010,13 @@ class Campaign:
                 "chain:link_provide": self.chain.on_link_provide,
             }[kind](cs, payload)
             return
+        if kind == "sr:item_frame":
+            self._offer_frame(node.index, payload)
+            return
         handler = {
             "sr:advert": self._recv_advert,
             "sr:item_request": self._recv_item_request,
-            "sr:item_provide": self._recv_item_provide,
+            "sr:frame_request": self._recv_frame_request,
             "sr:enum_request": self._recv_enum_request,
             "sr:enum_provide": self._recv_enum_provide,
         }[kind]
@@ -1237,34 +1261,76 @@ class Campaign:
             if truncated_short_id(h, self.width) == sid
         ]
 
-    def _send_object(self, server, peer_index, message_hash):
-        """Replay one object to a peer, carrying the outside-the-wrapper replay header.
+    def _split_object(self, obj):
+        """Split an object's ciphertext into ITEM_FRAME slices, or None past FRAME_MAX.
 
-        The header is what makes a broadcast replay useful to a bystander - MODEL.md.
+        Sized like SfppFrame::split: a single frame if the body fits, otherwise a first frame that
+        carries the envelope and rest frames that carry only key, index and ciphertext. The split is
+        a function of the object alone, so two archives emitting the same message agree.
         """
+        data = obj.encrypted_bytes
+        if not data:
+            return None
+        first = FRAME_BODY_MAX - FRAME_ENVELOPE_META
+        if len(data) <= first:
+            return [(0, 1, data, True)]
+        rest = FRAME_BODY_MAX - FRAME_ENVELOPE_REST
+        total = 1 + (len(data) - first + rest - 1) // rest
+        if total > FRAME_MAX:
+            return None
+        frames = []
+        offset = 0
+        for index in range(total):
+            limit = first if index == 0 else rest
+            part = data[offset : offset + limit]
+            frames.append((index, total, part, index == 0))
+            offset += len(part)
+        return frames
+
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta):
+        body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
+        length = body + len(part)
         obj = self.generator.objects[message_hash]
-        length = min(MAX_PAYLOAD, obj.wire_size + OBJECT_OVERHEAD + REPLAY_HEADER)
-        self.counters.provides += 1
-        self.counters.provide_bytes += length
         payload = {
             "src": server.index,
             "dst": peer_index,
             "hash": message_hash,
-            # Quantised on the way out, the way the wire field would be, so the simulator carries
-            # the coarseness rather than assuming it away.
-            "heard_ago_s": min(
-                REPLAY_MAX_TICKS,
-                int((self.mesh.now - obj.rx_time) / 1000.0 / REPLAY_TICK_S),
-            )
-            * REPLAY_TICK_S,
-            "replayed": True,
+            "frame": 0 if total == 1 else (index | (total << 8)),
+            "index": index,
+            "total": total,
+            "part": part,
+            "meta": meta,
+            "heard_ago_s": int(heard_ago_s),
+            "encap_to": obj.destination,
+            "encap_from": obj.sender,
+            "packet_id": obj.packet_id,
         }
+        self.counters.frames_sent += 1
+        self.counters.provide_bytes += length
         if self.opts.provide_transport == "broadcast":
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
-            self._sr_send(server.index, "sr:item_provide", payload, length)
+            self._sr_send(server.index, "sr:item_frame", payload, length)
             return
-        self._sr_send(server.index, "sr:item_provide", payload, length, dst=peer_index)
+        self._sr_send(server.index, "sr:item_frame", payload, length, dst=peer_index)
+
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None):
+        """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
+        obj = self.generator.objects[message_hash]
+        frames = self._split_object(obj)
+        if frames is None:
+            self.counters.frames_oversize += 1
+            return
+        heard_ago_s = max(0, int((self.mesh.now - obj.rx_time) / 1000.0))
+        self.counters.provides += 1
+        for index, total, part, meta in frames:
+            if only_indexes is not None and index not in only_indexes:
+                continue
+            if only_indexes is not None:
+                self.counters.frames_resent += 1
+            self._send_frame(
+                server, peer_index, message_hash, heard_ago_s, index, total, part, meta
+            )
 
     def _recv_item_request(self, server, payload):
         if payload.get("window"):
@@ -1282,11 +1348,128 @@ class Campaign:
                 if message_hash not in peer.held:
                     self._send_object(server, payload["src"], message_hash)
 
-    def _recv_item_provide(self, server, payload):
-        message_hash = payload["hash"]
+    def _frame_key(self, message_hash):
+        return bytes(message_hash)[:FRAME_HASH_BYTES]
+
+    def _frame_slot(self, node_index, key, total=None, now=None):
+        slots = self.frame_slots.setdefault(node_index, {})
+        now = self.mesh.now if now is None else now
+        # Expire first, so a stale partial set cannot complete with a new frame.
+        for stale in [k for k, slot in slots.items() if slot["deadline"] <= now]:
+            slots.pop(stale, None)
+        slot = slots.get(key)
+        if slot is None:
+            if len(slots) >= FRAME_SLOTS_PER_NODE:
+                oldest = min(slots, key=lambda k: slots[k]["last_used"])
+                slots.pop(oldest, None)
+            slot = {
+                "total": total or 0,
+                "parts": {},
+                "meta": None,
+                "deadline": now + FRAME_DEADLINE_MS,
+                "last_used": now,
+                "requested": False,
+                "sender": None,
+                "full_hash": None,
+            }
+            slots[key] = slot
+        slot["last_used"] = now
+        return slot
+
+    def _offer_frame(self, node_index, payload):
+        """One ITEM_FRAME at one node. Completes only a hash-verified, all-or-nothing set."""
+        message_hash = payload.get("hash")
+        part = payload.get("part")
+        index = int(payload.get("index", 0))
+        total = int(payload.get("total", 1))
+        if message_hash is None or part is None or not (0 <= index < total <= FRAME_MAX):
+            return
+        key = self._frame_key(message_hash)
+        slot = self._frame_slot(node_index, key, total)
+        if slot["total"] != total:
+            return
+        if slot["sender"] is None:
+            slot["sender"] = payload.get("src")
+        if index in slot["parts"]:
+            return
+        slot["parts"][index] = part
+        if payload.get("meta") and slot["meta"] is None:
+            slot["meta"] = payload
+            slot["full_hash"] = message_hash
+        if len(slot["parts"]) < total or slot["meta"] is None:
+            if total > 1 and not slot["requested"] and slot["meta"] is not None:
+                slot["requested"] = True
+                self.mesh.at(
+                    self.mesh.now + FRAME_REQUEST_DELAY_MS,
+                    lambda n=node_index, k=key: self._request_missing_frames(n, k),
+                )
+            return
+
+        meta = slot["meta"]
+        ciphertext = b"".join(slot["parts"][i] for i in range(total))
+        full = T.message_hash_of(
+            ciphertext,
+            int(meta["encap_to"]),
+            int(meta["encap_from"]),
+            int(meta["packet_id"]),
+        )
+        self.frame_slots[node_index].pop(key, None)
+        if self._frame_key(full) != key:
+            self.counters.frame_hash_mismatches += 1
+            return
+        self.counters.frame_reassemblies += 1
+        if node_index in self.servers:
+            self._store_reassembled(
+                self.servers[node_index], full, int(meta.get("heard_ago_s", 0))
+            )
+        else:
+            self._file_bystander(
+                node_index, full, int(meta.get("heard_ago_s", 0))
+            )
+
+    def _request_missing_frames(self, node_index, key):
+        slots = self.frame_slots.get(node_index, {})
+        slot = slots.get(key)
+        if slot is None or len(slot["parts"]) >= slot["total"]:
+            return
+        sender = slot["sender"]
+        if sender is None:
+            return
+        missing = [i for i in range(slot["total"]) if i not in slot["parts"]]
+        length = SR_ENVELOPE + 4 * len(missing)
+        self.counters.frame_requests += 1
+        self._sr_send(
+            node_index,
+            "sr:frame_request",
+            {
+                "src": node_index,
+                "dst": sender,
+                "hash": slot.get("full_hash") or key,
+                "ids": missing,
+                "total": slot["total"],
+            },
+            length,
+            dst=sender,
+        )
+
+    def _recv_frame_request(self, server, payload):
+        message_hash = payload.get("hash")
+        if message_hash is None or len(message_hash) < 16:
+            return
+        target = self.generator.objects.get(message_hash)
+        if target is None:
+            return
+        self._send_object(
+            server,
+            payload["src"],
+            message_hash,
+            only_indexes=set(payload.get("ids") or []),
+        )
+
+    def _store_reassembled(self, server, message_hash, heard_ago_s):
         # Recorded before deciding whether to store: a server that already holds the message is
         # the case worth keeping both for, since that is what makes drift measurable.
-        claimed_ms = self.mesh.now - payload.get("heard_ago_s", 0) * 1000.0
+        claimed_ms = self.mesh.now - heard_ago_s * 1000.0
         server.note_replay(message_hash, claimed_ms)
         if message_hash in server.held:
             return

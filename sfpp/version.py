@@ -182,6 +182,18 @@ HISTORY = [
         "INVALIDATES every earlier `--signed`/SF-signed run: its non-archive broadcasts were signed "
         "and 66 bytes too long. Runs without `--signed` are unchanged.",
     ),
+    (
+        "1.11.0",
+        "Replay is framed. An object is split into ITEM_FRAMEs of at most 168 B body, keyed by the "
+        "first eight bytes of the message hash, up to four per message, with a 120 s reassembly "
+        "deadline and an all-or-nothing hash check (`SfppFrame.h` at sfpp-vectors ebb2ef477). A "
+        "missing frame is requested by hash and bitmap and only the missing frames are resent. "
+        "heard_ago_s is uint32 seconds, not 64-second ticks, and text lengths are the empirical "
+        "corpus distribution rather than a 53 B normal.",
+        "INVALIDATES every earlier replay and text result: one 233-byte packet became one to four "
+        "168-byte frames, a long text now takes more than one packet, the time claim is finer, and "
+        "the offered load has a real tail (140 B and 200 B texts now occur).",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

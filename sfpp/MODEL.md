@@ -387,19 +387,25 @@ of 401 sentences reads identically either way.
 
 ## 6. The campaign
 
-### The replay header
+### The replay header and its frames
 
-One field outside the encryption wrapper: `heard_ago`, in 64-second ticks, two bytes. A node that
-merely overhears a replay can then file it where it belongs in its own history rather than showing
-it as having arrived now.
+The replay carries `heard_ago_s`, a uint32 of seconds since the archive first received the message.
+A node that merely overhears a replay can then file it where it belongs in its own history rather
+than showing it as having arrived now. Seconds, not a coarse tick: the measured spread between two
+archives' accounts of the same message is single-digit seconds, which a 64-second tick could not
+represent.
 
 No separate "replayed" flag is needed, because the field's *presence* is the flag: fresh traffic
-carries no `heard_ago` and a replay does. In protobuf terms that is an optional field, so absence
+carries no `heard_ago_s` and a replay does. In protobuf terms that is an optional field, so absence
 costs nothing and cannot be confused with zero-seconds-ago.
 
-64-second ticks because fine resolution is worthless here - the measured spread between two
-archives' accounts of the same message is single-digit seconds - and a full 16 bits of ticks buys 48
-days, comfortably past any retention window.
+A replay is one or more `ITEM_FRAME`s, from `SfppFrame.h` at `sfpp-vectors` `ebb2ef477`. The encoded
+body is held to 168 B so an XEdDSA signature still fits; the key is the first eight bytes of the
+message hash, so frames from different archives complete one set. A single-frame message omits the
+frame field; otherwise the first frame carries the envelope and up to four frames are allowed. The
+reassembler is all or nothing: a partial, spliced or hash-mismatched set is discarded, and a missing
+frame is requested by hash and bitmap. The sim charges ~25 B of envelope on the first frame and
+~17 B on the rest.
 
 ### Admin sessions
 
