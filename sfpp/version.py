@@ -236,6 +236,15 @@ HISTORY = [
         "recovers through a follower, matching the firmware; and an archive now holds the texts it "
         "originated, so its chain/bucket counts are higher than before.",
     ),
+    (
+        "1.16.0",
+        "Client hydration (R1). Ordinary clients can take one outage and then ask their nearest "
+        "archive for missed texts; the archive pages the window, serves framed replays through the "
+        "shared pacer and answers REQUEST_DONE, and the report carries recovered texts, latency "
+        "p50/p90 and request/reply bytes. R2 and the claim rule are not modelled.",
+        "ADDS a delivery path: runs with --client-requests-per-hour above 0 now have ordinary nodes "
+        "recovering replays they did not hear. Runs with the default 0 are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

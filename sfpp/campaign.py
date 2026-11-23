@@ -69,6 +69,10 @@ ADMIN_SESSION_TIMEOUT_MS = 300_000.0
 # What a person does when a change does not take: presses it again, twice, then stops. An
 # assumption about the operator, not a firmware constant, and adjustable. MODEL.md.
 ADMIN_DEFAULT_ATTEMPTS = 3
+# R1 window request: scope is not on the wire here; since/max/cursor and the requester's have-set.
+CLIENT_REQUEST_BYTES = SR_ENVELOPE + 12
+CLIENT_REQUEST_MAX_ITEMS = 50
+CLIENT_REQUEST_PAGE_DELAY_MS = 2_000.0
 
 # Above this node count the per-node reach vectors are summarised and dropped rather than kept: a
 # distribution is the honest reading of a large mesh anyway, and one vector per class per cell is
@@ -653,6 +657,16 @@ class Campaign:
         # node, not just as a total, because the two delivery paths reach different nodes: the
         # flood favours the middle of a mesh and a replay favours whoever sits beside an archive.
         self.pickups_per_node = [0] * opts.nodes
+        # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
+        self.client_requests = {}
+        self.client_metrics = {
+            "requests": 0,
+            "recovered": 0,
+            "recovered_latency_ms": [],
+            "request_bytes": 0,
+            "reply_bytes": 0,
+            "outages": 0,
+        }
         # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
         # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
         self.frame_slots = {}
@@ -975,6 +989,15 @@ class Campaign:
                 claimed = self.mesh.now - heard_ago_s * 1000.0
                 true_ms = self.generator.objects[message_hash].rx_time
                 watch["placement_error_s"].append(abs(claimed - true_ms) / 1000.0)
+            state = self.client_requests.get(node_index)
+            if state is not None:
+                self.client_metrics["recovered"] += 1
+                if state.get("pending_ms") is not None:
+                    self.client_metrics["recovered_latency_ms"].append(
+                        self.mesh.now - state["pending_ms"]
+                    )
+            return True
+        return False
 
     def _maybe_advertise_on_close(self, server, bucket):
         """A bucket this server considers sealed is worth stating once."""
@@ -1086,7 +1109,12 @@ class Campaign:
 
     def _handle_sr(self, node, kind, payload):
         server = self.servers.get(node.index)
-        if server is None or payload is None:
+        if payload is None:
+            return
+        if kind == "sr:request_done":
+            self._recv_request_done(node, payload)
+            return
+        if server is None:
             return
         if (
             payload.get("dst") is not None
@@ -1109,10 +1137,15 @@ class Campaign:
         if kind == "sr:item_frame":
             self._offer_frame(node.index, payload)
             return
+        if kind == "sr:request_done":
+            self._recv_request_done(node, payload)
+            return
         handler = {
             "sr:advert": self._recv_advert,
             "sr:item_request": self._recv_item_request,
             "sr:frame_request": self._recv_frame_request,
+            "sr:client_request": self._recv_client_request,
+            "sr:request_done": self._recv_request_done,
             "sr:enum_request": self._recv_enum_request,
             "sr:enum_provide": self._recv_enum_provide,
         }[kind]
@@ -1493,6 +1526,8 @@ class Campaign:
         }
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
+        if peer_index in self.client_requests:
+            self.client_metrics["reply_bytes"] += length
         if self.opts.provide_transport == "broadcast":
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
@@ -1917,6 +1952,144 @@ class Campaign:
                 self.mesh.at(when, probe)
                 when += self.rng.expovariate(1.0 / mean_gap_ms)
 
+    # ---- client hydration (R1/R2) ------------------------------------------------------
+
+    def _schedule_client_requests(self):
+        """Ordinary nodes that return from an outage and ask an archive for what they missed.
+
+        Presence is one outage per client, drawn uniformly over 0..2× the mean. It is an
+        assumption (S6), not a measured distribution; the bench and D7's real gaps calibrate it.
+        """
+        rate = float(getattr(self.opts, "client_requests_per_hour", 0.0) or 0.0)
+        if rate <= 0:
+            return
+        fraction = float(getattr(self.opts, "client_fraction", 0.1) or 0.0)
+        outage_hours = float(getattr(self.opts, "client_outage_hours", 0.0) or 0.0)
+        candidates = [i for i in range(len(self.mesh.nodes)) if i not in self.servers]
+        if not candidates:
+            return
+        count = max(1, round(len(candidates) * fraction))
+        chosen = self.rng.sample(candidates, min(count, len(candidates)))
+        mean_gap = 3600_000.0 / rate
+        for node in chosen:
+            state = {
+                "cursor": 0,
+                "last_request_ms": 0.0,
+                "pending_ms": None,
+                "outage_until": 0.0,
+            }
+            self.client_requests[node] = state
+            first = self.rng.expovariate(1.0 / mean_gap)
+            if outage_hours > 0:
+                until = self.rng.uniform(0.0, 2.0 * outage_hours) * 3600_000.0
+                state["outage_until"] = until
+                self.client_metrics["outages"] += 1
+                self.mesh.at(0.0, lambda n=node: self.mesh.take_down(n))
+                self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
+                first = until + first
+            self.mesh.at(first, lambda n=node: self._client_request(n))
+
+    def _nearest_archive(self, node):
+        hops = self.mesh.hops_from([node])
+        return min(
+            (i for i in self.servers if i != node),
+            key=lambda i: (hops.get(i, 10**6), i),
+        )
+
+    def _client_request(self, node):
+        state = self.client_requests.get(node)
+        if state is None or not self.mesh.nodes[node].online:
+            self.mesh.at(self.mesh.now + 10_000.0, lambda: self._client_request(node))
+            return
+        archive = self._nearest_archive(node)
+        have = list(self.heard_text[node])
+        payload = {
+            "src": node,
+            "dst": archive,
+            "since_ms": state["last_request_ms"],
+            "max_items": CLIENT_REQUEST_MAX_ITEMS,
+            "cursor": state["cursor"],
+            "have": have,
+        }
+        length = CLIENT_REQUEST_BYTES + 4 * len(have)
+        state["pending_ms"] = self.mesh.now
+        self.client_metrics["requests"] += 1
+        self.client_metrics["request_bytes"] += length
+        self._sr_send(node, "sr:client_request", payload, length, dst=archive)
+        delay = self.rng.expovariate(
+            1.0 / (3600_000.0 / max(0.01, float(getattr(self.opts, "client_requests_per_hour", 1.0))))
+        )
+        self.mesh.at(self.mesh.now + delay, lambda: self._client_request(node))
+
+    def _recv_client_request(self, server, payload):
+        requester = payload["src"]
+        have = set(payload.get("have") or [])
+        since = float(payload.get("since_ms", 0.0))
+        items = [
+            h
+            for h in server.held
+            if h not in have
+            and self.generator.objects[h].rx_time >= since
+        ]
+        items.sort(key=lambda h: self.generator.objects[h].rx_time)
+        cursor = max(0, int(payload.get("cursor", 0)))
+        limit = min(CLIENT_REQUEST_MAX_ITEMS, int(payload.get("max_items", 50)))
+        page = items[cursor : cursor + limit]
+        for message_hash in page:
+            self._send_object(server, requester, message_hash)
+        remaining = max(0, len(items) - cursor - len(page))
+        length = SR_ENVELOPE + 8
+        self._sr_send(
+            server.index,
+            "sr:request_done",
+            {
+                "src": server.index,
+                "dst": requester,
+                "served": len(page),
+                "remaining": remaining,
+                "cursor": cursor + len(page),
+            },
+            length,
+            dst=requester,
+        )
+
+    def _recv_request_done(self, node, payload):
+        state = self.client_requests.get(node.index)
+        if state is None:
+            return
+        if payload.get("remaining", 0) > 0:
+            state["cursor"] = int(payload.get("cursor", 0))
+            self.mesh.at(
+                self.mesh.now + CLIENT_REQUEST_PAGE_DELAY_MS,
+                lambda: self._client_request(node.index),
+            )
+        else:
+            state["cursor"] = 0
+            state["last_request_ms"] = self.mesh.now
+
+    def _client_report(self):
+        latencies = sorted(self.client_metrics["recovered_latency_ms"])
+
+        def pct(p):
+            if not latencies:
+                return None
+            return round(latencies[min(len(latencies) - 1, int(p / 100.0 * len(latencies)))], 1)
+
+        return {
+            "requests": self.client_metrics["requests"],
+            "recovered": self.client_metrics["recovered"],
+            "recovery_rate": (
+                round(self.client_metrics["recovered"] / self.client_metrics["requests"], 4)
+                if self.client_metrics["requests"]
+                else None
+            ),
+            "latency_p50_ms": pct(50),
+            "latency_p90_ms": pct(90),
+            "request_bytes": self.client_metrics["request_bytes"],
+            "reply_bytes": self.client_metrics["reply_bytes"],
+            "outages": self.client_metrics["outages"],
+        }
+
     def _schedule_admin_sessions(self):
         """Can an operator actually administer a node this far away?
 
@@ -2160,6 +2333,7 @@ class Campaign:
         self.generator.schedule(self.duration_ms)
         self._schedule_traceroutes()
         self._schedule_admin_sessions()
+        self._schedule_client_requests()
         self.mesh.start_hop_scaling()
         self._start_util_sampling()
         self._start_counter_sampling()
@@ -2283,6 +2457,7 @@ class Campaign:
             # The ground this was computed over, null on a flat run: a report that does not say
             # which geometry cannot be compared with one that does.
             "ground": self._ground_report(),
+            "client": self._client_report(),
             # Null unless DMs were asked for. Delivery judged at the addressed recipient.
             "dm": self._dm_report(),
             # Null when the preset and node count are a combination a real mesh is in. A note, not a
@@ -3471,6 +3646,25 @@ def build_parser():
         type=int,
         default=5,
         help="the largest separation admin sessions are attempted at",
+    )
+    ap.add_argument(
+        "--client-requests-per-hour",
+        type=float,
+        default=0.0,
+        help="ordinary clients that ask an archive for missed texts (R1); 0 disables the path",
+    )
+    ap.add_argument(
+        "--client-fraction",
+        type=float,
+        default=0.1,
+        help="share of non-archive nodes that are clients when requests are enabled",
+    )
+    ap.add_argument(
+        "--client-outage-hours",
+        type=float,
+        default=0.0,
+        help="mean length of a client's one outage, drawn 0..2x; an assumption, not a measured "
+        "distribution",
     )
     ap.add_argument(
         "--stretch",

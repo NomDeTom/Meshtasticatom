@@ -425,6 +425,16 @@ frames - draws on one per-archive pacer: one frame per 10 s and at most 30 per 1
 concurrent exchanges cannot each spend the whole budget. The chain is stop-and-wait and does not use
 it.
 
+### Client hydration
+
+An ordinary client can be given one outage (drawn 0..2× the mean, an assumption) and then asks its
+nearest archive for the texts it missed. R1 is a directed window request carrying the client's
+have-set, `since_ms`, a page size of 50 and a cursor; the archive filters by time and whole-store
+membership, serves framed replays through the same per-archive pacer, and sends `REQUEST_DONE` with
+`remaining` and the next cursor. The client pages until the window is empty. `client.recovered`,
+latency p50/p90 and request/reply bytes are the per-request M1/M2/M3; R2 and the claim rule are not
+modelled yet.
+
 ### Admin sessions
 
 `AdminModule.h:109`, `kOutstandingAdminRequestMs = 300 s`, "the same window as the session
