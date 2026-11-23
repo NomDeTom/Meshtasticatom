@@ -56,6 +56,32 @@ DEFAULT_MIX = (
 )
 
 
+# Empirical Data-payload lengths of text messages, from /home/user/mesh-corpus/corpus.ndjson
+# (19,219 text lengths; mean 47.1 B, p50 28, p90 131, p99 182, max 232). The 225,870-packet log in
+# the 2026-08-16 SF++ simulation gives the same on-air mean (52.9 B including the Data overhead).
+# Index i is a length of i+1, so the tail that matters to a 168-byte frame cap is preserved exactly.
+TEXT_LENGTH_COUNTS = (
+    69, 139, 250, 2341, 322, 465, 1966, 301, 187, 174, 230, 217, 279, 188, 180, 207,
+    197, 195, 207, 207, 157, 253, 159, 144, 165, 167, 175, 683, 129, 134, 111, 102,
+    98, 112, 113, 123, 106, 112, 131, 79, 569, 125, 113, 99, 89, 102, 83, 75,
+    98, 76, 83, 86, 73, 81, 74, 70, 63, 115, 113, 61, 49, 60, 46, 45,
+    42, 41, 57, 58, 42, 40, 52, 44, 49, 28, 58, 62, 60, 35, 34, 32,
+    41, 31, 37, 37, 38, 33, 19, 31, 39, 34, 46, 43, 49, 25, 30, 31,
+    37, 30, 33, 31, 23, 33, 31, 35, 39, 24, 32, 52, 36, 27, 19, 14,
+    16, 41, 11, 19, 12, 10, 12, 19, 22, 15, 8, 12, 16, 202, 334, 63,
+    192, 458, 230, 143, 634, 13, 23, 20, 20, 19, 25, 13, 36, 192, 23, 22,
+    17, 14, 13, 3, 13, 18, 20, 8, 13, 21, 8, 7, 8, 9, 5, 7,
+    4, 4, 6, 10, 8, 10, 6, 8, 5, 10, 3, 7, 8, 7, 5, 7,
+    11, 8, 6, 8, 6, 5, 3, 4, 3, 4, 6, 7, 6, 7, 13, 9,
+    6, 9, 10, 5, 10, 19, 10, 13, 1, 1, 0, 1, 3, 1, 0, 10,
+    0, 2, 0, 0, 1, 0, 1, 7, 1, 0, 0, 0, 2, 0, 2, 3,
+    1, 2, 3, 2, 0, 0, 2, 2,
+)
+
+_TEXT_LENGTHS = tuple(range(1, len(TEXT_LENGTH_COUNTS) + 1))
+_TEXT_TOTAL = sum(TEXT_LENGTH_COUNTS)
+
+
 def message_hash_of(encrypted_bytes, to, frm, packet_id):
     """SHA-256(encrypted || to || from || id) truncated to 16 bytes - recalculateMessageHash()."""
     h = hashlib.sha256()
@@ -373,6 +399,16 @@ class Generator:
         )
 
     def _size(self, cls):
+        if cls.name in ("text", "dm"):
+            # One empirical draw, not a normal: the 168-byte frame cap makes the tail decide how
+            # many frames a message takes, and a normal centred on 53 B never reaches it.
+            pick = self.rng.randrange(_TEXT_TOTAL)
+            cumulative = 0
+            for length, count in enumerate(TEXT_LENGTH_COUNTS, start=1):
+                cumulative += count
+                if pick < cumulative:
+                    return length
+            return len(TEXT_LENGTH_COUNTS)
         return max(8, int(self.rng.gauss(cls.mean_bytes, cls.sigma_bytes)))
 
     def schedule(self, duration_ms):

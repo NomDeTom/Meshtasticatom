@@ -421,7 +421,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-jitter-s`   | 30          | spread on bucket-close. **A bucket seals on a global counter, so every archive fires at once - seconds is too little** |
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | or `broadcast`, so bystanders can file replays                                                                         |
-| `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago` into the receiver's own stream                                               |
+| `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
 
@@ -1040,7 +1040,7 @@ fraction of *all* nodes that heard it. Different denominators, not a comparison.
 
 **Text reach is two delivery paths, and only one of them is the mesh.** `text_reception_mean` counts
 a text a node holds however it got there, and an archive replaying an object files it into the same
-set through the replay header (`campaign._on_overheard_replay`). So a protocol that puts replays on
+set through the replay header (`campaign._file_bystander`). So a protocol that puts replays on
 the air raises that number without the broadcast reaching one node more, and it did: on a 20-node
 line at 3 hops, `--protocol sr` reads 0.4111 against the archive-off control's 0.3264 while its
 per-node broadcast reach is identical to the control **at every node** - the whole difference is the

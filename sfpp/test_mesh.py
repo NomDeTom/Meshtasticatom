@@ -2224,6 +2224,125 @@ class PacketSigning(unittest.TestCase):
         self.assertFalse(campaign.mesh.originate(other, 1, 40).xeddsa_signed)
 
 
+
+
+class FrameReplay(unittest.TestCase):
+    """SfppFrame::split at sfpp-vectors ebb2ef477, and the empirical text distribution."""
+
+    class _Object:
+        def __init__(self, n):
+            self.encrypted_bytes = bytes(range(256)) * (n // 256) + bytes(range(n % 256))
+
+    def test_a_small_object_is_one_frame(self):
+        from . import campaign as C
+
+        frames = C.Campaign._split_object(None, self._Object(100))
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(frames[0][0], 0)
+        self.assertEqual(frames[0][1], 1)
+
+    def test_a_200_byte_object_is_two_frames_and_reassembles(self):
+        from . import campaign as C
+
+        obj = self._Object(200)
+        frames = C.Campaign._split_object(None, obj)
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(b"".join(f[2] for f in frames), obj.encrypted_bytes)
+        self.assertTrue(frames[0][3])
+        self.assertFalse(frames[1][3])
+        self.assertLessEqual(
+            C.FRAME_ENVELOPE_META + len(frames[0][2]), C.FRAME_BODY_MAX
+        )
+        self.assertLessEqual(
+            C.FRAME_ENVELOPE_REST + len(frames[1][2]), C.FRAME_BODY_MAX
+        )
+
+    def test_a_300_byte_object_is_three_frames(self):
+        from . import campaign as C
+
+        frames = C.Campaign._split_object(None, self._Object(300))
+        self.assertEqual(len(frames), 3)
+        self.assertEqual(b"".join(f[2] for f in frames), self._Object(300).encrypted_bytes)
+
+    def test_an_object_past_four_frames_is_refused(self):
+        from . import campaign as C
+
+        self.assertIsNone(C.Campaign._split_object(None, self._Object(1000)))
+
+    def test_the_text_lengths_are_the_corpus_tail(self):
+        from . import traffic as T
+
+        self.assertEqual(sum(T.TEXT_LENGTH_COUNTS), T._TEXT_TOTAL)
+        self.assertGreater(T.TEXT_LENGTH_COUNTS[139], 0, "a 140-byte text exists")
+        self.assertGreater(T.TEXT_LENGTH_COUNTS[199], 0, "a 200-byte text exists")
+        self.assertEqual(len(T.TEXT_LENGTH_COUNTS), 232)
+
+    def _campaign(self):
+        from . import campaign as C
+
+        class _Mesh:
+            now = 0.0
+
+            def at(self, *args):
+                return None
+
+        c = C.Campaign.__new__(C.Campaign)
+        c.mesh = _Mesh()
+        c.counters = C.Counters()
+        c.frame_slots = {}
+        c.servers = {0: object()}
+        c.stored = []
+        c._store_reassembled = (
+            lambda server, message_hash, heard_ago: c.stored.append(
+                (message_hash, heard_ago)
+            )
+        )
+        return c
+
+    def _frames(self, n=200):
+        from . import campaign as C
+        from . import traffic as T
+
+        obj = self._Object(n)
+        full = T.message_hash_of(obj.encrypted_bytes, 0xFFFFFFFF, 1, 2)
+        frames = C.Campaign._split_object(None, obj)
+        payloads = []
+        for index, total, part, meta in frames:
+            payloads.append(
+                {
+                    "src": 0,
+                    "hash": full,
+                    "index": index,
+                    "total": total,
+                    "part": part,
+                    "meta": meta,
+                    "encap_to": 0xFFFFFFFF,
+                    "encap_from": 1,
+                    "packet_id": 2,
+                    "heard_ago_s": 7,
+                }
+            )
+        return full, payloads
+
+    def test_a_frame_set_reassembles_and_is_stored(self):
+        c = self._campaign()
+        full, payloads = self._frames(200)
+        for payload in payloads:
+            c._offer_frame(0, payload)
+        self.assertEqual(c.stored, [(full, 7)])
+        self.assertEqual(c.counters.frame_reassemblies, 1)
+
+    def test_a_spliced_frame_set_is_rejected(self):
+        c = self._campaign()
+        full, payloads = self._frames(200)
+        c._offer_frame(0, payloads[0])
+        broken = dict(payloads[1])
+        broken["part"] = b"x" * len(broken["part"])
+        c._offer_frame(0, broken)
+        self.assertEqual(c.stored, [])
+        self.assertEqual(c.counters.frame_hash_mismatches, 1)
+
+
 class TracerouteLegs(unittest.TestCase):
     """RouteDiscovery keeps the way out and the way home in separate arrays."""
 
