@@ -63,8 +63,8 @@ for preset in $PRESETS; do
             run T2 "$arm" "$preset" "$seed" "n20-salt" "--n 20 --short-id-salt per-advert"
             run T2 "$arm" "$preset" "$seed" "n20-ground" "--n 20 --ground-collision"
         done
-        # Sliding windows, 16/32/64, on the sketch arms (C's detector is bucket-based).
-        for arm in sketch detector; do
+        # Sliding windows, 16/32/64, on the sketch arm (B/C detectors are bucket-based).
+        for arm in sketch; do
             for size in 16 32 64; do
                 run T2 "$arm" "$preset" "$seed" "n20-w$size" \
                     "--n 20 --bucket-mode window --window-size $size"

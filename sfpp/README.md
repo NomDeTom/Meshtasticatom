@@ -482,7 +482,7 @@ rather than what it simulates:
 `sfpp/run-d1-arms.sh` is the pre-registered D1 sweep as a runnable script, not a block: T2 (N = 1/5/20),
 T6, T16 (K = 5) and T7 (2 h) for arms A `sketch`, B `detector`, C `enum`, D `chain` and E `coded`, on
 SHORT_FAST and MEDIUM_SLOW, ten seeds, plus `--short-id-salt per-advert` and `--ground-collision`
-for A/B/C and sliding windows 16/32/64 for A/B. It writes one JSON per run under
+for A/B/C and sliding windows 16/32/64 for A. It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms/`, skipping a file that already exists.
 
 ```bash
