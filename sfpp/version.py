@@ -152,6 +152,18 @@ HISTORY = [
         "the late window and the retransmission timer, and the hop-scaling gate changes the hop "
         "limits a run actually adopts.",
     ),
+    (
+        "1.8.0",
+        "Signing follows #12191 at d0f409678. COMPATIBLE, the default, never signs; BALANCED and "
+        "STRICT sign broadcasts and NodeInfo/position unicasts; an AES-CCM channel never signs and "
+        "overrides STRICT on receive. STRICT exempts routing and key verification, and BALANCED no "
+        "longer drops a known signer's unsigned broadcast. `--signed` is now the archive-policy arm "
+        "(BALANCED) rather than an extra 66 bytes on top of a signature, and it charges the field "
+        "once.",
+        "INVALIDATES every earlier result: the default 2.8 run carried 66 bytes on every broadcast "
+        "the firmware would have sent unsigned, and the STRICT arm dropped ACKs and routing frames "
+        "the firmware accepts. Every SF-signed, SC-signing and STRICT-relay figure moves.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

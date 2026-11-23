@@ -830,9 +830,11 @@ real encoder.
 
 ### Signature policy
 
-`Router::checkXeddsaReceivePolicy`. COMPATIBLE takes anything, STRICT only what it can verify, and
-BALANCED accepts unsigned traffic in general but drops an unsigned broadcast from a node it has
-already seen sign, when that payload would have fitted a signature.
+`Router::checkXeddsaReceivePolicy` at d0f409678. COMPATIBLE takes anything, STRICT only what it can
+verify (exempting routing and key verification, and overridden by an AES-CCM channel), and BALANCED
+accepts unsigned traffic including a known signer's - #12191 removed the old downgrade rule and
+guards identity instead. Sending follows the same policy: COMPATIBLE never signs, BALANCED and
+STRICT sign broadcasts and NodeInfo/position unicasts, and an AES-CCM channel never signs.
 
 The size test is the sharp edge. It mirrors the sender's gate, so a payload big enough to push a
 signature over the frame is exempt from the downgrade rule - which is what an attacker inflates to

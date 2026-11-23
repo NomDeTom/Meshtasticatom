@@ -412,7 +412,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--window-size`       | 32          | objects in the sliding window                                                                                          |
 | `--time-bucket-s`     | 1800        | window width for `time`                                                                                                |
 | `--short-id-bits`     | 32          | sketch member width                                                                                                    |
-| `--signed`            | off         | sign the advert (66 bytes)                                                                                             |
+| `--signed`            | off         | the archive runs BALANCED rather than the default COMPATIBLE signing policy, so its broadcasts carry the 66-byte field (and are signed once; #12191 makes COMPATIBLE send none) |
 | `--trigger`           | `bucket`    | `bucket`, `interval`, `aimd`, `bucket+interval`                                                                        |
 | `--resolve`           | `hybrid`    | `sketch`, `enum`, `hybrid`                                                                                             |
 | `--advert-interval-s` | 300         | interval-trigger period, and the AIMD floor                                                                            |
@@ -1580,7 +1580,7 @@ the mechanism is not modelled at all and any question about it has no answer her
 
 | Thing                     | What the firmware does                                           | What this does                                                                                                                        |
 | ------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Cryptography              | real X25519/AES-CCM, real XEdDSA over the encoded payload        | key **possession** and byte **cost** only. Nothing is enciphered and no signature is computed; a node holding a peer's key verifies, one without it does not. `--signed` buys the 66-byte field, `signedDataFits()` is applied for real |
+| Cryptography              | real X25519/AES-CCM, real XEdDSA over the encoded payload        | key **possession** and byte **cost** only. Nothing is enciphered and no signature is computed; a node holding a peer's key verifies, one without it does not. `--signed` selects BALANCED so the 66-byte field is sent; `signedDataFits()` is applied for real |
 | Packet encoding           | protobuf, with field-by-field sizes                              | payload lengths are computed from the wire layout, but nothing is serialised. Length is right; encoding cost is not modelled          |
 | CAD and channel sensing   | per-symbol CAD against a threshold                               | a slot-time model - `computeSlotTimeMsec` with the region's `wideLora` flag - plus a channel-busy test at the moment of transmit      |
 | Collisions                | analogue capture at the receiver                                 | overlap in time on a shared channel, with the vendored capture-aware check. No partial-packet recovery                                |
