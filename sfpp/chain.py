@@ -161,7 +161,6 @@ class ChainProtocol:
                 "heard_ago_s": 0,
             },
             length,
-            dst=payload["src"],
         )
 
     def on_link_provide(self, server, payload):

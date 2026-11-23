@@ -245,6 +245,13 @@ HISTORY = [
         "ADDS a delivery path: runs with --client-requests-per-hour above 0 now have ordinary nodes "
         "recovering replays they did not hear. Runs with the default 0 are unchanged.",
     ),
+    (
+        "1.17.0",
+        "The chain's LINK_PROVIDE is a broadcast, as StoreForwardPlusPlus.cpp's broadcastLink sends "
+        "it; the sim had addressed it to the requester, so no bystander could file a walked link.",
+        "INVALIDATES every chain bystander-pickup and text_reception figure: walked links are now "
+        "overheard like any replay, so a chain run's reach and pickup counts rise.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

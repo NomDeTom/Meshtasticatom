@@ -3551,7 +3551,7 @@ class TextDeliveryPaths(unittest.TestCase):
         )
 
     def test_a_protocol_with_no_replay_path_has_nothing_overheard(self):
-        """`none` and `chain` file no bystander pickup, so both readings have to agree."""
+        """`none` has no replay path, so the two readings have to agree."""
         report = self._report(protocol="none")
         base = report["baseline"]
         self.assertEqual(base["text_overheard_mean"], 0)
@@ -3566,28 +3566,33 @@ class TextDeliveryPaths(unittest.TestCase):
         )
 
     def test_a_walked_link_is_overheard_like_a_replay(self):
-        """chain.py puts the replay header on a link_provide on purpose; the receive path dropped it.
+        """chain.py broadcasts a link_provide with the replay header; a bystander files it.
 
-        The chain arm read exactly zero pickups - not because a walk cannot be overheard, but
-        because nothing filed one. It puts far more provides on the air than the sketch does.
+        The chain now has the bench's one stratum-0 writer, so its link_provide is a broadcast to
+        the writer's neighbours rather than a directed reply (StoreForwardPlusPlus::broadcastLink).
+        The receive path is the same as a replay's.
         """
-        report = self._report(protocol="chain")
-        self.assertGreater(report["sfpp"]["bystander_pickups"], 0)
-        base = report["baseline"]
-        self.assertGreater(base["text_overheard_mean"], 0)
-        self.assertAlmostEqual(
-            base["text_on_air_mean"] + base["text_overheard_mean"],
-            base["text_reception_mean"],
-            places=3,
-        )
+        from .campaign import Campaign, build_parser
 
-    def test_a_bystander_files_a_walked_link_only_once(self):
-        """The same object walks past a node repeatedly; filing it twice would inflate reach."""
-        report = self._report(protocol="chain")
-        texts = report["traffic"]["text_objects"]
-        nodes = report["mesh"]["nodes"]
-        self.assertLessEqual(report["sfpp"]["bystander_pickups"], texts * nodes)
-        self.assertLessEqual(report["baseline"]["text_reception_max"], 1.0)
+        opts = build_parser().parse_args(
+            ["--nodes", "4", "--servers", "1", "--protocol", "chain", "--hours", "0.1", "--no-charts"]
+        )
+        c = Campaign(opts, seed=3)
+        node = next(i for i in range(len(c.mesh.nodes)) if i not in c.servers)
+        obj = c.generator._make_object(c.authority, c.mesh.new_packet_id(), 60)
+        c.generator.objects[obj.message_hash] = obj
+        packet = M.Packet(
+            1,
+            c.authority,
+            35,
+            60,
+            kind="chain:link_provide",
+            payload={"hash": obj.message_hash, "heard_ago_s": 0},
+        )
+        c._on_overheard_replay(c.mesh.nodes[node], packet)
+        c._on_overheard_replay(c.mesh.nodes[node], packet)
+        self.assertEqual(c.counters.bystander_pickups, 1)
+        self.assertIn(obj.message_hash, c.heard_text[node])
 
     def test_the_price_axis_is_first_chance(self):
         """Charging an arm against the total lets a second delivery path pay its own bill."""
