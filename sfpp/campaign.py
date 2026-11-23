@@ -1720,7 +1720,7 @@ class Campaign:
             slot["full_hash"] = message_hash
             slot["bucket"] = payload.get("bucket")
         if len(slot["parts"]) < total or slot["meta"] is None:
-            can_retry = not (self.arm == "enum" and node_index in self.servers)
+            can_retry = not (getattr(self, "arm", None) == "enum" and node_index in self.servers)
             if total > 1 and can_retry and not slot["requested"] and slot["meta"] is not None:
                 slot["requested"] = True
                 self.mesh.at(
