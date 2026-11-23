@@ -37,8 +37,9 @@ looking for firmware behaviour, it is in `sfpp/mesh.py` and nowhere else.
 
 **It is not** regulatory evidence, a substitute for hardware, or a model of mobility. Terrain and
 clutter are modelled only when `--scenario` asks for them (§5.10); without it the world is flat.
-Duty cycle is not enforced: airtime figures are what the protocol _asks for_, not what a region
-permits, though `node_air_util_tx_percent` now reports what each node would have to declare.
+Duty cycle is reported, not enforced by default: airtime figures are what the protocol _asks for_,
+not what a region permits, though `node_air_util_tx_percent` reports what each node would have to
+declare and `--duty-cycle-percent` enforces an explicit cap.
 **§10 is the full list of what is simplified, assumed and absent, and every result from this tool is
 bounded by it.**
 
@@ -1616,8 +1617,8 @@ depend on it is not evidence.
 - **No client hydration path.** Archives reconcile with each other; nothing models a client asking a
   server for what it missed, so `held` and `union` are what an archive _has_, not what a user _gets_.
   The only measured end-user gain is bystander pickup.
-- **No duty cycle enforcement.** Airtime figures are what the protocol asks for, not what a region
-  permits. A run can and does exceed what is legal to transmit.
+- **No region duty cycle by default.** Airtime figures are what the protocol asks for, not what a
+  region permits; a run can exceed what is legal unless `--duty-cycle-percent` sets a cap.
 - **No MQTT, no internet-connected nodes**, and so no packets arriving without RF provenance beyond
   the one place the traceroute guard tests for them.
 - **No terrain and no clutter _unless `--scenario` asks for them_** (§5.10). Without it the world is
