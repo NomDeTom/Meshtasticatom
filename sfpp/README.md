@@ -165,6 +165,7 @@ A run leaves three things beside each other, and needs no post-processing step t
 | `analytic/`       | `-m sfpp.analytic.*`   | pre-transport closed-form and Monte-Carlo models, kept as a cross-check           |
 | `run-blocks.sh`   | `./run-blocks.sh`      | detached runner: `setsid`, a lock, a manifest, and a test gate                    |
 | `nextup.py`       | `-m sfpp.nextup`       | which part of a sweep has gone longest without a digest - what the schedules run next |
+| `bench.py`        | `-m sfpp.bench`        | T2/T6/T16/T7 as simulator scenarios: three archives + one stock relay, short links, SHORT_FAST or MEDIUM_SLOW |
 
 **Two scripts in the tree are not part of any of this, and their numbers are not about this
 transport.** Both drive the vendored `lib/discrete_event_sim.py` - upstream's own simulator, roughly
@@ -262,6 +263,7 @@ block sweep for mechanism and the cross for deployment advice.
 | ------------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `--nodes`                | 60               | node count                                                                                                            |
 | `--area`                 | 8000             | side of the placement square, metres                                                                                  |
+| `--min-dist`             | 300              | minimum spacing when placing nodes; lower it for a bench's short links                                                |
 | `--scale-area`           | off              | grow the area as √(n/60) so **density is held constant**. Without it, a size sweep measures density and calls it size |
 | `--topology`             | `uniform`        | see §5                                                                                                                |
 | `--stretch`              | 1.0              | scale every distance by this factor, about the centroid, **after** placement. Unlike `--area` it keeps the same nodes in the same arrangement, so an arm is paired with its own control. Read `report["stretch"]` and see §5.7 |

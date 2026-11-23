@@ -129,7 +129,9 @@ decides whether the sketch is worth having at all.
 
 A chain is per-server with local counters, exactly as in the set-reconciliation work - there is no
 official counter anywhere. What a chain adds is a parent link per object, so order is recoverable
-by walking, which is what makes catch-up serial.
+by walking, which is what makes catch-up serial. In the sim, as on the bench, only the stratum-0
+authority announces; followers walk its tip. A follower's own tip does not repair the writer's
+missed messages, which is T16.
 
 ## 3. Ground
 

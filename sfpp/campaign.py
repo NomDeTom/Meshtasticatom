@@ -559,6 +559,7 @@ class Campaign:
             opts.nodes,
             self.area,
             self.rng,
+            min_dist=getattr(opts, "min_dist", 300.0),
             hop_limit=opts.hop_limit,
             router_fraction=opts.router_fraction,
             extra_loss=opts.extra_loss,
@@ -693,6 +694,7 @@ class Campaign:
             self._place_servers(archive=opts.protocol != "none")
             self._place_observers()
         self.mesh.on_receive = self._on_receive
+        self.mesh.on_originate = self._on_originate
 
     # ---- setup ------------------------------------------------------------------------
 
@@ -896,6 +898,17 @@ class Campaign:
         server.next_counter += 1
         return server.next_counter, bucket, bucket - 1 if bucket > 0 else None
 
+    def _on_originate(self, node, packet):
+        """A server's own text is archived at the origin, which no reception can reach.
+
+        It is not a reception: the delivery and bystander counters are untouched.
+        """
+        if packet.kind != "text" or packet.payload is None:
+            return
+        server = self.servers.get(node)
+        if server is not None:
+            self._archive_text(server, packet.payload)
+
     def _on_text(self, node, packet):
         message_hash = packet.payload
         self.heard_text[node.index].add(message_hash)
@@ -903,10 +916,12 @@ class Campaign:
         if watch is not None:
             watch["direct"].add(message_hash)
         server = self.servers.get(node.index)
-        if server is None:
-            return
+        if server is not None:
+            self._archive_text(server, message_hash)
+
+    def _archive_text(self, server, message_hash):
         if self.chain is not None:
-            cs = self.chain.servers[node.index]
+            cs = self.chain.servers[server.index]
             self.chain.on_text(cs, message_hash)
             server.held = cs.held
             return
@@ -2154,7 +2169,12 @@ class Campaign:
                 generator=self.generator,
             )
         if self.chain is not None:
+            # The bench's chain has one stratum-0 writer: only it announces, and followers walk.
+            # The sim used to have every archive announce, which let a follower's tip repair the
+            # writer's missed messages - a behaviour the firmware does not have.
             for server in self.servers.values():
+                if server.index != self.authority:
+                    continue
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._chain_tick(s))
         elif self.arm in ("sketch", "enum") and not self.opts.baseline:
@@ -3094,6 +3114,13 @@ def build_parser():
     ap.add_argument("--hours", type=float, default=72.0)
     ap.add_argument("--nodes", type=int, default=60)
     ap.add_argument("--area", type=float, default=8000.0)
+    ap.add_argument(
+        "--min-dist",
+        type=float,
+        default=300.0,
+        help="minimum spacing when placing nodes: two radios closer than this are one node for "
+        "every purpose the sim measures",
+    )
     ap.add_argument("--hop-limit", type=int, default=3)
     ap.add_argument("--router-fraction", type=float, default=0.1)
     ap.add_argument("--router-late-fraction", type=float, default=0.0)
