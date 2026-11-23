@@ -567,6 +567,36 @@ class RebroadcastMode(unittest.TestCase):
         heard(mesh, 0, 5)
         self.assertTrue(mesh.is_rebroadcaster(0, M.Packet(1, 5, 70, 40)))
 
+    def test_the_router_role_defaults_to_core_and_clients_to_all(self):
+        """NodeDB.cpp:1858-1866 at d0f409678: installRoleDefaults(ROUTER) sets CORE_PORTNUMS_ONLY."""
+        mesh = small_mesh(nodes=16, router_fraction=0.5)
+        routers = [n for n in mesh.nodes if n.role == M.ROUTER]
+        clients = [n for n in mesh.nodes if n.role == M.CLIENT]
+        self.assertTrue(routers)
+        self.assertTrue(clients)
+        for node in routers:
+            self.assertEqual(node.rebroadcast_mode, M.REBROADCAST_CORE_PORTNUMS_ONLY)
+        for node in clients:
+            self.assertEqual(node.rebroadcast_mode, M.REBROADCAST_ALL)
+
+    def test_an_explicit_mode_overrides_every_role(self):
+        mesh = small_mesh(
+            nodes=16, router_fraction=0.5, rebroadcast_mode=M.REBROADCAST_ALL
+        )
+        self.assertTrue(all(n.rebroadcast_mode == M.REBROADCAST_ALL for n in mesh.nodes))
+
+    def test_a_core_router_consumes_a_non_core_packet_at_receive(self):
+        """Router.cpp:1605-1615 at d0f409678: skipHandle and cancelSending, not relay only."""
+        mesh = small_mesh(profile="2.6", nodes=8)
+        mesh.nodes[0].role = M.ROUTER
+        mesh.nodes[0].rebroadcast_mode = M.REBROADCAST_CORE_PORTNUMS_ONLY
+        packet = M.Packet(99, 1, 250, 40, hop_limit=3)
+        packet.hop_start = 3
+        mesh._receive(0, packet, -50.0)
+        self.assertNotIn(99, mesh.nodes[0].history)
+        self.assertEqual(mesh.stats["dropped_nonstandard_portnum"], 1)
+        self.assertEqual(mesh.nodes[0].queue, [])
+
 
 class LastByteResolution(unittest.TestCase):
     """NodeDB::resolveLastByte - unique, ambiguous, or unknown."""
@@ -3082,6 +3112,7 @@ print(",".join(failed))
             "from board",
             "see §5",
             "region limit",
+            "per role",
         }
         wrong = []
         for line in section.splitlines():

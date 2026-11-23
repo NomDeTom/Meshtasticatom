@@ -164,6 +164,16 @@ HISTORY = [
         "the firmware would have sent unsigned, and the STRICT arm dropped ACKs and routing frames "
         "the firmware accepts. Every SF-signed, SC-signing and STRICT-relay figure moves.",
     ),
+    (
+        "1.9.0",
+        "Rebroadcast mode is per node. A ROUTER now gets its factory CORE_PORTNUMS_ONLY and every "
+        "other role ALL (NodeDB.cpp:1858-1866 at d0f409678); --rebroadcast-mode remains a mesh-wide "
+        "override. The core allow-list is applied at receive as well as at relay, so a non-core "
+        "portnum is not delivered either (Router.cpp:1605-1615).",
+        "INVALIDATES every run with routers whose non-core traffic was previously relayed or "
+        "delivered under the default. Before v2.7.18 the SF++ portnum 35 is not on the list, so a "
+        "2.5/2.6 router now drops it at receive as the firmware does.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

@@ -297,7 +297,7 @@ block sweep for mechanism and the cross for deployment advice.
 | `--old-profile`             | `legacy`     | the rules the `--legacy-fraction` share runs instead. Inert at `--legacy-fraction 0`             |
 | `--legacy-fraction`         | 0.0          | share of nodes on `--old-profile`, drawn at random not by degree                                 |
 | `--profile-flag NAME=VALUE` | -            | override one rule, repeatable. A specific pathology lives here rather than as a fake version     |
-| `--rebroadcast-mode`        | `ALL`        | `ALL`, `ALL_SKIP_DECODING`, `LOCAL_ONLY`, `KNOWN_ONLY`, `CORE_PORTNUMS_ONLY`, `NONE`             |
+| `--rebroadcast-mode`        | per role     | mesh-wide override: `ALL`, `ALL_SKIP_DECODING`, `LOCAL_ONLY`, `KNOWN_ONLY`, `CORE_PORTNUMS_ONLY`, `NONE`. Unset, a ROUTER is on `CORE_PORTNUMS_ONLY` (`NodeDB.cpp:1864`) and every other role on `ALL` |
 | `--max-num-nodes`           | 120          | modelled `MAX_NUM_NODES`. Sizes the hot store **and** bounds the congestion input                |
 | `--warm-num-nodes`          | from board   | `WARM_NODE_COUNT`: identities kept for peers evicted from hot, so a DM still encrypts. 0 disables |
 | `--signature-policy`        | `COMPATIBLE` | `config.security.packet_signature_policy` on receive: `COMPATIBLE`, `BALANCED`, `STRICT`         |
