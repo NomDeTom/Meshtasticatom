@@ -441,8 +441,10 @@ nearest archive for the texts it missed. R1 is a directed window request carryin
 have-set, `since_ms`, a page size of 50 and a cursor; the archive filters by time and whole-store
 membership, serves framed replays through the same per-archive pacer, and sends `REQUEST_DONE` with
 `remaining` and the next cursor. The client pages until the window is empty. `client.recovered`,
-latency p50/p90 and request/reply bytes are the per-request M1/M2/M3; R2 and the claim rule are not
-modelled yet.
+latency p50/p90 and request/reply bytes are the per-request M1/M2/M3. A request may be addressed to
+the nearest archive, broadcast without a claim, or broadcast with the deterministic claim rule: each
+archive waits `hash(archive, request_id) mod 8 s`, the first claim wins, and any archive hearing a
+claim or a frame for the request stands down. R2 is still not modelled.
 
 ### Admin sessions
 

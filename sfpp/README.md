@@ -350,6 +350,7 @@ thirds of rebroadcast attempts.
 | `--client-requests-per-hour`                  | 0.0           | ordinary clients that ask an archive for missed texts (R1); 0 disables the path                                     |
 | `--client-fraction`                            | 0.1           | share of non-archive nodes that are clients when requests are enabled                                                |
 | `--client-outage-hours`                        | 0.0           | mean length of a client's one outage, drawn 0..2x. **An assumption**, not a measured distribution; calibrate from D7 |
+| `--client-request-selection`                   | `nearest`     | `nearest` (addressed), `broadcast` (no claim), or `claim` (deterministic backoff, one archive answers) |
 | `--archive-dms`                               | off           | put DMs in the archive as well as on the air. Off by default because SF++ archives broadcast text on the primary channel, so a DM is contention the archive cannot help with; turning it on measures a protocol change rather than the shipped one |
 | `--start-hour`                                | 8.0           | so a run does not always begin in the quietest part of the day                                                                               |
 | `--congestion-input`                          | `hotstore`    | what drives the throttle: `hotstore` (what the firmware does, and saturates), `truesize` (the unbounded ideal), `utilisation`                |

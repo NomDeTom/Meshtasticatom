@@ -277,6 +277,14 @@ HISTORY = [
         "and re-injection adds airtime and reach. The reassembly default changes only concurrent "
         "frame sets.",
     ),
+    (
+        "1.20.0",
+        "The R1 claim rule: --client-request-selection nearest|broadcast|claim. A claim request is a "
+        "broadcast; each archive waits a deterministic hash(archive, request_id) backoff, the first "
+        "answers with REQUEST_DONE and serves, and archives hearing a claim stand down. Duplicate "
+        "serves are counted when the claim is off.",
+        "ADDS request modes; a run on the default nearest is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

@@ -291,6 +291,9 @@ class Counters:
         "enum_suppressed",
         "enum_retries",
         "item_retries",
+        "claims",
+        "claim_suppressed",
+        "duplicate_serves",
     )
 
     def __init__(self):
@@ -691,6 +694,7 @@ class Campaign:
         self.pickups_per_node = [0] * opts.nodes
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
+        self.claimed_requests = set()
         self.client_metrics = {
             "requests": 0,
             "recovered": 0,
@@ -699,6 +703,8 @@ class Campaign:
             "reply_bytes": 0,
             "outages": 0,
             "placement_error_ms": [],
+            "claims": 0,
+            "claim_suppressed": 0,
         }
         # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
         # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
@@ -2140,10 +2146,14 @@ class Campaign:
             self.mesh.at(self.mesh.now + 10_000.0, lambda: self._client_request(node))
             return
         archive = self._nearest_archive(node)
+        selection = getattr(self.opts, "client_request_selection", "nearest")
+        request_id = self.mesh.new_packet_id()
         have = list(self.heard_text[node])
         payload = {
             "src": node,
-            "dst": archive,
+            "dst": archive if selection == "nearest" else None,
+            "request_id": request_id,
+            "broadcast": selection != "nearest",
             "since_ms": state["last_request_ms"],
             "max_items": CLIENT_REQUEST_MAX_ITEMS,
             "cursor": state["cursor"],
@@ -2153,13 +2163,59 @@ class Campaign:
         state["pending_ms"] = self.mesh.now
         self.client_metrics["requests"] += 1
         self.client_metrics["request_bytes"] += length
-        self._sr_send(node, "sr:client_request", payload, length, dst=archive)
+        self._sr_send(
+            node,
+            "sr:client_request",
+            payload,
+            length,
+            dst=archive if selection == "nearest" else None,
+        )
         delay = self.rng.expovariate(
             1.0 / (3600_000.0 / max(0.01, float(getattr(self.opts, "client_requests_per_hour", 1.0))))
         )
         self.mesh.at(self.mesh.now + delay, lambda: self._client_request(node))
 
     def _recv_client_request(self, server, payload):
+        if payload.get("broadcast") and getattr(
+            self.opts, "client_request_selection", "nearest"
+        ) == "claim":
+            request_id = int(payload.get("request_id", 0))
+            backoff = ((server.index * 2654435761) ^ request_id) % 8000
+            self.mesh.at(
+                self.mesh.now + float(backoff),
+                lambda: self._maybe_claim(server, payload, request_id),
+            )
+            return
+        if payload.get("broadcast"):
+            # A broadcast request without the claim rule can be answered twice; count it.
+            self.counters.duplicate_serves += 1
+        self._serve_client_request(server, payload)
+
+    def _maybe_claim(self, server, payload, request_id):
+        if request_id in self.claimed_requests:
+            self.counters.claim_suppressed += 1
+            return
+        self.claimed_requests.add(request_id)
+        self.counters.claims += 1
+        length = SR_ENVELOPE + 8
+        self._sr_send(
+            server.index,
+            "sr:request_done",
+            {
+                "src": server.index,
+                "dst": payload["src"],
+                "claim": True,
+                "request_id": request_id,
+                "served": 0,
+                "remaining": 0,
+                "cursor": 0,
+            },
+            length,
+            dst=payload["src"],
+        )
+        self._serve_client_request(server, payload)
+
+    def _serve_client_request(self, server, payload):
         requester = payload["src"]
         have = set(payload.get("have") or [])
         since = float(payload.get("since_ms", 0.0))
@@ -2192,6 +2248,9 @@ class Campaign:
         )
 
     def _recv_request_done(self, node, payload):
+        if payload.get("claim"):
+            self.claimed_requests.add(int(payload.get("request_id", 0)))
+            return
         state = self.client_requests.get(node.index)
         if state is None:
             return
@@ -2226,6 +2285,8 @@ class Campaign:
             "request_bytes": self.client_metrics["request_bytes"],
             "reply_bytes": self.client_metrics["reply_bytes"],
             "outages": self.client_metrics["outages"],
+            "claims": self.counters.claims,
+            "claim_suppressed": self.counters.claim_suppressed,
             "placement_error_p50_ms": (
                 round(sorted(self.client_metrics["placement_error_ms"])[len(self.client_metrics["placement_error_ms"]) // 2], 1)
                 if self.client_metrics["placement_error_ms"]
@@ -3803,6 +3864,13 @@ def build_parser():
         type=float,
         default=0.1,
         help="share of non-archive nodes that are clients when requests are enabled",
+    )
+    ap.add_argument(
+        "--client-request-selection",
+        default="nearest",
+        choices=("nearest", "broadcast", "claim"),
+        help="R1 addressed to the nearest archive, broadcast without a claim, or broadcast with the "
+        "deterministic claim rule",
     )
     ap.add_argument(
         "--client-outage-hours",
