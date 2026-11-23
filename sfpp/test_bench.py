@@ -28,13 +28,12 @@ class T2CatchUp(unittest.TestCase):
         self.assertEqual(result["scenario"], "T6")
         self.assertEqual(result["audit_mismatches"], 0)
 
-    def test_t16_shows_the_writer_missed_gap_on_the_chain(self):
-        """The sim's chain has no scratch path (audit P5), so T16 is a visible non-recovery."""
+    def test_t16_recovers_via_the_follower_scratch(self):
+        """The chain pushes one scratch object per announce, as SFPP-SR's sendFromScratch does."""
         result = bench.scenario_t16(
-            arm="chain", preset="SHORT_FAST", k=1, seed=3, hours=0.2
+            arm="chain", preset="SHORT_FAST", k=1, seed=3, hours=0.5
         )
-        self.assertTrue(result["listener_had_all"])
-        self.assertIsNone(result["authority_catchup_s"])
+        self.assertIsNotNone(result["authority_catchup_s"])
 
     def test_t7_runs_the_churn_and_audits_at_rest(self):
         result = bench.scenario_t7(

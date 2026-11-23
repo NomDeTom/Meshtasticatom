@@ -25,7 +25,7 @@ BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
 ARMS = ("chain", "sketch", "enum")
 
 
-def _opts(arm, preset, hours, advert_interval_s):
+def _opts(arm, preset, hours, advert_interval_s, loss=0.0):
     args = [
         "--nodes", "4",
         "--topology", "uniform",
@@ -45,17 +45,20 @@ def _opts(arm, preset, hours, advert_interval_s):
         "--advert-interval-s", str(advert_interval_s),
         "--no-charts",
     ]
+    if loss:
+        args += ["--extra-loss", str(loss)]
     return C.build_parser().parse_args(args)
 
 
-def _campaign(arm, preset, hours, seed, advert_interval_s):
-    return C.Campaign(_opts(arm, preset, hours, advert_interval_s), seed)
+def _campaign(arm, preset, hours, seed, advert_interval_s, loss=0.0):
+    return C.Campaign(_opts(arm, preset, hours, advert_interval_s, loss=loss), seed)
 
 
 def _inject(c, origin, length=60):
     """Compose one server-originated text and return its message hash."""
     obj = c.generator._make_object(origin, c.mesh.new_packet_id(), length)
     c.generator.objects[obj.message_hash] = obj
+    c.generator.text_order.append(obj.message_hash)
     c.mesh.originate(
         origin,
         T.TEXT_MESSAGE_APP,
@@ -130,9 +133,10 @@ def _result(c, scenario, arm, preset, **extra):
     return out
 
 
-def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0):
+def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0, loss=0.0):
     """A follower off-air while N texts arrive at the authority, then returns."""
-    c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60)
+    c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60, loss=loss)
+    c.generator.text_scale = 0.0
     authority = c.authority
     follower = next(i for i in c.servers if i != authority)
     hashes = []
@@ -173,10 +177,14 @@ def scenario_t6(arm="chain", preset="SHORT_FAST", n=5, seed=1):
 def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0):
     """The authority off-air while one follower hears K texts; then the authority returns."""
     c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60)
+    c.generator.text_scale = 0.0
     authority = c.authority
     followers = [i for i in c.servers if i != authority]
     sender, listener = followers[0], followers[1]
     hashes = []
+    # The bench's writer had a history before it went off-air; a fresh mesh needs a tip for an
+    # announce, or a follower has nothing to match and no scratch is ever offered.
+    c.mesh.at(30_000.0, lambda: _inject(c, authority))
     c.mesh.at(60_000.0, lambda: c.mesh.take_down(authority))
     for i in range(k):
         c.mesh.at(120_000.0 + 30_000.0 * i, lambda: hashes.append(_inject(c, sender)))
@@ -210,6 +218,7 @@ def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0):
 def scenario_t7(arm="chain", preset="SHORT_FAST", seed=1, hours=2.0):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(arm, preset, hours, seed, 300 if arm == "chain" else 60)
+    c.generator.text_scale = 0.0
     authority = c.authority
     followers = [i for i in c.servers if i != authority]
     rng = random.Random(seed ^ 0x42454E43)  # "BENC"

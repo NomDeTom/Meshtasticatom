@@ -55,7 +55,7 @@ FRAME_ENVELOPE_META = 25
 FRAME_ENVELOPE_REST = 17
 FRAME_DEADLINE_MS = 120_000.0
 FRAME_REQUEST_DELAY_MS = 5_000.0
-FRAME_SLOTS_ARCHIVE = 16
+FRAME_SLOTS_ARCHIVE = 2  # the firmware's archive reassembler default
 FRAME_SLOTS_EMBEDDED = 2
 RETENTION_ROWS_DEFAULT = 1000
 STORE_FORWARD_PLUSPLUS_APP = 35
@@ -277,6 +277,12 @@ class Counters:
         "chain_round_trips",
         "chain_walks_completed",
         "chain_walks_abandoned",
+        "chain_cleared_backlog",
+        "texts_rebroadcast",
+        "links_speculated",
+        "scratch_sent",
+        "split_links_sent",
+        "split_links_received",
         "dm_via_transport",
         "paced_frames",
         "paced_wait_ms",
@@ -381,6 +387,9 @@ class Server:
         self.insert_order = []
         # A deliberately wrong per-archive clock, for D3/M9 (the plan's archives are NTP-synced).
         self.clock_offset_ms = 0.0
+        self.frame_slots = int(
+            getattr(opts, "archive_frame_slots", FRAME_SLOTS_ARCHIVE)
+        )
 
     def members(self, bucket):
         return {h for h, b in self.bucket.items() if b == bucket}
@@ -1676,7 +1685,7 @@ class Campaign:
         slot = slots.get(key)
         if slot is None:
             limit = (
-                FRAME_SLOTS_ARCHIVE
+                self.servers[node_index].frame_slots
                 if node_index in self.servers
                 else FRAME_SLOTS_EMBEDDED
             )
@@ -4080,6 +4089,18 @@ def build_parser():
         default=4.0,
         help="abandon a walk after this many round trips per object, so a runaway is visible",
     )
+    ap.add_argument(
+        "--backlog-limit",
+        type=int,
+        default=100,
+        help="a follower more links behind than this dumps its chain and restarts from the tip",
+    )
+    ap.add_argument(
+        "--rebroadcast-timeout-s",
+        type=float,
+        default=3600.0,
+        help="re-inject a recovered original only if it is younger than this",
+    )
     ap.add_argument("--baseline", action="store_true", help="no SF++ servers at all")
     ap.add_argument(
         "--servers",
@@ -4153,6 +4174,12 @@ def build_parser():
         type=int,
         default=RETENTION_ROWS_DEFAULT,
         help="archive row cap; the oldest inserted rows are trimmed first (firmware 1,000)",
+    )
+    ap.add_argument(
+        "--archive-frame-slots",
+        type=int,
+        default=FRAME_SLOTS_ARCHIVE,
+        help="reassembly slots on an archive; the firmware's default is 2, the plan's 16 is a flag",
     )
     ap.add_argument(
         "--clock-skew-ms",
