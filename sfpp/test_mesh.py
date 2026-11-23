@@ -81,6 +81,29 @@ class ContentionWindow(unittest.TestCase):
         self.assertEqual((M.CW_MIN, M.CW_MAX), (3, 8))
         self.assertEqual((M.SNR_MIN_DB, M.SNR_MAX_DB), (-20.0, 10.0))
 
+    def test_slot_time_uses_the_radio_s_cad_symbols(self):
+        """RadioInterface.h:107-131 / .cpp:1483-1497 at d0f409678: the modern family scans 4.
+
+        The RF95/SX127x is the two-symbol outlier, so the sim keeps it as a named radio rather
+        than folding every node onto one constant.
+        """
+        mesh = small_mesh()
+        p = mesh.conf.current_preset
+        symbol = (2.0 ** p["sf"]) / (p["bw"] / 1000.0)
+        self.assertAlmostEqual(mesh.slot_time_ms(0), 4.5 * symbol + 7.6)
+        mesh.nodes[0].radio = "rf95"
+        self.assertAlmostEqual(mesh.slot_time_ms(0), 2.5 * symbol + 7.6)
+
+    def test_wide_lora_slot_uses_eight_symbols_and_float_division(self):
+        """RadioInterface.cpp:1488-1492 at d0f409678: 8 symbols, float post-scan term."""
+        mesh = small_mesh()
+        mesh.conf.REGION = dict(mesh.conf.REGION)
+        mesh.conf.REGION["wide_lora"] = True
+        p = mesh.conf.current_preset
+        symbol = (2.0 ** p["sf"]) / (p["bw"] / 1000.0)
+        expected = (8 + (2.0 * p["sf"] + 3) / 32.0) * symbol + 7.6
+        self.assertAlmostEqual(mesh.slot_time_ms(0), expected)
+
     def test_non_router_waits_out_the_router_window(self):
         """getTxDelayMsecWeighted: (2 * CWmax * slot) + random(0, 2^CWsize) * slot."""
         mesh = small_mesh()
@@ -204,6 +227,20 @@ class QueueOrder(unittest.TestCase):
         second = self._add(M.PRIORITY_DEFAULT, packet_id=2)
         self.assertIs(self.radio.queue[0], first)
         self.assertIs(self.radio.queue[1], second)
+
+    def test_an_unset_text_or_admin_packet_becomes_high(self):
+        """MeshPacketQueue.cpp:43-67 fixPriority at d0f409678; Android sends text UNSET."""
+        mesh = small_mesh(nodes=6)
+        text = mesh.originate(0, 1, 40)
+        self.assertEqual(text.priority, M.PRIORITY_HIGH)
+        admin = mesh.originate(0, M.ADMIN_PORTNUM, 40)
+        self.assertEqual(admin.priority, M.PRIORITY_HIGH)
+
+    def test_a_request_that_is_not_text_gets_response_priority(self):
+        """fixPriority's response branch, which the text branch precedes."""
+        mesh = small_mesh(nodes=6)
+        packet = mesh.originate(0, 3, 40, request_id=7)
+        self.assertEqual(packet.priority, M.PRIORITY_RESPONSE)
 
     def test_deferred_packets_sort_behind_everything_ready(self):
         late = self._add(M.PRIORITY_ACK, tx_after=5000.0, packet_id=1)
@@ -1280,7 +1317,11 @@ class AdoptingTheRecommendation(unittest.TestCase):
         packet = mesh.originate(0, 3, 40)
         self.assertEqual(packet.hop_limit, configured, "nothing to adopt yet")
 
-    def test_a_roll_installs_the_walk_s_answer(self):
+    def test_a_quiet_roll_does_not_lower_the_limit(self):
+        """HopScalingModule.cpp:434-451 at d0f409678: only a congested node adopts the walk.
+
+        A quiet mesh hands a hop back one per roll instead, so a fresh run stays at HOP_MAX.
+        """
         mesh = small_mesh(nodes=12, seed=3)
         mesh.start_hop_scaling(first_roll_ms=1000.0)
         for index in range(12):
@@ -1289,11 +1330,56 @@ class AdoptingTheRecommendation(unittest.TestCase):
         mesh.run(5000.0)
         node = mesh.nodes[0]
         self.assertGreater(node.hop_scaling.rolls, 0)
+        self.assertFalse(node.hop_scaling.congested)
+        self.assertEqual(node.required_hop, M.HopScaling.MAX_HOP)
+
+    def test_a_congested_roll_adopts_the_walk_s_answer(self):
+        """HopScalingModule.cpp:440-451 at d0f409678: max(suggested, roleFloor) while congested."""
+        mesh = small_mesh(nodes=12, seed=3)
+        for node in mesh.nodes:
+            node.hop_scaling.congested = True
+        mesh.start_hop_scaling(first_roll_ms=1000.0)
+        for index in range(12):
+            mesh.originate(index, 1, 40)
+            mesh.run(mesh.now + 500.0)
+        mesh.run(5000.0)
+        node = mesh.nodes[0]
         self.assertEqual(
             node.required_hop,
-            max(node.hop_scaling.last_suggested_hop, 0),
-            "lastRequiredHop = max(suggested, roleFloor), and no modelled role has a floor",
+            max(node.hop_scaling.last_suggested_hop, M.ROLE_HOP_FLOOR.get(node.role, 0)),
         )
+
+    def test_infrastructure_roles_keep_the_three_hop_floor(self):
+        """HopScalingModule.h:120 and .cpp:447-452 at d0f409678."""
+        for role in (M.ROUTER, M.ROUTER_LATE, M.CLIENT_BASE):
+            self.assertEqual(M.ROLE_HOP_FLOOR[role], 3, role)
+
+    def test_the_gate_needs_three_busy_ticks_and_releases_after_three_quiet_ones(self):
+        """HopScalingModule.cpp:392-407 at d0f409678."""
+        hs = M.HopScaling()
+        for _ in range(2):
+            hs.update_congestion(30.0)
+        self.assertFalse(hs.congested)
+        hs.update_congestion(30.0)
+        self.assertTrue(hs.congested)
+        for _ in range(2):
+            hs.update_congestion(5.0)
+        self.assertTrue(hs.congested)
+        hs.update_congestion(5.0)
+        self.assertFalse(hs.congested)
+
+    def test_politeness_reads_the_same_utilization(self):
+        """HopScalingModule.cpp:238-246 at d0f409678."""
+        hs = M.HopScaling()
+        hs.utilization_avg = 30.0
+        hs.roll_hour()
+        self.assertEqual(hs.polite_numer, M.HopScaling.POLITENESS_STRICT)
+        hs.utilization_avg = 22.0
+        hs.roll_hour()
+        self.assertEqual(hs.polite_numer, M.HopScaling.POLITENESS_DEFAULT)
+        hs.utilization_avg = 5.0
+        hs.roll_hour()
+        self.assertEqual(hs.polite_numer, M.HopScaling.POLITENESS_GENEROUS)
 
     def test_no_series_before_this_tree_adopts_anything(self):
         for version in ("2.5", "2.6", "2.7"):

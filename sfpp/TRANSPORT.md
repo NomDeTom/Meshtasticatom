@@ -356,6 +356,10 @@ Slot draws are integer and half-open, matching Arduino `random(0, n)`. Under `le
 continuous, which removes a class of collision the firmware produces routinely: two nodes can only
 pick the same slot if slots are discrete.
 
+The slot itself is the radio's CAD scan, not one constant: 4 sub-GHz symbols on the
+SX126x/LR11x0/LR20x0 family, 2 on an RF95/SX127x, and 8 on 2.4 GHz, with a float post-scan term
+(`RadioInterface.h:107-131`, `RadioInterface.cpp:1483-1497`).
+
 ### Sensing
 
 `sense_until` is the end of the last stretch this radio sensed the channel occupied, separate from
@@ -588,11 +592,16 @@ firmware - plus one more hop when the nodes it would add still leave the total i
 running from that target to `max_target_nodes`, scaled by how politely the mesh is behaving. Both
 figures are literals in the module and instance attributes here, so a run can ask what the mesh
 would do if the firmware aimed at more or fewer nodes. The ceiling follows the target unless set
-outright, keeping the firmware's 40:80 ratio.
+outright, keeping the firmware's 40:80 ratio. Politeness now reads the smoothed channel utilisation:
+`strict` at or above 25%, `default` from 20%, `generous` below (`HopScalingModule.cpp:238-246`).
 
-A node lowering its own hop limit on routine broadcasts is the module's whole purpose, and
-unconditional in the firmware wherever the module exists. It is separable here only so a sweep can
-hold the feedback loop open.
+A node lowering its own hop limit on routine broadcasts is the module's whole purpose, but it is
+**gated on congestion**: `updateCongestion` samples every 5 minutes and needs three consecutive
+ticks above 20% to engage, or three below 12% to release (`HopScalingModule.cpp:392-407`). While
+engaged, `required_hop` is `max(suggested, role_floor)` with a floor of 3 for ROUTER, ROUTER_LATE
+and CLIENT_BASE, 2 for a tracker and 1 for a sensor (`HopScalingModule.h:120`, `.cpp:447-452`).
+While released, the node hands one hop back per hourly roll. It is separable here only so a sweep
+can hold the feedback loop open.
 
 ### Resolving a relay byte
 

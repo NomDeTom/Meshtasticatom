@@ -1,15 +1,15 @@
 """Three numbers this simulator takes from the firmware, pinned against the firmware's own form.
 
 Each was wrong in a way no comparison between runs could catch: the preamble window in the wrong
-unit of its own parameter, a C integer division transcribed as true division, and one retransmission
-budget where the firmware carries two.
+unit of its own parameter, the CAD slot length, and one retransmission budget where the firmware
+carries two.
 """
 
 import unittest
 
 from lib.config import Config
 from lib.packet import NODENUM_BROADCAST, MeshPacket
-from lib.phy import NUM_SYM_CAD_24GHZ, get_current_slot_time, preamble_lock_window_ms
+from lib.phy import NUM_SYM_CAD, NUM_SYM_CAD_24GHZ, get_current_slot_time, preamble_lock_window_ms
 
 
 class Packet:
@@ -47,21 +47,39 @@ class PreambleLockWindow(unittest.TestCase):
                 self.assertLess(window / frame, 0.25)
 
 
-class WideLoraCadTerm(unittest.TestCase):
-    """`(2 * sf + 3) / 32` is integer division in RadioInterface::computeSlotTimeMsec."""
+class CadSymbolsAndSlotTime(unittest.TestCase):
+    """`RadioInterface.h:107-131` and `RadioInterface.cpp:1483-1497` at d0f409678 (2.8.3).
 
-    def test_the_term_is_zero_for_every_legal_spreading_factor(self):
-        for sf in range(6, 15):
-            with self.subTest(sf=sf):
-                self.assertEqual((2 * sf + 3) // 32, 0)
+    The SX126x/LR11x0/LR20x0 family scans four sub-GHz symbols and the 2.4 GHz parts eight; the
+    RF95/SX127x is the two-symbol outlier. The post-scan term is float division, so it is not zero
+    at high spreading factors.
+    """
 
-    def test_wide_lora_slot_time_is_the_bare_cad_symbols(self):
+    def test_the_sub_ghz_scan_is_four_symbols(self):
+        self.assertEqual(NUM_SYM_CAD, 4)
+
+    def test_the_wide_lora_scan_is_eight_symbols(self):
+        self.assertEqual(NUM_SYM_CAD_24GHZ, 8)
+
+    def test_the_post_scan_term_is_float_division(self):
+        self.assertAlmostEqual((2 * 12 + 3) / 32, 0.84375, places=6)
+
+    def test_sub_ghz_slot_time_is_four_and_a_half_symbols(self):
+        conf = Config()
+        conf.REGION = dict(conf.REGION)
+        conf.REGION["wide_lora"] = False
+        preset = conf.current_preset
+        symbol_ms = (2.0 ** preset["sf"]) / (preset["bw"] / 1000)
+        expected = max(2.25, NUM_SYM_CAD + 0.5) * symbol_ms + (0.2 + 0.4 + 7)
+        self.assertAlmostEqual(get_current_slot_time(conf), expected, places=6)
+
+    def test_wide_lora_slot_time_uses_eight_cad_symbols(self):
         conf = Config()
         conf.REGION = dict(conf.REGION)
         conf.REGION["wide_lora"] = True
         preset = conf.current_preset
         symbol_ms = (2.0 ** preset["sf"]) / (preset["bw"] / 1000)
-        expected = NUM_SYM_CAD_24GHZ * symbol_ms + (0.2 + 0.4 + 7)
+        expected = (NUM_SYM_CAD_24GHZ + (2 * preset["sf"] + 3) / 32) * symbol_ms + (0.2 + 0.4 + 7)
         self.assertAlmostEqual(get_current_slot_time(conf), expected, places=6)
 
 

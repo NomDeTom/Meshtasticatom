@@ -342,10 +342,15 @@ that must not.
 | `BACKGROUND` | 10 | bulk, deferrable traffic |
 | `DEFAULT` | 64 | ordinary application traffic |
 | `RELIABLE` | 70 | anything with `want_ack` |
+| `RESPONSE` | 80 | a reply, so the request stops being relayed |
+| `HIGH` | 100 | text and admin traffic |
 | `ACK` | 120 | the acknowledgement itself |
 
-A packet's default is `RELIABLE` when `want_ack` is set and `DEFAULT` otherwise; an ACK is
-constructed at `ACK` explicitly. Priority decides queue position and which packet is sacrificed when
+A packet's default is `RELIABLE` when `want_ack` is set and `DEFAULT` otherwise. An UNSET client
+packet then goes through `MeshPacketQueue::fixPriority` (`MeshPacketQueue.cpp:43-67`): text and
+admin become `HIGH`, a response `RESPONSE`, a request that wants a response `RELIABLE`, an ACK
+`ACK`. Android's text path leaves priority UNSET (`CommandSenderImpl.sendNow`), so this is the
+priority a real text queues at. Priority decides queue position and which packet is sacrificed when
 the queue is full. It does **not** change airtime, contention window, or anything on the air.
 
 ### 5.1 Enqueue - `MeshPacketQueue::enqueue`
@@ -404,13 +409,16 @@ which shifts every rebroadcast delay on a strong link.
 
 ```
 symbol_ms = 2^sf / (bw_khz)
-slot      = max(2.25, 2 + 0.5) * symbol_ms + 7.6         # sub-GHz
-slot      = (4 + (2*sf + 3) // 32) * symbol_ms + 7.6     # wideLora, per AN1200.22
+slot      = max(2.25, cad_sg + 0.5) * symbol_ms + 7.6               # sub-GHz
+slot      = (cad_wide + (2*sf + 3) / 32.0) * symbol_ms + 7.6        # wideLora
 ```
 
-The 7.6 ms is propagation, turnaround and MAC processing. `wideLora` is a property of the configured
-**region**, not of the bandwidth - selecting on bandwidth would put the LONG_FAST slot at 40.4 ms
-rather than 28.1. The CAD term is integer division, as in the C++.
+The 7.6 ms is propagation, turnaround and MAC processing. `cad_sg` is the **radio's own** CAD scan
+(`RadioInterface.h:107-131`): 4 on the SX126x/LR11x0/LR20x0 family, 2 on an RF95/SX127x. So the
+modern sub-GHz slot is 4.5 symbols, not 2.5; `cad_wide` is 8 on the 2.4 GHz parts and the post-scan
+term is float division (`RadioInterface.cpp:1483-1497`). `wideLora` is a property of the configured
+**region**, not of the bandwidth - selecting on bandwidth would put the LONG_FAST slot at 79.5 ms
+rather than 44.5 ms.
 
 ### 5.4 Listen before talk
 
@@ -763,12 +771,16 @@ The nodes printed are chosen by *observed reach* at the tenth percentile, the me
 ninetieth, plus the outright worst and best - never the mean node - and each row says how many nodes
 sit in its neighbourhood, so one node is never mistaken for a population.
 
-**`adopt_hop_recommendation`** closes the loop: `required_hop` becomes
-`max(suggested_hop, role_floor)` - the floor is 2 for a tracker and 1 for a sensor - and the node's own
-hop limit follows it. Until the module has rolled at least once with something in its table,
-`required_hop` stays at `HOP_MAX`, so a fresh mesh is not throttled by an empty histogram. Adoption is
-unconditional in the firmware wherever it exists, and separable here only so a sweep can hold the
-feedback loop open and measure the module's belief without letting it act.
+**`adopt_hop_recommendation`** closes the loop, but only while the channel is congested.
+`update_congestion` samples the smoothed channel utilisation every 5 minutes; three consecutive
+ticks above 20% engage the gate and three below 12% release it (`HopScalingModule.cpp:392-407`).
+While engaged, `required_hop` becomes `max(suggested_hop, role_floor)`, with floors of 3 for ROUTER,
+ROUTER_LATE and CLIENT_BASE, 2 for a tracker and 1 for a sensor (`HopScalingModule.h:120`,
+`.cpp:447-452`). While not engaged, the node hands one hop back per hourly roll rather than adopting
+the walk. Until the module has rolled at least once with something in its table, `required_hop` stays
+at `HOP_MAX`, so a fresh mesh is not throttled by an empty histogram. Politeness reads the same
+smoothed utilisation (`strict` at 25%, `default` at 20%, `generous` below), which is why a quiet mesh
+is not made stricter by its node count.
 
 **`start_adaptive_trace`** samples every adaptive quantity per node every 30 minutes - `required_hop`,
 the live hop limit, neighbour count, NodeDB size, `num_online`, channel utilisation, the module's

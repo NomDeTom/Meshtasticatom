@@ -908,7 +908,7 @@ class Campaign:
         lost = self.mesh._lost_to_phy(rssi, length) or (
             self.mesh.extra_loss and self.rng.random() < self.mesh.extra_loss
         )
-        delay = self.mesh.airtime_ms(length) + self.mesh.slot_time_ms() * 2
+        delay = self.mesh.airtime_ms(length) + self.mesh.slot_time_ms(a) * 2
 
         def onward():
             if lost:
