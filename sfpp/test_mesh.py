@@ -2591,6 +2591,9 @@ class D1Arms(unittest.TestCase):
         c = self._campaign("enum")
         c.ground_collision = True
         c._note_collision(b"first-object")
+        # Between the two sightings the first object must still have a real ID: a summary can be
+        # built before the second arrives, and a None member crashes PinSketch.
+        self.assertIsNotNone(c._sid(b"first-object"))
         c._note_collision(b"second-object")
         self.assertEqual(
             c._sid(b"first-object"), c._sid(b"second-object")

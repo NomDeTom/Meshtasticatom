@@ -793,7 +793,12 @@ class Campaign:
 
     def _sid(self, message_hash, salt=0):
         """A short ID, optionally salted; the ground-collision arm maps two objects to one."""
-        if self.ground_collision and salt == 0 and message_hash in self.collision_hashes:
+        if (
+            self.ground_collision
+            and salt == 0
+            and self.collision_sid is not None
+            and message_hash in self.collision_hashes
+        ):
             return self.collision_sid
         if salt:
             return truncated_short_id(
