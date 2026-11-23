@@ -508,6 +508,21 @@ class RebroadcastMode(unittest.TestCase):
         self.assertTrue(mesh.is_rebroadcaster(0, M.Packet(1, 5, 1, 40)))
         self.assertFalse(mesh.is_rebroadcaster(0, M.Packet(2, 5, 250, 40)))
 
+    def test_core_portnums_only_relays_sfpp_from_2_7(self):
+        """Router.cpp's list has carried STORE_FORWARD_PLUSPLUS_APP since #9127 (v2.7.18)."""
+        for profile, relays in (("2.8", True), ("2.7", True), ("2.6", False)):
+            with self.subTest(profile=profile):
+                mesh = small_mesh(profile=profile)
+                mesh.nodes[0].rebroadcast_mode = M.REBROADCAST_CORE_PORTNUMS_ONLY
+                self.assertEqual(mesh.is_rebroadcaster(0, M.Packet(1, 5, 35, 40)), relays)
+
+    def test_core_portnums_only_relays_every_portnum_on_the_firmware_list(self):
+        mesh = small_mesh(profile="2.6")
+        mesh.nodes[0].rebroadcast_mode = M.REBROADCAST_CORE_PORTNUMS_ONLY
+        for portnum in (1, 3, 4, 5, 6, 7, 8, 11, 12, 65, 67, 70):
+            with self.subTest(portnum=portnum):
+                self.assertTrue(mesh.is_rebroadcaster(0, M.Packet(portnum, 5, portnum, 40)))
+
     def test_known_only_needs_the_originator_in_the_database(self):
         mesh = small_mesh()
         mesh.nodes[0].rebroadcast_mode = M.REBROADCAST_KNOWN_ONLY
@@ -4014,8 +4029,10 @@ class MechanicsDocument(unittest.TestCase):
         self.assertEqual(M.PLATFORM_WARM_STORE["esp32s3_16mb"], 2000)
 
     def test_the_core_portnums_it_lists_are_the_set(self):
-        self.assertEqual(M.CORE_PORTNUMS, frozenset({1, 3, 4, 5, 67, 70}))
-        self.assertIn("1, 3, 4, 5, 67 and 70", self.text)
+        self.assertEqual(M.CORE_PORTNUMS, frozenset({1, 3, 4, 5, 6, 7, 8, 11, 12, 65, 67, 70}))
+        self.assertIn("1, 3, 4, 5, 6, 7, 8, 11, 12, 65, 67 and 70", self.text)
+        self.assertEqual(M.CORE_PORTNUM_SFPP, 35)
+        self.assertEqual(M.FEATURE_TAG["core_portnums_sfpp"], ("2.7", "v2.7.18"))
 
     def test_it_names_the_release_that_owns_each_mechanism_it_pins(self):
         """A section headed `2.8` has to be a mechanism FEATURE_TAG agrees starts at 2.8."""
