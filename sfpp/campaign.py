@@ -424,7 +424,16 @@ class Campaign:
         self.opts = opts
         self.seed = seed
         self.rng = random.Random(seed)
-        self.conf = M.make_config(preset=opts.preset, model=getattr(opts, 'path_loss_model', '3gpp-suburban'), phy_loss=not opts.no_phy_loss, tx_power=getattr(opts, 'tx_power', None), noise_model=getattr(opts, 'noise_model', 'thermal'), shadowing=not getattr(opts, 'no_link_shadowing', False))
+        self.region = getattr(opts, "region", "US")
+        self.conf = M.make_config(
+            preset=opts.preset,
+            model=getattr(opts, "path_loss_model", "3gpp-suburban"),
+            phy_loss=not opts.no_phy_loss,
+            tx_power=getattr(opts, "tx_power", None),
+            noise_model=getattr(opts, "noise_model", "thermal"),
+            shadowing=not getattr(opts, "no_link_shadowing", False),
+            region=self.region,
+        )
         # Holding area fixed while node count moves measures density and calls it size, so the
         # side scales by sqrt(n/60) to keep nodes per square kilometre constant.
         self.area = (
@@ -480,6 +489,15 @@ class Campaign:
             )
         self.signature_policy = signature_policy
         self.archive_signature_policy = archive_policy
+        # The firmware enforces the region's duty cycle by default (Router.cpp:492-514); an explicit
+        # percentage overrides it and --no-duty-cycle turns enforcement off.
+        if getattr(opts, "no_duty_cycle", False):
+            duty_cycle_percent = None
+        elif getattr(opts, "duty_cycle_percent", None) is not None:
+            duty_cycle_percent = float(opts.duty_cycle_percent)
+        else:
+            duty_cycle_percent = float(self.conf.REGION["duty_cycle"])
+        self.duty_cycle_percent = duty_cycle_percent
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -520,7 +538,8 @@ class Campaign:
             terrain=self.terrain,
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
-            duty_cycle_percent=getattr(opts, "duty_cycle_percent", None),
+            duty_cycle_percent=duty_cycle_percent,
+            region_name=self.region,
         )
         self.root_hash = bytes(range(16))
         # Who anyone types on, assigned before the DM pool is picked and at random: having a user
@@ -3002,8 +3021,13 @@ def build_parser():
         "--duty-cycle-percent",
         type=float,
         default=None,
-        help="enforce this per-node duty cycle on every send, as Router.cpp:492-514 does; unset "
-        "reports node_air_util_tx_percent without aborting a send",
+        help="override the region's duty cycle for every node; unset uses the region's own limit, "
+        "as Router.cpp:492-514 does",
+    )
+    ap.add_argument(
+        "--no-duty-cycle",
+        action="store_true",
+        help="do not enforce the duty cycle; node_air_util_tx_percent is still reported",
     )
     ap.add_argument(
         "--signature-policy",
@@ -3433,6 +3457,11 @@ def build_parser():
         help="broadcast adverts and let anyone hear them, or DM each known peer",
     )
     ap.add_argument("--preset", default="LONG_FAST")
+    ap.add_argument(
+        "--region",
+        default="US",
+        help="regulatory region; sets the frequency plan, power ceiling and default duty cycle",
+    )
     ap.add_argument("--no-phy-loss", action="store_true")
     ap.add_argument(
         "--no-link-shadowing",
