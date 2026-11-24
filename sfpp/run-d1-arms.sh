@@ -396,6 +396,10 @@ d18_cells() {
         "$base --bucket-mode content --provide-transport broadcast"
     run T2 enum "$preset" "$seed" "d18-content-scratchoff" \
         "$base --bucket-mode content --scratch-promotion off"
+    run T2 enum "$preset" "$seed" "d18-content-sketch-off" \
+        "$base --bucket-mode content --no-enum-advert-sketch"
+    run T7 enum "$preset" "$seed" "d18-t7-content-sketch-off" \
+        "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode content --no-enum-advert-sketch"
 }
 
 calibration_cells() {

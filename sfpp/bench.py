@@ -363,6 +363,9 @@ def _result(c, scenario, arm, preset, **extra):
         "extra_loss": getattr(c.opts, "extra_loss", 0.0),
         "reorder_ms": getattr(c.opts, "reorder_ms", 0.0),
         "change_adverts": bool(getattr(c.opts, "change_adverts", False)),
+        "enum_advert_sketch": bool(
+            getattr(c.opts, "enum_advert_sketch", True)
+        ),
         "shared_root": c.root_hash.hex(),
         "bucket_fill": _bucket_fill(c),
         "bucket_convergence": _bucket_convergence(c),
@@ -881,6 +884,9 @@ def main(argv=None):
     ap.add_argument("--reorder-ms", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument(
+        "--enum-advert-sketch", action=argparse.BooleanOptionalAction, default=True
+    )
+    ap.add_argument(
         "--allow-dirty",
         action="store_true",
         help="run from a dirty tree; the result records dirty=true so it is never quoted as frozen",
@@ -904,6 +910,8 @@ def main(argv=None):
         extra += ["--reorder-ms", str(args.reorder_ms)]
     if args.change_adverts:
         extra.append("--change-adverts")
+    if not args.enum_advert_sketch:
+        extra.append("--no-enum-advert-sketch")
     if args.capacity != 4:
         extra += ["--capacity", str(args.capacity)]
     if args.scratch_promotion != "on":

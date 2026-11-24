@@ -528,6 +528,15 @@ HISTORY = [
         "bucket fill. The runner gains flock-serialised owned claims and a stub-driven shell test.",
         "D18 cells only when the new options are set; existing runs are unchanged.",
     ),
+    (
+        "1.42.0",
+        "The enum advert's capacity-4 sketch is now a confirmation path: a receiver decodes the "
+        "difference, promotes what it already heard live, and closes without an enum request when "
+        "nothing is missing. --no-enum-advert-sketch keeps the sketch-less detector for the "
+        "airtime comparison.",
+        "Enum-arm results change; the duplicate outcome check compares within one arm, since enum "
+        "with the sketch now follows the same confirmation path as the sketch arm.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
