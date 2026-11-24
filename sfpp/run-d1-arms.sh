@@ -387,7 +387,7 @@ _verify_run() {
     VERIFY_MISSING=0
     VERIFY_FAILED=0
     run_all
-    "$PY" - "$OUT" <<'PY' | while read -r line; do echo "DUPLICATE $line"; done
+    DUP=$("$PY" - "$OUT" <<'PY'
 import glob, json, os, sys
 seen = {}
 for path in glob.glob(os.path.join(sys.argv[1], "*.json")):
@@ -395,18 +395,18 @@ for path in glob.glob(os.path.join(sys.argv[1], "*.json")):
         row = json.load(open(path, encoding="utf-8"))
     except Exception:
         continue
-    key = (
-        row.get("scenario"), row.get("arm"), row.get("preset"), row.get("seed"),
-        row.get("n"), row.get("behind"), row.get("provide_transport"),
-        row.get("bucket_mode"), row.get("advert_rotation"), row.get("busy_adverts"),
-        row.get("chain_scratch"), row.get("chain_link_bytes"), row.get("calibration"),
-        row.get("preload_buckets"), bool(row.get("baseline")),
-    )
+    cell = row.get("cell") or os.path.splitext(os.path.basename(path))[0]
+    key = (cell, bool(row.get("baseline")))
     seen.setdefault(key, []).append(os.path.basename(path))
 for key, files in seen.items():
     if len(files) > 1:
         print(key, sorted(files))
 PY
+)
+    if [[ -n "$DUP" ]]; then
+        printf '%s\n' "$DUP" | while read -r line; do echo "DUPLICATE $line"; done
+        VERIFY_FAILED=$((VERIFY_FAILED + $(printf '%s\n' "$DUP" | wc -l)))
+    fi
     echo "VERIFY tier=$TIER expected=$VERIFY_EXPECTED missing=$VERIFY_MISSING failed=$VERIFY_FAILED (list $EXPECTED_FILE)"
     if [[ $VERIFY_MISSING -gt 0 || $VERIFY_FAILED -gt 0 ]]; then
         VERIFY=0

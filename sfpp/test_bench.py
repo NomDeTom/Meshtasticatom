@@ -15,6 +15,26 @@ class M13Percentiles(unittest.TestCase):
         )
 
 
+class AdvertRotation(unittest.TestCase):
+    def test_8f_differs_from_round_robin_on_a_populated_store(self):
+        common = dict(
+            arm="enum", preset="SHORT_FAST", n=1, seed=2, hours=2,
+            behind=1, preload_buckets=2,
+        )
+        base = bench.scenario_t2(extra=["--advert-rotation", "round-robin"], **common)
+        newest = bench.scenario_t2(extra=["--advert-rotation", "8f"], **common)
+        self.assertNotEqual(base["m13_by_node"], newest["m13_by_node"])
+
+    def test_sketch_with_an_empty_local_bucket_uses_its_sketch(self):
+        symmetrical = bench.scenario_t2(
+            arm="enum", preset="SHORT_FAST", n=1, seed=2, hours=1, behind=1
+        )
+        sketch = bench.scenario_t2(
+            arm="sketch", preset="SHORT_FAST", n=1, seed=2, hours=1, behind=1
+        )
+        self.assertNotEqual(sketch["sr_bytes"], symmetrical["sr_bytes"])
+
+
 class T2CatchUp(unittest.TestCase):
     def test_chain_recovers_one_text_after_the_follower_returns(self):
         result = bench.scenario_t2(

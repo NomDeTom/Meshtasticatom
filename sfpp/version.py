@@ -497,6 +497,15 @@ HISTORY = [
         "store, not only heard_text, matching the bench's listen-only third node.",
         "Calibration T17 M14 only.",
     ),
+    (
+        "1.40.4",
+        "Sketch arm uses the advertised sketch's decoded difference when its local bucket is "
+        "empty, instead of escalating to enum, so a one-object repair is not identical to enum. "
+        "VERIFY's duplicate check keys the result's cell name, and 8f/round-robin plus "
+        "sketch/enum tests cover populated and empty-local cases.",
+        "Sketch catch-up/bytes differ from enum for empty local buckets; duplicate check is "
+        "cell-keyed.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
