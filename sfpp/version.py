@@ -380,6 +380,12 @@ HISTORY = [
         "INVALIDATES every earlier M13/M14/D18/D19/E/salt/window result; the off runs are now "
         "separate versioned results.",
     ),
+    (
+        "1.32.0",
+        "D19's W has 24 h T7 cells, and the loss subset is nodes online for at least half the window; "
+        "offline time is accumulated on each node.",
+        "ADDS 24 h cells and the online-time subset; shorter cells keep W = min(24 h, run).",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

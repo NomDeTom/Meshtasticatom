@@ -510,7 +510,7 @@ Each on-run is paired with an off-run that replays the same scenario events with
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-about 2200 results (each with a paired SF++-off run, so about 4400 campaigns). Expect roughly 4–8 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
+about 2400 results (each with a paired SF++-off run, so about 4800 campaigns). Expect roughly 5–10 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
 T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per campaign; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
