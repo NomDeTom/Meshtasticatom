@@ -423,6 +423,17 @@ HISTORY = [
         "INVALIDATES earlier advert-arm results: the default mid-exchange behaviour changed, and "
         "the M13/T17 cells now have twice the seeds.",
     ),
+    (
+        "1.36.0",
+        "Off runs replay the on run's roles: archives, authority, writer, targets and ordinary "
+        "population are recorded in the result and passed with --roles-from, and the summariser "
+        "refuses a pair whose role lists differ (the chain off writer is the on authority). M13 "
+        "targets are other archives by role, never ordinary nodes, and report m13_target_role. "
+        "D19's W is the run's text horizon, not the quiet tail, so T2/T16 no longer report false "
+        "zero coverage; those catch-up cells are explicitly unscored for D19.",
+        "INVALIDATES earlier T2/T16/T17/T7 D19 results and off-run role comparisons; new runs "
+        "carry roles and the corrected D19 window.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

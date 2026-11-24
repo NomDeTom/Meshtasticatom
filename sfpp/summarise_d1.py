@@ -200,6 +200,10 @@ def _fmt(value, digits=3):
     return str(value)
 
 
+def _role_key(row):
+    return json.dumps(row.get("roles"), sort_keys=True) if row.get("roles") else None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dir", required=True, help="results directory (the script refuses dirty rows)")
@@ -237,6 +241,29 @@ def main(argv=None):
                 )
                 - (off["d19"].get("busiest_node_channel_util_p90") or 0.0),
             }
+    bad_roles = []
+    for row in all_rows:
+        if row.get("baseline"):
+            continue
+        off_key = (
+            row.get("scenario"), row.get("preset"), row.get("arm"),
+            row.get("provide_transport", "dm"), row.get("bucket_mode", "local"),
+            row.get("coordination", "leaderless"), row.get("n"),
+            row.get("behind", 0), row.get("advert_rotation", "round-robin"),
+            row.get("seed"),
+        )
+        off = index.get((off_key, True))
+        if off is None:
+            continue
+        on_roles, off_roles = _role_key(row), _role_key(off)
+        if on_roles and off_roles and on_roles != off_roles:
+            bad_roles.append((row.get("scenario"), row.get("seed"), on_roles, off_roles))
+        elif on_roles and not off_roles:
+            bad_roles.append((row.get("scenario"), row.get("seed"), "on has roles", "off missing"))
+    if bad_roles:
+        for scenario, seed, on_roles, off_roles in bad_roles[:10]:
+            print(f"REFUSE roles differ: {scenario} seed {seed}: {on_roles} != {off_roles}", file=sys.stderr)
+        raise SystemExit(3)
     rows = [r for r in all_rows if not r.get("baseline")]
     groups = _grouped(rows)
     print(f"# D1 summary: {args.dir}")

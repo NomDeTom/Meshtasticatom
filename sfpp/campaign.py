@@ -797,6 +797,18 @@ class Campaign:
         if not opts.baseline:
             self._place_servers(archive=opts.protocol != "none")
             self._place_observers()
+        else:
+            # Replay the on run's roles exactly: the archive positions and authority are data, not
+            # a fresh placement (and there is no server to place).
+            wanted = getattr(opts, "role_archives", None) or []
+            if isinstance(wanted, str):
+                wanted = [x for x in wanted.split(",") if x]
+            if wanted:
+                self.designated = sorted(int(i) for i in wanted)
+                authority = getattr(opts, "role_authority", None)
+                self.authority = int(authority) if authority is not None else self.designated[0]
+                self.servers_requested = len(self.designated)
+                self.servers_short = 0
         self.mesh.on_receive = self._on_receive
         self.mesh.on_originate = self._on_originate
 
@@ -3399,14 +3411,17 @@ class Campaign:
     def _d19_metrics(self):
         """D19: loss, coverage and live p10 over ordinary nodes at W = min(24 h, run)."""
         window_ms = min(self.duration_ms, 24 * 3600_000.0)
-        cutoff = self.mesh.now - window_ms
+        # The mesh keeps running for a 15-minute quiet tail; D19's W is the run's text horizon, not
+        # that tail. Using now - W would drop a short run's only texts and report a false zero.
+        cutoff = max(0.0, self.duration_ms - window_ms)
         texts = [
             h
             for h, obj in self.generator.objects.items()
             if obj.rx_time >= cutoff
         ]
+        excluded = set(self.designated) if self.designated else set(self.servers)
         ordinary = [
-            i for i in range(len(self.mesh.nodes)) if i not in self.servers
+            i for i in range(len(self.mesh.nodes)) if i not in excluded
         ] or list(range(len(self.mesh.nodes)))
         coverage = []
         loss = []
@@ -3436,7 +3451,7 @@ class Campaign:
                 busy_p90 = max(
                     busy_p90, self.mesh.nodes[i].channel_utilization_percent(self.mesh.now)
                 )
-        scored = len(ordinary) >= 10
+        scored = len(ordinary) >= 10 and bool(texts)
         return {
             "window_s": round(window_ms / 1000.0, 1),
             "ordinary_nodes": len(ordinary),
@@ -4765,6 +4780,15 @@ def build_parser():
         help="re-inject a recovered original only if it is younger than this",
     )
     ap.add_argument("--baseline", action="store_true", help="no SF++ servers at all")
+    ap.add_argument(
+        "--role-archives",
+        help="comma-separated archive positions to replay with --baseline",
+    )
+    ap.add_argument(
+        "--role-authority",
+        type=int,
+        help="authority position to replay with --baseline",
+    )
     ap.add_argument(
         "--servers",
         type=float,
