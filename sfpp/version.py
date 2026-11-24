@@ -506,6 +506,14 @@ HISTORY = [
         "Sketch catch-up/bytes differ from enum for empty local buckets; duplicate check is "
         "cell-keyed.",
     ),
+    (
+        "1.40.5",
+        "The D1 runner claims with an atomic owned lock, trusts a valid result over an old failure "
+        "line, fails the campaign when VERIFY finds missing or duplicate cells, compares measured "
+        "outcomes (with hours and activity recorded), and keeps each cell's scratch under the "
+        "results directory, removed on exit. Results record hours.",
+        "No metric changes; runner and result bookkeeping only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

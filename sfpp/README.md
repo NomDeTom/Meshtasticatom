@@ -536,11 +536,17 @@ pull the newest bucket it lacks from any advert carrying a higher tip. The firmw
 an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
 pulls it next under the pacer.
 
-`PARALLEL=N` runs N cells at once; on and off cells are claimed separately with an atomic `mkdir`
-under `OUT/.claims`. A failed or signalled cell releases its claim; a claim older than
-`CELL_TIMEOUT_S` with no result is stale. Results are written `.tmp` then renamed. `VERIFY=1` lists
-the expected on/off cells to `expected-<tier>.txt` and reports every missing or failed one; the
-script runs the same verification at the end. `TIER=1|2|all` puts Tom's metrics first for every
+`PARALLEL=N` runs N cells at once; on and off cells are claimed separately through
+`sfpp.runner`, which owns a token in `OUT/.claims/<cell>/owner` and takes a stale claim over with
+an atomic rename. A cell is hard-limited to `CELL_TIMEOUT_S` by both `timeout` and
+`RuntimeMaxSec`, and a signalled cell stops its scope before releasing the claim. Each cell's
+scratch directory is `OUT/.tmp/<cell>` (exported as `TMPDIR`) and is removed when the cell ends,
+success or failure. Results are written `.tmp` then renamed. `VERIFY=1` lists the expected on/off
+cells to `expected-<tier>.txt`, accepts a parsed result with `scenario`/`sim_version` even when an
+older failure line survives, and reports every missing, invalid or duplicate result. A duplicate is
+either two files for one cell or two differently named on-cells, at least an hour long and with
+real protocol activity, whose measured outcome is identical; `DUP_MIN_HOURS` raises the runtime
+floor. The end-of-campaign verification is fatal. `TIER=1|2|all` puts Tom's metrics first for every
 seed; `TIER=calibration` runs the 3-node bench shape separately. The script prints its estimate before running.
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
 `d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node
