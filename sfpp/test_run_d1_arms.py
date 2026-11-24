@@ -153,15 +153,15 @@ class RunnerScript(unittest.TestCase):
     def test_d18_cells_run_cleanly_under_the_scope_and_leave_no_scratch(self):
         finished = self._d18()
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
-        self.assertIn("VERIFY tier=d18 expected=36 missing=0 failed=0", finished.stdout)
+        self.assertIn("VERIFY tier=d18 expected=42 missing=0 failed=0", finished.stdout)
         self.assertEqual(
-            len(self.bench_log.read_text(encoding="utf-8").splitlines()), 36
+            len(self.bench_log.read_text(encoding="utf-8").splitlines()), 42
         )
         scopes = [
             json.loads(line)
             for line in self.scope_log.read_text(encoding="utf-8").splitlines()
         ]
-        self.assertEqual(len(scopes), 36)
+        self.assertEqual(len(scopes), 42)
         for argv in scopes:
             self.assertIn("--unit=sfpp-", " ".join(argv))
             self.assertIn("RuntimeMaxSec=7200", argv)
@@ -171,6 +171,11 @@ class RunnerScript(unittest.TestCase):
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        names = [path.name for path in self.out.glob("*.json")]
+        self.assertFalse(any("k5-scratchoff" in name for name in names))
+        self.assertFalse(
+            any(name.startswith("T2__coded") and "-pb" in name for name in names)
+        )
         offs = sorted(self.out.glob("*__enum__*off.json"))
         self.assertTrue(offs)
         moved = offs[0]

@@ -141,11 +141,17 @@ def _preload(c, buckets):
         objects.append(obj)
     mode = getattr(c.opts, "bucket_mode", "local")
     time_ms = float(getattr(c.opts, "time_bucket_s", 3600.0)) * 1000.0
+    if mode == "time":
+        # Spread the preload over eight windows ending at the run start, so a time-mode run does
+        # not begin with one 256-object bucket 0.
+        span = time_ms * 8.0
+        for index, obj in enumerate(objects):
+            obj.rx_time = int((index + 1) * span / max(1, len(objects)))
     for server in c.servers.values():
         for index, obj in enumerate(objects):
             counter = index + 1
             if mode == "content":
-                bucket = int.from_bytes(obj.message_hash[:2], "big") % 256
+                bucket = C.content_bucket(obj.message_hash)
             elif mode == "time":
                 bucket = int(obj.rx_time // time_ms)
             elif mode == "window":
@@ -215,10 +221,11 @@ def _m13_percentiles(times):
 
 
 def _roles(c):
-    """Authority, archive indexes and followers, with the same fallback for an off run."""
-    authority = c.authority if c.authority is not None else 0
-    servers = sorted(c.servers) or [0, 1, 2]
-    followers = [i for i in servers if i != authority] or [1, 2]
+    """Online archives and an online authority; an absent archive is neither the writer nor a follower."""
+    all_servers = sorted(c.servers) or [0, 1, 2]
+    servers = [i for i in all_servers if i not in c.absent_servers] or all_servers
+    authority = c.authority if c.authority in servers else servers[0]
+    followers = [i for i in servers if i != authority]
     return authority, servers, followers
 
 
@@ -445,7 +452,9 @@ def scenario_t2(
     _preload(c, preload_buckets)
     c.generator.text_scale = 0.0
     authority = c.authority
-    archives = sorted(c.servers) or list((roles or {}).get("archives") or [])
+    archives = [
+        i for i in sorted(c.servers) if i not in c.absent_servers
+    ] or list((roles or {}).get("archives") or [])
     if roles:
         writer = int(roles["writer"])
         targets = [int(i) for i in roles["targets"]]
@@ -457,7 +466,7 @@ def scenario_t2(
         # ordinary node (a non-archive has no repair path to catch up through).
         targets = [i for i in archives if i != writer][: max(1, int(behind) or 1)]
     ordinary = [
-        i for i in range(len(c.mesh.nodes)) if i not in archives
+        i for i in range(len(c.mesh.nodes)) if i not in c.servers
     ]
     hashes = []
     for target in targets:
@@ -502,6 +511,7 @@ def scenario_t2(
         "writer": writer,
         "targets": targets,
         "archives": archives,
+        "absent": sorted(c.absent_servers),
         "ordinary": ordinary,
         "authority": writer,
     }
@@ -818,7 +828,8 @@ def scenario_t7(
         "authority": authority,
         "followers": followers,
         "archives": archives,
-        "ordinary": [i for i in range(len(c.mesh.nodes)) if i not in archives],
+        "absent": sorted(c.absent_servers),
+        "ordinary": [i for i in range(len(c.mesh.nodes)) if i not in c.servers],
     }
     return result
 
