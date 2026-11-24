@@ -19,12 +19,14 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" ]]; then PAIRED=0; fi
+D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
+D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" ]]; then
-    echo "TIER must be 1, 2, all or calibration" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" ]]; then
+    echo "TIER must be 1, 2, all, calibration or d18" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -48,6 +50,9 @@ fi
 FAILURES="$OUT/failures.log"
 ARMS=${ARMS:-"sketch detector enum chain coded"}
 LOCK="$OUT/.claims"
+if [[ -z "${DUP_MIN_HOURS:-}" ]]; then
+    if [[ "$SMOKE" == "1" ]]; then DUP_MIN_HOURS=0; else DUP_MIN_HOURS=1; fi
+fi
 COUNT_ONLY=${COUNT_ONLY:-0}
 ESTIMATE_ONLY=${ESTIMATE_ONLY:-0}
 EST_CELLS=0
@@ -364,6 +369,36 @@ tier1_extra_cells() {
     done
 }
 
+d18_cells() {
+    local preset="$1"; local seed="$2"
+    local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts"
+    for mode in global local content time; do
+        run T2 enum "$preset" "$seed" "d18-$mode-clean" \
+            "$base --bucket-mode $mode"
+        run T2 enum "$preset" "$seed" "d18-$mode-loss5" \
+            "$base --bucket-mode $mode --extra-loss 0.05"
+        run T2 enum "$preset" "$seed" "d18-$mode-reorder" \
+            "$base --bucket-mode $mode --reorder-ms 5000"
+        run T2 enum "$preset" "$seed" "d18-$mode-absent" \
+            "$base --bucket-mode $mode --absent-busiest"
+    done
+    for mode in global local content time; do
+        for cond in clean loss5 reorder; do
+            extra=""
+            if [[ "$cond" == "loss5" ]]; then extra="--extra-loss 0.05"; fi
+            if [[ "$cond" == "reorder" ]]; then extra="--reorder-ms 5000"; fi
+            run T7 enum "$preset" "$seed" "d18-t7-$mode-$cond" \
+                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode $extra"
+        done
+        run T7 enum "$preset" "$seed" "d18-fill-24h-$mode" \
+            "--hours 24 --preload-buckets 8 --change-adverts --bucket-mode $mode"
+    done
+    run T2 enum "$preset" "$seed" "d18-content-broadcast" \
+        "$base --bucket-mode content --provide-transport broadcast"
+    run T2 enum "$preset" "$seed" "d18-content-scratchoff" \
+        "$base --bucket-mode content --scratch-promotion off"
+}
+
 calibration_cells() {
     local seed="$1"
     for arm in chain enum sketch; do
@@ -392,6 +427,12 @@ run_all() {
         done
         return
     fi
+    if [[ "$TIER" == "d18" ]]; then
+        for seed in $D18_SEEDS; do
+            d18_cells "$D18_PRESET" "$seed"
+        done
+        return
+    fi
     for preset in $PRESETS; do
         for seed in $SEEDS; do
             [[ "$TIER" == "2" ]] || tier1_cells "$preset" "$seed"
@@ -414,14 +455,32 @@ _verify_run() {
     VERIFY_MISSING=0
     VERIFY_FAILED=0
     run_all
-    DUP=$("$PY" -m sfpp.runner verify --dir "$OUT" --min-hours "${DUP_MIN_HOURS:-1}" 2>&1 || true)
+    set +e
+    DUP=$("$PY" -m sfpp.runner verify --dir "$OUT" --min-hours "${DUP_MIN_HOURS:-1}" 2>&1)
+    DUP_STATUS=$?
+    set -e
+    DUP_FOUND=0
     if [[ -n "$DUP" ]]; then
         while IFS= read -r line; do
             echo "$line"
             case "$line" in
-                DUPLICATE*|INVALID*) VERIFY_FAILED=$((VERIFY_FAILED + 1));;
+                DUPLICATE*|INVALID*)
+                    VERIFY_FAILED=$((VERIFY_FAILED + 1))
+                    DUP_FOUND=$((DUP_FOUND + 1))
+                    ;;
+                *)
+                    echo "DUPLICATE-CHECK ERROR: $line"
+                    VERIFY_FAILED=$((VERIFY_FAILED + 1))
+                    DUP_FOUND=$((DUP_FOUND + 1))
+                    ;;
             esac
         done <<< "$DUP"
+    fi
+    if [[ $DUP_STATUS -ne 0 ]]; then
+        echo "DUPLICATE-CHECK FAILED (status $DUP_STATUS)"
+        if [[ $DUP_FOUND -eq 0 ]]; then
+            VERIFY_FAILED=$((VERIFY_FAILED + 1))
+        fi
     fi
     echo "VERIFY tier=$TIER expected=$VERIFY_EXPECTED missing=$VERIFY_MISSING failed=$VERIFY_FAILED (list $EXPECTED_FILE)"
     if [[ $VERIFY_MISSING -gt 0 || $VERIFY_FAILED -gt 0 ]]; then
@@ -471,7 +530,12 @@ _verify_run || exit 1
 RAN=$(find "$OUT" -maxdepth 1 -name '*.json' | wc -l)
 FAILED=0
 if [[ -s "$FAILURES" ]]; then
-    FAILED=$(wc -l < "$FAILURES")
+    while IFS=$'\t' read -r _stamp name _status; do
+        if [[ -s "$OUT/$name.json" ]] && _valid_result "$OUT/$name.json"; then
+            continue
+        fi
+        FAILED=$((FAILED + 1))
+    done < "$FAILURES"
 fi
 echo "done: $RAN results in $OUT"
 if [[ $FAILED -gt 0 ]]; then

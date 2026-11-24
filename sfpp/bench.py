@@ -139,12 +139,22 @@ def _preload(c, buckets):
         c.generator.objects[obj.message_hash] = obj
         c.generator.text_order.append(obj.message_hash)
         objects.append(obj)
+    mode = getattr(c.opts, "bucket_mode", "local")
+    time_ms = float(getattr(c.opts, "time_bucket_s", 3600.0)) * 1000.0
     for server in c.servers.values():
         for index, obj in enumerate(objects):
             counter = index + 1
+            if mode == "content":
+                bucket = int.from_bytes(obj.message_hash[:2], "big") % 256
+            elif mode == "time":
+                bucket = int(obj.rx_time // time_ms)
+            elif mode == "window":
+                bucket = 0
+            else:
+                bucket = C.bucket_of(counter)
             server.store.insert(obj, counter)
             server.held[obj.message_hash] = counter
-            server.bucket[obj.message_hash] = index // BUCKET_OBJECTS
+            server.bucket[obj.message_hash] = bucket
             server.insert_order.append(obj.message_hash)
         server.next_counter = len(objects)
         server.sid_cache.clear()
@@ -238,6 +248,67 @@ def _bucket_audit(c):
     return mismatches
 
 
+def _bucket_convergence(c):
+    keys = sorted(i for i in c.servers if i not in c.absent_servers)
+    buckets = set()
+    for i in keys:
+        buckets |= c.servers[i].buckets()
+    pairs = 0
+    agree = 0
+    for pos, a in enumerate(keys):
+        for b in keys[pos + 1 :]:
+            for bucket in buckets:
+                ma = c.servers[a].members(bucket)
+                mb = c.servers[b].members(bucket)
+                if not ma and not mb:
+                    continue
+                pairs += 1
+                sa = c.servers[a].summary(c.root_hash, bucket, c.arm_capacity, c.width)
+                sb = c.servers[b].summary(c.root_hash, bucket, c.arm_capacity, c.width)
+                ca = sa.count if sa is not None else 0
+                cb = sb.count if sb is not None else 0
+                xa = sa.checksum if sa is not None else 0
+                xb = sb.checksum if sb is not None else 0
+                if ca == cb and xa == xb and ma == mb:
+                    agree += 1
+    return {
+        "bucket_pairs": pairs,
+        "bucket_summary_agree": agree,
+        "bucket_summary_agree_share": round(agree / pairs, 4) if pairs else None,
+    }
+
+
+def _bucket_fill(c):
+    mode = getattr(c.opts, "bucket_mode", "local")
+    keys = sorted(i for i in c.servers if i not in c.absent_servers)
+    rows = []
+    for i in keys:
+        server = c.servers[i]
+        sizes = [len(server.members(bucket)) for bucket in server.buckets()]
+        own = sorted(server.buckets())
+        if mode == "content":
+            slots = 256
+        elif mode == "time":
+            slots = max(own) - min(own) + 1 if own else 0
+        else:
+            slots = max(own) + 1 if own else 0
+        objects = sum(sizes)
+        largest = max(sizes) if sizes else 0
+        rows.append(
+            {
+                "server": i,
+                "occupied": len(sizes),
+                "slots": slots,
+                "objects": objects,
+                "largest": largest,
+                "empty_share": round(1.0 - len(sizes) / slots, 4) if slots else None,
+                "largest_share": round(largest / objects, 4) if objects else None,
+                "closed": len(server.sealed),
+            }
+        )
+    return {"mode": mode, "archives": rows}
+
+
 def _result(c, scenario, arm, preset, **extra):
     try:
         report = c.run()
@@ -289,6 +360,12 @@ def _result(c, scenario, arm, preset, **extra):
         "bucket_slots": getattr(c.opts, "bucket_slots", 0),
         "chain_scratch": getattr(c.opts, "chain_scratch", "on"),
         "chain_link_bytes": getattr(c.opts, "chain_link_bytes", 0),
+        "extra_loss": getattr(c.opts, "extra_loss", 0.0),
+        "reorder_ms": getattr(c.opts, "reorder_ms", 0.0),
+        "change_adverts": bool(getattr(c.opts, "change_adverts", False)),
+        "shared_root": c.root_hash.hex(),
+        "bucket_fill": _bucket_fill(c),
+        "bucket_convergence": _bucket_convergence(c),
         "calibration": bool(getattr(c.opts, "calibration", False)),
         "preload_buckets": getattr(c.opts, "preload_buckets", 0),
         "busy_adverts": getattr(c.opts, "busy_adverts", "firmware"),
@@ -765,7 +842,9 @@ def main(argv=None):
     ap.add_argument("--short-id-salt", default="none", choices=("none", "per-advert"))
     ap.add_argument("--ground-collision", action="store_true")
     ap.add_argument(
-        "--bucket-mode", default="local", choices=("local", "window", "content", "time")
+        "--bucket-mode",
+        default="local",
+        choices=("global", "local", "window", "content", "time"),
     )
     ap.add_argument("--capacity", type=int, default=4)
     ap.add_argument("--scratch-promotion", default="on", choices=("on", "off"))
@@ -798,6 +877,9 @@ def main(argv=None):
     ap.add_argument("--spacing", type=float, default=None, help="seconds between injected texts")
     ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
     ap.add_argument("--preload-buckets", type=int, default=0)
+    ap.add_argument("--extra-loss", type=float, default=0.0)
+    ap.add_argument("--reorder-ms", type=float, default=0.0)
+    ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -816,6 +898,12 @@ def main(argv=None):
         extra.append("--ground-collision")
     if args.bucket_mode != "local":
         extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
+    if args.extra_loss:
+        extra += ["--extra-loss", str(args.extra_loss)]
+    if args.reorder_ms:
+        extra += ["--reorder-ms", str(args.reorder_ms)]
+    if args.change_adverts:
+        extra.append("--change-adverts")
     if args.capacity != 4:
         extra += ["--capacity", str(args.capacity)]
     if args.scratch_promotion != "on":
