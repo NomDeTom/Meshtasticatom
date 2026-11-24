@@ -845,10 +845,14 @@ class Campaign:
         if not self.ground_collision or message_hash in self.collision_hashes:
             return
         self.collision_hashes.append(message_hash)
+        for server in self.servers.values():
+            server.sid_cache.clear()
         if len(self.collision_hashes) == 2:
             self.collision_sid = truncated_short_id(
                 self.collision_hashes[0], self.width
             )
+            for server in self.servers.values():
+                server.sid_cache.clear()
 
     def _place_servers(self, archive=True):
         """Choose the archive positions, or with `archive=False` mark them without running one.

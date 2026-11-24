@@ -535,9 +535,12 @@ pull the newest bucket it lacks from any advert carrying a higher tip. The firmw
 an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
 pulls it next under the pacer.
 
-`PARALLEL=N` runs N cells at once; each cell is claimed with an atomic `mkdir` under `OUT/.claims`.
-`TIER=1|2|all` puts Tom's metrics first for every seed; `TIER=calibration` runs the 3-node bench
-shape separately. The script prints its estimate before running.
+`PARALLEL=N` runs N cells at once; on and off cells are claimed separately with an atomic `mkdir`
+under `OUT/.claims`. A failed or signalled cell releases its claim; a claim older than
+`CELL_TIMEOUT_S` with no result is stale. Results are written `.tmp` then renamed. `VERIFY=1` lists
+the expected on/off cells to `expected-<tier>.txt` and reports every missing or failed one; the
+script runs the same verification at the end. `TIER=1|2|all` puts Tom's metrics first for every
+seed; `TIER=calibration` runs the 3-node bench shape separately. The script prints its estimate before running.
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
 `d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node
 `node_channel_util_percent` p90 at W = min(24 h, run), plus the paired `d19_off` and `d19_delta`.

@@ -16,6 +16,7 @@ recovered the whole injected set before the run ended.
 import argparse
 import copy
 import json
+import os
 import random
 import subprocess
 from pathlib import Path
@@ -794,8 +795,10 @@ def main(argv=None):
     )
     text = json.dumps(result, indent=2, sort_keys=True)
     if args.out:
-        with open(args.out, "w", encoding="utf-8") as handle:
+        tmp = f"{args.out}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as handle:
             handle.write(text)
+        os.replace(tmp, args.out)
     print(text)
 
 
