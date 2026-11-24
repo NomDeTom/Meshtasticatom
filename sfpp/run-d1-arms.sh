@@ -399,7 +399,8 @@ for path in glob.glob(os.path.join(sys.argv[1], "*.json")):
         row.get("scenario"), row.get("arm"), row.get("preset"), row.get("seed"),
         row.get("n"), row.get("behind"), row.get("provide_transport"),
         row.get("bucket_mode"), row.get("advert_rotation"), row.get("busy_adverts"),
-        bool(row.get("baseline")),
+        row.get("chain_scratch"), row.get("chain_link_bytes"), row.get("calibration"),
+        row.get("preload_buckets"), bool(row.get("baseline")),
     )
     seen.setdefault(key, []).append(os.path.basename(path))
 for key, files in seen.items():
