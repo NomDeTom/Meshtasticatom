@@ -462,6 +462,13 @@ HISTORY = [
         "clears the short-ID caches when the ground collision appears.",
         "Runner/cache only; no campaign metric changes.",
     ),
+    (
+        "1.39.1",
+        "Results record their seed and cell name, so the summariser pairs on/off runs of the same "
+        "seed. Old results without a seed fall back to __sNN__ in the filename; a two-seed pairing "
+        "test guards it.",
+        "No metric changes; the frozen b7ef915 results can be summarised.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

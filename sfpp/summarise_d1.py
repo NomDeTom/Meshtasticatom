@@ -12,6 +12,7 @@ import glob
 import json
 import math
 import os
+import re
 import statistics
 import sys
 
@@ -136,6 +137,10 @@ def _load(directory):
         elif row.get("dirty"):
             bad.append((path, "dirty"))
         else:
+            if row.get("seed") is None:
+                match = re.search(r"__s(\d+)__", os.path.basename(path))
+                if match:
+                    row["seed"] = int(match.group(1))
             rows.append(row)
     if bad:
         for path, why in bad:
