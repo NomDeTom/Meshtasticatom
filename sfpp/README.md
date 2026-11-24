@@ -503,13 +503,14 @@ for A/B/C and sliding windows 16/32/64 for A, `--provide-transport broadcast --b
 for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, scratch-promotion-off cells for
 A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
 `local`/`content`/`time` with one busiest-archive-absent cell per scheme. It writes one JSON per run under
-`/home/user/Meshtasticatom-sim-results/d1-arms/`, skipping a file that already exists.
+`/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
+Each on-run is paired with an off-run that replays the same scenario events with no servers.
 
 ```bash
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-1880 results (each with a paired SF++-off D19 run, so 3760 campaigns). Expect roughly 3–6 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
+about 2200 results (each with a paired SF++-off run, so about 4400 campaigns). Expect roughly 4–8 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
 T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per campaign; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 

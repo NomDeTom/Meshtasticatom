@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # D1 arms campaign: bench scenarios T2/T6/T16/T7 for arms A/B/C/D/E, both presets, 10 seeds,
 # plus the salted-ID and sliding-window variants. Each run is one memory-capped process; results
-# are JSON under /home/user/Meshtasticatom-sim-results/d1-arms/.
+# are JSON under /home/user/Meshtasticatom-sim-results/d1-arms-<sha>/ (OUT default).
 #
 # Run (do not launch it from a 6 GB shared box without reading the estimate in README):
 #   bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
@@ -36,28 +36,55 @@ run() {
         return 0
     fi
     echo "run  $name"
+    local dirty_flag=""
+    if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
+        dirty_flag="--allow-dirty"
+    fi
     if ! systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $* ${ALLOW_DIRTY:+--allow-dirty}"; then
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $* $dirty_flag"; then
         local status=$?
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
         echo "FAIL $name (status $status; logged to $FAILURES)"
+        return 0
+    fi
+    # The paired SF++-off run replays the same scenario events with no servers.
+    local off="$OUT/$name-off.json"
+    if [[ -s "$off" ]]; then
+        echo "skip $name-off (exists)"
+        return 0
+    fi
+    echo "run  $name-off"
+    if ! systemd-run --user --scope -q \
+        -p MemoryMax=1500M -p MemorySwapMax=512M \
+        nice -n 10 bash -c \
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $* --baseline $dirty_flag"; then
+        local status=$?
+        printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
+            >> "$FAILURES"
+        echo "FAIL $name-off (status $status; logged to $FAILURES)"
     fi
 }
 
 for preset in $PRESETS; do
     for seed in $SEEDS; do
-        # T2: N = 1, 5, 20, all five arms.
+        # T2/M13 at the production 60-minute EnumInterval, several targets.
         for n in 1 5 20; do
             for arm in $ARMS; do
-                run T2 "$arm" "$preset" "$seed" "n$n" "--n $n"
+                run T2 "$arm" "$preset" "$seed" "n$n-prod" \
+                    "--n $n --cadence production --behind 8 --hours 4"
             done
         done
-        # T6: the convergence audit after a 20-text catch-up.
+        # T6 at the same production cadence.
         for arm in $ARMS; do
-            run T6 "$arm" "$preset" "$seed" "n20" "--n 20"
+            run T6 "$arm" "$preset" "$seed" "n20-prod" \
+                "--n 20 --cadence production --behind 8 --hours 4"
+        done
+        # The bench-cadence cells are kept and labelled.
+        for arm in $ARMS; do
+            run T2 "$arm" "$preset" "$seed" "n20-bench" "--n 20 --cadence bench --behind 8"
         done
         # T16: five writer-missed texts.
         for arm in $ARMS; do
@@ -80,15 +107,25 @@ for preset in $PRESETS; do
                 run T2 "$arm" "$preset" "$seed" "n20-$scheme" "--n 20 --bucket-mode $scheme"
             done
         done
-        # One cell per scheme with the busiest archive absent for the whole run.
+        # Capacity sweep for the D18 schemes (August used 50 under local numbering).
         for scheme in local content time; do
-            run T2 enum "$preset" "$seed" "n20-$scheme-absent" \
-                "--n 20 --bucket-mode $scheme --absent-busiest"
+            for cap in 4 16 50; do
+                run T2 enum "$preset" "$seed" "n20-$scheme-c$cap" \
+                    "--n 20 --bucket-mode $scheme --capacity $cap"
+            done
+        done
+        # One cell per scheme and arm with the busiest archive absent for the whole run.
+        for arm in sketch detector enum coded; do
+            for scheme in local content time; do
+                run T2 "$arm" "$preset" "$seed" "n20-$scheme-absent" \
+                    "--n 20 --bucket-mode $scheme --absent-busiest"
+            done
         done
         # Salted short IDs, and the deliberate ground collision, on the arms that use short IDs.
         for arm in sketch detector enum; do
             run T2 "$arm" "$preset" "$seed" "n20-salt" "--n 20 --short-id-salt per-advert"
-            run T2 "$arm" "$preset" "$seed" "n20-ground" "--n 20 --ground-collision"
+            run T2 "$arm" "$preset" "$seed" "n20-salt-ground" \
+                "--n 20 --short-id-salt per-advert --ground-collision"
         done
         # Sliding windows, 16/32/64, on the sketch arm (B/C detectors are bucket-based).
         for arm in sketch; do
@@ -109,11 +146,11 @@ for preset in $PRESETS; do
                     "--n 20 --provide-transport $transport"
             done
         done
-        # Passive reception: broadcast provides, with 1/2/4/8 nodes behind.
+        # Passive reception: broadcast provides, with 1/2/4/8 nodes behind (bench cadence).
         for arm in sketch detector enum coded; do
             for behind in 1 2 4 8; do
                 run T2 "$arm" "$preset" "$seed" "n20-pb$behind" \
-                    "--n 20 --provide-transport broadcast --behind $behind"
+                    "--n 20 --provide-transport broadcast --behind $behind --cadence bench"
             done
         done
     done

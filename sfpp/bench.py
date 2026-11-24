@@ -53,7 +53,7 @@ BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
 ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
-def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0):
+def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0, cadence="bench"):
     args = [
         "--nodes", str(max(4, 4 + int(behind))),
         "--topology", "uniform",
@@ -73,6 +73,8 @@ def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0)
         "--advert-interval-s", str(advert_interval_s),
         "--no-charts",
     ]
+    if cadence == "production" and arm != "chain":
+        args += ["--advert-interval-s", "3600"]
     if loss:
         args += ["--extra-loss", str(loss)]
     if extra:
@@ -80,10 +82,14 @@ def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0)
     return C.build_parser().parse_args(args)
 
 
-def _campaign(arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None, behind=0):
+def _campaign(
+    arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None, behind=0,
+    cadence="bench",
+):
     return C.Campaign(
         _opts(
-            arm, preset, hours, advert_interval_s, loss=loss, extra=extra, behind=behind
+            arm, preset, hours, advert_interval_s, loss=loss, extra=extra,
+            behind=behind, cadence=cadence,
         ),
         seed,
     )
@@ -173,6 +179,7 @@ def _result(c, scenario, arm, preset, **extra):
             )
         },
         "coordination": c.coordination,
+        "baseline": bool(getattr(c.opts, "baseline", False)),
         "provide_transport": getattr(c.opts, "provide_transport", "dm"),
         "bucket_mode": c.opts.bucket_mode,
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
@@ -193,26 +200,7 @@ def _result(c, scenario, arm, preset, **extra):
     out["transport_commit"] = commit
     out["dirty"] = dirty
     out["d19"] = report.get("d19")
-    if not getattr(c.opts, "no_d19_baseline", False):
-        off_opts = copy.deepcopy(c.opts)
-        off_opts.baseline = True
-        off_opts.no_d19_baseline = True
-        off = C.Campaign(off_opts, c.seed)
-        off_report = off.run()
-        out["d19_off"] = off_report.get("d19")
-        if out["d19"] and out["d19_off"]:
-            out["d19_delta"] = {
-                "live_text_p10": round(
-                    (out["d19"]["live_text_p10"] or 0.0)
-                    - (out["d19_off"]["live_text_p10"] or 0.0),
-                    4,
-                ),
-                "busiest_node_channel_util_p90": round(
-                    (out["d19"]["busiest_node_channel_util_p90"] or 0.0)
-                    - (out["d19_off"]["busiest_node_channel_util_p90"] or 0.0),
-                    3,
-                ),
-            }
+    out["baseline"] = bool(getattr(c.opts, "baseline", False))
     return out
 
 
@@ -225,8 +213,9 @@ def scenario_t2(
     loss=0.0,
     extra=None,
     behind=0,
+    cadence="bench",
 ):
-    """Nodes off-air while N texts arrive at the authority, then return."""
+    """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
         arm,
         preset,
@@ -236,18 +225,23 @@ def scenario_t2(
         loss=loss,
         extra=extra,
         behind=behind,
+        cadence=cadence,
     )
     c.generator.text_scale = 0.0
     authority = c.authority
-    candidates = [i for i in c.servers if i != authority] + [
-        i for i in range(len(c.mesh.nodes)) if i not in c.servers
+    writer = max(
+        c.servers,
+        key=lambda i: (len(c.mesh.neighbours[i]), -i),
+    ) if c.leaderless else authority
+    candidates = [
+        i for i in range(len(c.mesh.nodes)) if i != writer
     ]
     targets = candidates[: max(1, int(behind) or 1)]
     hashes = []
     for target in targets:
         c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
     for k in range(n):
-        c.mesh.at(120_000.0 + 30_000.0 * k, lambda: hashes.append(_inject(c, authority)))
+        c.mesh.at(120_000.0 + 30_000.0 * k, lambda: hashes.append(_inject(c, writer)))
     returned = 120_000.0 + 30_000.0 * max(1, n) + 60_000.0
     for target in targets:
         c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
@@ -269,7 +263,8 @@ def scenario_t2(
         arm,
         preset,
         n=n,
-        authority=authority,
+        authority=writer,
+        writer=writer,
         behind=len(targets),
         behind_nodes=targets,
         returned_s=returned / 1000.0,
@@ -355,6 +350,9 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
     servers = sorted(c.servers)
     writer = servers[0]
     follower = servers[1]
+    extra_servers = servers[2:]
+    for i in extra_servers:
+        c.mesh.at(0.0, lambda x=i: c.mesh.take_down(x))
     listener = next(
         (i for i in range(len(c.mesh.nodes)) if i not in c.servers), None
     )
@@ -403,8 +401,15 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
         {
             "m14_moved": len(moved),
             "m14_listener_held": len(overheard),
-            "m14_share": round(len(overheard) / len(moved), 4) if moved else None,
+            "m14_share": (
+                round(len(overheard) / len(moved), 4) if moved else "unscored"
+            ),
             "m14_when_p50_s": round(lags[len(lags) // 2], 1) if lags else None,
+            "m14_lag_sign": "listener_time - follower_time; negative means listener filed first",
+            "m14_transport_role": (
+                "firmware" if getattr(c.opts, "provide_transport", "dm") == "dm"
+                else "design-variant"
+            ),
             "m13_catchup_s_p50": round(ftimes[len(ftimes) // 2], 1) if ftimes else None,
             "m13_catchup_s_p90": round(
                 ftimes[min(len(ftimes) - 1, int(0.9 * (len(ftimes) - 1)))], 1
@@ -477,6 +482,8 @@ def main(argv=None):
     ap.add_argument("--absent-busiest", action="store_true")
     ap.add_argument("--provide-transport", default="dm", choices=("dm", "broadcast"))
     ap.add_argument("--no-d19-baseline", action="store_true")
+    ap.add_argument("--cadence", default="bench", choices=("bench", "production"))
+    ap.add_argument("--baseline", action="store_true")
     ap.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -505,6 +512,8 @@ def main(argv=None):
         extra += ["--provide-transport", args.provide_transport]
     if args.no_d19_baseline:
         extra.append("--no-d19-baseline")
+    if args.baseline:
+        extra.append("--baseline")
     kwargs = {}
     if args.hours is not None:
         kwargs["hours"] = args.hours
@@ -512,6 +521,8 @@ def main(argv=None):
         kwargs["extra"] = extra
     if args.scenario in ("T2", "T6", "T17"):
         kwargs["n"] = args.n
+    if args.scenario in ("T2", "T6"):
+        kwargs["cadence"] = args.cadence
         if args.behind:
             kwargs["behind"] = args.behind
     if args.scenario == "T2" and args.behind:

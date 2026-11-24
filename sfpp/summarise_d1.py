@@ -184,6 +184,37 @@ def main(argv=None):
     ap.add_argument("--dir", required=True, help="results directory (the script refuses dirty rows)")
     args = ap.parse_args(argv)
     rows = _load(args.dir)
+    rows = [r for r in rows if not r.get("baseline")]
+    # Attach the separate SF++-off result to its on counterpart, so D19 deltas are paired.
+    index = {}
+    for row in rows:
+        off_key = (
+            row.get("scenario"), row.get("preset"), row.get("arm"),
+            row.get("provide_transport", "dm"), row.get("bucket_mode", "local"),
+            row.get("coordination", "leaderless"), row.get("n"),
+            row.get("behind", 0), row.get("seed"),
+        )
+        index.setdefault((off_key, bool(row.get("baseline"))), row)
+    for row in rows:
+        if row.get("baseline"):
+            continue
+        off_key = (
+            row.get("scenario"), row.get("preset"), row.get("arm"),
+            row.get("provide_transport", "dm"), row.get("bucket_mode", "local"),
+            row.get("coordination", "leaderless"), row.get("n"),
+            row.get("behind", 0), row.get("seed"),
+        )
+        off = index.get((off_key, True))
+        if off and row.get("d19") and off.get("d19"):
+            row["d19_off"] = off["d19"]
+            row["d19_delta"] = {
+                "live_text_p10": (row["d19"].get("live_text_p10") or 0.0)
+                - (off["d19"].get("live_text_p10") or 0.0),
+                "busiest_node_channel_util_p90": (
+                    row["d19"].get("busiest_node_channel_util_p90") or 0.0
+                )
+                - (off["d19"].get("busiest_node_channel_util_p90") or 0.0),
+            }
     groups = _grouped(rows)
     print(f"# D1 summary: {args.dir}")
     print(f"{len(rows)} rows, {len(groups)} groups\n")
