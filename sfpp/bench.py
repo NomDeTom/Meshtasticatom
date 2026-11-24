@@ -210,6 +210,7 @@ def _result(c, scenario, arm, preset, **extra):
         "scenario": scenario,
         "arm": arm,
         "preset": preset,
+        "seed": c.seed,
         "region": "EU_868",
         "nodes": len(c.mesh.nodes),
         "servers": len(c.servers),
@@ -793,6 +794,8 @@ def main(argv=None):
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )
+    if args.out:
+        result["cell"] = Path(args.out).stem
     text = json.dumps(result, indent=2, sort_keys=True)
     if args.out:
         tmp = f"{args.out}.tmp.{os.getpid()}"
