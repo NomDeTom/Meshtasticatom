@@ -301,6 +301,7 @@ class Counters:
         "sketch_request_bytes",
         "sketch_provides",
         "sketch_provide_bytes",
+        "scratch_promoted",
         "overheard_suppressed",
         "enum_retries",
         "item_retries",
@@ -531,6 +532,7 @@ class Campaign:
             "coded": "coded",
             "detector": "detector",
         }[opts.protocol]
+        self.scratch_promotion = getattr(opts, "scratch_promotion", "on") == "on"
         self.coordination = getattr(opts, "coordination", "leaderless")
         self.leaderless = self.coordination == "leaderless"
         self.arm_capacity = int(getattr(opts, "capacity", 4))
@@ -1629,6 +1631,7 @@ class Campaign:
             self.counters.wrong_decodes_met += 1
             self._start_enum_pull(server, payload["src"], bucket, salt)
             return
+        self._promote_scratch(server, bucket, set(difference), salt)
         self._resolve(server, payload["src"], bucket, difference, salt)
 
     def _start_enum_pull(self, server, peer, bucket, salt=0):
@@ -1700,6 +1703,7 @@ class Campaign:
             self._escalate(server, payload["src"], bucket, salt)
             return
 
+        self._promote_scratch(server, bucket, set(difference), salt)
         self._resolve(server, payload["src"], bucket, difference, salt)
 
     def _resolve(self, server, peer_index, bucket, difference, salt=0):
@@ -2017,6 +2021,30 @@ class Campaign:
             bucket=payload.get("bucket"),
         )
 
+    def _promote_scratch(self, server, bucket, sids=None, salt=0):
+        """Promote a live-heard text from scratch into the bucket it is being reconciled in.
+
+        This is the firmware's scratch promotion: a follower that heard a text live must not fetch
+        it back from the archive. With the flag off the old scratch-only behaviour is reproduced.
+        """
+        if not self.scratch_promotion or bucket is None:
+            return 0
+        promoted = 0
+        for message_hash in list(server.scratch):
+            if sids is not None and self._sid(message_hash, salt) not in sids:
+                continue
+            server.scratch.remove(message_hash)
+            if hasattr(server, "sent_scratch"):
+                server.sent_scratch.discard(message_hash)
+            counter = bucket * BUCKET_OBJECTS + 1
+            server.held[message_hash] = counter
+            server.bucket[message_hash] = bucket
+            server.insert_order.append(message_hash)
+            server.store.insert(self.generator.objects[message_hash], counter)
+            promoted += 1
+        self.counters.scratch_promoted += promoted
+        return promoted
+
     def _store_reassembled(self, server, message_hash, heard_ago_s, bucket=None):
         # Recorded before deciding whether to store: a server that already holds the message is
         # the case worth keeping both for, since that is what makes drift measurable.
@@ -2224,8 +2252,9 @@ class Campaign:
             (local.count, local.checksum) if local is not None else (0, 0)
         )
         peer_pair = server.peer_checksum.get((peer, bucket))
-        local_ids = {self._sid(h, salt) for h in server.members(bucket)}
         peer_ids = list(payload.get("ids") or [])
+        self._promote_scratch(server, bucket, set(peer_ids), salt)
+        local_ids = {self._sid(h, salt) for h in server.members(bucket)}
         missing_ids = [sid for sid in peer_ids if sid not in local_ids]
         if missing_ids:
             ids = missing_ids
@@ -4588,6 +4617,13 @@ def build_parser():
         help="window width for --bucket-mode time",
     )
     ap.add_argument("--capacity", type=int, default=4)
+    ap.add_argument(
+        "--scratch-promotion",
+        default="on",
+        choices=("on", "off"),
+        help="promote live-heard scratch text into the reconciled bucket, so a follower does not "
+        "fetch it back; off reproduces the pre-fix scratch-only behaviour",
+    )
     ap.add_argument(
         "--coordination",
         default="leaderless",

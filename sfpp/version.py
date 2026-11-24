@@ -360,6 +360,13 @@ HISTORY = [
         "measurement changes.",
         None,
     ),
+    (
+        "1.30.0",
+        "--scratch-promotion on|off, default on: a follower promotes a live-heard scratch text into "
+        "the reconciled bucket and does not fetch it back; off reproduces the pre-fix re-fetch. The "
+        "D1 script includes off cells for A/B/C.",
+        "INVALIDATES the A/B/C scratch-off comparison only; the default is the corrected promotion.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

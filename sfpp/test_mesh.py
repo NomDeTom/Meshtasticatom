@@ -2572,6 +2572,32 @@ class D1Arms(unittest.TestCase):
             c._frame_slot(c.authority, f"f{i}".encode(), 2)
         self.assertEqual(len(c.frame_slots[c.authority]), 3)
 
+    def test_scratch_promotion_avoids_a_refetch(self):
+        from . import traffic as T
+
+        c = self._campaign("enum", extra=["--coordination", "authority"])
+        follower = next(i for i in c.servers if i != c.authority)
+        payload = b"z" * 20
+        h = T.message_hash_of(payload, 0xFFFFFFFF, 1, 2)
+        obj = T.TextObject(
+            destination=0xFFFFFFFF, sender=1, packet_id=2, rx_time=0,
+            root_hash=c.root_hash, encrypted_bytes=payload, message_hash=h,
+            commit_hash=b"\0" * 16,
+        )
+        c.generator.objects[h] = obj
+        packet = M.Packet(1, 1, 1, 20, kind="text", payload=h)
+        c._on_text(c.mesh.nodes[follower], packet)
+        self.assertIn(h, c.servers[follower].scratch)
+        c._promote_scratch(c.servers[follower], 0, {c._sid(h)})
+        self.assertNotIn(h, c.servers[follower].scratch)
+        self.assertIn(h, c.servers[follower].held)
+        self.assertEqual(c.counters.scratch_promoted, 1)
+
+    def test_scratch_promotion_can_be_turned_off(self):
+        c = self._campaign("enum", extra=["--coordination", "authority", "--scratch-promotion", "off"])
+        c.servers[0].scratch.add(b"h")
+        self.assertEqual(c._promote_scratch(c.servers[0], 0), 0)
+
     def test_a_per_advert_salt_is_charged_and_carried(self):
         from .campaign import Campaign, build_parser
 

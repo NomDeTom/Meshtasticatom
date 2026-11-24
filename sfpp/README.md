@@ -430,6 +430,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--time-bucket-s`     | 1800        | window width for `time`                                                                                                |
 | `--short-id-bits`     | 32          | sketch member width                                                                                                    |
 | `--short-id-salt`     | `none`      | `none` is the firmware; `per-advert` draws a fresh 16-bit salt and charges it in the advert                            |
+| `--scratch-promotion` | `on`        | promote live-heard scratch text into the reconciled bucket so a follower does not fetch it back; `off` is the pre-fix run |
 | `--ground-collision`  | off         | force the first two objects onto one unsalted short ID, for the collision arm                                          |
 | `--signed`            | off         | the designated archives run BALANCED rather than the mesh policy, so their broadcasts carry the 66-byte field; every other node keeps `--signature-policy` (COMPATIBLE sends none) |
 | `--trigger`           | `bucket`    | legacy bucket protocol; the D1 arms advertise on an interval tick                                                   |
@@ -499,7 +500,8 @@ directory refused.
 T6, T16 (K = 5) and T7 (2 h) for arms A `sketch`, B `detector`, C `enum`, D `chain` and E `coded`, on
 SHORT_FAST and MEDIUM_SLOW, ten seeds, plus `--short-id-salt per-advert` and `--ground-collision`
 for A/B/C and sliding windows 16/32/64 for A, `--provide-transport broadcast --behind 1/2/4/8`
-for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, the authority-mode oracle cells, and the leaderless D18 schemes
+for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, scratch-promotion-off cells for
+A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
 `local`/`content`/`time` with one busiest-archive-absent cell per scheme. It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms/`, skipping a file that already exists.
 
@@ -507,7 +509,7 @@ for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, the authori
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-1800 results (each with a paired SF++-off D19 run, so 3600 campaigns). Expect roughly 3–6 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
+1880 results (each with a paired SF++-off D19 run, so 3760 campaigns). Expect roughly 3–6 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
 T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per campaign; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
