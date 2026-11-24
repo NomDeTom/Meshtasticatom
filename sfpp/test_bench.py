@@ -1,5 +1,8 @@
 """Smoke tests for the bench scenarios; the scheduler runs the real campaigns."""
 
+import glob
+import os
+import tempfile
 import unittest
 
 from . import bench
@@ -33,6 +36,14 @@ class AdvertRotation(unittest.TestCase):
             arm="sketch", preset="SHORT_FAST", n=1, seed=2, hours=1, behind=1
         )
         self.assertNotEqual(sketch["sr_bytes"], symmetrical["sr_bytes"])
+
+
+class ScratchCleanup(unittest.TestCase):
+    def test_a_scenario_run_leaves_no_scratch_directory(self):
+        pattern = os.path.join(tempfile.gettempdir(), "sfpp-campaign-*")
+        before = set(glob.glob(pattern))
+        bench.scenario_t2(arm="enum", preset="SHORT_FAST", n=1, seed=3, hours=0.1)
+        self.assertEqual(set(glob.glob(pattern)) - before, set())
 
 
 class CodedBytes(unittest.TestCase):

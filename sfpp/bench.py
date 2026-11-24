@@ -239,7 +239,10 @@ def _bucket_audit(c):
 
 
 def _result(c, scenario, arm, preset, **extra):
-    report = c.run()
+    try:
+        report = c.run()
+    finally:
+        c.close()
     out = {
         "scenario": scenario,
         "arm": arm,

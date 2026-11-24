@@ -514,6 +514,12 @@ HISTORY = [
         "results directory, removed on exit. Results record hours.",
         "No metric changes; runner and result bookkeeping only.",
     ),
+    (
+        "1.40.6",
+        "A bench scenario closes its campaign after the result is taken, so the sqlite scratch "
+        "directory is removed instead of accumulating under the temporary directory.",
+        "No metric changes.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
