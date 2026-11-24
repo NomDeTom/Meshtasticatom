@@ -439,6 +439,12 @@ and the usual holdings/catch-up.
 follower asks for a sketch sized to the count difference, decodes it into an `ITEM_REQUEST`, and
 falls back to C's list when the decode or the item fetch does not close.
 
+**Leaderless and oracle.** `--coordination leaderless` (the primary) lets every archive number,
+advertise, pull and file an overheard answer; `authority` keeps one stratum-0 writer as the G2 oracle.
+`local`, `content` (hash-prefix) and `time` buckets are the D18 schemes; `--absent-busiest` removes
+the highest-degree archive for the run. D19 reports coverage p10, never-held share, live text p10 and
+the busiest node's channel-util p90 at W = min(24 h, run), with a paired SF++-off run and deltas.
+
 **Arm E (coded broadcast repair).** The authority broadcasts random linear combinations of one
 bucket's objects, padded to one frame with a coefficient header, through the same pacer. A follower
 decodes from what it holds after `missing` combinations; with several behind followers one broadcast

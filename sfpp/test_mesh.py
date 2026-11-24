@@ -2494,7 +2494,7 @@ class D1Arms(unittest.TestCase):
         """G2: only the authority assigns counters; a follower repairs through enumeration."""
         from . import traffic as T
 
-        c = self._campaign("enum")
+        c = self._campaign("enum", extra=["--coordination", "authority"])
         follower = next(i for i in c.servers if i != c.authority)
         payload = b"y" * 20
         message_hash = T.message_hash_of(payload, 0xFFFFFFFF, 1, 2)
@@ -3501,6 +3501,8 @@ print(",".join(failed))
                 "--telemetry-gateway-fraction",
                 # check_oracle.py's, turning "no firmware reachable" into a failure - see §9.2.
                 "--require",
+                # bench.py's, refusing a dirty campaign tree.
+                "--allow-dirty",
                 # native_sketch.py's, scaling its per-capacity case counts - see §9.3.
                 "--scale",
             }

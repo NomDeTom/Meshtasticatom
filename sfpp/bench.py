@@ -14,20 +14,48 @@ recovered the whole injected set before the run ended.
 """
 
 import argparse
+import copy
 import json
 import random
+import subprocess
+from pathlib import Path
 
 from . import campaign as C
 from . import mesh as M
 from . import traffic as T
+from .version import SIM_VERSION
+
+_GIT = None
+
+
+def _git_state():
+    """The commit and dirty flag this process is actually running from."""
+    global _GIT
+    if _GIT is None:
+        root = str(Path(__file__).resolve().parents[1])
+        try:
+            commit = subprocess.run(
+                ["git", "-C", root, "rev-parse", "HEAD"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            dirty = bool(
+                subprocess.run(
+                    ["git", "-C", root, "status", "--porcelain"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+        except Exception:
+            commit, dirty = "unknown", True
+        _GIT = (commit, dirty)
+    return _GIT
 
 BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
 ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
-def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None):
+def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0):
     args = [
-        "--nodes", "4",
+        "--nodes", str(max(4, 4 + int(behind))),
         "--topology", "uniform",
         "--area", "120",
         "--min-dist", "10",
@@ -52,9 +80,12 @@ def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None):
     return C.build_parser().parse_args(args)
 
 
-def _campaign(arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None):
+def _campaign(arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None, behind=0):
     return C.Campaign(
-        _opts(arm, preset, hours, advert_interval_s, loss=loss, extra=extra), seed
+        _opts(
+            arm, preset, hours, advert_interval_s, loss=loss, extra=extra, behind=behind
+        ),
+        seed,
     )
 
 
@@ -73,8 +104,12 @@ def _inject(c, origin, length=60):
     return obj.message_hash
 
 
-def _held(c, server_index, hashes):
-    held = c.servers[server_index].held
+def _held(c, node_index, hashes):
+    held = (
+        c.servers[node_index].held
+        if node_index in c.servers
+        else c.heard_text[node_index]
+    )
     return all(h in held for h in hashes)
 
 
@@ -92,9 +127,9 @@ def _bucket_audit(c):
                 sb = c.servers[b].summary(c.root_hash, bucket, c.arm_capacity, c.width)
                 if sa is None or sb is None:
                     continue
-                if sa.checksum == sb.checksum and c.servers[a].members(
-                    bucket
-                ) != c.servers[b].members(bucket):
+                if sa.checksum == sb.checksum and c._members_for_audit(
+                    c.servers[a], bucket
+                ) != c._members_for_audit(c.servers[b], bucket):
                     mismatches += 1
     return mismatches
 
@@ -137,31 +172,93 @@ def _result(c, scenario, arm, preset, **extra):
                 "enum_requests",
             )
         },
+        "coordination": c.coordination,
+        "bucket_mode": c.opts.bucket_mode,
+        "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
+        "sr_bytes": c.counters.sr_bytes(),
+        "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
+        "bystander_pickups": c.counters.bystander_pickups,
+        "per_node_pickups": list(c.pickups_per_node),
+        "follower_airtime_percent": {
+            str(i): round(c.mesh.nodes[i].utilization_tx_percent(c.mesh.now), 3)
+            for i in range(len(c.mesh.nodes))
+            if i != c.authority
+        },
         "baseline": report.get("baseline"),
     }
     out.update(extra)
+    commit, dirty = _git_state()
+    out["sim_version"] = SIM_VERSION
+    out["transport_commit"] = commit
+    out["dirty"] = dirty
+    out["d19"] = report.get("d19")
+    if not getattr(c.opts, "no_d19_baseline", False):
+        off_opts = copy.deepcopy(c.opts)
+        off_opts.baseline = True
+        off_opts.no_d19_baseline = True
+        off = C.Campaign(off_opts, c.seed)
+        off_report = off.run()
+        out["d19_off"] = off_report.get("d19")
+        if out["d19"] and out["d19_off"]:
+            out["d19_delta"] = {
+                "live_text_p10": round(
+                    (out["d19"]["live_text_p10"] or 0.0)
+                    - (out["d19_off"]["live_text_p10"] or 0.0),
+                    4,
+                ),
+                "busiest_node_channel_util_p90": round(
+                    (out["d19"]["busiest_node_channel_util_p90"] or 0.0)
+                    - (out["d19_off"]["busiest_node_channel_util_p90"] or 0.0),
+                    3,
+                ),
+            }
     return out
 
 
-def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0, loss=0.0, extra=None):
-    """A follower off-air while N texts arrive at the authority, then returns."""
+def scenario_t2(
+    arm="chain",
+    preset="SHORT_FAST",
+    n=5,
+    seed=1,
+    hours=2.0,
+    loss=0.0,
+    extra=None,
+    behind=0,
+):
+    """Nodes off-air while N texts arrive at the authority, then return."""
     c = _campaign(
-        arm, preset, hours, seed, 300 if arm == "chain" else 60, loss=loss, extra=extra
+        arm,
+        preset,
+        hours,
+        seed,
+        300 if arm == "chain" else 60,
+        loss=loss,
+        extra=extra,
+        behind=behind,
     )
     c.generator.text_scale = 0.0
     authority = c.authority
-    follower = next(i for i in c.servers if i != authority)
+    candidates = [i for i in c.servers if i != authority] + [
+        i for i in range(len(c.mesh.nodes)) if i not in c.servers
+    ]
+    targets = candidates[: max(1, int(behind) or 1)]
     hashes = []
-    c.mesh.at(60_000.0, lambda: c.mesh.take_down(follower))
+    for target in targets:
+        c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
     for k in range(n):
         c.mesh.at(120_000.0 + 30_000.0 * k, lambda: hashes.append(_inject(c, authority)))
     returned = 120_000.0 + 30_000.0 * max(1, n) + 60_000.0
-    c.mesh.at(returned, lambda: c.mesh.bring_up(follower))
-    state = {"catchup_s": None}
+    for target in targets:
+        c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
+    state = {"catchup_s": None, "times": {}}
 
     def poll():
-        if state["catchup_s"] is None and hashes and _held(c, follower, hashes):
-            state["catchup_s"] = (c.mesh.now - returned) / 1000.0
+        if hashes:
+            for target in targets:
+                if target not in state["times"] and _held(c, target, hashes):
+                    state["times"][target] = (c.mesh.now - returned) / 1000.0
+            if len(state["times"]) == len(targets):
+                state["catchup_s"] = max(state["times"].values())
         c.mesh.at(c.mesh.now + 10_000.0, poll)
 
     c.mesh.at(returned, poll)
@@ -172,17 +269,34 @@ def scenario_t2(arm="chain", preset="SHORT_FAST", n=5, seed=1, hours=2.0, loss=0
         preset,
         n=n,
         authority=authority,
-        follower=follower,
+        behind=len(targets),
+        behind_nodes=targets,
         returned_s=returned / 1000.0,
     )
+    times = sorted(state["times"].values())
     result["catchup_s"] = state["catchup_s"]
+    result["m13_catchup_s_p50"] = (
+        round(times[len(times) // 2], 1) if times else None
+    )
+    result["m13_catchup_s_p90"] = (
+        round(times[min(len(times) - 1, int(0.9 * (len(times) - 1)))], 1)
+        if times
+        else None
+    )
+    result["m13_by_node"] = {str(k): round(v, 1) for k, v in state["times"].items()}
     return result
 
 
-def scenario_t6(arm="chain", preset="SHORT_FAST", n=5, seed=1, extra=None):
+def scenario_t6(arm="chain", preset="SHORT_FAST", n=5, seed=1, extra=None, behind=0):
     """T2 then the at-rest convergence audit; the audit is the result."""
     result = scenario_t2(
-        arm=arm, preset=preset, n=n, seed=seed, hours=2.0, extra=extra
+        arm=arm,
+        preset=preset,
+        n=n,
+        seed=seed,
+        hours=2.0,
+        extra=extra,
+        behind=behind,
     )
     result["scenario"] = "T6"
     return result
@@ -231,6 +345,76 @@ def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0, extra
     return result
 
 
+def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extra=None):
+    """Two archives reconcile after one was away; a third node, also away, only listens (M14)."""
+    c = _campaign(
+        arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
+    )
+    c.generator.text_scale = 0.0
+    servers = sorted(c.servers)
+    writer = servers[0]
+    follower = servers[1]
+    listener = next(
+        (i for i in range(len(c.mesh.nodes)) if i not in c.servers), None
+    )
+    if listener is None:
+        return {"scenario": "T17", "error": "no non-archive listener"}
+    before = set(c.servers[follower].held)
+    hashes = []
+    for target in (follower, listener):
+        c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
+    for i in range(n):
+        c.mesh.at(120_000.0 + 30_000.0 * i, lambda: hashes.append(_inject(c, writer)))
+    returned = 120_000.0 + 30_000.0 * max(1, n) + 60_000.0
+    for target in (follower, listener):
+        c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
+    state = {"follower_times": {}, "listener_times": {}}
+
+    def poll():
+        for h in hashes:
+            if h in c.servers[follower].held and h not in state["follower_times"]:
+                state["follower_times"][h] = (c.mesh.now - returned) / 1000.0
+            if h in c.heard_text[listener] and h not in state["listener_times"]:
+                state["listener_times"][h] = (c.mesh.now - returned) / 1000.0
+        c.mesh.at(c.mesh.now + 10_000.0, poll)
+
+    c.mesh.at(returned, poll)
+    result = _result(
+        c,
+        "T17",
+        arm,
+        preset,
+        n=n,
+        writer=writer,
+        follower=follower,
+        listener=listener,
+        returned_s=returned / 1000.0,
+    )
+    moved = [h for h in hashes if h in c.servers[follower].held and h not in before]
+    overheard = [h for h in moved if h in c.heard_text[listener]]
+    lags = sorted(
+        state["listener_times"][h] - state["follower_times"][h]
+        for h in overheard
+        if h in state["listener_times"] and h in state["follower_times"]
+    )
+    ftimes = sorted(state["follower_times"].values())
+    result.update(
+        {
+            "m14_moved": len(moved),
+            "m14_listener_held": len(overheard),
+            "m14_share": round(len(overheard) / len(moved), 4) if moved else None,
+            "m14_when_p50_s": round(lags[len(lags) // 2], 1) if lags else None,
+            "m13_catchup_s_p50": round(ftimes[len(ftimes) // 2], 1) if ftimes else None,
+            "m13_catchup_s_p90": round(
+                ftimes[min(len(ftimes) - 1, int(0.9 * (len(ftimes) - 1)))], 1
+            )
+            if ftimes
+            else None,
+        }
+    )
+    return result
+
+
 def scenario_t7(arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(
@@ -263,7 +447,13 @@ def scenario_t7(arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None)
     return result
 
 
-SCENARIOS = {"T2": scenario_t2, "T6": scenario_t6, "T16": scenario_t16, "T7": scenario_t7}
+SCENARIOS = {
+    "T2": scenario_t2,
+    "T6": scenario_t6,
+    "T16": scenario_t16,
+    "T17": scenario_t17,
+    "T7": scenario_t7,
+}
 
 
 def main(argv=None):
@@ -281,7 +471,22 @@ def main(argv=None):
     ap.add_argument("--bucket-mode", default="local", choices=("local", "window"))
     ap.add_argument("--window-size", type=int, default=32)
     ap.add_argument("--pacer-budget", default="firmware", choices=("firmware", "d11"))
+    ap.add_argument("--behind", type=int, default=0, help="T2 nodes taken off-air")
+    ap.add_argument("--coordination", default="leaderless", choices=("leaderless", "authority"))
+    ap.add_argument("--absent-busiest", action="store_true")
+    ap.add_argument("--provide-transport", default="dm", choices=("dm", "broadcast"))
+    ap.add_argument("--no-d19-baseline", action="store_true")
+    ap.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="run from a dirty tree; the result records dirty=true so it is never quoted as frozen",
+    )
     args = ap.parse_args(argv)
+    commit, dirty = _git_state()
+    if dirty and not args.allow_dirty:
+        raise SystemExit(
+            "bench.py refuses a dirty tree: commit or use a frozen worktree, or pass --allow-dirty"
+        )
     extra = []
     if args.short_id_salt != "none":
         extra += ["--short-id-salt", args.short_id_salt]
@@ -291,13 +496,25 @@ def main(argv=None):
         extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
     if args.pacer_budget != "firmware":
         extra += ["--pacer-budget", args.pacer_budget]
+    if args.coordination != "leaderless":
+        extra += ["--coordination", args.coordination]
+    if args.absent_busiest:
+        extra.append("--absent-busiest")
+    if args.provide_transport != "dm":
+        extra += ["--provide-transport", args.provide_transport]
+    if args.no_d19_baseline:
+        extra.append("--no-d19-baseline")
     kwargs = {}
     if args.hours is not None:
         kwargs["hours"] = args.hours
     if extra:
         kwargs["extra"] = extra
-    if args.scenario in ("T2", "T6"):
+    if args.scenario in ("T2", "T6", "T17"):
         kwargs["n"] = args.n
+        if args.behind:
+            kwargs["behind"] = args.behind
+    if args.scenario == "T2" and args.behind:
+        kwargs["behind"] = args.behind
     if args.scenario == "T16":
         kwargs["k"] = args.k
     result = SCENARIOS[args.scenario](

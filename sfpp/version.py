@@ -319,6 +319,40 @@ HISTORY = [
         "decode into a pull, and fallback to C's list. Adds the runnable D1 campaign script.",
         "ADDS the B arm; the other arms are unchanged.",
     ),
+    (
+        "1.25.0",
+        "Passive reception: --provide-transport broadcast now covers A/B/C item, list and sketch "
+        "provides as well as E's coded frames; a requester that overhears a broadcast answer "
+        "suppresses its pending exchange; non-server nodes file broadcast item/coded objects. The "
+        "bench result reports bystander pickups, per-node pickups and per-follower airtime.",
+        "ADDS the broadcast variants and metrics; the default dm arms are unchanged.",
+    ),
+    (
+        "1.26.0",
+        "Leaderless is the primary coordination mode: every archive numbers, advertises, pulls and "
+        "files overheard answers; the G2 authority mode is the oracle cell. D18 bucket schemes "
+        "local/content/time and an --absent-busiest cell; D19 service-target metrics (coverage p10, "
+        "never-held share, live text p10, busiest-node channel-util p90 at W = min(24 h, run)) with a "
+        "paired SF++-off run and deltas in every JSON.",
+        "INVALIDATES earlier D1 arm results: the primary topology is now leaderless, not "
+        "authority-to-follower, and every JSON carries the D19 fields.",
+    ),
+    (
+        "1.27.0",
+        "M13 and M14: T2 reports per-node catch-up p50/p90; new T17 has two archives reconcile "
+        "after one was away while a third, also away, only listens, and reports the overhear share "
+        "and lag. Directed item frames now reach only their addressee, so the DM arm has no passive "
+        "pickup while the broadcast arm does.",
+        "ADDS T17 and the M13/M14 fields; the DM arms' bystander pickup drops to the honest zero.",
+    ),
+    (
+        "1.28.0",
+        "Campaign hygiene: every bench result records sim_version, transport_commit and dirty; "
+        "bench.py refuses a dirty worktree unless --allow-dirty; run-d1-arms.sh reads ROOT/OUT from "
+        "the environment and defaults OUT to d1-arms-<short sha>.",
+        "OUTPUT ONLY: no measurement changes, but results made before this lack the provenance "
+        "fields and are provisional.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

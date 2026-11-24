@@ -301,6 +301,7 @@ class Counters:
         "sketch_request_bytes",
         "sketch_provides",
         "sketch_provide_bytes",
+        "overheard_suppressed",
         "enum_retries",
         "item_retries",
         "claims",
@@ -530,6 +531,8 @@ class Campaign:
             "coded": "coded",
             "detector": "detector",
         }[opts.protocol]
+        self.coordination = getattr(opts, "coordination", "leaderless")
+        self.leaderless = self.coordination == "leaderless"
         self.arm_capacity = int(getattr(opts, "capacity", 4))
         self.coded_interval_s = float(getattr(opts, "coded_interval_s", 60.0))
         self.authority = None
@@ -716,6 +719,8 @@ class Campaign:
         self.counter_of = {}  # message_hash -> canonical chain counter
         self._counted = 0
         self.heard_text = {i: set() for i in range(opts.nodes)}
+        # Texts this node received live, not via a replay; D19 separates the two.
+        self.live_text = {i: set() for i in range(opts.nodes)}
         # Of those, the ones that arrived as an overheard replay rather than on the air. Kept per
         # node, not just as a total, because the two delivery paths reach different nodes: the
         # flood favours the middle of a mesh and a replay favours whoever sits beside an archive.
@@ -860,6 +865,12 @@ class Campaign:
             self.servers[i] = server
             if self.chain is not None:
                 self.chain.attach(i, store)
+        if getattr(self.opts, "absent_busiest", False) and self.designated:
+            busiest = max(
+                self.designated,
+                key=lambda i: (len(self.mesh.neighbours[i]), -i),
+            )
+            self.mesh.take_down(busiest)
         liars = int(getattr(self.opts, "liar_archives", 0) or 0)
         if liars > 0:
             for i in self.rng.sample(sorted(self.servers), min(liars, len(self.servers))):
@@ -948,9 +959,13 @@ class Campaign:
         elif packet.kind == "sr:coded" and packet.payload is not None:
             self._recv_coded_frame(node.index, packet.payload)
         elif packet.kind == "sr:item_frame" and packet.payload is not None:
-            # Useful to whoever hears it, not only to whoever asked: every node reassembles a
-            # frame set, and a complete set is stored by an archive or filed by a bystander.
-            self._offer_frame(node.index, packet.payload)
+            # A directed item is the addressee's; a broadcast one is useful to every node that
+            # overhears it. This is what makes the passive arm different from the DM arm.
+            if (
+                packet.destination == M.BROADCAST
+                or packet.destination == node.index
+            ):
+                self._offer_frame(node.index, packet.payload)
         elif packet.kind and packet.kind.startswith("chain:"):
             if node.index in self.servers:
                 self._on_sr(node, packet)
@@ -1000,6 +1015,13 @@ class Campaign:
             sealed = bucket - 1 if bucket > 0 else None
             return counter, bucket, sealed
 
+        if mode == "content":
+            # D18: the bucket is a prefix of the object's own hash, so every archive derives the same
+            # bucket without a counter authority.
+            server.next_counter += 1
+            content_bucket = int.from_bytes(message_hash[:2], "big") % 256
+            return server.next_counter, content_bucket, None
+
         if mode == "window":
             # No boundaries at all. The counter still numbers arrival order so the window knows what
             # "most recent" means, and an advert is due every time the window has fully turned over.
@@ -1030,6 +1052,7 @@ class Campaign:
         message_hash = packet.payload
         self._note_collision(message_hash)
         self.heard_text[node.index].add(message_hash)
+        self.live_text[node.index].add(message_hash)
         watch = self.observers.get(node.index)
         if watch is not None:
             watch["direct"].add(message_hash)
@@ -1038,7 +1061,11 @@ class Campaign:
             self._archive_text(server, message_hash)
 
     def _archive_text(self, server, message_hash):
-        if self.arm in ("enum", "sketch", "detector") and server.index != self.authority:
+        if (
+            not self.leaderless
+            and self.arm in ("enum", "sketch", "detector")
+            and server.index != self.authority
+        ):
             # A follower hears live text into scratch; only the authority's counters are chain
             # counters, and enumeration is the only repair path (G2).
             server.scratch.add(message_hash)
@@ -1570,12 +1597,13 @@ class Campaign:
         )
         self.counters.sketch_provides += 1
         self.counters.sketch_provide_bytes += length
+        broadcast = self.opts.provide_transport == "broadcast"
         self._send_served(
             server,
             "sr:sketch_provide",
             {
                 "src": server.index,
-                "dst": payload["src"],
+                "dst": None if broadcast else payload["src"],
                 "bucket": bucket,
                 "capacity": capacity,
                 "sketch": summary,
@@ -1584,7 +1612,7 @@ class Campaign:
                 "salt": salt,
             },
             length,
-            dst=payload["src"],
+            dst=None if broadcast else payload["src"],
         )
 
     def _recv_sketch_provide(self, server, payload):
@@ -2104,14 +2132,34 @@ class Campaign:
         )
 
     def _recv_coded_frame(self, node_index, payload):
-        if node_index == self.authority or node_index not in self.servers:
+        if node_index == self.authority:
+            return
+        source = (
+            self.servers[payload["src"]]
+            if self.leaderless
+            else self.servers[self.authority]
+        )
+        if node_index not in self.servers:
+            # A bystander can file the decoded objects too, if the combinations reconstruct them.
+            authority = source
+            missing = [
+                h for h in authority.members(payload["bucket"])
+                if h not in self.heard_text[node_index]
+            ]
+            state = self.frame_slots.setdefault(node_index, {})
+            key = ("coded", payload["bucket"])
+            count = state.get(key, 0) + 1
+            state[key] = count
+            if count >= len(missing):
+                for h in missing:
+                    self._file_bystander(node_index, h, 0)
             return
         server = self.servers[node_index]
         bucket = payload["bucket"]
         total = int(payload["total"])
         progress = server.coded_progress.get(bucket, 0) + 1
         server.coded_progress[bucket] = progress
-        authority = self.servers[self.authority]
+        authority = source
         missing = [
             h for h in authority.members(bucket) if h not in server.held
         ]
@@ -2138,19 +2186,20 @@ class Campaign:
             length = SR_ENVELOPE + 4 * len(chunk) + (2 if salt else 0)
             self.counters.enum_provides += 1
             self.counters.enum_provide_bytes += length
+            broadcast = self.opts.provide_transport == "broadcast"
             self._send_served(
                 server,
                 "sr:enum_provide",
                 {
                     "src": server.index,
-                    "dst": payload["src"],
+                    "dst": None if broadcast else payload["src"],
                     "bucket": bucket,
                     "ids": chunk,
                     "hashes": [members[start + k] for k in range(len(chunk))],
                     "salt": salt,
                 },
                 length,
-                dst=payload["src"],
+                dst=None if broadcast else payload["src"],
             )
 
     def _recv_enum_provide(self, server, payload):
@@ -2163,6 +2212,8 @@ class Campaign:
         bucket = payload["bucket"]
         peer = payload["src"]
         salt = int(payload.get("salt", 0))
+        if (peer, bucket) in server.pending_exchanges:
+            self.counters.overheard_suppressed += 1
         server.pending_exchanges.pop((peer, bucket), None)
         server.enum_pull_retried.discard((peer, bucket))
         server.pending_exchanges[(peer, bucket)] = self.mesh.now + ENUM_EXCHANGE_TIMEOUT_MS
@@ -2228,6 +2279,11 @@ class Campaign:
         if server.members(bucket) != payload["members"]:
             self.counters.silent_losses += 1
 
+    def _members_for_audit(self, server, bucket):
+        if getattr(self.opts, "bucket_mode", "local") == "local":
+            return self._members_from_counters(server, bucket)
+        return server.members(bucket)
+
     @staticmethod
     def _members_from_counters(server, bucket):
         """Firmware buildBucketSummary's membership test: the counter's bucket range."""
@@ -2262,9 +2318,9 @@ class Campaign:
                     )
                     if sa is None or sb is None:
                         continue
-                    if sa.checksum == sb.checksum and self._members_from_counters(
+                    if sa.checksum == sb.checksum and self._members_for_audit(
                         self.servers[a], bucket
-                    ) != self._members_from_counters(self.servers[b], bucket):
+                    ) != self._members_for_audit(self.servers[b], bucket):
                         agree_and_differ += 1
         return agree_and_differ
 
@@ -2799,11 +2855,19 @@ class Campaign:
                 interval_ms=self.opts.trace_interval_s * 1000.0,
                 generator=self.generator,
             )
-        if self.arm == "coded" and self.authority in self.servers and not self.opts.baseline:
-            self.mesh.at(
-                self.rng.uniform(0, self.coded_interval_s * 1000.0),
-                lambda: self._coded_tick(self.servers[self.authority]),
+        if self.arm == "coded" and not self.opts.baseline:
+            coded_servers = (
+                list(self.servers.values())
+                if self.leaderless
+                else [self.servers[self.authority]]
+                if self.authority in self.servers
+                else []
             )
+            for server in coded_servers:
+                self.mesh.at(
+                    self.rng.uniform(0, self.coded_interval_s * 1000.0),
+                    lambda s=server: self._coded_tick(s),
+                )
         if self.chain is not None:
             # The bench's chain has one stratum-0 writer: only it announces, and followers walk.
             # The sim used to have every archive announce, which let a follower's tip repair the
@@ -2812,12 +2876,16 @@ class Campaign:
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._chain_tick(s))
         elif self.arm in ("sketch", "enum", "detector") and not self.opts.baseline:
-            # One advertising authority for both arms: the firmware has one root and one stratum-0
-            # writer, and a symmetric multi-advertiser mesh is not a protocol it can build (G2).
+            # Leaderless is the primary case: every archive advertises and pulls. The authority
+            # mode is the oracle cell, the firmware's G2 stepping stone.
             tick_servers = (
-                [self.servers[self.authority]]
-                if self.authority in self.servers
-                else []
+                list(self.servers.values())
+                if self.leaderless
+                else (
+                    [self.servers[self.authority]]
+                    if self.authority in self.servers
+                    else []
+                )
             )
             for server in tick_servers:
                 server.interval_ms = self.opts.advert_interval_s * 1000.0
@@ -2920,6 +2988,7 @@ class Campaign:
             # which geometry cannot be compared with one that does.
             "ground": self._ground_report(),
             "client": self._client_report(),
+            "d19": self._d19_metrics(),
             # Null unless DMs were asked for. Delivery judged at the addressed recipient.
             "dm": self._dm_report(),
             # Null when the preset and node count are a combination a real mesh is in. A note, not a
@@ -3122,6 +3191,55 @@ class Campaign:
                 **self._stretch_report(total),
             }
         return report
+
+    def _d19_metrics(self):
+        """D19: loss, coverage and live p10 over ordinary nodes at W = min(24 h, run)."""
+        window_ms = min(self.duration_ms, 24 * 3600_000.0)
+        cutoff = self.mesh.now - window_ms
+        texts = [
+            h
+            for h, obj in self.generator.objects.items()
+            if obj.rx_time >= cutoff
+        ]
+        ordinary = [
+            i for i in range(len(self.mesh.nodes)) if i not in self.servers
+        ] or list(range(len(self.mesh.nodes)))
+        coverage = []
+        loss = []
+        live = []
+        for i in ordinary:
+            sent = len(texts)
+            held = len(set(texts) & self.heard_text[i])
+            coverage.append(held / sent if sent else 0.0)
+            loss.append(1.0 - (held / sent) if sent else 0.0)
+            live.append(len(set(texts) & self.live_text[i]) / sent if sent else 0.0)
+        busy_p90 = 0.0
+        for i in ordinary:
+            samples = sorted(self._util_samples[i])
+            if samples:
+                busy_p90 = max(
+                    busy_p90,
+                    samples[min(len(samples) - 1, int(0.9 * (len(samples) - 1)))],
+                )
+            else:
+                busy_p90 = max(
+                    busy_p90, self.mesh.nodes[i].channel_utilization_percent(self.mesh.now)
+                )
+        return {
+            "window_s": round(window_ms / 1000.0, 1),
+            "ordinary_nodes": len(ordinary),
+            "coverage_p10": round(sorted(coverage)[int(0.1 * (len(coverage) - 1))], 4)
+            if coverage
+            else None,
+            "never_held_share_mean": round(statistics.mean(loss), 4) if loss else None,
+            "never_held_share_p90": round(sorted(loss)[int(0.9 * (len(loss) - 1))], 4)
+            if loss
+            else None,
+            "live_text_p10": round(sorted(live)[int(0.1 * (len(live) - 1))], 4)
+            if live
+            else None,
+            "busiest_node_channel_util_p90": round(busy_p90, 3),
+        }
 
     @staticmethod
     def _dist(values):
@@ -4454,7 +4572,7 @@ def build_parser():
     ap.add_argument(
         "--bucket-mode",
         default="local",
-        choices=("global", "local", "time", "window"),
+        choices=("global", "local", "content", "time", "window"),
         help="how a server numbers objects into buckets; `local` is the only real one",
     )
     ap.add_argument(
@@ -4470,6 +4588,18 @@ def build_parser():
         help="window width for --bucket-mode time",
     )
     ap.add_argument("--capacity", type=int, default=4)
+    ap.add_argument(
+        "--coordination",
+        default="leaderless",
+        choices=("leaderless", "authority"),
+        help="leaderless: every archive numbers, advertises and pulls (primary); authority: the "
+        "G2 oracle cell with one stratum-0 writer",
+    )
+    ap.add_argument(
+        "--absent-busiest",
+        action="store_true",
+        help="take the highest-degree archive off-air for the whole run (D18 cell)",
+    )
     ap.add_argument("--short-id-bits", type=int, default=32)
     ap.add_argument(
         "--short-id-salt",
@@ -4564,6 +4694,11 @@ def build_parser():
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--out", help="write the report JSON here")
     ap.add_argument("--label", default="")
+    ap.add_argument(
+        "--no-d19-baseline",
+        action="store_true",
+        help="do not run the paired SF++-off campaign for D19 collateral",
+    )
     ap.add_argument(
         "--no-charts",
         action="store_true",
