@@ -379,6 +379,7 @@ class Server:
         self.advertised_generation = {}
         self.on_demand_bucket = None
         self.busy_adverts = []
+        self.sid_cache = {}
         self.matched = set()
         self.poisoned = set()
         self.sealed = set()  # buckets this server considers closed
@@ -1139,6 +1140,7 @@ class Campaign:
     def _mark_bucket_changed(self, server, bucket):
         if bucket is None:
             return
+        server.sid_cache.clear()
         server.bucket_generation[bucket] = server.bucket_generation.get(bucket, 0) + 1
         server.tip = max(server.tip, bucket)
 
@@ -1147,12 +1149,16 @@ class Campaign:
         cap = server.retention_rows
         if cap <= 0 or self.arm == "chain":
             return
+        removed = False
         while len(server.held) > cap and server.insert_order:
             old = server.insert_order.pop(0)
             server.held.pop(old, None)
             server.bucket.pop(old, None)
             server.provenance.pop(old, None)
             server.store.delete(old)
+            removed = True
+        if removed:
+            server.sid_cache.clear()
 
     def _on_overheard_replay(self, node, packet):
         """A non-server node overhearing a chain link gets to keep it.
@@ -1769,9 +1775,9 @@ class Campaign:
             return
         if self._exchange_busy(server) or not server.busy_adverts:
             return
-        bucket, peer, salt = server.busy_adverts.pop(0)
         if server.on_demand_bucket is not None:
             return
+        bucket, peer, salt = server.busy_adverts.pop(0)
         server.on_demand_bucket = bucket
         self.counters.enum_on_demand += 1
         self._start_enum_pull(server, peer, bucket, salt, on_demand=True)
@@ -1866,9 +1872,14 @@ class Campaign:
         )
 
     def _hashes_for(self, server, sid, bucket, salt=0):
-        return [
-            h for h in server.members(bucket) if self._sid(h, salt) == sid
-        ]
+        key = (bucket, salt)
+        index = server.sid_cache.get(key)
+        if index is None:
+            index = {}
+            for message_hash in server.members(bucket):
+                index.setdefault(self._sid(message_hash, salt), []).append(message_hash)
+            server.sid_cache[key] = index
+        return index.get(sid, [])
 
     def _split_object(self, obj):
         """Split an object's ciphertext into ITEM_FRAME slices, or None past FRAME_MAX.

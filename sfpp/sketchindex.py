@@ -12,6 +12,7 @@ The short ID is truncated and therefore collides, so it cannot carry correctness
 what closes: two sketches that cancel prove nothing, two checksums that match do.
 """
 
+import functools
 import hashlib
 
 from . import pinsketch
@@ -24,6 +25,7 @@ CHECKSUM_DOMAIN = b"sfpp-ck-v3"
 BUCKET_OBJECTS = 32
 
 
+@functools.lru_cache(maxsize=262144)
 def short_id(object_id):
     """The sketch member: first non-zero big-endian word of SHA-256(object_id)."""
     if not object_id:

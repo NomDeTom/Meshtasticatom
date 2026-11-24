@@ -2497,6 +2497,15 @@ class D1Arms(unittest.TestCase):
         self.assertEqual(c.counters.enum_requests, 1)
         self.assertEqual(server.on_demand_bucket, 1)
 
+    def test_drain_keeps_the_queued_bucket_when_an_on_demand_pull_is_active(self):
+        c = self._campaign("enum", extra=["--busy-adverts", "8g"])
+        follower = next(i for i in c.servers if i != c.authority)
+        server = c.servers[follower]
+        server.busy_adverts = [(1, c.authority, 0)]
+        server.on_demand_bucket = 0
+        c._drain_busy_adverts(server)
+        self.assertEqual(server.busy_adverts, [(1, c.authority, 0)])
+
     def test_rotation_walks_empty_bucket_slots(self):
         c = self._campaign("enum")
         server = c.servers[c.authority]
