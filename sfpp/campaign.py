@@ -1818,6 +1818,16 @@ class Campaign:
             return
         self.counters.checksum_open += 1
 
+        if (
+            local is None
+            and payload.get("sketch") is not None
+            and bucket not in server.poisoned
+        ):
+            # An empty local bucket is not "escalate": the advert's sketch is the full difference.
+            difference = payload["sketch"].sketch().decode()
+            if difference:
+                self._resolve(server, payload["src"], bucket, difference, salt)
+                return
         if local is None or payload["sketch"] is None or bucket in server.poisoned:
             # Nothing to XOR against, or an arm that never sends a sketch, or a bucket whose
             # verdict is already cached. All three go to enumeration.
