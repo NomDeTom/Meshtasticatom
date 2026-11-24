@@ -479,6 +479,12 @@ HISTORY = [
         "Changes calibration and tier 1 M13 stores/cadence (12 h runs); earlier M13 results started "
         "with an empty store.",
     ),
+    (
+        "1.40.1",
+        "bench.py passes --chain-scratch and --chain-link-bytes through to the campaign for the "
+        "calibration cause cells.",
+        "Only the calibration cause cells.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
