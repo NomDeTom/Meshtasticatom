@@ -491,6 +491,12 @@ HISTORY = [
         "so VERIFY's duplicate check distinguishes the cause cells.",
         "No metric changes.",
     ),
+    (
+        "1.40.3",
+        "T17's M14 listener can be a listen-only archive: heard objects are read from its whole "
+        "store, not only heard_text, matching the bench's listen-only third node.",
+        "Calibration T17 M14 only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

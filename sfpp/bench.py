@@ -576,7 +576,7 @@ def scenario_t17(
         for h in hashes:
             if h in _node_text(c, follower) and h not in state["follower_times"]:
                 state["follower_times"][h] = (c.mesh.now - returned) / 1000.0
-            if h in c.heard_text[listener] and h not in state["listener_times"]:
+            if h in _node_text(c, listener) and h not in state["listener_times"]:
                 state["listener_times"][h] = (c.mesh.now - returned) / 1000.0
         c.mesh.at(c.mesh.now + 10_000.0, poll)
 
@@ -595,7 +595,7 @@ def scenario_t17(
     moved = [
         h for h in hashes if h in _node_text(c, follower) and h not in before
     ]
-    overheard = [h for h in moved if h in c.heard_text[listener]]
+    overheard = [h for h in moved if h in _node_text(c, listener)]
     lags = sorted(
         state["listener_times"][h] - state["follower_times"][h]
         for h in overheard
