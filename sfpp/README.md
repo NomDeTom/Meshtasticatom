@@ -165,7 +165,8 @@ A run leaves three things beside each other, and needs no post-processing step t
 | `analytic/`       | `-m sfpp.analytic.*`   | pre-transport closed-form and Monte-Carlo models, kept as a cross-check           |
 | `run-blocks.sh`   | `./run-blocks.sh`      | detached runner: `setsid`, a lock, a manifest, and a test gate                    |
 | `nextup.py`       | `-m sfpp.nextup`       | which part of a sweep has gone longest without a digest - what the schedules run next |
-| `bench.py`        | `-m sfpp.bench`        | T2/T6/T16/T7 as simulator scenarios: three archives + one stock relay, short links, SHORT_FAST or MEDIUM_SLOW |
+| `bench.py`        | `-m sfpp.bench`        | T2/T6/T16/T17/T7 as simulator scenarios: three archives + one stock relay, short links, SHORT_FAST or MEDIUM_SLOW |
+| `summarise_d1.py` | `-m sfpp.summarise_d1` | a results directory as one table: M13/M14, sync airtime, pickups, D19 gates and paired 95% intervals |
 
 **Two scripts in the tree are not part of any of this, and their numbers are not about this
 transport.** Both drive the vendored `lib/discrete_event_sim.py` - upstream's own simulator, roughly
@@ -477,6 +478,20 @@ rather than what it simulates:
 | `--mesh-map`  | off     | draw an SVG map of this run's mesh beside the JSON. **Off by default because it is one file per run** - a Batumi map is about 250 kB, and a swept round is hundreds of runs. Needs `--out` |
 
 ---
+
+### Summarising a D1 results directory
+
+```bash
+python3 -m sfpp.summarise_d1 --dir /home/user/Meshtasticatom-sim-results/d1-arms-<sha>
+```
+
+It prints one row per scenario × preset × arm × transport × bucket scheme × coordination (mean
+over seeds) with M13 p50/p90, total sync airtime and bytes, M14 share/lag, bystander pickups, D19
+never-held share, coverage p10, live-text delta and busiest-node p90 delta, and a PASS/FAIL against
+the proposed D19 values (loss ≤ 5%, coverage p10 ≥ 0.90, live p10 drop ≤ 0.01, busiest p90 rise
+≤ 2 points). It then prints paired 95% intervals over seeds for every arm against arm C and against
+the oracle. A result that is dirty or lacks `sim_version`/`transport_commit` makes the whole
+directory refused.
 
 ### The D1 arms campaign
 

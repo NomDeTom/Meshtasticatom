@@ -173,6 +173,7 @@ def _result(c, scenario, arm, preset, **extra):
             )
         },
         "coordination": c.coordination,
+        "provide_transport": getattr(c.opts, "provide_transport", "dm"),
         "bucket_mode": c.opts.bucket_mode,
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "sr_bytes": c.counters.sr_bytes(),
