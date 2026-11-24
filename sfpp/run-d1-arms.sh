@@ -327,9 +327,8 @@ tier2_cells() {
     done
     for arm in sketch detector enum; do
         run T2 "$arm" "$preset" "$seed" "n20-scratchoff" "--n 20 --scratch-promotion off"
-        run T16 "$arm" "$preset" "$seed" "k5-scratchoff" "--k 5 --scratch-promotion off"
     done
-    for arm in sketch detector enum coded; do
+    for arm in sketch detector enum; do
         for behind in 1 2 4 8; do
             run T2 "$arm" "$preset" "$seed" "n20-pb$behind" \
                 "--n 20 --provide-transport broadcast --behind $behind --cadence bench"
