@@ -76,6 +76,34 @@ class Metrics(unittest.TestCase):
         self.assertEqual(result["reorder_ms"], 5000.0)
         self.assertIsNotNone(result["bucket_convergence"]["bucket_summary_agree_share"])
 
+    def test_local_summary_diverges_under_reorder_while_content_agrees(self):
+        common = dict(
+            arm="enum",
+            preset="SHORT_FAST",
+            seed=1,
+            hours=2.0,
+            bench_load=True,
+            preload_buckets=8,
+        )
+        local = bench.scenario_t7(
+            **{
+                **common,
+                "extra": ["--bucket-mode", "local", "--reorder-ms", "5000"],
+            }
+        )
+        content = bench.scenario_t7(
+            **{
+                **common,
+                "extra": ["--bucket-mode", "content", "--reorder-ms", "5000"],
+            }
+        )
+        self.assertLess(
+            local["bucket_convergence"]["bucket_summary_agree_share"], 0.95
+        )
+        self.assertGreaterEqual(
+            content["bucket_convergence"]["bucket_summary_agree_share"], 0.95
+        )
+
     def test_change_adverts_move_the_advert_count(self):
         common = dict(
             arm="enum",
