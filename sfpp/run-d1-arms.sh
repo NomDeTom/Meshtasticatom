@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
-# D1 arms campaign: bench scenarios T2/T6/T16/T7 for arms A/B/C/D/E, both presets, 10 seeds,
-# plus the salted-ID and sliding-window variants. Each run is one memory-capped process; results
-# are JSON under /home/user/Meshtasticatom-sim-results/d1-arms-<sha>/ (OUT default).
+# D1 arms campaign: bench scenarios T2/T6/T16/T17/T7 for arms A/B/C/D/E, both presets, 10 seeds
+# (M13/T17 get 20), plus D18, salt and window variants. Each cell is one memory-capped process,
+# with a paired SF++-off run. Results are JSON under d1-arms-<sha>/ (OUT default) and each cell is
+# claimed with an atomic mkdir, so PARALLEL=N can share one results directory.
 #
-# Run (do not launch it from a 6 GB shared box without reading the estimate in README):
-#   bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
-#
-# ROOT and OUT come from the environment, so a frozen snapshot worktree can be used:
-#   SMOKE=1 bash run-d1-arms.sh  # one seed of every cell, on and off; zero failures required
-#   ROOT=/path/to/snapshot OUT=/home/user/Meshtasticatom-sim-results/d1-arms-<sha> bash run-d1-arms.sh
-# OUT defaults to d1-arms-<short sha>. It does not delete or overwrite an existing result.
+# Run (read the estimate it prints, and the README):
+#   PARALLEL=2 TIER=1 bash run-d1-arms.sh   # Tom's metrics first
+#   SMOKE=1 bash run-d1-arms.sh             # one seed of every cell, on and off, clean tree
+#   ROOT=/path/to/snapshot OUT=... bash run-d1-arms.sh
+# OUT defaults to d1-arms-<short sha> (or d1-arms-smoke-<sha>). It never deletes or overwrites.
 set -euo pipefail
 
 ROOT=${ROOT:-/home/user/Meshtasticatom-wt/sim-current-reality}
 PY=${PY:-/home/user/Meshtasticatom/.venv/bin/python}
 SHORT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 SMOKE=${SMOKE:-0}
+PARALLEL=${PARALLEL:-1}
+TIER=${TIER:-all}
+# Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
+MEAN_SHORT_S=${MEAN_SHORT_S:-2}
+MEAN_LONG_S=${MEAN_LONG_S:-22}
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" ]]; then
+    echo "TIER must be 1, 2 or all" >&2
+    exit 2
+fi
 if [[ "$SMOKE" == "1" ]]; then
     if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
         echo "smoke refuses a dirty tree: commit or use a frozen worktree" >&2
@@ -36,10 +44,14 @@ else
 fi
 FAILURES="$OUT/failures.log"
 ARMS=${ARMS:-"sketch detector enum chain coded"}
-RAN=0
-FAILED=0
+LOCK="$OUT/.claims"
+COUNT_ONLY=${COUNT_ONLY:-0}
+ESTIMATE_ONLY=${ESTIMATE_ONLY:-0}
+EST_CELLS=0
+EST_SHORT=0
+EST_LONG=0
 
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$LOCK"
 
 run() {
     local scenario="$1"; shift
@@ -47,14 +59,41 @@ run() {
     local preset="$1"; shift
     local seed="$1"; shift
     local tag="$1"; shift
+    local extra="$*"
     local name
     name=$(printf '%s__%s__%s__s%02d__%s' "$scenario" "$arm" "$preset" "$seed" "$tag")
     local out="$OUT/$name.json"
+    if [[ "$COUNT_ONLY" == "1" ]]; then
+        EST_CELLS=$((EST_CELLS + 1))
+        if [[ "$extra" == *"--hours 24"* ]]; then
+            EST_LONG=$((EST_LONG + 2))
+        else
+            EST_SHORT=$((EST_SHORT + 2))
+        fi
+        return 0
+    fi
     if [[ -s "$out" ]]; then
         echo "skip $name (exists)"
         return 0
     fi
+    if ! mkdir "$LOCK/$name" 2>/dev/null; then
+        echo "skip $name (claimed)"
+        return 0
+    fi
     echo "run  $name"
+    _cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$extra" &
+    _throttle
+}
+
+_throttle() {
+    while (( $(jobs -rp | wc -l) >= PARALLEL )); do
+        wait -n || true
+    done
+}
+
+_cell() {
+    local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
+    local name="$5"; local out="$6"; local extra="$7"
     local dirty_flag=""
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
@@ -64,18 +103,15 @@ run() {
     systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $* $SMOKE_FLAG $dirty_flag"
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $extra $SMOKE_FLAG $dirty_flag"
     status=$?
     set -e
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
         echo "FAIL $name (status $status; logged to $FAILURES)"
-        FAILED=$((FAILED + 1))
         return 0
     fi
-    RAN=$((RAN + 1))
-    # The paired SF++-off run replays the same scenario events with no servers.
     local off="$OUT/$name-off.json"
     if [[ -s "$off" ]]; then
         echo "skip $name-off (exists)"
@@ -87,158 +123,191 @@ run() {
     systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $* --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
     status=$?
     set -e
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
         echo "FAIL $name-off (status $status; logged to $FAILURES)"
-        FAILED=$((FAILED + 1))
-    else
-        RAN=$((RAN + 1))
     fi
 }
 
-for preset in $PRESETS; do
-    for seed in $SEEDS; do
-        # T2/M13 at the production 60-minute EnumInterval, several targets.
-        for n in 1 5 20; do
-            for arm in $ARMS; do
-                run T2 "$arm" "$preset" "$seed" "n$n-prod" \
-                    "--n $n --cadence production --behind 8 --hours 4"
+tier1_cells() {
+    local preset="$1"; local seed="$2"
+    # M13 at the production 60-minute interval, several archive targets.
+    for n in 1 5 20; do
+        for arm in $ARMS; do
+            run T2 "$arm" "$preset" "$seed" "n$n-prod" \
+                "--n $n --cadence production --behind 8 --hours 4"
+        done
+    done
+    for arm in $ARMS; do
+        run T6 "$arm" "$preset" "$seed" "n20-prod" \
+            "--n 20 --cadence production --behind 8 --hours 4"
+    done
+    # Stage 8f x 8g, and the T7 24 h D19 pairs.
+    for arm in sketch detector enum; do
+        for rotation in round-robin 8f; do
+            for busy in firmware 8g; do
+                run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
+                    "--n 20 --cadence production --behind 8 --hours 4 \
+                     --advert-rotation $rotation --busy-adverts $busy"
+                run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
+                    "--hours 24 --cadence production \
+                     --advert-rotation $rotation --busy-adverts $busy"
             done
         done
-        # T6 at the same production cadence.
-        for arm in $ARMS; do
-            run T6 "$arm" "$preset" "$seed" "n20-prod" \
-                "--n 20 --cadence production --behind 8 --hours 4"
+    done
+    for arm in $ARMS; do
+        run T7 "$arm" "$preset" "$seed" "24h" "--hours 24"
+    done
+    # D18: content/time schemes, capacity sweep and absent busiest.
+    for arm in sketch detector enum coded; do
+        for scheme in content time; do
+            run T2 "$arm" "$preset" "$seed" "n20-$scheme" "--n 20 --bucket-mode $scheme"
         done
-        # Stage 8f x 8g: rotation and the mid-exchange advert policy, crossed.
-        for arm in sketch detector enum; do
-            for rotation in round-robin 8f; do
-                for busy in firmware 8g; do
-                    run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
-                        "--n 20 --cadence production --behind 8 --hours 4 \
-                         --advert-rotation $rotation --busy-adverts $busy"
-                    run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
-                        "--hours 24 --cadence production \
-                         --advert-rotation $rotation --busy-adverts $busy"
-                done
-            done
+    done
+    for scheme in local content time; do
+        for cap in 4 16 50; do
+            run T2 enum "$preset" "$seed" "n20-$scheme-c$cap" \
+                "--n 20 --bucket-mode $scheme --capacity $cap"
         done
-        # The bench-cadence cells are kept and labelled.
-        for arm in $ARMS; do
-            run T2 "$arm" "$preset" "$seed" "n20-bench" "--n 20 --cadence bench --behind 8"
-        done
-        # T16: five writer-missed texts.
-        for arm in $ARMS; do
-            run T16 "$arm" "$preset" "$seed" "k5" "--k 5"
-        done
-        # T7: two hours of churn, plus a 24 h cell for D19's W.
-        for arm in $ARMS; do
-            run T7 "$arm" "$preset" "$seed" "2h" "--hours 2"
-            run T7 "$arm" "$preset" "$seed" "24h" "--hours 24"
-        done
-        # Oracle cells: the G2 authority-to-follower mode, for A/B/C/E.
-        for arm in sketch detector enum coded; do
-            run T2 "$arm" "$preset" "$seed" "n20-oracle" "--n 20 --coordination authority"
-            run T6 "$arm" "$preset" "$seed" "n20-oracle" "--n 20 --coordination authority"
-            run T16 "$arm" "$preset" "$seed" "k5-oracle" "--k 5 --coordination authority"
-            run T7 "$arm" "$preset" "$seed" "2h-oracle" "--hours 2 --coordination authority"
-        done
-        # D18 leaderless schemes: content-derived and time buckets (local is the base cells).
-        for arm in sketch detector enum coded; do
-            for scheme in content time; do
-                run T2 "$arm" "$preset" "$seed" "n20-$scheme" "--n 20 --bucket-mode $scheme"
-            done
-        done
-        # Capacity sweep for the D18 schemes (August used 50 under local numbering).
+    done
+    for arm in sketch detector enum coded; do
         for scheme in local content time; do
-            for cap in 4 16 50; do
-                run T2 enum "$preset" "$seed" "n20-$scheme-c$cap" \
-                    "--n 20 --bucket-mode $scheme --capacity $cap"
-            done
-        done
-        # One cell per scheme and arm with the busiest archive absent for the whole run.
-        for arm in sketch detector enum coded; do
-            for scheme in local content time; do
-                run T2 "$arm" "$preset" "$seed" "n20-$scheme-absent" \
-                    "--n 20 --bucket-mode $scheme --absent-busiest"
-            done
-        done
-        # Salted short IDs, and the deliberate ground collision, on the arms that use short IDs.
-        for arm in sketch detector enum; do
-            run T2 "$arm" "$preset" "$seed" "n20-salt" "--n 20 --short-id-salt per-advert"
-            run T2 "$arm" "$preset" "$seed" "n20-salt-ground" \
-                "--n 20 --short-id-salt per-advert --ground-collision"
-        done
-        # Sliding windows, 16/32/64, on the sketch arm (B/C detectors are bucket-based).
-        for arm in sketch; do
-            for size in 16 32 64; do
-                run T2 "$arm" "$preset" "$seed" "n20-w$size" \
-                    "--n 20 --bucket-mode window --window-size $size"
-            done
-        done
-        # Scratch promotion off: the pre-fix re-fetch, for A and C.
-        for arm in sketch detector enum; do
-            run T2 "$arm" "$preset" "$seed" "n20-scratchoff" "--n 20 --scratch-promotion off"
-            run T16 "$arm" "$preset" "$seed" "k5-scratchoff" "--k 5 --scratch-promotion off"
-        done
-        # T17: two archives reconcile while a third, also away, listens; M14 per transport.
-        for arm in sketch detector enum coded; do
-            for transport in dm broadcast; do
-                run T17 "$arm" "$preset" "$seed" "n20-$transport" \
-                    "--n 20 --provide-transport $transport"
-            done
-        done
-        # Passive reception: broadcast provides, with 1/2/4/8 nodes behind (bench cadence).
-        for arm in sketch detector enum coded; do
-            for behind in 1 2 4 8; do
-                run T2 "$arm" "$preset" "$seed" "n20-pb$behind" \
-                    "--n 20 --provide-transport broadcast --behind $behind --cadence bench"
-            done
+            run T2 "$arm" "$preset" "$seed" "n20-$scheme-absent" \
+                "--n 20 --bucket-mode $scheme --absent-busiest"
         done
     done
-done
-
-# Seeds 11-20, only for the M13 production and T17/M14 cells Tom named.
-for preset in $PRESETS; do
-    for seed in $EXTRA_SEEDS; do
-        for n in 1 5 20; do
-            for arm in $ARMS; do
-                run T2 "$arm" "$preset" "$seed" "n$n-prod" \
-                    "--n $n --cadence production --behind 8 --hours 4"
-            done
+    # T17/M14 per transport.
+    for arm in sketch detector enum coded; do
+        for transport in dm broadcast; do
+            run T17 "$arm" "$preset" "$seed" "n20-$transport" \
+                "--n 20 --provide-transport $transport"
         done
+    done
+}
+
+tier2_cells() {
+    local preset="$1"; local seed="$2"
+    for arm in $ARMS; do
+        run T2 "$arm" "$preset" "$seed" "n20-bench" "--n 20 --cadence bench --behind 8"
+        run T16 "$arm" "$preset" "$seed" "k5" "--k 5"
+        run T7 "$arm" "$preset" "$seed" "2h" "--hours 2"
+    done
+    for arm in sketch detector enum coded; do
+        run T2 "$arm" "$preset" "$seed" "n20-oracle" "--n 20 --coordination authority"
+        run T6 "$arm" "$preset" "$seed" "n20-oracle" "--n 20 --coordination authority"
+        run T16 "$arm" "$preset" "$seed" "k5-oracle" "--k 5 --coordination authority"
+        run T7 "$arm" "$preset" "$seed" "2h-oracle" "--hours 2 --coordination authority"
+    done
+    for arm in sketch detector enum; do
+        run T2 "$arm" "$preset" "$seed" "n20-salt" "--n 20 --short-id-salt per-advert"
+        run T2 "$arm" "$preset" "$seed" "n20-salt-ground" \
+            "--n 20 --short-id-salt per-advert --ground-collision"
+    done
+    for size in 16 32 64; do
+        run T2 sketch "$preset" "$seed" "n20-w$size" \
+            "--n 20 --bucket-mode window --window-size $size"
+    done
+    for arm in sketch detector enum; do
+        run T2 "$arm" "$preset" "$seed" "n20-scratchoff" "--n 20 --scratch-promotion off"
+        run T16 "$arm" "$preset" "$seed" "k5-scratchoff" "--k 5 --scratch-promotion off"
+    done
+    for arm in sketch detector enum coded; do
+        for behind in 1 2 4 8; do
+            run T2 "$arm" "$preset" "$seed" "n20-pb$behind" \
+                "--n 20 --provide-transport broadcast --behind $behind --cadence bench"
+        done
+    done
+}
+
+tier1_extra_cells() {
+    local preset="$1"; local seed="$2"
+    for n in 1 5 20; do
         for arm in $ARMS; do
-            run T6 "$arm" "$preset" "$seed" "n20-prod" \
-                "--n 20 --cadence production --behind 8 --hours 4"
+            run T2 "$arm" "$preset" "$seed" "n$n-prod" \
+                "--n $n --cadence production --behind 8 --hours 4"
         done
-        for arm in sketch detector enum; do
-            for rotation in round-robin 8f; do
-                for busy in firmware 8g; do
-                    run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
-                        "--n 20 --cadence production --behind 8 --hours 4 \
-                         --advert-rotation $rotation --busy-adverts $busy"
-                    run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
-                        "--hours 24 --cadence production \
-                         --advert-rotation $rotation --busy-adverts $busy"
-                done
-            done
-        done
-        for arm in sketch detector enum coded; do
-            for transport in dm broadcast; do
-                run T17 "$arm" "$preset" "$seed" "n20-$transport" \
-                    "--n 20 --provide-transport $transport"
+    done
+    for arm in $ARMS; do
+        run T6 "$arm" "$preset" "$seed" "n20-prod" \
+            "--n 20 --cadence production --behind 8 --hours 4"
+    done
+    for arm in sketch detector enum; do
+        for rotation in round-robin 8f; do
+            for busy in firmware 8g; do
+                run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
+                    "--n 20 --cadence production --behind 8 --hours 4 \
+                     --advert-rotation $rotation --busy-adverts $busy"
+                run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
+                    "--hours 24 --cadence production \
+                     --advert-rotation $rotation --busy-adverts $busy"
             done
         done
     done
-done
+    for arm in sketch detector enum coded; do
+        for transport in dm broadcast; do
+            run T17 "$arm" "$preset" "$seed" "n20-$transport" \
+                "--n 20 --provide-transport $transport"
+        done
+    done
+}
 
-echo "done: $(find "$OUT" -name '*.json' | wc -l) results in $OUT"
+run_all() {
+    for preset in $PRESETS; do
+        for seed in $SEEDS; do
+            [[ "$TIER" == "2" ]] || tier1_cells "$preset" "$seed"
+            if [[ "$TIER" == "all" ]]; then wait; fi
+            [[ "$TIER" == "1" ]] || tier2_cells "$preset" "$seed"
+        done
+    done
+    for preset in $PRESETS; do
+        for seed in $EXTRA_SEEDS; do
+            [[ "$TIER" == "2" ]] || tier1_extra_cells "$preset" "$seed"
+        done
+    done
+}
+
+# Estimate first: same loops, but run() only counts. Tier 1 comes first for every seed.
+COUNT_ONLY=1
+SAVED_TIER=$TIER
+TIER=1
+run_all
+T1_SHORT=$EST_SHORT
+T1_LONG=$EST_LONG
+TIER=$SAVED_TIER
+EST_CELLS=0
+EST_SHORT=0
+EST_LONG=0
+run_all
+COUNT_ONLY=0
+T1_RUNS=$((T1_SHORT + T1_LONG))
+T1_HOURS=$(
+    "$PY" - "$T1_SHORT" "$T1_LONG" "$PARALLEL" "$MEAN_SHORT_S" "$MEAN_LONG_S" <<'PY'
+import sys
+short, long, parallel, ms, ml = map(float, sys.argv[1:])
+seconds = (short * ms + long * ml) / max(1.0, parallel)
+print(f"{seconds / 3600.0:.1f}")
+PY
+)
+echo "estimate: ${EST_CELLS} cells (${EST_SHORT} short runs, ${EST_LONG} long runs incl. off)"
+echo "estimate: tier1 ${T1_RUNS} runs at PARALLEL=$PARALLEL ~ ${T1_HOURS} h (short ${MEAN_SHORT_S}s, long ${MEAN_LONG_S}s)"
+if [[ "$ESTIMATE_ONLY" == "1" ]]; then
+    exit 0
+fi
+
+run_all
+wait
+RAN=$(find "$OUT" -maxdepth 1 -name '*.json' | wc -l)
+FAILED=0
 if [[ -s "$FAILURES" ]]; then
-    echo "failures: $(wc -l < "$FAILURES") (see $FAILURES)"
+    FAILED=$(wc -l < "$FAILURES")
+fi
+echo "done: $RAN results in $OUT"
+if [[ $FAILED -gt 0 ]]; then
+    echo "failures: $FAILED (see $FAILURES)"
 fi
 if [[ "$SMOKE" == "1" ]]; then
     echo "SMOKE ran=$RAN failed=$FAILED"

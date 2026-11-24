@@ -434,6 +434,16 @@ HISTORY = [
         "INVALIDATES earlier T2/T16/T17/T7 D19 results and off-run role comparisons; new runs "
         "carry roles and the corrected D19 window.",
     ),
+    (
+        "1.37.0",
+        "T7 24 h is about five times faster: SHA-256 short IDs are cached and item requests use a "
+        "per-(bucket,salt) short-ID index instead of rescanning the store. The one-seed 24 h JSON is "
+        "identical apart from timing fields. The runner adds PARALLEL=N with atomic mkdir claims, "
+        "TIER=1|2|all ordering (tier 1 first for every seed), and a start estimate from measured "
+        "short/long cell times. 8g keeps a queued bucket while an on-demand pull is active and both "
+        "paths reserve the archive's pacer.",
+        "No result changes from the caching; the runner is new.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

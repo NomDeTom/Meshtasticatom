@@ -221,6 +221,7 @@ def _result(c, scenario, arm, preset, **extra):
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "sr_bytes": c.counters.sr_bytes(),
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
+        "wall_seconds": report.get("wall_seconds"),
         "bystander_pickups": c.counters.bystander_pickups,
         "per_node_pickups": list(c.pickups_per_node),
         "follower_airtime_percent": {

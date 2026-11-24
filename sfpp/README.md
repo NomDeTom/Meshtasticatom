@@ -515,7 +515,8 @@ their ordinary population includes the deliberately-behind targets. `SMOKE=1` ru
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-about 4200 results (each with a paired SF++-off run, so about 8400 campaigns). Expect roughly 8–16 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
+about 4000 results (each with a paired SF++-off run, so about 8000 campaigns). The runner prints an
+estimate; at PARALLEL=2 tier 1 (M13, T17/M14, D18, T7 24 h D19) is about 4.8 h wall-clock on a quiet machine (most T2/T6 runs are a second;
 T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per campaign; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
@@ -534,6 +535,8 @@ pull the newest bucket it lacks from any advert carrying a higher tip. The firmw
 an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
 pulls it next under the pacer.
 
+`PARALLEL=N` runs N cells at once; each cell is claimed with an atomic `mkdir` under `OUT/.claims`.
+`TIER=1|2|all` puts Tom's metrics first for every seed. The script prints its estimate before running.
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
 `d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node
 `node_channel_util_percent` p90 at W = min(24 h, run), plus the paired `d19_off` and `d19_delta`.
