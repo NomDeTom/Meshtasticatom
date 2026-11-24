@@ -35,6 +35,15 @@ class AdvertRotation(unittest.TestCase):
         self.assertNotEqual(sketch["sr_bytes"], symmetrical["sr_bytes"])
 
 
+class CodedBytes(unittest.TestCase):
+    def test_the_coded_arm_counts_the_frames_it_sends(self):
+        result = bench.scenario_t2(
+            arm="coded", preset="SHORT_FAST", n=5, seed=3, hours=1.0
+        )
+        self.assertGreater(result["sfpp"]["coded_bytes"], 0)
+        self.assertGreaterEqual(result["sr_bytes"], result["sfpp"]["coded_bytes"])
+
+
 class T2CatchUp(unittest.TestCase):
     def test_chain_recovers_one_text_after_the_follower_returns(self):
         result = bench.scenario_t2(

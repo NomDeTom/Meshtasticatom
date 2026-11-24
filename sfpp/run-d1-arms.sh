@@ -63,48 +63,45 @@ VERIFY_MISSING=0
 VERIFY_FAILED=0
 
 _claim() {
-    local lock="$1"; local out="$2"
-    if [[ -s "$out" ]]; then return 1; fi
-    if mkdir "$lock" 2>/dev/null; then return 0; fi
-    if [[ ! -s "$out" && -d "$lock" ]]; then
-        local now age
-        now=$(date +%s)
-        age=$(( now - $(stat -c %Y "$lock" 2>/dev/null || echo "$now") ))
-        if (( age > CELL_TIMEOUT_S )); then
-            rmdir "$lock" 2>/dev/null || true
-            mkdir "$lock" 2>/dev/null && return 0
-        fi
-    fi
-    return 1
+    "$PY" -m sfpp.runner claim --lock "$1" --out "$2" --token "$3" --timeout "$CELL_TIMEOUT_S"
 }
 
-_release() { rmdir "$1" 2>/dev/null || true; }
+_release() {
+    "$PY" -m sfpp.runner release --lock "$1" --token "$2" >/dev/null 2>&1 || true
+}
 
 _failed_in_log() {
     grep -Fq "$(printf '\t%s\t' "$1")" "$FAILURES" 2>/dev/null
 }
 
-_verify_cell() {
-    local name="$1"; local out="$2"; local off="$3"
+_valid_result() {
+    "$PY" -m sfpp.runner valid --path "$1" >/dev/null 2>&1
+}
+
+_check_one() {
+    local name="$1"; local path="$2"
     VERIFY_EXPECTED=$((VERIFY_EXPECTED + 1))
     printf '%s\n' "$name" >> "$EXPECTED_FILE"
+    if [[ -s "$path" ]]; then
+        if _valid_result "$path"; then return 0; fi
+        echo "FAILED  $name (invalid result)"
+        VERIFY_FAILED=$((VERIFY_FAILED + 1))
+        return 0
+    fi
     if _failed_in_log "$name"; then
         echo "FAILED  $name"
         VERIFY_FAILED=$((VERIFY_FAILED + 1))
-    elif [[ ! -s "$out" ]]; then
+    else
         echo "MISSING $name"
         VERIFY_MISSING=$((VERIFY_MISSING + 1))
     fi
+}
+
+_verify_cell() {
+    local name="$1"; local out="$2"; local off="$3"
+    _check_one "$name" "$out"
     if [[ "$PAIRED" == "0" ]]; then return; fi
-    VERIFY_EXPECTED=$((VERIFY_EXPECTED + 1))
-    printf '%s\n' "$name-off" >> "$EXPECTED_FILE"
-    if _failed_in_log "$name-off"; then
-        echo "FAILED  $name-off"
-        VERIFY_FAILED=$((VERIFY_FAILED + 1))
-    elif [[ ! -s "$off" ]]; then
-        echo "MISSING $name-off"
-        VERIFY_MISSING=$((VERIFY_MISSING + 1))
-    fi
+    _check_one "$name-off" "$off"
 }
 
 run() {
@@ -136,7 +133,6 @@ run() {
             echo "skip $name (exists)"
             return 0
         fi
-        _claim "$LOCK/$name-off" "$off" || { echo "skip $name-off (claimed)"; return 0; }
         echo "run  $name-off"
         _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
         _throttle
@@ -146,7 +142,6 @@ run() {
         echo "skip $name (exists)"
         return 0
     fi
-    _claim "$LOCK/$name" "$out" || { echo "skip $name (claimed)"; return 0; }
     echo "run  $name"
     _cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
     _throttle
@@ -158,23 +153,51 @@ _throttle() {
     done
 }
 
+_install_traps() {
+    local lock="$1"; local token="$2"; local tmpdir="$3"; local unit="$4"
+    trap "_release '$lock' '$token'; rm -rf '$tmpdir'" EXIT
+    trap "_release '$lock' '$token'; systemctl --user stop '$unit' 2>/dev/null || true; kill \"\$RUNNER_PID\" 2>/dev/null || true; rm -rf '$tmpdir'; exit 130" INT TERM
+}
+
+_run_scoped() {
+    local unit="$1"; shift
+    RUNNER_PID=""
+    systemd-run --user --scope -q --unit="$unit" \
+        -p MemoryMax=1500M -p MemorySwapMax=512M -p RuntimeMaxSec="$CELL_TIMEOUT_S" \
+        --setenv=TMPDIR="$TMPDIR_CELL" \
+        nice -n 10 "$@" &
+    RUNNER_PID=$!
+    local status=0
+    wait "$RUNNER_PID" || status=$?
+    RUNNER_PID=""
+    return $status
+}
+
 _cell() {
     local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
     local name="$5"; local out="$6"; local off="$7"; local extra="$8"
-    trap '_release "$LOCK/$name"' EXIT INT TERM
+    local token="$BASHPID"
+    if ! _claim "$LOCK/$name" "$out" "$token"; then
+        echo "skip $name (claimed)"
+        return 0
+    fi
+    local tmpdir="$OUT/.tmp/$name"
+    local unit="sfpp-$name-$token"
+    TMPDIR_CELL="$tmpdir"
+    mkdir -p "$tmpdir"
+    _install_traps "$LOCK/$name" "$token" "$tmpdir" "$unit"
     local dirty_flag=""
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
     local status=0
     set +e
-    systemd-run --user --scope -q \
-        -p MemoryMax=1500M -p MemorySwapMax=512M \
-        nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $extra $SMOKE_FLAG $dirty_flag"
+    _run_scoped "$unit" bash -c \
+        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $extra $SMOKE_FLAG $dirty_flag"
     status=$?
     set -e
-    _release "$LOCK/$name"
+    _release "$LOCK/$name" "$token"
+    rm -rf "$tmpdir"
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
@@ -190,24 +213,28 @@ _off_cell() {
     local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
     local name="$5"; local out="$6"; local off="$7"; local extra="$8"
     if [[ -s "$off" ]]; then echo "skip $name-off (exists)"; return 0; fi
-    if ! _claim "$LOCK/$name-off" "$off"; then
+    local token="$BASHPID"
+    if ! _claim "$LOCK/$name-off" "$off" "$token"; then
         echo "skip $name-off (claimed)"
         return 0
     fi
-    trap '_release "$LOCK/$name-off"' EXIT INT TERM
+    local tmpdir="$OUT/.tmp/$name-off"
+    local unit="sfpp-$name-off-$token"
+    TMPDIR_CELL="$tmpdir"
+    mkdir -p "$tmpdir"
+    _install_traps "$LOCK/$name-off" "$token" "$tmpdir" "$unit"
     local dirty_flag=""
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
     echo "run  $name-off"
     set +e
-    systemd-run --user --scope -q \
-        -p MemoryMax=1500M -p MemorySwapMax=512M \
-        nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
+    _run_scoped "$unit" bash -c \
+        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
     local status=$?
     set -e
-    _release "$LOCK/$name-off"
+    _release "$LOCK/$name-off" "$token"
+    rm -rf "$tmpdir"
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
@@ -387,25 +414,14 @@ _verify_run() {
     VERIFY_MISSING=0
     VERIFY_FAILED=0
     run_all
-    DUP=$("$PY" - "$OUT" <<'PY'
-import glob, json, os, sys
-seen = {}
-for path in glob.glob(os.path.join(sys.argv[1], "*.json")):
-    try:
-        row = json.load(open(path, encoding="utf-8"))
-    except Exception:
-        continue
-    cell = row.get("cell") or os.path.splitext(os.path.basename(path))[0]
-    key = (cell, bool(row.get("baseline")))
-    seen.setdefault(key, []).append(os.path.basename(path))
-for key, files in seen.items():
-    if len(files) > 1:
-        print(key, sorted(files))
-PY
-)
+    DUP=$("$PY" -m sfpp.runner verify --dir "$OUT" --min-hours "${DUP_MIN_HOURS:-1}" 2>&1 || true)
     if [[ -n "$DUP" ]]; then
-        printf '%s\n' "$DUP" | while read -r line; do echo "DUPLICATE $line"; done
-        VERIFY_FAILED=$((VERIFY_FAILED + $(printf '%s\n' "$DUP" | wc -l)))
+        while IFS= read -r line; do
+            echo "$line"
+            case "$line" in
+                DUPLICATE*|INVALID*) VERIFY_FAILED=$((VERIFY_FAILED + 1));;
+            esac
+        done <<< "$DUP"
     fi
     echo "VERIFY tier=$TIER expected=$VERIFY_EXPECTED missing=$VERIFY_MISSING failed=$VERIFY_FAILED (list $EXPECTED_FILE)"
     if [[ $VERIFY_MISSING -gt 0 || $VERIFY_FAILED -gt 0 ]]; then
@@ -451,7 +467,7 @@ fi
 
 run_all
 wait
-_verify_run || true
+_verify_run || exit 1
 RAN=$(find "$OUT" -maxdepth 1 -name '*.json' | wc -l)
 FAILED=0
 if [[ -s "$FAILURES" ]]; then

@@ -245,6 +245,7 @@ def _result(c, scenario, arm, preset, **extra):
         "arm": arm,
         "preset": preset,
         "seed": c.seed,
+        "hours": getattr(c.opts, "hours", None),
         "region": "EU_868",
         "nodes": len(c.mesh.nodes),
         "servers": len(c.servers),

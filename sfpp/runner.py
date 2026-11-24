@@ -1,0 +1,263 @@
+"""Helpers for `run-d1-arms.sh`: cell claims, result validation and duplicate detection."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+OWNER = "owner"
+
+META = {
+    "cell",
+    "sim_version",
+    "transport_commit",
+    "dirty",
+    "wall_seconds",
+    "sr_airtime_ms",
+}
+
+CONFIG = {
+    "scenario",
+    "arm",
+    "preset",
+    "seed",
+    "region",
+    "nodes",
+    "servers",
+    "calibration",
+    "n",
+    "behind",
+    "behind_nodes",
+    "authority",
+    "writer",
+    "returned_s",
+    "provide_transport",
+    "bucket_mode",
+    "bucket_slots",
+    "advert_rotation",
+    "chain_scratch",
+    "chain_link_bytes",
+    "preload_buckets",
+    "busy_adverts",
+    "absent_busiest",
+    "coordination",
+    "baseline",
+    "roles",
+    "hours",
+}
+
+EXCHANGES = (
+    "objects_moved",
+    "enum_requests",
+    "item_requests",
+    "provides",
+    "frames_sent",
+    "coded_frames",
+    "sketch_requests",
+    "chain_round_trips",
+    "scratch_sent",
+)
+
+
+def claim(lock, out, token, timeout_s, now=None):
+    """Take `lock` unless another live claim owns it. A stale claim is renamed away atomically."""
+    lock = Path(lock)
+    out = Path(out)
+    if out.is_file() and out.stat().st_size > 0:
+        return False
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        if not lock.is_dir():
+            return False
+        age = (time.time() if now is None else now) - lock.stat().st_mtime
+        if age <= float(timeout_s):
+            return False
+        stale = lock.with_name(f"{lock.name}.stale.{token}.{os.getpid()}")
+        try:
+            os.rename(lock, stale)
+        except OSError:
+            return False
+        shutil.rmtree(stale, ignore_errors=True)
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            return False
+    except OSError:
+        return False
+    (lock / OWNER).write_text(f"{token}\n", encoding="utf-8")
+    return True
+
+
+def release(lock, token):
+    """Remove a claim only when this token owns it."""
+    lock = Path(lock)
+    owner = lock / OWNER
+    try:
+        current = owner.read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    if current != str(token):
+        return
+    try:
+        owner.unlink()
+    except OSError:
+        pass
+    try:
+        lock.rmdir()
+    except OSError:
+        pass
+
+
+def load_result(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            row = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return row if isinstance(row, dict) else None
+
+
+def result_is_valid(path):
+    row = load_result(path)
+    if row is None:
+        return False, "not JSON"
+    if not row.get("scenario"):
+        return False, "no scenario"
+    if not row.get("sim_version"):
+        return False, "no sim_version"
+    return True, ""
+
+
+def _active(row):
+    sfpp = row.get("sfpp") or {}
+    if any(int(sfpp.get(key) or 0) > 0 for key in EXCHANGES):
+        return True
+    if row.get("catchup_s") is not None or row.get("authority_catchup_s") is not None:
+        return True
+    return int(row.get("m14_moved") or 0) > 0
+
+
+def _signature(row):
+    return json.dumps(
+        {key: value for key, value in row.items() if key not in META | CONFIG},
+        sort_keys=True,
+    )
+
+
+def duplicate_outcomes(directory, min_hours=1.0):
+    """Groups of differently named on-cells with the same measured outcome and enough runtime."""
+    groups = {}
+    for path in sorted(Path(directory).glob("*.json")):
+        row = load_result(path)
+        if row is None or row.get("baseline"):
+            continue
+        hours = row.get("hours")
+        if hours is None or float(hours) < float(min_hours):
+            continue
+        if not _active(row):
+            continue
+        cell = row.get("cell") or path.stem
+        key = (
+            row.get("scenario"),
+            row.get("preset"),
+            row.get("seed"),
+            _signature(row),
+        )
+        groups.setdefault(key, []).append((str(cell), path.name))
+    out = []
+    for members in groups.values():
+        names = {cell for cell, _ in members}
+        if len(names) < 2:
+            continue
+        out.append(members)
+    return out
+
+
+def duplicate_files(directory):
+    """More than one result file carrying the same cell name and baseline flag."""
+    groups = {}
+    for path in sorted(Path(directory).glob("*.json")):
+        row = load_result(path)
+        if row is None:
+            continue
+        cell = row.get("cell") or path.stem
+        groups.setdefault((cell, bool(row.get("baseline"))), []).append(path.name)
+    return [files for files in groups.values() if len(files) > 1]
+
+
+def invalid_results(directory):
+    out = []
+    for path in sorted(Path(directory).glob("*.json")):
+        if load_result(path) is None:
+            out.append(path.name)
+    return out
+
+
+def _cmd_claim(args):
+    return 0 if claim(args.lock, args.out, args.token, args.timeout) else 1
+
+
+def _cmd_valid(args):
+    ok, reason = result_is_valid(args.path)
+    if not ok:
+        print(reason)
+        return 1
+    return 0
+
+
+def _cmd_release(args):
+    release(args.lock, args.token)
+    return 0
+
+
+def _cmd_verify(args):
+    failed = 0
+    for name in invalid_results(args.dir):
+        print(f"INVALID {name}")
+        failed += 1
+    for files in duplicate_files(args.dir):
+        print(f"DUPLICATE FILE {sorted(files)}")
+        failed += 1
+    for members in duplicate_outcomes(args.dir, args.min_hours):
+        print(f"DUPLICATE OUTCOME {sorted(name for name, _ in members)}")
+        failed += 1
+    return 1 if failed else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="sfpp.runner")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("claim")
+    p.add_argument("--lock", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--token", required=True)
+    p.add_argument("--timeout", type=float, required=True)
+    p.set_defaults(func=_cmd_claim)
+
+    p = sub.add_parser("release")
+    p.add_argument("--lock", required=True)
+    p.add_argument("--token", required=True)
+    p.set_defaults(func=_cmd_release)
+
+    p = sub.add_parser("valid")
+    p.add_argument("--path", required=True)
+    p.set_defaults(func=_cmd_valid)
+
+    p = sub.add_parser("verify")
+    p.add_argument("--dir", required=True)
+    p.add_argument("--min-hours", type=float, default=1.0)
+    p.set_defaults(func=_cmd_verify)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
