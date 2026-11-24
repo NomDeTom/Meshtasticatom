@@ -127,6 +127,11 @@ class Duplicates(unittest.TestCase):
         self._write("variant", _row(sr_bytes=999))
         self.assertEqual(runner.duplicate_outcomes(self.dir), [])
 
+    def test_a_different_arm_with_the_same_outcome_is_not_a_duplicate(self):
+        self._write("base", _row())
+        self._write("other", _row(arm="sketch"))
+        self.assertEqual(runner.duplicate_outcomes(self.dir), [])
+
     def test_an_inert_short_or_off_cell_is_ignored(self):
         self._write("base", _row())
         self._write("short", _row(hours=0.1))

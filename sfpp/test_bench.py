@@ -30,12 +30,25 @@ class AdvertRotation(unittest.TestCase):
 
     def test_sketch_with_an_empty_local_bucket_uses_its_sketch(self):
         symmetrical = bench.scenario_t2(
-            arm="enum", preset="SHORT_FAST", n=1, seed=2, hours=1, behind=1
+            arm="enum",
+            preset="SHORT_FAST",
+            n=1,
+            seed=2,
+            hours=1,
+            behind=1,
+            extra=["--no-enum-advert-sketch"],
         )
         sketch = bench.scenario_t2(
             arm="sketch", preset="SHORT_FAST", n=1, seed=2, hours=1, behind=1
         )
         self.assertNotEqual(sketch["sr_bytes"], symmetrical["sr_bytes"])
+
+    def test_the_enum_sketch_confirms_without_an_enum_request(self):
+        result = bench.scenario_t2(
+            arm="enum", preset="SHORT_FAST", n=1, seed=2, hours=1, behind=1
+        )
+        self.assertEqual(result["sfpp"]["enum_requests"], 0)
+        self.assertGreater(result["sfpp"]["item_requests"], 0)
 
 
 class ScratchCleanup(unittest.TestCase):

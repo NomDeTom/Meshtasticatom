@@ -46,6 +46,7 @@ CONFIG = {
     "extra_loss",
     "reorder_ms",
     "change_adverts",
+    "enum_advert_sketch",
     "preload_buckets",
     "busy_adverts",
     "absent_busiest",
@@ -176,7 +177,7 @@ def _signature(row):
 
 
 def duplicate_outcomes(directory, min_hours=1.0):
-    """Groups of differently named on-cells with the same measured outcome and enough runtime."""
+    """Groups of differently named on-cells of one arm with the same outcome and enough runtime."""
     groups = {}
     for path in sorted(Path(directory).glob("*.json")):
         row = load_result(path)
@@ -190,6 +191,7 @@ def duplicate_outcomes(directory, min_hours=1.0):
         cell = row.get("cell") or path.stem
         key = (
             row.get("scenario"),
+            row.get("arm"),
             row.get("preset"),
             row.get("seed"),
             _signature(row),

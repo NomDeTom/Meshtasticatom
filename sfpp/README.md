@@ -507,7 +507,10 @@ cell per scheme. `TIER=d18` runs the pre-registered D18 matrix instead: four buc
 oracle, each at 5% loss and with `--reorder-ms 5000`, plus T7 convergence/fill cells and the passive
 content variants. `--change-adverts` queues one advert per changed bucket, floored at half an
 `EnumInterval`, and `bucket_convergence`/`bucket_fill` in each result are how the per-bucket summary
-and fill are read. It writes one JSON per run under
+and fill are read. The enum advert carries the firmware's 16-byte sketch by default; the receiver
+decodes it, promotes what it already heard live, and closes with no enum request when nothing is
+missing. `--no-enum-advert-sketch` is the sketch-less comparison, charged 16 B less per advert.
+It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
 Each on-run is paired with an off-run that replays the same scenario events and targets with no
 servers. The on result records its roles; the off run reads them via the bench's roles-from option, and the
@@ -549,9 +552,9 @@ scratch directory is `OUT/.tmp/<cell>` (exported as `TMPDIR`) and is removed whe
 success or failure. Results are written `.tmp` then renamed. `VERIFY=1` lists the expected on/off
 cells to `expected-<tier>.txt`, accepts a parsed result with `scenario`/`sim_version` even when an
 older failure line survives, and reports every missing, invalid or duplicate result. A duplicate is
-either two files for one cell or two differently named on-cells, at least an hour long and with
-real protocol activity, whose measured outcome is identical; `DUP_MIN_HOURS` raises the runtime
-floor. The end-of-campaign verification is fatal. `TIER=1|2|all` puts Tom's metrics first for every
+either two files for one cell or two differently named on-cells of the same arm, at least an hour
+long and with real protocol activity, whose measured outcome is identical; `DUP_MIN_HOURS` raises
+the runtime floor. The end-of-campaign verification is fatal. `TIER=1|2|all` puts Tom's metrics first for every
 seed; `TIER=calibration` runs the 3-node bench shape separately. The script prints its estimate before running.
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
 `d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node

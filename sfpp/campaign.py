@@ -1654,6 +1654,32 @@ class Campaign:
         ):
             self.counters.enum_suppressed += 1
             return
+        sketch = payload.get("sketch")
+        if sketch is not None and bucket not in server.poisoned:
+            peer_sketch = sketch.sketch()
+            difference = (
+                peer_sketch.decode()
+                if local is None
+                else local.difference(peer_sketch)
+            )
+            if difference is not None:
+                self._promote_scratch(server, bucket, set(difference), salt)
+                local_scope = (
+                    server.held
+                    if getattr(self.opts, "bucket_mode", "local") == "local"
+                    else server.members(bucket)
+                )
+                local_ids = {self._sid(h, salt) for h in local_scope}
+                wanted = [sid for sid in difference if sid not in local_ids]
+                if not wanted:
+                    server.matched.add((peer, bucket))
+                    server.pending_exchanges.pop((peer, bucket), None)
+                    server.probing.pop((peer, bucket), None)
+                    self.counters.checksum_closed += 1
+                    self._verify(server, payload, bucket)
+                    return
+                self._resolve(server, peer, bucket, difference, salt)
+                return
         probe_expiry = server.probing.get((peer, bucket))
         if probe_expiry is not None:
             if self.mesh.now < probe_expiry:
