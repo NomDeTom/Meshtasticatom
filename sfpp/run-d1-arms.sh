@@ -97,6 +97,11 @@ for preset in $PRESETS; do
                     "--n 20 --bucket-mode window --window-size $size"
             done
         done
+        # Scratch promotion off: the pre-fix re-fetch, for A and C.
+        for arm in sketch detector enum; do
+            run T2 "$arm" "$preset" "$seed" "n20-scratchoff" "--n 20 --scratch-promotion off"
+            run T16 "$arm" "$preset" "$seed" "k5-scratchoff" "--k 5 --scratch-promotion off"
+        done
         # T17: two archives reconcile while a third, also away, listens; M14 per transport.
         for arm in sketch detector enum coded; do
             for transport in dm broadcast; do
