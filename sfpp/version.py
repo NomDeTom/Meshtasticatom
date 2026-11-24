@@ -353,6 +353,13 @@ HISTORY = [
         "OUTPUT ONLY: no measurement changes, but results made before this lack the provenance "
         "fields and are provisional.",
     ),
+    (
+        "1.29.0",
+        "summarise_d1.py: group means, D19 gates and paired 95% intervals over seeds for every arm "
+        "against arm C and the oracle, refusing dirty or unversioned results. Output only; no "
+        "measurement changes.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
