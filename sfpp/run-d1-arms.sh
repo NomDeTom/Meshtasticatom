@@ -6,12 +6,15 @@
 # Run (do not launch it from a 6 GB shared box without reading the estimate in README):
 #   bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 #
-# It does not delete or overwrite an existing result; rerun with a different OUT if needed.
+# ROOT and OUT come from the environment, so a frozen snapshot worktree can be used:
+#   ROOT=/path/to/snapshot OUT=/home/user/Meshtasticatom-sim-results/d1-arms-<sha> bash run-d1-arms.sh
+# OUT defaults to d1-arms-<short sha>. It does not delete or overwrite an existing result.
 set -euo pipefail
 
-ROOT=/home/user/Meshtasticatom-wt/sim-current-reality
-PY=/home/user/Meshtasticatom/.venv/bin/python
-OUT=/home/user/Meshtasticatom-sim-results/d1-arms
+ROOT=${ROOT:-/home/user/Meshtasticatom-wt/sim-current-reality}
+PY=${PY:-/home/user/Meshtasticatom/.venv/bin/python}
+SHORT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+OUT=${OUT:-/home/user/Meshtasticatom-sim-results/d1-arms-$SHORT_SHA}
 FAILURES="$OUT/failures.log"
 SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
 PRESETS=${PRESETS:-"SHORT_FAST MEDIUM_SLOW"}
@@ -36,7 +39,7 @@ run() {
     if ! systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $*"; then
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $* ${ALLOW_DIRTY:+--allow-dirty}"; then
         local status=$?
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
@@ -64,6 +67,24 @@ for preset in $PRESETS; do
         for arm in $ARMS; do
             run T7 "$arm" "$preset" "$seed" "2h" "--hours 2"
         done
+        # Oracle cells: the G2 authority-to-follower mode, for A/B/C/E.
+        for arm in sketch detector enum coded; do
+            run T2 "$arm" "$preset" "$seed" "n20-oracle" "--n 20 --coordination authority"
+            run T6 "$arm" "$preset" "$seed" "n20-oracle" "--n 20 --coordination authority"
+            run T16 "$arm" "$preset" "$seed" "k5-oracle" "--k 5 --coordination authority"
+            run T7 "$arm" "$preset" "$seed" "2h-oracle" "--hours 2 --coordination authority"
+        done
+        # D18 leaderless schemes: content-derived and time buckets (local is the base cells).
+        for arm in sketch detector enum coded; do
+            for scheme in content time; do
+                run T2 "$arm" "$preset" "$seed" "n20-$scheme" "--n 20 --bucket-mode $scheme"
+            done
+        done
+        # One cell per scheme with the busiest archive absent for the whole run.
+        for scheme in local content time; do
+            run T2 enum "$preset" "$seed" "n20-$scheme-absent" \
+                "--n 20 --bucket-mode $scheme --absent-busiest"
+        done
         # Salted short IDs, and the deliberate ground collision, on the arms that use short IDs.
         for arm in sketch detector enum; do
             run T2 "$arm" "$preset" "$seed" "n20-salt" "--n 20 --short-id-salt per-advert"
@@ -74,6 +95,20 @@ for preset in $PRESETS; do
             for size in 16 32 64; do
                 run T2 "$arm" "$preset" "$seed" "n20-w$size" \
                     "--n 20 --bucket-mode window --window-size $size"
+            done
+        done
+        # T17: two archives reconcile while a third, also away, listens; M14 per transport.
+        for arm in sketch detector enum coded; do
+            for transport in dm broadcast; do
+                run T17 "$arm" "$preset" "$seed" "n20-$transport" \
+                    "--n 20 --provide-transport $transport"
+            done
+        done
+        # Passive reception: broadcast provides, with 1/2/4/8 nodes behind.
+        for arm in sketch detector enum coded; do
+            for behind in 1 2 4 8; do
+                run T2 "$arm" "$preset" "$seed" "n20-pb$behind" \
+                    "--n 20 --provide-transport broadcast --behind $behind"
             done
         done
     done

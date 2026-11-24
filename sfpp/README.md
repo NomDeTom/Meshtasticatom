@@ -472,6 +472,7 @@ rather than what it simulates:
 | `--out`       | -       | JSON path. The report lands in `reports/` and the charts in `figures/` beside it |
 | `--label`     | -       | free text copied into the report, for telling two runs apart afterwards |
 | `--no-charts` | off     | skip chart rendering. The JSON and the text report are written either way |
+| `--no-d19-baseline` | off | do not run the paired SF++-off campaign used for the D19 collateral fields |
 | `--reception-bin-s` | 0 | bin reception and load into windows of this many **simulated** seconds and keep the series, so a diurnal cycle is readable rather than averaged away. 3600 suits a multi-day run; 0 disables it |
 | `--mesh-map`  | off     | draw an SVG map of this run's mesh beside the JSON. **Off by default because it is one file per run** - a Batumi map is about 250 kB, and a swept round is hundreds of runs. Needs `--out` |
 
@@ -482,16 +483,34 @@ rather than what it simulates:
 `sfpp/run-d1-arms.sh` is the pre-registered D1 sweep as a runnable script, not a block: T2 (N = 1/5/20),
 T6, T16 (K = 5) and T7 (2 h) for arms A `sketch`, B `detector`, C `enum`, D `chain` and E `coded`, on
 SHORT_FAST and MEDIUM_SLOW, ten seeds, plus `--short-id-salt per-advert` and `--ground-collision`
-for A/B/C and sliding windows 16/32/64 for A. It writes one JSON per run under
+for A/B/C and sliding windows 16/32/64 for A, `--provide-transport broadcast --behind 1/2/4/8`
+for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, the authority-mode oracle cells, and the leaderless D18 schemes
+`local`/`content`/`time` with one busiest-archive-absent cell per scheme. It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms/`, skipping a file that already exists.
 
 ```bash
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-780 runs. Expect roughly 30–90 minutes wall-clock on a quiet machine (most T2/T6 runs are a second;
-T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per run; every run is
+1800 results (each with a paired SF++-off D19 run, so 3600 campaigns). Expect roughly 3–6 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
+T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per campaign; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
+
+---
+
+`--provide-transport broadcast` makes A/B/C serve items, lists and sketches as broadcasts, so a node
+behind can file what it overhears; the requester suppresses its own pending exchange when a broadcast
+answer arrives. The bench result carries `bystander_pickups`, `per_node_pickups` and
+`follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.
+Every T2 result carries `m13_catchup_s_p50`/`p90` per behind node. T17 reports `m14_share` and
+`m14_when_p50_s` for the listen-only third node. Every result JSON carries `sim_version`,
+`transport_commit` and `dirty`, and `bench.py` refuses a dirty worktree unless `--allow-dirty`.
+`run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
+`d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node
+`node_channel_util_percent` p90 at W = min(24 h, run), plus the paired `d19_off` and `d19_delta`.
+Leaderless is the default (`--coordination leaderless`); `--coordination authority` is the oracle
+cell. `--bucket-mode content` numbers by a hash prefix; `--absent-busiest` takes the highest-degree
+archive off-air for the whole run.
 
 ---
 
