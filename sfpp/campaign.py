@@ -292,6 +292,8 @@ class Counters:
         "collision_suspected",
         "enum_suppressed",
         "enum_on_demand",
+        "adverts_dropped_busy",
+        "busy_adverts_queued",
         "sid_collisions_met",
         "sid_collision_adverts",
         "wrong_decodes_met",
@@ -376,6 +378,7 @@ class Server:
         self.bucket_generation = {}
         self.advertised_generation = {}
         self.on_demand_bucket = None
+        self.busy_adverts = []
         self.matched = set()
         self.poisoned = set()
         self.sealed = set()  # buckets this server considers closed
@@ -1591,6 +1594,8 @@ class Campaign:
             return
         self._start_enum_pull(server, peer, bucket)
 
+        self._drain_busy_adverts(server)
+
     def _recv_advert_detector(self, server, payload):
         """Arm B: a count+checksum advert; on mismatch ask for a sketch sized to the difference."""
         bucket = payload["bucket"]
@@ -1674,6 +1679,7 @@ class Campaign:
             return
         self._promote_scratch(server, bucket, set(difference), salt)
         self._resolve(server, payload["src"], bucket, difference, salt)
+        self._drain_busy_adverts(server)
 
     def _start_enum_pull(self, server, peer, bucket, salt=0, on_demand=False):
         """One directed ENUM_REQUEST, suppressed for the exchange's own window."""
@@ -1726,9 +1732,46 @@ class Campaign:
             dst=peer,
         )
 
+    def _exchange_busy(self, server):
+        return bool(server.pending_exchanges) or any(
+            state.get("ids") for state in server.enum_pending_items.values()
+        )
+
+    def _queue_busy_advert(self, server, payload):
+        bucket = payload["bucket"]
+        salt = int(payload.get("salt", 0))
+        local = server.summary(
+            self.root_hash, bucket, self.arm_capacity, self.width, salt=salt
+        )
+        pair = (local.count, local.checksum) if local is not None else (0, 0)
+        if pair == (payload.get("count"), payload.get("checksum")):
+            return
+        server.busy_adverts = [x for x in server.busy_adverts if x[0] != bucket]
+        server.busy_adverts.append((bucket, payload["src"], salt))
+        server.busy_adverts.sort(key=lambda x: -x[0])
+        del server.busy_adverts[8:]
+        self.counters.busy_adverts_queued += 1
+
+    def _drain_busy_adverts(self, server):
+        if getattr(self.opts, "busy_adverts", "firmware") != "8g":
+            return
+        if self._exchange_busy(server) or not server.busy_adverts:
+            return
+        bucket, peer, salt = server.busy_adverts.pop(0)
+        if server.on_demand_bucket is not None:
+            return
+        server.on_demand_bucket = bucket
+        self.counters.enum_on_demand += 1
+        self._start_enum_pull(server, peer, bucket, salt, on_demand=True)
+
     def _recv_advert(self, server, payload):
         if payload.get("window"):
             self._recv_advert_window(server, payload)
+            return
+        if self._exchange_busy(server):
+            self.counters.adverts_dropped_busy += 1
+            if getattr(self.opts, "busy_adverts", "firmware") == "8g":
+                self._queue_busy_advert(server, payload)
             return
         self.counters.adverts_heard += 1
         bucket = payload["bucket"]
@@ -2148,6 +2191,7 @@ class Campaign:
                 state["ids"].discard(sid)
             self._trim_server(server)
             self._check_collision_probe(server, bucket)
+        self._drain_busy_adverts(server)
 
     def _retry_enum_items(self, server, peer, bucket):
         """Re-ask for still-missing IDs, twice, then give up (G10)."""
@@ -2332,6 +2376,7 @@ class Campaign:
         server.enum_pull_retried.discard((peer, bucket))
         if server.on_demand_bucket == bucket:
             server.on_demand_bucket = None
+        self.mesh.at(self.mesh.now, lambda: self._drain_busy_adverts(server))
         local = server.summary(
             self.root_hash, bucket, self.arm_capacity, self.width, salt=salt
         )
@@ -4802,6 +4847,13 @@ def build_parser():
         choices=("bucket", "interval", "aimd", "bucket+interval"),
     )
     ap.add_argument("--resolve", default="hybrid", choices=("sketch", "enum", "hybrid"))
+    ap.add_argument(
+        "--busy-adverts",
+        default="firmware",
+        choices=("firmware", "8g"),
+        help="firmware drops an advert that arrives mid-exchange; 8g remembers the behind bucket "
+        "and pulls it next under the pacer",
+    )
     ap.add_argument(
         "--advert-rotation",
         default="round-robin",

@@ -196,6 +196,7 @@ def _result(c, scenario, arm, preset, **extra):
         "provide_transport": getattr(c.opts, "provide_transport", "dm"),
         "bucket_mode": c.opts.bucket_mode,
         "advert_rotation": getattr(c.opts, "advert_rotation", "round-robin"),
+        "busy_adverts": getattr(c.opts, "busy_adverts", "firmware"),
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "sr_bytes": c.counters.sr_bytes(),
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
@@ -526,6 +527,12 @@ def main(argv=None):
         choices=("round-robin", "newest", "8f"),
         help="pass through to the campaign's advert rotation",
     )
+    ap.add_argument(
+        "--busy-adverts",
+        default="firmware",
+        choices=("firmware", "8g"),
+        help="pass through to the campaign's mid-exchange advert policy",
+    )
     ap.add_argument("--baseline", action="store_true")
     ap.add_argument(
         "--allow-dirty",
@@ -559,6 +566,8 @@ def main(argv=None):
         extra += ["--provide-transport", args.provide_transport]
     if args.advert_rotation != "round-robin":
         extra += ["--advert-rotation", args.advert_rotation]
+    if args.busy_adverts != "firmware":
+        extra += ["--busy-adverts", args.busy_adverts]
     if args.no_d19_baseline:
         extra.append("--no-d19-baseline")
     if args.baseline:

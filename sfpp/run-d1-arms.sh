@@ -24,12 +24,14 @@ if [[ "$SMOKE" == "1" ]]; then
     OUT=${OUT:-/home/user/Meshtasticatom-sim-results/d1-arms-smoke-$SHORT_SHA}
     SEEDS=1
     PRESETS=SHORT_FAST
+    EXTRA_SEEDS=""
     SMOKE_HOURS=${SMOKE_HOURS:-0.1}
     SMOKE_FLAG="--hours $SMOKE_HOURS"
 else
     OUT=${OUT:-/home/user/Meshtasticatom-sim-results/d1-arms-$SHORT_SHA}
     SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
     PRESETS=${PRESETS:-"SHORT_FAST MEDIUM_SLOW"}
+    EXTRA_SEEDS=${EXTRA_SEEDS:-"11 12 13 14 15 16 17 18 19 20"}
     SMOKE_FLAG=""
 fi
 FAILURES="$OUT/failures.log"
@@ -112,13 +114,17 @@ for preset in $PRESETS; do
             run T6 "$arm" "$preset" "$seed" "n20-prod" \
                 "--n 20 --cadence production --behind 8 --hours 4"
         done
-        # After the rotation, a reader is one bucket behind: compare the two rotations.
+        # Stage 8f x 8g: rotation and the mid-exchange advert policy, crossed.
         for arm in sketch detector enum; do
             for rotation in round-robin 8f; do
-                run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation" \
-                    "--n 20 --cadence production --behind 8 --hours 4 --advert-rotation $rotation"
-                run T7 "$arm" "$preset" "$seed" "24h-$rotation" \
-                    "--hours 24 --cadence production --advert-rotation $rotation"
+                for busy in firmware 8g; do
+                    run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
+                        "--n 20 --cadence production --behind 8 --hours 4 \
+                         --advert-rotation $rotation --busy-adverts $busy"
+                    run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
+                        "--hours 24 --cadence production \
+                         --advert-rotation $rotation --busy-adverts $busy"
+                done
             done
         done
         # The bench-cadence cells are kept and labelled.
@@ -191,6 +197,40 @@ for preset in $PRESETS; do
             for behind in 1 2 4 8; do
                 run T2 "$arm" "$preset" "$seed" "n20-pb$behind" \
                     "--n 20 --provide-transport broadcast --behind $behind --cadence bench"
+            done
+        done
+    done
+done
+
+# Seeds 11-20, only for the M13 production and T17/M14 cells Tom named.
+for preset in $PRESETS; do
+    for seed in $EXTRA_SEEDS; do
+        for n in 1 5 20; do
+            for arm in $ARMS; do
+                run T2 "$arm" "$preset" "$seed" "n$n-prod" \
+                    "--n $n --cadence production --behind 8 --hours 4"
+            done
+        done
+        for arm in $ARMS; do
+            run T6 "$arm" "$preset" "$seed" "n20-prod" \
+                "--n 20 --cadence production --behind 8 --hours 4"
+        done
+        for arm in sketch detector enum; do
+            for rotation in round-robin 8f; do
+                for busy in firmware 8g; do
+                    run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
+                        "--n 20 --cadence production --behind 8 --hours 4 \
+                         --advert-rotation $rotation --busy-adverts $busy"
+                    run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
+                        "--hours 24 --cadence production \
+                         --advert-rotation $rotation --busy-adverts $busy"
+                done
+            done
+        done
+        for arm in sketch detector enum coded; do
+            for transport in dm broadcast; do
+                run T17 "$arm" "$preset" "$seed" "n20-$transport" \
+                    "--n 20 --provide-transport $transport"
             done
         done
     done

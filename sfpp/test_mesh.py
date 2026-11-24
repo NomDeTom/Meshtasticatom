@@ -2452,6 +2452,51 @@ class D1Arms(unittest.TestCase):
             SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(4, c.width),
         )
 
+    def test_an_advert_that_arrives_mid_exchange_is_dropped_by_default(self):
+        c = self._campaign("enum")
+        follower = next(i for i in c.servers if i != c.authority)
+        server = c.servers[follower]
+        server.pending_exchanges[(c.authority, 0)] = c.mesh.now + 60_000.0
+        c._recv_advert(
+            server,
+            {
+                "src": c.authority,
+                "bucket": 1,
+                "tip": 1,
+                "count": 1,
+                "checksum": 1234,
+                "sketch": None,
+                "members": set(),
+            },
+        )
+        self.assertEqual(c.counters.adverts_dropped_busy, 1)
+        self.assertEqual(c.counters.enum_requests, 0)
+        self.assertEqual(server.busy_adverts, [])
+
+    def test_stage_8g_queues_the_behind_bucket_and_pulls_it_after_the_exchange(self):
+        c = self._campaign("enum", extra=["--busy-adverts", "8g"])
+        follower = next(i for i in c.servers if i != c.authority)
+        server = c.servers[follower]
+        server.pending_exchanges[(c.authority, 0)] = c.mesh.now + 60_000.0
+        c._recv_advert(
+            server,
+            {
+                "src": c.authority,
+                "bucket": 1,
+                "tip": 1,
+                "count": 1,
+                "checksum": 1234,
+                "sketch": None,
+                "members": set(),
+            },
+        )
+        self.assertEqual(c.counters.busy_adverts_queued, 1)
+        self.assertEqual(c.counters.enum_requests, 0)
+        server.pending_exchanges.clear()
+        c._drain_busy_adverts(server)
+        self.assertEqual(c.counters.enum_requests, 1)
+        self.assertEqual(server.on_demand_bucket, 1)
+
     def test_rotation_walks_empty_bucket_slots(self):
         c = self._campaign("enum")
         server = c.servers[c.authority]
