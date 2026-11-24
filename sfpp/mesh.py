@@ -1306,6 +1306,8 @@ class Node:
         "radio",
         "profile",
         "online",
+        "offline_ms",
+        "offline_since",
         "route_health",
         "reliable",
         "util_ring",
@@ -1390,6 +1392,8 @@ class Node:
         # False once the node has been taken down. An offline node neither transmits nor receives,
         # and its NodeDB goes stale in everyone else's store rather than being deleted from it.
         self.online = True
+        self.offline_ms = 0.0
+        self.offline_since = None
         self.max_num_nodes = max_num_nodes
         # The warm tier: node index -> WarmEntry, for peers evicted from the hot store. A node is
         # in one or the other, never both. Zero slots means the platform has no warm tier.
@@ -3469,6 +3473,7 @@ class Mesh:
         if not node.online:
             return False
         node.online = False
+        node.offline_since = self.now
         node.queue.clear()
         self.cancel(node.tx_token)
         node.tx_token = None
@@ -3486,6 +3491,9 @@ class Mesh:
         if node.online:
             return False
         node.online = True
+        if node.offline_since is not None:
+            node.offline_ms += self.now - node.offline_since
+            node.offline_since = None
         self.stats["nodes_brought_up"] += 1
         return True
 

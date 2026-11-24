@@ -90,9 +90,10 @@ for preset in $PRESETS; do
         for arm in $ARMS; do
             run T16 "$arm" "$preset" "$seed" "k5" "--k 5"
         done
-        # T7: two hours of churn.
+        # T7: two hours of churn, plus a 24 h cell for D19's W.
         for arm in $ARMS; do
             run T7 "$arm" "$preset" "$seed" "2h" "--hours 2"
+            run T7 "$arm" "$preset" "$seed" "24h" "--hours 24"
         done
         # Oracle cells: the G2 authority-to-follower mode, for A/B/C/E.
         for arm in sketch detector enum coded; do

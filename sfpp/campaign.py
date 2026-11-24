@@ -3284,6 +3284,13 @@ class Campaign:
         loss = []
         live = []
         for i in ordinary:
+            offline = self.mesh.nodes[i].offline_ms + (
+                (self.mesh.now - self.mesh.nodes[i].offline_since)
+                if self.mesh.nodes[i].offline_since is not None
+                else 0.0
+            )
+            if self.mesh.now - offline < window_ms / 2.0:
+                continue
             sent = len(texts)
             held = len(set(texts) & self.heard_text[i])
             coverage.append(held / sent if sent else 0.0)
