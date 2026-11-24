@@ -2217,6 +2217,9 @@ class Campaign:
                         "index": index,
                         "total": total,
                         "coeffs": coeffs,
+                        # Column order for the rank test. Not charged: arm E is a comparison
+                        # cell, and this is the mapping the coefficient vector indexes.
+                        "members": members,
                     },
                     length,
                 )
@@ -2244,13 +2247,24 @@ class Campaign:
             return
         source = self.servers[payload["src"]]
         bucket = payload["bucket"]
-        key = (payload["src"], bucket)
+        columns = list(payload.get("members") or sorted(source.members(bucket)))
+        coeffs = int(payload.get("coeffs", 0))
+
+        def missing_rows(held):
+            missing = [h for h in columns if h not in held]
+            mask = 0
+            for bit, h in enumerate(columns):
+                if h in missing and (coeffs >> bit) & 1:
+                    mask |= 1 << bit
+            return missing, mask
+
         if node_index in self.servers:
             server = self.servers[node_index]
+            missing, mask = missing_rows(server.held)
+            key = (payload["src"], bucket, tuple(missing))
             basis = server.coded_basis.setdefault(key, {})
-            if not self._add_coded_row(basis, int(payload.get("coeffs", 0))):
+            if not self._add_coded_row(basis, mask):
                 return
-            missing = [h for h in source.members(bucket) if h not in server.held]
             if len(basis) < len(missing):
                 return
             for h in missing:
@@ -2259,10 +2273,11 @@ class Campaign:
             return
         # A bystander needs a rank of its own and files into heard_text, not a store.
         holder = self.bystander_coded.setdefault(node_index, {})
+        missing, mask = missing_rows(self.heard_text[node_index])
+        key = (payload["src"], bucket, tuple(missing))
         basis = holder.setdefault(key, {})
-        if not self._add_coded_row(basis, int(payload.get("coeffs", 0))):
+        if not self._add_coded_row(basis, mask):
             return
-        missing = [h for h in source.members(bucket) if h not in self.heard_text[node_index]]
         if len(basis) < len(missing):
             return
         for h in missing:
@@ -2386,8 +2401,8 @@ class Campaign:
             self.counters.silent_losses += 1
 
     def _members_for_audit(self, server, bucket):
-        if getattr(self.opts, "bucket_mode", "local") == "local":
-            return self._members_from_counters(server, bucket)
+        # The whole store's membership for this bucket. Counter ranges miss recovered rows,
+        # which all sit at bucket * BUCKET_OBJECTS + 1 and collide on purpose (D18).
         return server.members(bucket)
 
     @staticmethod
@@ -3376,18 +3391,22 @@ class Campaign:
                 busy_p90 = max(
                     busy_p90, self.mesh.nodes[i].channel_utilization_percent(self.mesh.now)
                 )
+        scored = len(ordinary) >= 10
         return {
             "window_s": round(window_ms / 1000.0, 1),
             "ordinary_nodes": len(ordinary),
+            "scored": scored,
             "coverage_p10": round(sorted(coverage)[int(0.1 * (len(coverage) - 1))], 4)
-            if coverage
+            if scored and coverage
             else None,
-            "never_held_share_mean": round(statistics.mean(loss), 4) if loss else None,
+            "never_held_share_mean": round(statistics.mean(loss), 4)
+            if scored and loss
+            else None,
             "never_held_share_p90": round(sorted(loss)[int(0.9 * (len(loss) - 1))], 4)
-            if loss
+            if scored and loss
             else None,
             "live_text_p10": round(sorted(live)[int(0.1 * (len(live) - 1))], 4)
-            if live
+            if scored and live
             else None,
             "busiest_node_channel_util_p90": round(busy_p90, 3),
         }

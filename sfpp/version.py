@@ -396,6 +396,17 @@ HISTORY = [
         "INVALIDATES earlier M13/T2/T7 advert-rotation results; the default now walks empty slots "
         "and every campaign records advert_rotation.",
     ),
+    (
+        "1.34.0",
+        "Sixth-pass fixes: D19 off runs use the same nodes, events and targets with no servers; T6 "
+        "accepts hours and cadence; the chain T2 writer is its authority; M13 polls every second "
+        "and pools p50/p90 over targets and seeds; T17 marks its extra archive absent; D18 local "
+        "audits the whole store; failures.log records the real status; follower airtime includes "
+        "the first archive; arm E ranks only the missing columns; D19 needs at least 10 ordinary "
+        "nodes or is unscored; SMOKE=1 runs one seed of every cell on and off.",
+        "INVALIDATES every earlier result: node count is at least 13, T2 targets are ordinary "
+        "nodes, and the writer is fixed; the previous D19 off pairing never attached.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
