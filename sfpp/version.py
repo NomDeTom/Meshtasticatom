@@ -469,6 +469,16 @@ HISTORY = [
         "test guards it.",
         "No metric changes; the frozen b7ef915 results can be summarised.",
     ),
+    (
+        "1.40.0",
+        "Calibration now uses the bench's 3 archives with no ordinary node, 10-slot T2/T17 "
+        "rotation, 8-slot T7 rotation, T7's 35 texts over 2 h and 2-12 min outages, and 46-byte "
+        "chain links. Adds chain scratch on/off and T17 listener/transport cause cells. Tier 1 M13 "
+        "cells preload 8 buckets (256 rows) per archive instead of starting empty; coded bytes "
+        "count in sr_bytes.",
+        "Changes calibration and tier 1 M13 stores/cadence (12 h runs); earlier M13 results started "
+        "with an empty store.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

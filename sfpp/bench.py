@@ -68,7 +68,7 @@ def _opts(
     if calibration:
         geometry = [
             "--nodes", "3",
-            "--servers", "2",
+            "--servers", "3",
             "--area", "12",
             "--min-dist", "2",
         ]
@@ -102,6 +102,8 @@ def _opts(
             "--advert-interval-s", "300" if arm == "chain" else "60",
             "--bucket-slots", "10",
         ]
+        if arm == "chain":
+            args += ["--chain-link-bytes", "46"]
     if cadence == "production" and arm != "chain":
         args += ["--advert-interval-s", "3600"]
     if loss:
@@ -123,6 +125,38 @@ def _campaign(
         ),
         seed,
     )
+
+
+def _preload(c, buckets):
+    """Seed every archive with the same populated store, so rotation sees a real bucket count."""
+    if not buckets:
+        return
+    from .sketchindex import BUCKET_OBJECTS
+
+    objects = []
+    for _ in range(int(buckets) * BUCKET_OBJECTS):
+        obj = c.generator._make_object(0, c.mesh.new_packet_id(), 60)
+        c.generator.objects[obj.message_hash] = obj
+        c.generator.text_order.append(obj.message_hash)
+        objects.append(obj)
+    for server in c.servers.values():
+        for index, obj in enumerate(objects):
+            counter = index + 1
+            server.store.insert(obj, counter)
+            server.held[obj.message_hash] = counter
+            server.bucket[obj.message_hash] = index // BUCKET_OBJECTS
+            server.insert_order.append(obj.message_hash)
+        server.next_counter = len(objects)
+        server.sid_cache.clear()
+        if c.chain is not None and server.index in c.chain.servers:
+            chain_server = c.chain.servers[server.index]
+            chain_server.held = dict(server.held)
+            previous = None
+            for obj in objects:
+                chain_server.parent[obj.message_hash] = previous
+                previous = obj.message_hash
+            chain_server.tip = previous
+            chain_server.counter = len(objects)
 
 
 def _inject(c, origin, length=60):
@@ -305,6 +339,7 @@ def scenario_t2(
     roles=None,
     calibration=False,
     spacing_s=30.0,
+    preload_buckets=0,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -319,6 +354,7 @@ def scenario_t2(
         cadence=cadence,
         calibration=calibration,
     )
+    _preload(c, preload_buckets)
     c.generator.text_scale = 0.0
     authority = c.authority
     archives = sorted(c.servers) or list((roles or {}).get("archives") or [])
@@ -396,6 +432,7 @@ def scenario_t6(
     roles=None,
     calibration=False,
     spacing_s=30.0,
+    preload_buckets=0,
 ):
     """T2 then the at-rest convergence audit; the audit is the result."""
     result = scenario_t2(
@@ -410,6 +447,7 @@ def scenario_t6(
         roles=roles,
         calibration=calibration,
         spacing_s=spacing_s,
+        preload_buckets=preload_buckets,
     )
     result["scenario"] = "T6"
     return result
@@ -502,6 +540,10 @@ def scenario_t17(
         extra_servers = [int(i) for i in roles.get("extra_servers", [])]
         listener = int(roles["listener"])
         servers = [int(i) for i in roles.get("archives", servers)]
+    elif calibration and len(servers) >= 3:
+        writer, follower, listener = servers[0], servers[1], servers[2]
+        extra_servers = []
+        c.listen_only.add(listener)
     else:
         writer = servers[0]
         follower = servers[1]
@@ -580,6 +622,7 @@ def scenario_t17(
                 "follower": follower,
                 "extra_servers": extra_servers,
                 "listener": listener,
+                "listen_only": sorted(c.listen_only),
                 "archives": servers,
                 "ordinary": [i for i in range(len(c.mesh.nodes)) if i not in servers],
             },
@@ -590,7 +633,8 @@ def scenario_t17(
 
 def scenario_t7(
     arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None, cadence="bench",
-    roles=None, calibration=False, spacing_s=None,
+    roles=None, calibration=False, spacing_s=None, bench_load=False,
+    preload_buckets=0,
 ):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(
@@ -603,6 +647,7 @@ def scenario_t7(
         cadence=cadence,
         calibration=calibration,
     )
+    _preload(c, preload_buckets)
     if roles:
         authority = int(roles["authority"])
         followers = [int(i) for i in roles["followers"]]
@@ -613,20 +658,37 @@ def scenario_t7(
     hashes = []
     text_events = []
     # Steady text: every two minutes normally, or the calibration cell's 15 s.
-    step_s = float(spacing_s) if spacing_s else 120.0
-    for second in range(int(step_s), int(hours * 3600), int(step_s)):
-        origin = (
-            authority
-            if calibration
-            else (authority, *followers)[(second // int(step_s)) % (1 + len(followers))]
-        )
+    if bench_load:
+        # The bench's T7: 35 texts over 2 h, every 2-5 min, from a random archive.
+        times = []
+        at = 120.0
+        for _ in range(35):
+            times.append(at)
+            at += rng.uniform(120.0, 300.0)
+        for at in times:
+            origin = rng.choice([authority, *followers])
 
-        def send(o=origin, at=second * 1000.0):
-            message_hash = _inject(c, o)
-            hashes.append(message_hash)
-            text_events.append((at, message_hash))
+            def send(o=origin, when=at * 1000.0):
+                message_hash = _inject(c, o)
+                hashes.append(message_hash)
+                text_events.append((when, message_hash))
 
-        c.mesh.at(second * 1000.0, send)
+            c.mesh.at(at * 1000.0, send)
+    else:
+        step_s = float(spacing_s) if spacing_s else 120.0
+        for second in range(int(step_s), int(hours * 3600), int(step_s)):
+            origin = (
+                authority
+                if calibration
+                else (authority, *followers)[(second // int(step_s)) % (1 + len(followers))]
+            )
+
+            def send(o=origin, at=second * 1000.0):
+                message_hash = _inject(c, o)
+                hashes.append(message_hash)
+                text_events.append((at, message_hash))
+
+            c.mesh.at(second * 1000.0, send)
     # Random outages of 2-12 minutes, every 10 minutes, on one follower.
     outage_states = []
     for minute in range(10, int(hours * 60) - 15, 10):
@@ -724,6 +786,8 @@ def main(argv=None):
     ap.add_argument("--roles-from", help="replay the roles recorded in an on-run result JSON")
     ap.add_argument("--calibration", action="store_true", help="3-node mutually-in-range bench shape")
     ap.add_argument("--spacing", type=float, default=None, help="seconds between injected texts")
+    ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
+    ap.add_argument("--preload-buckets", type=int, default=0)
     ap.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -791,6 +855,10 @@ def main(argv=None):
         kwargs["calibration"] = True
     if args.spacing is not None:
         kwargs["spacing_s"] = args.spacing
+    if args.bench_load and args.scenario == "T7":
+        kwargs["bench_load"] = True
+    if args.preload_buckets:
+        kwargs["preload_buckets"] = args.preload_buckets
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )

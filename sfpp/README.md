@@ -530,7 +530,8 @@ Every T2 result carries `m13_catchup_s_p50`/`p90` per behind node. T17 reports `
 `m14_when_p50_s` for the listen-only third node. Every result JSON carries `sim_version`,
 `transport_commit` and `dirty`, and `bench.py` refuses a dirty worktree unless `--allow-dirty`.
 The advert rotates one bucket per `EnumInterval` over the firmware's bucket array; empty slots
-consume their turn. `--bucket-slots N` fixes the array size for calibration. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
+consume their turn. `--bucket-slots N` fixes the array size for calibration. `--chain-link-bytes 46` sets the
+calibration link frame, and `--chain-scratch off` forces the link walk instead of scratch. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
 pull the newest bucket it lacks from any advert carrying a higher tip. The firmware default drops
 an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
 pulls it next under the pacer.

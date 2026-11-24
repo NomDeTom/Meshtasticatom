@@ -324,6 +324,7 @@ class Counters:
             + self.provide_bytes
             + self.enum_request_bytes
             + self.enum_provide_bytes
+            + self.coded_bytes
         )
 
     def as_dict(self):
@@ -560,6 +561,7 @@ class Campaign:
             self.opts.bucket_mode = "local"
             self.opts.trigger = "interval"
         self.rng = random.Random(seed)
+        self.listen_only = set()
         self.region = getattr(opts, "region", "US")
         self.conf = M.make_config(
             preset=opts.preset,
@@ -1216,6 +1218,8 @@ class Campaign:
 
     def _sr_send(self, src, kind, payload, length, dst=None):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
+        if src in self.listen_only:
+            return
         if dst is None:
             self.mesh.originate(
                 src, STORE_FORWARD_PLUSPLUS_APP, length, kind=kind, payload=payload
@@ -1917,6 +1921,8 @@ class Campaign:
         Every path that answers a request with several packets draws from the same budget, so two
         concurrent exchanges cannot each spend the whole limit.
         """
+        if server.index in self.listen_only:
+            return
         when = server.pacer.reserve(self.mesh.now)
         if when <= self.mesh.now:
             self._sr_send(server.index, kind, payload, length, dst=dst)
@@ -3097,6 +3103,8 @@ class Campaign:
                 else []
             )
             for server in coded_servers:
+                if server.index in self.listen_only:
+                    continue
                 self.mesh.at(
                     self.rng.uniform(0, self.coded_interval_s * 1000.0),
                     lambda s=server: self._coded_tick(s),
@@ -3106,6 +3114,8 @@ class Campaign:
             # The sim used to have every archive announce, which let a follower's tip repair the
             # writer's missed messages - a behaviour the firmware does not have.
             for server in self.servers.values():
+                if server.index in self.listen_only:
+                    continue
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._chain_tick(s))
         elif self.arm in ("sketch", "enum", "detector") and not self.opts.baseline:
@@ -4907,6 +4917,18 @@ def build_parser():
         type=int,
         default=0,
         help="fixed advert rotation array for calibration; 0 walks the buckets held",
+    )
+    ap.add_argument(
+        "--chain-scratch",
+        default="on",
+        choices=("on", "off"),
+        help="chain follower scratch/re-injection path; off forces the link walk",
+    )
+    ap.add_argument(
+        "--chain-link-bytes",
+        type=int,
+        default=0,
+        help="override the chain link frame size for calibration; 0 uses the object wire size",
     )
     ap.add_argument("--advert-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-max-interval-s", type=float, default=3600.0)

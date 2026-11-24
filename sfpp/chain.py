@@ -204,6 +204,8 @@ class ChainProtocol:
     # ---- scratch push -----------------------------------------------------------------
 
     def send_from_scratch(self, server):
+        if getattr(self.c.opts, "chain_scratch", "on") != "on":
+            return
         """Offer one scratch object upstream. Keep it until the authority commits it."""
         message_hash = next(
             (h for h in server.scratch if h not in server.sent_scratch), None
@@ -213,7 +215,8 @@ class ChainProtocol:
         server.sent_scratch.add(message_hash)
         self.c.counters.scratch_sent += 1
         obj = self.c.generator.objects[message_hash]
-        length = min(233, obj.wire_size + LINK_OVERHEAD)
+        override = int(getattr(self.c.opts, "chain_link_bytes", 0) or 0)
+        length = override or min(233, obj.wire_size + LINK_OVERHEAD)
         self.c._sr_send(
             server.index,
             "chain:link_provide",
@@ -255,7 +258,8 @@ class ChainProtocol:
 
     def _provide(self, server, commit, parent, peer):
         obj = self.c.generator.objects[commit]
-        length = min(233, obj.wire_size + LINK_OVERHEAD)
+        override = int(getattr(self.c.opts, "chain_link_bytes", 0) or 0)
+        length = override or min(233, obj.wire_size + LINK_OVERHEAD)
         self.c.counters.provides += 1
         self.c.counters.provide_bytes += length
         payload = {

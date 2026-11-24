@@ -221,28 +221,28 @@ tier1_cells() {
     for n in 1 5 20; do
         for arm in $ARMS; do
             run T2 "$arm" "$preset" "$seed" "n$n-prod" \
-                "--n $n --cadence production --behind 8 --hours 4"
+                "--n $n --cadence production --behind 8 --hours 12 --preload-buckets 8"
         done
     done
     for arm in $ARMS; do
         run T6 "$arm" "$preset" "$seed" "n20-prod" \
-            "--n 20 --cadence production --behind 8 --hours 4"
+            "--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8"
     done
     # Stage 8f x 8g, and the T7 24 h D19 pairs.
     for arm in sketch detector enum; do
         for rotation in round-robin 8f; do
             for busy in firmware 8g; do
                 run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
-                    "--n 20 --cadence production --behind 8 --hours 4 \
-                     --advert-rotation $rotation --busy-adverts $busy"
+                    "--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 \
+                     --advert-rotation $rotation --busy-adverts $busy --preload-buckets 8"
                 run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
-                    "--hours 24 --cadence production \
-                     --advert-rotation $rotation --busy-adverts $busy"
+                    "--hours 24 --cadence production --preload-buckets 8 \
+                     --advert-rotation $rotation --busy-adverts $busy --preload-buckets 8"
             done
         done
     done
     for arm in $ARMS; do
-        run T7 "$arm" "$preset" "$seed" "24h" "--hours 24"
+        run T7 "$arm" "$preset" "$seed" "24h" "--hours 24 --preload-buckets 8"
     done
     # D18: content/time schemes, capacity sweep and absent busiest.
     for arm in sketch detector enum coded; do
@@ -310,22 +310,22 @@ tier1_extra_cells() {
     for n in 1 5 20; do
         for arm in $ARMS; do
             run T2 "$arm" "$preset" "$seed" "n$n-prod" \
-                "--n $n --cadence production --behind 8 --hours 4"
+                "--n $n --cadence production --behind 8 --hours 12 --preload-buckets 8"
         done
     done
     for arm in $ARMS; do
         run T6 "$arm" "$preset" "$seed" "n20-prod" \
-            "--n 20 --cadence production --behind 8 --hours 4"
+            "--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8"
     done
     for arm in sketch detector enum; do
         for rotation in round-robin 8f; do
             for busy in firmware 8g; do
                 run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation-$busy" \
-                    "--n 20 --cadence production --behind 8 --hours 4 \
-                     --advert-rotation $rotation --busy-adverts $busy"
+                    "--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 \
+                     --advert-rotation $rotation --busy-adverts $busy --preload-buckets 8"
                 run T7 "$arm" "$preset" "$seed" "24h-$rotation-$busy" \
-                    "--hours 24 --cadence production \
-                     --advert-rotation $rotation --busy-adverts $busy"
+                    "--hours 24 --cadence production --preload-buckets 8 \
+                     --advert-rotation $rotation --busy-adverts $busy --preload-buckets 8"
             done
         done
     done
@@ -347,10 +347,14 @@ calibration_cells() {
         run T17 "$arm" SHORT_FAST "$seed" "calib-n20" \
             "--n 20 --hours 0.3 --calibration --spacing 15 --provide-transport broadcast"
         run T17 "$arm" SHORT_FAST "$seed" "calib-n5" \
-            "--n 5 --hours 0.3 --calibration --spacing 15 --provide-transport broadcast --bucket-slots 2"
+            "--n 5 --hours 0.3 --calibration --spacing 15 --provide-transport broadcast --bucket-slots 3"
         run T7 "$arm" SHORT_FAST "$seed" "calib-2h" \
-            "--hours 2 --calibration --spacing 15 --bucket-slots 6"
+            "--hours 2 --calibration --bench-load --bucket-slots 8"
     done
+    run T2 chain SHORT_FAST "$seed" "calib-chain-n20-noscratch" \
+        "--n 20 --hours 0.3 --calibration --spacing 15 --chain-scratch off"
+    run T17 enum SHORT_FAST "$seed" "calib-t17-n20-dm" \
+        "--n 20 --hours 0.3 --calibration --spacing 15 --provide-transport dm"
 }
 
 run_all() {
@@ -383,6 +387,25 @@ _verify_run() {
     VERIFY_MISSING=0
     VERIFY_FAILED=0
     run_all
+    "$PY" - "$OUT" <<'PY' | while read -r line; do echo "DUPLICATE $line"; done
+import glob, json, os, sys
+seen = {}
+for path in glob.glob(os.path.join(sys.argv[1], "*.json")):
+    try:
+        row = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        continue
+    key = (
+        row.get("scenario"), row.get("arm"), row.get("preset"), row.get("seed"),
+        row.get("n"), row.get("behind"), row.get("provide_transport"),
+        row.get("bucket_mode"), row.get("advert_rotation"), row.get("busy_adverts"),
+        bool(row.get("baseline")),
+    )
+    seen.setdefault(key, []).append(os.path.basename(path))
+for key, files in seen.items():
+    if len(files) > 1:
+        print(key, sorted(files))
+PY
     echo "VERIFY tier=$TIER expected=$VERIFY_EXPECTED missing=$VERIFY_MISSING failed=$VERIFY_FAILED (list $EXPECTED_FILE)"
     if [[ $VERIFY_MISSING -gt 0 || $VERIFY_FAILED -gt 0 ]]; then
         VERIFY=0
