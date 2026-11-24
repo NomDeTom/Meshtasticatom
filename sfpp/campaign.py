@@ -291,6 +291,7 @@ class Counters:
         "collision_probes",
         "collision_suspected",
         "enum_suppressed",
+        "enum_on_demand",
         "sid_collisions_met",
         "sid_collision_adverts",
         "wrong_decodes_met",
@@ -371,6 +372,10 @@ class Server:
         self.next_counter = 0
         self.interval_ms = opts.advert_interval_s * 1000.0
         self.next_bucket = 0
+        self.tip = -1
+        self.bucket_generation = {}
+        self.advertised_generation = {}
+        self.on_demand_bucket = None
         self.matched = set()
         self.poisoned = set()
         self.sealed = set()  # buckets this server considers closed
@@ -1099,6 +1104,7 @@ class Campaign:
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
             server.note_direct(message_hash, self.mesh.now, bucket)
+            self._mark_bucket_changed(server, bucket)
             self._trim_server(server)
             if sealed is not None and self.opts.trigger in (
                 "bucket",
@@ -1114,6 +1120,12 @@ class Campaign:
                     )
                 else:
                     self._maybe_advertise_on_close(server, sealed)
+
+    def _mark_bucket_changed(self, server, bucket):
+        if bucket is None:
+            return
+        server.bucket_generation[bucket] = server.bucket_generation.get(bucket, 0) + 1
+        server.tip = max(server.tip, bucket)
 
     def _trim_server(self, server):
         """Firmware retention: a row cap, dropping the oldest insertion first (G17)."""
@@ -1485,6 +1497,7 @@ class Campaign:
                         "src": server.index,
                         "dst": peer,
                         "bucket": bucket,
+                        "tip": server.tip,
                         "sketch": body,
                         "checksum": summary.checksum,
                         "count": summary.count,
@@ -1505,6 +1518,7 @@ class Campaign:
                 "src": server.index,
                 "dst": None,
                 "bucket": bucket,
+                "tip": server.tip,
                 "sketch": body,
                 "checksum": summary.checksum,
                 "count": summary.count,
@@ -1527,6 +1541,16 @@ class Campaign:
         peer = payload["src"]
         self.counters.exchanges += 1
         salt = int(payload.get("salt", 0))
+        if getattr(self.opts, "advert_rotation", "round-robin") == "8f":
+            peer_tip = int(payload.get("tip", -1))
+            if peer_tip > server.tip and peer_tip not in server.buckets():
+                if server.on_demand_bucket is None:
+                    server.on_demand_bucket = peer_tip
+                    self.counters.enum_on_demand += 1
+                    self._start_enum_pull(server, peer, peer_tip, on_demand=True)
+                else:
+                    self.counters.enum_suppressed += 1
+                return
         local = server.summary(self.root_hash, bucket, self.arm_capacity, self.width, salt=salt)
         local_count = local.count if local is not None else 0
         local_checksum = local.checksum if local is not None else 0
@@ -1651,19 +1675,33 @@ class Campaign:
         self._promote_scratch(server, bucket, set(difference), salt)
         self._resolve(server, payload["src"], bucket, difference, salt)
 
-    def _start_enum_pull(self, server, peer, bucket, salt=0):
+    def _start_enum_pull(self, server, peer, bucket, salt=0, on_demand=False):
         """One directed ENUM_REQUEST, suppressed for the exchange's own window."""
         server.pending_exchanges[(peer, bucket)] = self.mesh.now + ENUM_EXCHANGE_TIMEOUT_MS
         length = SR_ENVELOPE + (2 if salt else 0)
-        self.counters.enum_requests += 1
-        self.counters.enum_request_bytes += length
-        self._sr_send(
-            server.index,
-            "sr:enum_request",
-            {"src": server.index, "dst": peer, "bucket": bucket, "salt": salt},
-            length,
-            dst=peer,
-        )
+
+        def send():
+            self.counters.enum_requests += 1
+            self.counters.enum_request_bytes += length
+            self._sr_send(
+                server.index,
+                "sr:enum_request",
+                {"src": server.index, "dst": peer, "bucket": bucket, "salt": salt},
+                length,
+                dst=peer,
+            )
+
+        if on_demand:
+            # Stage 8f's pull shares the archive's one pacer with served frames (D11/G3).
+            when = server.pacer.reserve(self.mesh.now)
+            if when > self.mesh.now:
+                self.counters.paced_frames += 1
+                self.counters.paced_wait_ms += when - self.mesh.now
+                self.mesh.at(when, send)
+            else:
+                send()
+        else:
+            send()
         self.mesh.at(
             self.mesh.now + ENUM_RETRY_MS,
             lambda: self._retry_enum_pull(server, peer, bucket),
@@ -1675,6 +1713,8 @@ class Campaign:
             return
         if (peer, bucket) in server.enum_pull_retried:
             server.pending_exchanges.pop((peer, bucket), None)
+            if server.on_demand_bucket == bucket:
+                server.on_demand_bucket = None
             return
         server.enum_pull_retried.add((peer, bucket))
         self.counters.enum_retries += 1
@@ -2063,6 +2103,7 @@ class Campaign:
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
             server.store.insert(self.generator.objects[message_hash], counter)
+            self._mark_bucket_changed(server, bucket)
             promoted += 1
         self.counters.scratch_promoted += promoted
         return promoted
@@ -2100,6 +2141,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._mark_bucket_changed(server, bucket)
             self.counters.objects_moved += 1
             sid = truncated_short_id(message_hash, self.width)
             for state in server.enum_pending_items.values():
@@ -2273,6 +2315,8 @@ class Campaign:
             self.counters.overheard_suppressed += 1
         server.pending_exchanges.pop((peer, bucket), None)
         server.enum_pull_retried.discard((peer, bucket))
+        if server.on_demand_bucket == bucket:
+            server.on_demand_bucket = None
         local = server.summary(
             self.root_hash, bucket, self.arm_capacity, self.width, salt=salt
         )
@@ -2413,6 +2457,31 @@ class Campaign:
         delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
         self.mesh.at(self.mesh.now + delay, lambda: self._chain_tick(server))
 
+    def _next_advert_bucket(self, server):
+        """The firmware's one-bucket-per-interval rotation, or Stage 8f's newest-changed first."""
+        rotation = getattr(self.opts, "advert_rotation", "round-robin")
+        own = sorted(server.buckets())
+        if not own:
+            return None
+        if rotation in ("newest", "8f"):
+            changed = [
+                b
+                for b in own
+                if server.bucket_generation.get(b, 0)
+                > server.advertised_generation.get(b, 0)
+            ]
+            if changed:
+                return max(changed)
+        # The firmware walks a fixed bucket array, one slot per EnumInterval; an empty slot still
+        # consumes its turn. Sparse content/time numbering has no fixed array, so walk what exists.
+        if getattr(self.opts, "bucket_mode", "local") in ("local", "global"):
+            slots = list(range(max(own) + 1))
+        else:
+            slots = own
+        bucket = slots[server.next_bucket % len(slots)]
+        server.next_bucket += 1
+        return bucket
+
     def _tick(self, server):
         """Fixed-interval or AIMD advertising: pick a bucket and state it."""
         if self.mesh.now > self.duration_ms:
@@ -2432,13 +2501,12 @@ class Campaign:
             self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
             return
 
-        # Round-robin over the buckets this server actually has, whatever numbering produced them.
-        own = sorted(server.buckets())
-        if own:
+        bucket = self._next_advert_bucket(server)
+        if bucket is not None:
             before = self.counters.objects_moved
-            bucket = own[server.next_bucket % len(own)]
-            server.next_bucket += 1
             self._advertise(server, bucket)
+            if self._in_catch_up_window():
+                server.advertised_generation[bucket] = server.bucket_generation.get(bucket, 0)
             if self.opts.trigger == "aimd":
                 # Probe found nothing -> back off; found something -> straight back to the floor.
                 found = self.counters.objects_moved > before
@@ -4715,6 +4783,13 @@ def build_parser():
         choices=("bucket", "interval", "aimd", "bucket+interval"),
     )
     ap.add_argument("--resolve", default="hybrid", choices=("sketch", "enum", "hybrid"))
+    ap.add_argument(
+        "--advert-rotation",
+        default="round-robin",
+        choices=("round-robin", "newest", "8f"),
+        help="round-robin is the firmware's one bucket per EnumInterval; 8f is newest-changed "
+        "first plus an on-demand pull of the newest missing bucket",
+    )
     ap.add_argument("--advert-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-max-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-jitter-s", type=float, default=30.0)

@@ -182,6 +182,7 @@ def _result(c, scenario, arm, preset, **extra):
         "baseline": bool(getattr(c.opts, "baseline", False)),
         "provide_transport": getattr(c.opts, "provide_transport", "dm"),
         "bucket_mode": c.opts.bucket_mode,
+        "advert_rotation": getattr(c.opts, "advert_rotation", "round-robin"),
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "sr_bytes": c.counters.sr_bytes(),
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
@@ -421,10 +422,18 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
     return result
 
 
-def scenario_t7(arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None):
+def scenario_t7(
+    arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None, cadence="bench"
+):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(
-        arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
+        arm,
+        preset,
+        hours,
+        seed,
+        300 if arm == "chain" else 60,
+        extra=extra,
+        cadence=cadence,
     )
     authority = c.authority
     followers = [i for i in c.servers if i != authority]
@@ -483,6 +492,12 @@ def main(argv=None):
     ap.add_argument("--provide-transport", default="dm", choices=("dm", "broadcast"))
     ap.add_argument("--no-d19-baseline", action="store_true")
     ap.add_argument("--cadence", default="bench", choices=("bench", "production"))
+    ap.add_argument(
+        "--advert-rotation",
+        default="round-robin",
+        choices=("round-robin", "newest", "8f"),
+        help="pass through to the campaign's advert rotation",
+    )
     ap.add_argument("--baseline", action="store_true")
     ap.add_argument(
         "--allow-dirty",
@@ -510,6 +525,8 @@ def main(argv=None):
         extra.append("--absent-busiest")
     if args.provide_transport != "dm":
         extra += ["--provide-transport", args.provide_transport]
+    if args.advert_rotation != "round-robin":
+        extra += ["--advert-rotation", args.advert_rotation]
     if args.no_d19_baseline:
         extra.append("--no-d19-baseline")
     if args.baseline:
@@ -521,7 +538,7 @@ def main(argv=None):
         kwargs["extra"] = extra
     if args.scenario in ("T2", "T6", "T17"):
         kwargs["n"] = args.n
-    if args.scenario in ("T2", "T6"):
+    if args.scenario in ("T2", "T6", "T7"):
         kwargs["cadence"] = args.cadence
         if args.behind:
             kwargs["behind"] = args.behind

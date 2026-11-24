@@ -82,6 +82,15 @@ for preset in $PRESETS; do
             run T6 "$arm" "$preset" "$seed" "n20-prod" \
                 "--n 20 --cadence production --behind 8 --hours 4"
         done
+        # After the rotation, a reader is one bucket behind: compare the two rotations.
+        for arm in sketch detector enum; do
+            for rotation in round-robin 8f; do
+                run T2 "$arm" "$preset" "$seed" "n20-prod-$rotation" \
+                    "--n 20 --cadence production --behind 8 --hours 4 --advert-rotation $rotation"
+                run T7 "$arm" "$preset" "$seed" "24h-$rotation" \
+                    "--hours 24 --cadence production --advert-rotation $rotation"
+            done
+        done
         # The bench-cadence cells are kept and labelled.
         for arm in $ARMS; do
             run T2 "$arm" "$preset" "$seed" "n20-bench" "--n 20 --cadence bench --behind 8"
