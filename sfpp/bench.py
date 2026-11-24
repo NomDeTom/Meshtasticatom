@@ -119,6 +119,27 @@ def _held(c, node_index, hashes):
     return all(h in held for h in hashes)
 
 
+def _role_args(extra, roles):
+    """A baseline replay needs the on run's archives and authority, not a fresh placement."""
+    args = list(extra or [])
+    if roles and "--baseline" in args:
+        archives = roles.get("archives") or []
+        if archives:
+            args += ["--role-archives", ",".join(str(i) for i in archives)]
+            authority = roles.get("authority", roles.get("writer"))
+            if authority is not None:
+                args += ["--role-authority", str(authority)]
+    return args
+
+
+def _m13_percentiles(times):
+    values = sorted(times)
+    if not values:
+        return None, None
+    pick = lambda q: round(values[min(len(values) - 1, int(q * (len(values) - 1)))], 1)
+    return pick(0.50), pick(0.90)
+
+
 def _roles(c):
     """Authority, archive indexes and followers, with the same fallback for an off run."""
     authority = c.authority if c.authority is not None else 0
@@ -214,6 +235,19 @@ def _result(c, scenario, arm, preset, **extra):
     out["transport_commit"] = commit
     out["dirty"] = dirty
     out["d19"] = report.get("d19")
+    if scenario in ("T2", "T16") and out["d19"]:
+        # T2/T16 are catch-up shapes, not a D19 population: their ordinary nodes include the
+        # deliberately-behind targets, so a zero coverage p10 says nothing about the mesh.
+        out["d19"].update(
+            {
+                "scored": False,
+                "unscored_reason": f"{scenario} is a catch-up cell, not a D19 population",
+                "coverage_p10": None,
+                "never_held_share_mean": None,
+                "never_held_share_p90": None,
+                "live_text_p10": None,
+            }
+        )
     out["baseline"] = bool(getattr(c.opts, "baseline", False))
     return out
 
@@ -228,6 +262,7 @@ def scenario_t2(
     extra=None,
     behind=0,
     cadence="bench",
+    roles=None,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -237,21 +272,26 @@ def scenario_t2(
         seed,
         300 if arm == "chain" else 60,
         loss=loss,
-        extra=extra,
+        extra=_role_args(extra, roles),
         behind=behind,
         cadence=cadence,
     )
     c.generator.text_scale = 0.0
     authority = c.authority
-    # The same writer with SF++ on or off: node 0 is the placement's first archive, and the chain
-    # writer is its authority. Never derive it from c.servers, which is empty for an off run.
-    writer = authority if arm == "chain" and authority is not None else 0
-    # The first three nodes are the bench's archives under every-nth/stride 1. Keep targets on
-    # ordinary nodes so the same targets exist with SF++ on or off.
-    candidates = [
-        i for i in range(len(c.mesh.nodes)) if i >= 3 and i != writer
+    archives = sorted(c.servers) or list((roles or {}).get("archives") or [])
+    if roles:
+        writer = int(roles["writer"])
+        targets = [int(i) for i in roles["targets"]]
+    else:
+        writer = authority if arm == "chain" and authority is not None else (
+            archives[0] if archives else 0
+        )
+        # M13 is archive catch-up: the target is another archive, never the writer, and never an
+        # ordinary node (a non-archive has no repair path to catch up through).
+        targets = [i for i in archives if i != writer][: max(1, int(behind) or 1)]
+    ordinary = [
+        i for i in range(len(c.mesh.nodes)) if i not in archives
     ]
-    targets = candidates[: max(1, int(behind) or 1)]
     hashes = []
     for target in targets:
         c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
@@ -284,17 +324,19 @@ def scenario_t2(
         behind_nodes=targets,
         returned_s=returned / 1000.0,
     )
-    times = sorted(state["times"].values())
+    p50, p90 = _m13_percentiles(state["times"].values())
     result["catchup_s"] = state["catchup_s"]
-    result["m13_catchup_s_p50"] = (
-        round(times[len(times) // 2], 1) if times else None
-    )
-    result["m13_catchup_s_p90"] = (
-        round(times[min(len(times) - 1, int(0.9 * (len(times) - 1)))], 1)
-        if times
-        else None
-    )
+    result["m13_catchup_s_p50"] = p50
+    result["m13_catchup_s_p90"] = p90
     result["m13_by_node"] = {str(k): round(v, 1) for k, v in state["times"].items()}
+    result["m13_target_role"] = "archive-held"
+    result["roles"] = {
+        "writer": writer,
+        "targets": targets,
+        "archives": archives,
+        "ordinary": ordinary,
+        "authority": writer,
+    }
     return result
 
 
@@ -307,6 +349,7 @@ def scenario_t6(
     extra=None,
     behind=0,
     cadence="bench",
+    roles=None,
 ):
     """T2 then the at-rest convergence audit; the audit is the result."""
     result = scenario_t2(
@@ -318,19 +361,31 @@ def scenario_t6(
         extra=extra,
         behind=behind,
         cadence=cadence,
+        roles=roles,
     )
     result["scenario"] = "T6"
     return result
 
 
-def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0, extra=None):
+def scenario_t16(
+    arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0, extra=None, roles=None
+):
     """The authority off-air while one follower hears K texts; then the authority returns."""
     c = _campaign(
-        arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
+        arm,
+        preset,
+        hours,
+        seed,
+        300 if arm == "chain" else 60,
+        extra=_role_args(extra, roles),
     )
     c.generator.text_scale = 0.0
-    authority, _, followers = _roles(c)
-    sender, listener = followers[0], followers[1]
+    if roles:
+        authority = int(roles["authority"])
+        sender, listener = int(roles["sender"]), int(roles["listener"])
+    else:
+        authority, _, followers = _roles(c)
+        sender, listener = followers[0], followers[1]
     hashes = []
     # The bench's writer had a history before it went off-air; a fresh mesh needs a tip for an
     # announce, or a follower has nothing to match and no scratch is ever offered.
@@ -362,27 +417,53 @@ def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0, extra
     )
     result["listener_had_all"] = state["listener_had"]
     result["authority_catchup_s"] = state["authority_catchup_s"]
+    result["roles"] = {
+        "authority": authority,
+        "sender": sender,
+        "listener": listener,
+        "archives": sorted(c.servers)
+        or list((roles or {}).get("archives") or [authority, sender, listener]),
+        "ordinary": [
+            i
+            for i in range(len(c.mesh.nodes))
+            if i not in (sorted(c.servers) or list((roles or {}).get("archives") or []))
+        ],
+    }
     return result
 
 
-def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extra=None):
+def scenario_t17(
+    arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extra=None, roles=None
+):
     """Two archives reconcile after one was away; a third node, also away, only listens (M14)."""
     c = _campaign(
-        arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
+        arm,
+        preset,
+        hours,
+        seed,
+        300 if arm == "chain" else 60,
+        extra=_role_args(extra, roles),
     )
     c.generator.text_scale = 0.0
     _, servers, _ = _roles(c)
-    writer = servers[0]
-    follower = servers[1]
-    extra_servers = servers[2:]
+    if roles:
+        writer = int(roles["writer"])
+        follower = int(roles["follower"])
+        extra_servers = [int(i) for i in roles.get("extra_servers", [])]
+        listener = int(roles["listener"])
+        servers = [int(i) for i in roles.get("archives", servers)]
+    else:
+        writer = servers[0]
+        follower = servers[1]
+        extra_servers = servers[2:]
+        listener = next(
+            (i for i in range(len(c.mesh.nodes)) if i not in c.servers), None
+        )
+        if listener is None:
+            return {"scenario": "T17", "error": "no non-archive listener"}
     c.absent_servers.update(extra_servers)
     for i in extra_servers:
         c.mesh.at(0.0, lambda x=i: c.mesh.take_down(x))
-    listener = next(
-        (i for i in range(len(c.mesh.nodes)) if i not in c.servers), None
-    )
-    if listener is None:
-        return {"scenario": "T17", "error": "no non-archive listener"}
     before = set(_node_text(c, follower))
     hashes = []
     for target in (follower, listener):
@@ -443,13 +524,22 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
             )
             if ftimes
             else None,
+            "roles": {
+                "writer": writer,
+                "follower": follower,
+                "extra_servers": extra_servers,
+                "listener": listener,
+                "archives": servers,
+                "ordinary": [i for i in range(len(c.mesh.nodes)) if i not in servers],
+            },
         }
     )
     return result
 
 
 def scenario_t7(
-    arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None, cadence="bench"
+    arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None, cadence="bench",
+    roles=None,
 ):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(
@@ -458,10 +548,15 @@ def scenario_t7(
         hours,
         seed,
         300 if arm == "chain" else 60,
-        extra=extra,
+        extra=_role_args(extra, roles),
         cadence=cadence,
     )
-    authority, _, followers = _roles(c)
+    if roles:
+        authority = int(roles["authority"])
+        followers = [int(i) for i in roles["followers"]]
+        archives = [int(i) for i in roles["archives"]]
+    else:
+        authority, archives, followers = _roles(c)
     rng = random.Random(seed ^ 0x42454E43)  # "BENC"
     hashes = []
     # Steady text, one every two minutes from a rotating archive.
@@ -484,6 +579,12 @@ def scenario_t7(
         followers=followers,
     )
     result["injected"] = len(hashes)
+    result["roles"] = {
+        "authority": authority,
+        "followers": followers,
+        "archives": archives,
+        "ordinary": [i for i in range(len(c.mesh.nodes)) if i not in archives],
+    }
     return result
 
 
@@ -534,6 +635,7 @@ def main(argv=None):
         help="pass through to the campaign's mid-exchange advert policy",
     )
     ap.add_argument("--baseline", action="store_true")
+    ap.add_argument("--roles-from", help="replay the roles recorded in an on-run result JSON")
     ap.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -572,6 +674,10 @@ def main(argv=None):
         extra.append("--no-d19-baseline")
     if args.baseline:
         extra.append("--baseline")
+    roles = None
+    if args.roles_from:
+        with open(args.roles_from, encoding="utf-8") as handle:
+            roles = json.load(handle).get("roles")
     kwargs = {}
     if args.hours is not None:
         kwargs["hours"] = args.hours
@@ -587,6 +693,8 @@ def main(argv=None):
         kwargs["behind"] = args.behind
     if args.scenario == "T16":
         kwargs["k"] = args.k
+    if roles is not None:
+        kwargs["roles"] = roles
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )

@@ -87,7 +87,7 @@ run() {
     systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $* --baseline $SMOKE_FLAG $dirty_flag"
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $* --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
     status=$?
     set -e
     if [[ $status -ne 0 ]]; then

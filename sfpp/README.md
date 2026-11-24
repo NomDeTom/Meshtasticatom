@@ -505,7 +505,10 @@ A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
 `local`/`content`/`time` with one busiest-archive-absent cell per scheme. It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
 Each on-run is paired with an off-run that replays the same scenario events and targets with no
-servers. `SMOKE=1` runs one seed of every cell type on and off from a clean tree, prints
+servers. The on result records its roles; the off run reads them via the bench's roles-from option, and the
+summariser refuses a pair with different role lists. A baseline replay takes `--role-archives` and
+`--role-authority`; the bench passes them from the on result's `roles` via its own roles-from option. T2/T16 D19 is explicitly unscored because
+their ordinary population includes the deliberately-behind targets. `SMOKE=1` runs one seed of every cell type on and off from a clean tree, prints
 `SMOKE ran=N failed=M`, and exits nonzero on any failure; a snapshot requires `failed=0`.
 
 ```bash

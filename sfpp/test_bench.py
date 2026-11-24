@@ -5,6 +5,16 @@ import unittest
 from . import bench
 
 
+class M13Percentiles(unittest.TestCase):
+    def test_p50_and_p90_follow_the_target_set(self):
+        self.assertEqual(bench._m13_percentiles([1.0]), (1.0, 1.0))
+        self.assertEqual(bench._m13_percentiles(list(range(1, 11))), (5.0, 9.0))
+        self.assertNotEqual(
+            bench._m13_percentiles([1.0, 2.0, 3.0]),
+            bench._m13_percentiles([10.0, 20.0, 30.0]),
+        )
+
+
 class T2CatchUp(unittest.TestCase):
     def test_chain_recovers_one_text_after_the_follower_returns(self):
         result = bench.scenario_t2(
