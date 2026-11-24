@@ -503,7 +503,9 @@ for A/B/C and sliding windows 16/32/64 for A, `--provide-transport broadcast --b
 for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, scratch-promotion-off cells for
 A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
 `local`/`content`/`time` (with `global` as the shared-counter oracle) with one busiest-archive-absent
-cell per scheme. Content buckets are the first byte of the message hash (`CONTENT_PREFIX_BYTES`). `TIER=d18` runs the pre-registered D18 matrix instead: four bucket modes against the
+cell per scheme. Content buckets are the first byte of the message hash (`CONTENT_PREFIX_BYTES`).
+The D18 line cell is a relay-only T2: `--topology line --servers 2 --behind 1 --extra-loss 0.05`,
+with the two ends as writer and target and the ordinary line nodes relaying. `TIER=d18` runs the pre-registered D18 matrix instead: four bucket modes against the
 oracle, each at 5% loss and with `--reorder-ms 5000` (`--clock-skew-ms 600000` for time), plus T7
 convergence/fill/absent cells and the passive content variants. T2 runs four archives so an absent
 busiest is neither writer nor target; the bench scenarios exclude it from writer, targets and

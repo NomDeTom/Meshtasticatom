@@ -543,7 +543,8 @@ HISTORY = [
         "eight windows and has a clock-skew cell, the T2/T7 bench excludes an absent archive from "
         "writer/targets/followers, and the D18 cells pin four archives and leaderless. Adds "
         "sfpp.test_d18 for the rules, metrics, reorder/change-adverts and absent roles.",
-        "D18 content, time and absent cells change; local and global are unchanged.",
+        "D18 content, time, absent and line-relay cells; bench gains --servers/--topology "
+        "pass-through. Existing local/global cells are unchanged.",
     ),
 ]
 
