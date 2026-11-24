@@ -1,0 +1,227 @@
+"""A stub-driven harness for `run-d1-arms.sh`: claims, VERIFY ordering, and cleanup."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "sfpp" / "run-d1-arms.sh"
+
+STUB_BENCH = """#!/usr/bin/env bash
+out=""; scenario="T2"; hours="0.1"; baseline="false"
+while (( "$#" )); do
+  case "$1" in
+    --out) out="$2"; shift 2;;
+    --scenario) scenario="$2"; shift 2;;
+    --hours) hours="$2"; shift 2;;
+    --baseline) baseline="true"; shift;;
+    *) shift;;
+  esac
+done
+cell=$(basename "$out" .json)
+printf '%s\\n' "$out" >> "$BENCH_LOG"
+if [[ -n "${TMPDIR:-}" ]]; then mkdir -p "$TMPDIR/sfpp-campaign-test"; fi
+printf '{"scenario":"%s","arm":"enum","preset":"SHORT_FAST","seed":1,"hours":%s,"sim_version":"test","baseline":%s,"cell":"%s","sfpp":{"enum_requests":1},"sr_bytes":10,"catchup_s":1}\\n' \
+  "$scenario" "$hours" "$baseline" "$cell" > "$out"
+"""
+
+PY_WRAPPER = """#!/usr/bin/env bash
+if [[ "$1" == "-m" && "$2" == "sfpp.bench" ]]; then exec "$STUB_BENCH" "$@"; fi
+if [[ "$1" == "-m" && "$2" == "sfpp.runner" && "$3" == "verify" && "${BROKEN_VERIFY:-0}" == "1" ]]; then
+  echo "runner exploded" >&2
+  exit 3
+fi
+exec "$REAL_PY" "$@"
+"""
+
+FAKE_SYSTEMD_RUN = """#!/usr/bin/env python3
+import json, os, sys
+
+args = sys.argv[1:]
+log = os.environ.get("SCOPE_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(args) + "\\n")
+env = {}
+i = 0
+while i < len(args):
+    arg = args[i]
+    if arg in ("--user", "--scope", "-q"):
+        i += 1
+        continue
+    if arg.startswith("--unit="):
+        i += 1
+        continue
+    if arg.startswith("--setenv="):
+        key, _, value = arg[len("--setenv="):].partition("=")
+        env[key] = value
+        i += 1
+        continue
+    if arg in ("-p", "--property"):
+        i += 2
+        continue
+    break
+os.environ.update(env)
+cmd = args[i:]
+os.execvp(cmd[0], cmd)
+"""
+
+FAKE_SYSTEMCTL = "#!/usr/bin/env bash\nexit 0\n"
+
+
+class RunnerScript(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.root = base / "root"
+        self.root.mkdir()
+        self.out = base / "out"
+        self.out.mkdir()
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        self.bench_log = base / "bench.log"
+        self.scope_log = base / "scope.log"
+        for name, text in (
+            ("stub_bench.sh", STUB_BENCH),
+            ("pywrap.sh", PY_WRAPPER),
+            ("systemd-run", FAKE_SYSTEMD_RUN),
+            ("systemctl", FAKE_SYSTEMCTL),
+        ):
+            path = self.bin / name
+            path.write_text(text, encoding="utf-8")
+            path.chmod(0o755)
+        self.env = os.environ.copy()
+        self.env.update(
+            {
+                "ROOT": str(self.root),
+                "PY": str(self.bin / "pywrap.sh"),
+                "OUT": str(self.out),
+                "PARALLEL": "1",
+                "ALLOW_DIRTY": "1",
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "PYTHONPATH": str(ROOT),
+                "STUB_BENCH": str(self.bin / "stub_bench.sh"),
+                "REAL_PY": sys.executable,
+                "BENCH_LOG": str(self.bench_log),
+                "SCOPE_LOG": str(self.scope_log),
+            }
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_script(self, **extra):
+        env = self.env.copy()
+        env.update({key: str(value) for key, value in extra.items()})
+        return subprocess.run(
+            ["bash", str(SCRIPT)],
+            cwd=str(ROOT),
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=300,
+        )
+
+    def _d18(self):
+        return self.run_script(TIER="d18", D18_SEEDS="1", DUP_MIN_HOURS="999")
+
+    def _tier2_enum(self, **extra):
+        base = dict(
+            TIER="2",
+            ARMS="enum",
+            SEEDS="1",
+            EXTRA_SEEDS="",
+            PRESETS="SHORT_FAST",
+            DUP_MIN_HOURS="999",
+        )
+        base.update(extra)
+        return self.run_script(**base)
+
+    def _bench_calls(self, path):
+        if not self.bench_log.exists():
+            return 0
+        return sum(
+            1
+            for line in self.bench_log.read_text(encoding="utf-8").splitlines()
+            if line == str(path)
+        )
+
+    def test_d18_cells_run_cleanly_under_the_scope_and_leave_no_scratch(self):
+        finished = self._d18()
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=d18 expected=34 missing=0 failed=0", finished.stdout)
+        self.assertEqual(
+            len(self.bench_log.read_text(encoding="utf-8").splitlines()), 34
+        )
+        scopes = [
+            json.loads(line)
+            for line in self.scope_log.read_text(encoding="utf-8").splitlines()
+        ]
+        self.assertEqual(len(scopes), 34)
+        for argv in scopes:
+            self.assertIn("--unit=sfpp-", " ".join(argv))
+            self.assertIn("RuntimeMaxSec=7200", argv)
+            self.assertTrue(any(arg.startswith("--setenv=TMPDIR=") for arg in argv))
+        self.assertEqual(sorted(self.out.glob(".tmp/*")), [])
+
+    def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
+        first = self._tier2_enum()
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        offs = sorted(self.out.glob("*__enum__*off.json"))
+        self.assertTrue(offs)
+        moved = offs[0]
+        backup = moved.with_suffix(".moved")
+        moved.rename(backup)
+        before = self._bench_calls(moved)
+
+        second = self._tier2_enum()
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertTrue(moved.exists())
+        self.assertEqual(self._bench_calls(moved), before + 1)
+
+        cell = moved.name[: -len("-off.json")]
+        with open(self.out / "failures.log", "a", encoding="utf-8") as handle:
+            handle.write(f"2026-11-24T00:00:00Z\t{cell}\tstatus=1\n")
+        verified = self._tier2_enum(VERIFY="1")
+        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+        self.assertNotIn(f"FAILED  {cell}", verified.stdout)
+
+        moved.rename(backup)
+        failed = self._tier2_enum(VERIFY="1")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("MISSING", failed.stdout)
+        backup.rename(moved)
+
+    def test_the_duplicate_check_and_a_broken_checker_fail_verify(self):
+        self.assertEqual(self._tier2_enum().returncode, 0)
+        row = {
+            "scenario": "T2",
+            "arm": "enum",
+            "preset": "SHORT_FAST",
+            "seed": 1,
+            "hours": 12.0,
+            "sim_version": "test",
+            "baseline": False,
+            "sfpp": {"enum_requests": 1},
+            "sr_bytes": 10,
+            "catchup_s": 1,
+        }
+        for name in ("alpha", "beta"):
+            text = dict(row)
+            text["cell"] = name
+            (self.out / f"{name}.json").write_text(json.dumps(text), encoding="utf-8")
+        duplicated = self._tier2_enum(VERIFY="1", DUP_MIN_HOURS="1")
+        self.assertNotEqual(duplicated.returncode, 0)
+        self.assertIn("DUPLICATE OUTCOME", duplicated.stdout)
+
+        broken = self._tier2_enum(VERIFY="1", BROKEN_VERIFY="1")
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn("DUPLICATE-CHECK FAILED", broken.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

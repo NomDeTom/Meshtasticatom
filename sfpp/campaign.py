@@ -378,6 +378,9 @@ class Server:
         self.tip = -1
         self.bucket_generation = {}
         self.advertised_generation = {}
+        self.change_event_at = 0.0
+        self.change_advert_at = 0.0
+        self.pending_change_buckets = []
         self.on_demand_bucket = None
         self.busy_adverts = []
         self.sid_cache = {}
@@ -555,10 +558,9 @@ class Campaign:
         self.coded_interval_s = float(getattr(opts, "coded_interval_s", 60.0))
         self.authority = None
         if self.arm in ("enum", "sketch", "detector"):
-            # Firmware enum buckets are the authority's counters; a per-server local numbering is
-            # a different, symmetric protocol (G2). A/C also have only the interval tick, not a
-            # bucket-close advert.
-            self.opts.bucket_mode = "local"
+            # A/C have only the interval tick, not a bucket-close advert. The bucket mode is the
+            # caller's: D18 compares local numbering, content-derived buckets, time buckets and
+            # the shared-counter oracle (global), all leaderless.
             self.opts.trigger = "interval"
         self.rng = random.Random(seed)
         self.listen_only = set()
@@ -992,7 +994,15 @@ class Campaign:
             # A relay on the path, not the addressee. It carried the packet; it does not read it.
             return
         if packet.kind == "text":
-            self._on_text(node, packet)
+            reorder_ms = float(getattr(self.opts, "reorder_ms", 0.0) or 0.0)
+            if reorder_ms and node.index in self.servers:
+                delay = self.rng.uniform(0.0, reorder_ms)
+                self.mesh.at(
+                    self.mesh.now + delay,
+                    lambda n=node, p=packet: self._on_text(n, p),
+                )
+            else:
+                self._on_text(node, packet)
         elif packet.kind == "sr:coded" and packet.payload is not None:
             self._recv_coded_frame(node.index, packet.payload)
         elif packet.kind == "sr:item_frame" and packet.payload is not None:
@@ -1149,6 +1159,48 @@ class Campaign:
         server.sid_cache.clear()
         server.bucket_generation[bucket] = server.bucket_generation.get(bucket, 0) + 1
         server.tip = max(server.tip, bucket)
+        self._schedule_change_advert(server, bucket)
+
+    def _schedule_change_advert(self, server, bucket):
+        """D18 pacing: queue each changed bucket, floored at half an EnumInterval per send."""
+        if not getattr(self.opts, "change_adverts", False):
+            return
+        if bucket not in server.pending_change_buckets:
+            server.pending_change_buckets.append(bucket)
+        if server.change_event_at >= self.mesh.now:
+            return
+        floor_ms = self.opts.advert_interval_s * 500.0
+        when = max(self.mesh.now, server.change_advert_at + floor_ms)
+        server.change_event_at = when
+        self.mesh.at(when, lambda s=server: self._change_advert_tick(s))
+
+    def _change_advert_tick(self, server):
+        if self.mesh.now > self.duration_ms:
+            return
+        server.change_event_at = 0.0
+        if not server.pending_change_buckets:
+            return
+        bucket = server.pending_change_buckets.pop(0)
+        server.change_advert_at = self.mesh.now
+        before = self.counters.objects_moved
+        self._advertise(server, bucket)
+        if self._in_catch_up_window():
+            server.advertised_generation[bucket] = server.bucket_generation.get(bucket, 0)
+        if self.opts.trigger == "aimd":
+            found = self.counters.objects_moved > before
+            server.interval_ms = (
+                self.opts.advert_interval_s * 1000.0
+                if found
+                else min(
+                    server.interval_ms * 1.5,
+                    self.opts.advert_max_interval_s * 1000.0,
+                )
+            )
+        if server.pending_change_buckets:
+            floor_ms = self.opts.advert_interval_s * 500.0
+            when = max(self.mesh.now, server.change_advert_at + floor_ms)
+            server.change_event_at = when
+            self.mesh.at(when, lambda s=server: self._change_advert_tick(s))
 
     def _trim_server(self, server):
         """Firmware retention: a row cap, dropping the oldest insertion first (G17)."""
@@ -4773,6 +4825,13 @@ def build_parser():
         help="flat loss floor on every reception, on top of the modelled physics",
     )
     ap.add_argument(
+        "--reorder-ms",
+        type=float,
+        default=0.0,
+        help="D18 divergent arrival: delay an archive's text filing by up to this many ms, so "
+        "arrival-order counters see a different order at each archive",
+    )
+    ap.add_argument(
         "--burst-loss",
         type=float,
         default=0.0,
@@ -4943,6 +5002,11 @@ def build_parser():
     ap.add_argument("--advert-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-max-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-jitter-s", type=float, default=30.0)
+    ap.add_argument(
+        "--change-adverts",
+        action="store_true",
+        help="D18: advertise a changed bucket, floored at half an EnumInterval between sends",
+    )
     ap.add_argument(
         "--pacer-interval-s",
         type=float,

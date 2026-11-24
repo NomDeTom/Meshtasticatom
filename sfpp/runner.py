@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import shutil
@@ -42,6 +43,9 @@ CONFIG = {
     "advert_rotation",
     "chain_scratch",
     "chain_link_bytes",
+    "extra_loss",
+    "reorder_ms",
+    "change_adverts",
     "preload_buckets",
     "busy_adverts",
     "absent_busiest",
@@ -64,54 +68,75 @@ EXCHANGES = (
 )
 
 
-def claim(lock, out, token, timeout_s, now=None):
-    """Take `lock` unless another live claim owns it. A stale claim is renamed away atomically."""
-    lock = Path(lock)
-    out = Path(out)
-    if out.is_file() and out.stat().st_size > 0:
-        return False
+def _claim_lock(lock):
+    root = Path(lock).parent
+    root.mkdir(parents=True, exist_ok=True)
+    handle = open(root.parent / f"{root.name}.lock", "a+", encoding="utf-8")
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    return handle
+
+
+def _owner_alive(lock):
     try:
-        lock.mkdir()
-    except FileExistsError:
-        if not lock.is_dir():
-            return False
-        age = (time.time() if now is None else now) - lock.stat().st_mtime
-        if age <= float(timeout_s):
-            return False
-        stale = lock.with_name(f"{lock.name}.stale.{token}.{os.getpid()}")
-        try:
-            os.rename(lock, stale)
-        except OSError:
-            return False
-        shutil.rmtree(stale, ignore_errors=True)
-        try:
-            lock.mkdir()
-        except FileExistsError:
-            return False
+        token = (Path(lock) / OWNER).read_text(encoding="utf-8").strip()
     except OSError:
         return False
-    (lock / OWNER).write_text(f"{token}\n", encoding="utf-8")
+    if not token.isdigit():
+        return False
+    try:
+        os.kill(int(token), 0)
+    except OSError:
+        return False
     return True
+
+
+def claim(lock, out, token, timeout_s, now=None):
+    """Take `lock` under one serialising flock; steal it only when old and its owner is gone."""
+    lock = Path(lock)
+    out = Path(out)
+    handle = _claim_lock(lock)
+    try:
+        if out.is_file() and out.stat().st_size > 0:
+            return False
+        if lock.is_dir():
+            age = (time.time() if now is None else now) - lock.stat().st_mtime
+            if age <= float(timeout_s) or _owner_alive(lock):
+                return False
+            shutil.rmtree(lock, ignore_errors=True)
+        try:
+            lock.mkdir()
+        except OSError:
+            return False
+        (lock / OWNER).write_text(f"{token}\n", encoding="utf-8")
+        return True
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        handle.close()
 
 
 def release(lock, token):
     """Remove a claim only when this token owns it."""
     lock = Path(lock)
-    owner = lock / OWNER
+    handle = _claim_lock(lock)
     try:
-        current = owner.read_text(encoding="utf-8").strip()
-    except OSError:
-        return
-    if current != str(token):
-        return
-    try:
-        owner.unlink()
-    except OSError:
-        pass
-    try:
-        lock.rmdir()
-    except OSError:
-        pass
+        owner = lock / OWNER
+        try:
+            current = owner.read_text(encoding="utf-8").strip()
+        except OSError:
+            return
+        if current != str(token):
+            return
+        try:
+            owner.unlink()
+        except OSError:
+            pass
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        handle.close()
 
 
 def load_result(path):

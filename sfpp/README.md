@@ -502,7 +502,12 @@ SHORT_FAST and MEDIUM_SLOW, ten seeds, plus `--short-id-salt per-advert` and `--
 for A/B/C and sliding windows 16/32/64 for A, `--provide-transport broadcast --behind 1/2/4/8`
 for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, scratch-promotion-off cells for
 A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
-`local`/`content`/`time` with one busiest-archive-absent cell per scheme. It writes one JSON per run under
+`local`/`content`/`time` (with `global` as the shared-counter oracle) with one busiest-archive-absent
+cell per scheme. `TIER=d18` runs the pre-registered D18 matrix instead: four bucket modes against the
+oracle, each at 5% loss and with `--reorder-ms 5000`, plus T7 convergence/fill cells and the passive
+content variants. `--change-adverts` queues one advert per changed bucket, floored at half an
+`EnumInterval`, and `bucket_convergence`/`bucket_fill` in each result are how the per-bucket summary
+and fill are read. It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
 Each on-run is paired with an off-run that replays the same scenario events and targets with no
 servers. The on result records its roles; the off run reads them via the bench's roles-from option, and the

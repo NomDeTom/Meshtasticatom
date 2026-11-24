@@ -2,7 +2,10 @@
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -47,7 +50,7 @@ class Claims(unittest.TestCase):
         runner.release(self.lock, "a")
         self.assertFalse(self.lock.exists())
 
-    def test_a_stale_claim_is_taken_over_atomically(self):
+    def test_a_stale_claim_is_taken_over(self):
         self.assertTrue(runner.claim(self.lock, self.out, "a", 1))
         old = os.path.getmtime(self.lock) - 10
         os.utime(self.lock, (old, old))
@@ -55,6 +58,31 @@ class Claims(unittest.TestCase):
         self.assertEqual((self.lock / runner.OWNER).read_text().strip(), "b")
         runner.release(self.lock, "a")
         self.assertTrue(self.lock.is_dir())
+
+    def test_a_live_owner_is_never_stolen_even_when_old(self):
+        self.assertTrue(runner.claim(self.lock, self.out, str(os.getpid()), 1))
+        old = os.path.getmtime(self.lock) - 10
+        os.utime(self.lock, (old, old))
+        self.assertFalse(runner.claim(self.lock, self.out, "other", 1))
+
+    def test_two_processes_take_a_stale_claim_exactly_once(self):
+        self.assertTrue(runner.claim(self.lock, self.out, "first", 1))
+        old = os.path.getmtime(self.lock) - 10
+        os.utime(self.lock, (old, old))
+        root = str(Path(__file__).resolve().parents[1])
+        code = (
+            "import sys; from sfpp import runner; "
+            "sys.exit(0 if runner.claim(sys.argv[1], sys.argv[2], sys.argv[3], 1) else 1)"
+        )
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", code, str(self.lock), str(self.out), f"p{i}"],
+                cwd=root,
+            )
+            for i in range(2)
+        ]
+        codes = sorted(proc.wait() for proc in procs)
+        self.assertEqual(codes, [0, 1])
 
     def test_a_result_beats_a_claim(self):
         self.out.write_text("{}", encoding="utf-8")

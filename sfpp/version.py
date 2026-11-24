@@ -520,6 +520,14 @@ HISTORY = [
         "directory is removed instead of accumulating under the temporary directory.",
         "No metric changes.",
     ),
+    (
+        "1.41.0",
+        "D18: enum-family runs honour the requested bucket mode, leaderless; a change advert is "
+        "queued per changed bucket, floored at EnumInterval/2; --extra-loss and --reorder-ms give "
+        "divergent arrival; results carry hours, the shared root, per-bucket summary agreement and "
+        "bucket fill. The runner gains flock-serialised owned claims and a stub-driven shell test.",
+        "D18 cells only when the new options are set; existing runs are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
