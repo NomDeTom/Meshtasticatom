@@ -2452,6 +2452,35 @@ class D1Arms(unittest.TestCase):
             SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(4, c.width),
         )
 
+    def test_rotation_walks_empty_bucket_slots(self):
+        c = self._campaign("enum")
+        server = c.servers[c.authority]
+        server.bucket[b"a" * 16] = 0
+        server.bucket[b"b" * 16] = 2
+        server.tip = 2
+        self.assertEqual(c._next_advert_bucket(server), 0)
+        self.assertEqual(c._next_advert_bucket(server), 1)
+        self.assertEqual(c._next_advert_bucket(server), 2)
+
+    def test_stage_8f_pulls_the_newest_missing_bucket_from_any_advert(self):
+        c = self._campaign("enum", extra=["--advert-rotation", "8f"])
+        follower = next(i for i in c.servers if i != c.authority)
+        c._recv_advert_enum(
+            c.servers[follower],
+            {
+                "src": c.authority,
+                "bucket": 0,
+                "tip": 2,
+                "count": 1,
+                "checksum": 1234,
+                "sketch": None,
+                "members": set(),
+            },
+        )
+        self.assertEqual(c.counters.enum_on_demand, 1)
+        self.assertEqual(c.servers[follower].on_demand_bucket, 2)
+        self.assertIn((c.authority, 2), c.servers[follower].pending_exchanges)
+
     def test_an_empty_local_bucket_pulls_in_arm_c(self):
         c = self._campaign("enum")
         follower = next(i for i in c.servers if i != c.authority)

@@ -386,6 +386,16 @@ HISTORY = [
         "offline time is accumulated on each node.",
         "ADDS 24 h cells and the online-time subset; shorter cells keep W = min(24 h, run).",
     ),
+    (
+        "1.33.0",
+        "Advert rotation matches the firmware's fixed bucket array: one slot per EnumInterval, and "
+        "an empty slot still consumes its turn, instead of skipping empties. Adds --advert-rotation "
+        "8f: newest-changed bucket first, with an on-demand pull of the newest missing bucket from "
+        "any advert that carries a higher tip. T2/T7 cells at production cadence compare rotation "
+        "with 8f for arms A/B/C.",
+        "INVALIDATES earlier M13/T2/T7 advert-rotation results; the default now walks empty slots "
+        "and every campaign records advert_rotation.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
