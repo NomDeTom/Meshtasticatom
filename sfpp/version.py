@@ -453,6 +453,15 @@ HISTORY = [
         "per-outage catch-up p50/max. TIER=calibration is separate from tiers 1/2.",
         "Adds calibration fields/results only; the existing campaign cells are unchanged.",
     ),
+    (
+        "1.39.0",
+        "Runner robustness: on/off cells are claimed separately and claims are released on "
+        "failure or signal; a claim older than CELL_TIMEOUT_S with no result is stale; results are "
+        "written atomically via .tmp + rename; VERIFY=1 lists expected cells to expected-<tier>.txt "
+        "and reports every missing/failed cell, automatically at campaign end. _note_collision "
+        "clears the short-ID caches when the ground collision appears.",
+        "Runner/cache only; no campaign metric changes.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

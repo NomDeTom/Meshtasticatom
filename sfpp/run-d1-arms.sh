@@ -7,6 +7,7 @@
 # Run (read the estimate it prints, and the README):
 #   PARALLEL=2 TIER=1 bash run-d1-arms.sh   # Tom's metrics first
 #   SMOKE=1 bash run-d1-arms.sh             # one seed of every cell, on and off, clean tree
+#   VERIFY=1 TIER=1 bash run-d1-arms.sh     # expected on/off cells; missing/failed list
 #   ROOT=/path/to/snapshot OUT=... bash run-d1-arms.sh
 # OUT defaults to d1-arms-<short sha> (or d1-arms-smoke-<sha>). It never deletes or overwrites.
 set -euo pipefail
@@ -55,6 +56,57 @@ EST_LONG=0
 
 mkdir -p "$OUT" "$LOCK"
 
+CELL_TIMEOUT_S=${CELL_TIMEOUT_S:-7200}
+VERIFY=${VERIFY:-0}
+VERIFY_EXPECTED=0
+VERIFY_MISSING=0
+VERIFY_FAILED=0
+
+_claim() {
+    local lock="$1"; local out="$2"
+    if [[ -s "$out" ]]; then return 1; fi
+    if mkdir "$lock" 2>/dev/null; then return 0; fi
+    if [[ ! -s "$out" && -d "$lock" ]]; then
+        local now age
+        now=$(date +%s)
+        age=$(( now - $(stat -c %Y "$lock" 2>/dev/null || echo "$now") ))
+        if (( age > CELL_TIMEOUT_S )); then
+            rmdir "$lock" 2>/dev/null || true
+            mkdir "$lock" 2>/dev/null && return 0
+        fi
+    fi
+    return 1
+}
+
+_release() { rmdir "$1" 2>/dev/null || true; }
+
+_failed_in_log() {
+    grep -Fq "$(printf '\t%s\t' "$1")" "$FAILURES" 2>/dev/null
+}
+
+_verify_cell() {
+    local name="$1"; local out="$2"; local off="$3"
+    VERIFY_EXPECTED=$((VERIFY_EXPECTED + 1))
+    printf '%s\n' "$name" >> "$EXPECTED_FILE"
+    if _failed_in_log "$name"; then
+        echo "FAILED  $name"
+        VERIFY_FAILED=$((VERIFY_FAILED + 1))
+    elif [[ ! -s "$out" ]]; then
+        echo "MISSING $name"
+        VERIFY_MISSING=$((VERIFY_MISSING + 1))
+    fi
+    if [[ "$PAIRED" == "0" ]]; then return; fi
+    VERIFY_EXPECTED=$((VERIFY_EXPECTED + 1))
+    printf '%s\n' "$name-off" >> "$EXPECTED_FILE"
+    if _failed_in_log "$name-off"; then
+        echo "FAILED  $name-off"
+        VERIFY_FAILED=$((VERIFY_FAILED + 1))
+    elif [[ ! -s "$off" ]]; then
+        echo "MISSING $name-off"
+        VERIFY_MISSING=$((VERIFY_MISSING + 1))
+    fi
+}
+
 run() {
     local scenario="$1"; shift
     local arm="$1"; shift
@@ -65,6 +117,11 @@ run() {
     local name
     name=$(printf '%s__%s__%s__s%02d__%s' "$scenario" "$arm" "$preset" "$seed" "$tag")
     local out="$OUT/$name.json"
+    local off="$OUT/$name-off.json"
+    if [[ "$VERIFY" == "1" ]]; then
+        _verify_cell "$name" "$out" "$off"
+        return 0
+    fi
     if [[ "$COUNT_ONLY" == "1" ]]; then
         EST_CELLS=$((EST_CELLS + 1))
         if [[ "$extra" == *"--hours 24"* ]]; then
@@ -74,16 +131,24 @@ run() {
         fi
         return 0
     fi
-    if [[ -s "$out" ]]; then
+    if [[ "$PAIRED" == "1" && -s "$out" ]]; then
+        if [[ -s "$off" ]]; then
+            echo "skip $name (exists)"
+            return 0
+        fi
+        _claim "$LOCK/$name-off" "$off" || { echo "skip $name-off (claimed)"; return 0; }
+        echo "run  $name-off"
+        _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
+        _throttle
+        return 0
+    fi
+    if [[ "$PAIRED" == "0" && -s "$out" ]]; then
         echo "skip $name (exists)"
         return 0
     fi
-    if ! mkdir "$LOCK/$name" 2>/dev/null; then
-        echo "skip $name (claimed)"
-        return 0
-    fi
+    _claim "$LOCK/$name" "$out" || { echo "skip $name (claimed)"; return 0; }
     echo "run  $name"
-    _cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$extra" &
+    _cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
     _throttle
 }
 
@@ -95,7 +160,8 @@ _throttle() {
 
 _cell() {
     local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
-    local name="$5"; local out="$6"; local extra="$7"
+    local name="$5"; local out="$6"; local off="$7"; local extra="$8"
+    trap '_release "$LOCK/$name"' EXIT INT TERM
     local dirty_flag=""
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
@@ -108,29 +174,40 @@ _cell() {
         "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $extra $SMOKE_FLAG $dirty_flag"
     status=$?
     set -e
+    _release "$LOCK/$name"
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
         echo "FAIL $name (status $status; logged to $FAILURES)"
         return 0
     fi
-    local off="$OUT/$name-off.json"
-    if [[ "$PAIRED" == "0" ]]; then
+    if [[ "$PAIRED" == "1" ]]; then
+        _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra"
+    fi
+}
+
+_off_cell() {
+    local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
+    local name="$5"; local out="$6"; local off="$7"; local extra="$8"
+    if [[ -s "$off" ]]; then echo "skip $name-off (exists)"; return 0; fi
+    if ! _claim "$LOCK/$name-off" "$off"; then
+        echo "skip $name-off (claimed)"
         return 0
     fi
-    if [[ -s "$off" ]]; then
-        echo "skip $name-off (exists)"
-        return 0
+    trap '_release "$LOCK/$name-off"' EXIT INT TERM
+    local dirty_flag=""
+    if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
+        dirty_flag="--allow-dirty"
     fi
     echo "run  $name-off"
-    status=0
     set +e
     systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
         "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
-    status=$?
+    local status=$?
     set -e
+    _release "$LOCK/$name-off"
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
@@ -298,6 +375,28 @@ run_all() {
     done
 }
 
+_verify_run() {
+    EXPECTED_FILE="$OUT/expected-$TIER.txt"
+    : > "$EXPECTED_FILE"
+    VERIFY=1
+    VERIFY_EXPECTED=0
+    VERIFY_MISSING=0
+    VERIFY_FAILED=0
+    run_all
+    echo "VERIFY tier=$TIER expected=$VERIFY_EXPECTED missing=$VERIFY_MISSING failed=$VERIFY_FAILED (list $EXPECTED_FILE)"
+    if [[ $VERIFY_MISSING -gt 0 || $VERIFY_FAILED -gt 0 ]]; then
+        VERIFY=0
+        return 1
+    fi
+    VERIFY=0
+    return 0
+}
+
+if [[ "$VERIFY" == "1" ]]; then
+    _verify_run || exit 1
+    exit 0
+fi
+
 # Estimate first: same loops, but run() only counts. Tier 1 comes first for every seed.
 COUNT_ONLY=1
 SAVED_TIER=$TIER
@@ -328,6 +427,7 @@ fi
 
 run_all
 wait
+_verify_run || true
 RAN=$(find "$OUT" -maxdepth 1 -name '*.json' | wc -l)
 FAILED=0
 if [[ -s "$FAILURES" ]]; then
