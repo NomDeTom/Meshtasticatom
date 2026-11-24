@@ -894,6 +894,12 @@ def main(argv=None):
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
+    ap.add_argument("--servers", type=int, default=0)
+    ap.add_argument(
+        "--topology",
+        default=None,
+        choices=("uniform", "clustered", "corridor", "hub", "chain", "line", "mixed"),
+    )
     ap.add_argument(
         "--enum-advert-sketch", action=argparse.BooleanOptionalAction, default=True
     )
@@ -921,6 +927,10 @@ def main(argv=None):
         extra += ["--reorder-ms", str(args.reorder_ms)]
     if args.change_adverts:
         extra.append("--change-adverts")
+    if args.servers:
+        extra += ["--servers", str(args.servers)]
+    if args.topology:
+        extra += ["--topology", args.topology]
     if not args.enum_advert_sketch:
         extra.append("--no-enum-advert-sketch")
     if args.capacity != 4:

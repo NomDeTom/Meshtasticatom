@@ -371,7 +371,10 @@ tier1_extra_cells() {
 d18_cells() {
     local preset="$1"; local seed="$2"
     local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless"
+    local line="--n 20 --cadence production --behind 1 --hours 12 --preload-buckets 8 --change-adverts --servers 2 --coordination leaderless --topology line --extra-loss 0.05"
     for mode in global local content time; do
+        run T2 enum "$preset" "$seed" "d18-$mode-line" \
+            "$line --bucket-mode $mode"
         run T2 enum "$preset" "$seed" "d18-$mode-clean" \
             "$base --bucket-mode $mode"
         run T2 enum "$preset" "$seed" "d18-$mode-loss5" \

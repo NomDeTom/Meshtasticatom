@@ -128,6 +128,34 @@ class Metrics(unittest.TestCase):
         )
 
 
+class LineRelay(unittest.TestCase):
+    def test_the_line_t2_cell_has_one_far_target_and_plain_relays(self):
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=1,
+            seed=2,
+            hours=1.0,
+            behind=1,
+            preload_buckets=1,
+            extra=[
+                "--topology",
+                "line",
+                "--servers",
+                "2",
+                "--bucket-mode",
+                "content",
+                "--coordination",
+                "leaderless",
+            ],
+        )
+        self.assertEqual(result["nodes"], 14)
+        self.assertEqual(result["servers"], 2)
+        self.assertEqual(len(result["roles"]["targets"]), 1)
+        self.assertEqual(result["roles"]["absent"], [])
+        self.assertIsNotNone(result["catchup_s"])
+
+
 class AbsentRoles(unittest.TestCase):
     def test_t2_absent_is_neither_writer_nor_target(self):
         result = bench.scenario_t2(
