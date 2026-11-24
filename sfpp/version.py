@@ -546,6 +546,12 @@ HISTORY = [
         "D18 content, time, absent and line-relay cells; bench gains --servers/--topology "
         "pass-through. Existing local/global cells are unchanged.",
     ),
+    (
+        "1.43.1",
+        "sfpp.analyse_d18 applies the pre-registered D18 thresholds 1-6 mechanically and is "
+        "tested on synthetic fixture results.",
+        "No metric changes.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
