@@ -507,7 +507,11 @@ def main(argv=None):
     ap.add_argument("--out")
     ap.add_argument("--short-id-salt", default="none", choices=("none", "per-advert"))
     ap.add_argument("--ground-collision", action="store_true")
-    ap.add_argument("--bucket-mode", default="local", choices=("local", "window"))
+    ap.add_argument(
+        "--bucket-mode", default="local", choices=("local", "window", "content", "time")
+    )
+    ap.add_argument("--capacity", type=int, default=4)
+    ap.add_argument("--scratch-promotion", default="on", choices=("on", "off"))
     ap.add_argument("--window-size", type=int, default=32)
     ap.add_argument("--pacer-budget", default="firmware", choices=("firmware", "d11"))
     ap.add_argument("--behind", type=int, default=0, help="T2 nodes taken off-air")
@@ -541,6 +545,10 @@ def main(argv=None):
         extra.append("--ground-collision")
     if args.bucket_mode != "local":
         extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
+    if args.capacity != 4:
+        extra += ["--capacity", str(args.capacity)]
+    if args.scratch_promotion != "on":
+        extra += ["--scratch-promotion", args.scratch_promotion]
     if args.pacer_budget != "firmware":
         extra += ["--pacer-budget", args.pacer_budget]
     if args.coordination != "leaderless":

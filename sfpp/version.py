@@ -407,6 +407,12 @@ HISTORY = [
         "INVALIDATES every earlier result: node count is at least 13, T2 targets are ordinary "
         "nodes, and the writer is fixed; the previous D19 off pairing never attached.",
     ),
+    (
+        "1.34.1",
+        "bench.py passes content/time bucket modes, capacity and scratch-promotion through to the "
+        "campaign, so the D18 and scratch-off smoke cells run instead of failing argparse.",
+        "Only the runner's cell coverage; the fixes in 1.34.0 are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
