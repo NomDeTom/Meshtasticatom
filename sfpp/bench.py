@@ -283,6 +283,10 @@ def _result(c, scenario, arm, preset, **extra):
         "bucket_mode": c.opts.bucket_mode,
         "advert_rotation": getattr(c.opts, "advert_rotation", "round-robin"),
         "bucket_slots": getattr(c.opts, "bucket_slots", 0),
+        "chain_scratch": getattr(c.opts, "chain_scratch", "on"),
+        "chain_link_bytes": getattr(c.opts, "chain_link_bytes", 0),
+        "calibration": bool(getattr(c.opts, "calibration", False)),
+        "preload_buckets": getattr(c.opts, "preload_buckets", 0),
         "busy_adverts": getattr(c.opts, "busy_adverts", "firmware"),
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "sr_bytes": c.counters.sr_bytes(),
@@ -872,6 +876,10 @@ def main(argv=None):
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )
+    result["calibration"] = bool(args.calibration)
+    result["preload_buckets"] = args.preload_buckets
+    result["chain_scratch"] = args.chain_scratch
+    result["chain_link_bytes"] = args.chain_link_bytes
     if args.out:
         result["cell"] = Path(args.out).stem
     text = json.dumps(result, indent=2, sort_keys=True)

@@ -485,6 +485,12 @@ HISTORY = [
         "calibration cause cells.",
         "Only the calibration cause cells.",
     ),
+    (
+        "1.40.2",
+        "Calibration results record calibration, preload_buckets, chain_scratch and chain_link_bytes "
+        "so VERIFY's duplicate check distinguishes the cause cells.",
+        "No metric changes.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
