@@ -770,6 +770,8 @@ def main(argv=None):
     ap.add_argument("--no-d19-baseline", action="store_true")
     ap.add_argument("--cadence", default="bench", choices=("bench", "production"))
     ap.add_argument("--bucket-slots", type=int, default=0)
+    ap.add_argument("--chain-scratch", default="on", choices=("on", "off"))
+    ap.add_argument("--chain-link-bytes", type=int, default=0)
     ap.add_argument(
         "--advert-rotation",
         default="round-robin",
@@ -820,8 +822,16 @@ def main(argv=None):
         extra += ["--provide-transport", args.provide_transport]
     if args.bucket_slots:
         extra += ["--bucket-slots", str(args.bucket_slots)]
+    if args.chain_scratch != "on":
+        extra += ["--chain-scratch", args.chain_scratch]
+    if args.chain_link_bytes:
+        extra += ["--chain-link-bytes", str(args.chain_link_bytes)]
     if args.bucket_slots:
         extra += ["--bucket-slots", str(args.bucket_slots)]
+    if args.chain_scratch != "on":
+        extra += ["--chain-scratch", args.chain_scratch]
+    if args.chain_link_bytes:
+        extra += ["--chain-link-bytes", str(args.chain_link_bytes)]
     if args.advert_rotation != "round-robin":
         extra += ["--advert-rotation", args.advert_rotation]
     if args.busy_adverts != "firmware":
