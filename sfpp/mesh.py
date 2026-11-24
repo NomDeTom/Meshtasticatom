@@ -2303,6 +2303,8 @@ class Mesh:
     ):
         self.conf = conf
         self.nodes = nodes
+        self.tx_bytes_by_node = [0] * len(nodes)
+        self.sr_tx_bytes_by_node = [0] * len(nodes)
         self.rng = rng
         self.hop_limit = hop_limit
         self.area = area
@@ -3281,6 +3283,13 @@ class Mesh:
             self.stats["rebroadcasts"] += 1
         self.stats["airtime_ms"] += duration
         self.stats["bytes_on_air"] += packet.length
+        if self.tx_bytes_by_node is not None:
+            self.tx_bytes_by_node[node] += packet.length
+        if (
+            self.sr_tx_bytes_by_node is not None
+            and str(packet.kind or "").startswith(("sr:", "chain:"))
+        ):
+            self.sr_tx_bytes_by_node[node] += packet.length
         key = packet.kind or packet.portnum
         self.airtime_by_kind[key] = self.airtime_by_kind.get(key, 0.0) + duration
         self.packets_by_kind[key] = self.packets_by_kind.get(key, 0) + 1

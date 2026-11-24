@@ -53,16 +53,36 @@ BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
 ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
-def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0, cadence="bench"):
-    args = [
-        "--nodes", str(max(13, 13 + int(behind))),
+def _opts(
+    arm,
+    preset,
+    hours,
+    advert_interval_s,
+    loss=0.0,
+    extra=None,
+    behind=0,
+    cadence="bench",
+    calibration=False,
+):
+    if calibration:
+        geometry = [
+            "--nodes", "3",
+            "--servers", "2",
+            "--area", "12",
+            "--min-dist", "2",
+        ]
+    else:
+        geometry = [
+            "--nodes", str(max(13, 13 + int(behind))),
+            "--servers", "3",
+            "--area", "120",
+            "--min-dist", "10",
+        ]
+    args = geometry + [
         "--topology", "uniform",
-        "--area", "120",
-        "--min-dist", "10",
         "--no-link-shadowing",
         "--no-hop-spread",
         "--hop-limit", "3",
-        "--servers", "3",
         "--place", "every-nth",
         "--place-stride", "1",
         "--protocol", arm,
@@ -73,6 +93,14 @@ def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0,
         "--advert-interval-s", str(advert_interval_s),
         "--no-charts",
     ]
+    if calibration:
+        # The bench's EnumDrainMs/one minute: one served frame per 2 s, adverts every minute.
+        # chain's own announce cadence is five minutes.
+        args += [
+            "--pacer-interval-s", "2",
+            "--advert-interval-s", "300" if arm == "chain" else "60",
+            "--bucket-slots", "10",
+        ]
     if cadence == "production" and arm != "chain":
         args += ["--advert-interval-s", "3600"]
     if loss:
@@ -82,14 +110,15 @@ def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0,
     return C.build_parser().parse_args(args)
 
 
+
 def _campaign(
     arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None, behind=0,
-    cadence="bench",
+    cadence="bench", calibration=False,
 ):
     return C.Campaign(
         _opts(
             arm, preset, hours, advert_interval_s, loss=loss, extra=extra,
-            behind=behind, cadence=cadence,
+            behind=behind, cadence=cadence, calibration=calibration,
         ),
         seed,
     )
@@ -217,11 +246,19 @@ def _result(c, scenario, arm, preset, **extra):
         "provide_transport": getattr(c.opts, "provide_transport", "dm"),
         "bucket_mode": c.opts.bucket_mode,
         "advert_rotation": getattr(c.opts, "advert_rotation", "round-robin"),
+        "bucket_slots": getattr(c.opts, "bucket_slots", 0),
         "busy_adverts": getattr(c.opts, "busy_adverts", "firmware"),
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "sr_bytes": c.counters.sr_bytes(),
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
         "wall_seconds": report.get("wall_seconds"),
+        "pi_tx_bytes": (
+            c.mesh.sr_tx_bytes_by_node[c.authority]
+            if getattr(c, "authority", None) is not None
+            else None
+        ),
+        "node_tx_bytes": list(getattr(c.mesh, "tx_bytes_by_node", []) or []),
+        "node_sr_tx_bytes": list(getattr(c.mesh, "sr_tx_bytes_by_node", []) or []),
         "bystander_pickups": c.counters.bystander_pickups,
         "per_node_pickups": list(c.pickups_per_node),
         "follower_airtime_percent": {
@@ -264,6 +301,8 @@ def scenario_t2(
     behind=0,
     cadence="bench",
     roles=None,
+    calibration=False,
+    spacing_s=30.0,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -276,6 +315,7 @@ def scenario_t2(
         extra=_role_args(extra, roles),
         behind=behind,
         cadence=cadence,
+        calibration=calibration,
     )
     c.generator.text_scale = 0.0
     authority = c.authority
@@ -296,9 +336,10 @@ def scenario_t2(
     hashes = []
     for target in targets:
         c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
+    step_ms = max(1.0, float(spacing_s)) * 1000.0
     for k in range(n):
-        c.mesh.at(120_000.0 + 30_000.0 * k, lambda: hashes.append(_inject(c, writer)))
-    returned = 120_000.0 + 30_000.0 * max(1, n) + 60_000.0
+        c.mesh.at(120_000.0 + step_ms * k, lambda: hashes.append(_inject(c, writer)))
+    returned = 120_000.0 + step_ms * max(1, n) + 60_000.0
     for target in targets:
         c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
     state = {"catchup_s": None, "times": {}}
@@ -351,6 +392,8 @@ def scenario_t6(
     behind=0,
     cadence="bench",
     roles=None,
+    calibration=False,
+    spacing_s=30.0,
 ):
     """T2 then the at-rest convergence audit; the audit is the result."""
     result = scenario_t2(
@@ -363,6 +406,8 @@ def scenario_t6(
         behind=behind,
         cadence=cadence,
         roles=roles,
+        calibration=calibration,
+        spacing_s=spacing_s,
     )
     result["scenario"] = "T6"
     return result
@@ -434,7 +479,8 @@ def scenario_t16(
 
 
 def scenario_t17(
-    arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extra=None, roles=None
+    arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extra=None, roles=None,
+    calibration=False, spacing_s=30.0,
 ):
     """Two archives reconcile after one was away; a third node, also away, only listens (M14)."""
     c = _campaign(
@@ -444,6 +490,7 @@ def scenario_t17(
         seed,
         300 if arm == "chain" else 60,
         extra=_role_args(extra, roles),
+        calibration=calibration,
     )
     c.generator.text_scale = 0.0
     _, servers, _ = _roles(c)
@@ -469,9 +516,10 @@ def scenario_t17(
     hashes = []
     for target in (follower, listener):
         c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
+    step_ms = max(1.0, float(spacing_s)) * 1000.0
     for i in range(n):
-        c.mesh.at(120_000.0 + 30_000.0 * i, lambda: hashes.append(_inject(c, writer)))
-    returned = 120_000.0 + 30_000.0 * max(1, n) + 60_000.0
+        c.mesh.at(120_000.0 + step_ms * i, lambda: hashes.append(_inject(c, writer)))
+    returned = 120_000.0 + step_ms * max(1, n) + 60_000.0
     for target in (follower, listener):
         c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
     state = {"follower_times": {}, "listener_times": {}}
@@ -540,7 +588,7 @@ def scenario_t17(
 
 def scenario_t7(
     arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None, cadence="bench",
-    roles=None,
+    roles=None, calibration=False, spacing_s=None,
 ):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(
@@ -551,6 +599,7 @@ def scenario_t7(
         300 if arm == "chain" else 60,
         extra=_role_args(extra, roles),
         cadence=cadence,
+        calibration=calibration,
     )
     if roles:
         authority = int(roles["authority"])
@@ -560,17 +609,43 @@ def scenario_t7(
         authority, archives, followers = _roles(c)
     rng = random.Random(seed ^ 0x42454E43)  # "BENC"
     hashes = []
-    # Steady text, one every two minutes from a rotating archive.
-    for minute in range(2, int(hours * 60), 2):
-        origin = (authority, *followers)[minute // 2 % (1 + len(followers))]
-        c.mesh.at(minute * 60_000.0, lambda o=origin: hashes.append(_inject(c, o)))
+    text_events = []
+    # Steady text: every two minutes normally, or the calibration cell's 15 s.
+    step_s = float(spacing_s) if spacing_s else 120.0
+    for second in range(int(step_s), int(hours * 3600), int(step_s)):
+        origin = (
+            authority
+            if calibration
+            else (authority, *followers)[(second // int(step_s)) % (1 + len(followers))]
+        )
+
+        def send(o=origin, at=second * 1000.0):
+            message_hash = _inject(c, o)
+            hashes.append(message_hash)
+            text_events.append((at, message_hash))
+
+        c.mesh.at(second * 1000.0, send)
     # Random outages of 2-12 minutes, every 10 minutes, on one follower.
+    outage_states = []
     for minute in range(10, int(hours * 60) - 15, 10):
         follower = rng.choice(followers)
         down = minute * 60_000.0
         up = down + rng.uniform(2.0, 12.0) * 60_000.0
+        state = {"down": down, "up": up}
+
+        def poll(f=follower, u=up, d=down, st=state):
+            missed = [h for t, h in text_events if d <= t < u]
+            if not missed:
+                return
+            if all(h in _node_text(c, f) for h in missed):
+                st.setdefault("catchup_s", (c.mesh.now - u) / 1000.0)
+                return
+            c.mesh.at(c.mesh.now + 1_000.0, poll)
+
+        outage_states.append(state)
         c.mesh.at(down, lambda f=follower: c.mesh.take_down(f))
         c.mesh.at(up, lambda f=follower: c.mesh.bring_up(f))
+        c.mesh.at(up + 1_000.0, poll)
     result = _result(
         c,
         "T7",
@@ -580,6 +655,13 @@ def scenario_t7(
         followers=followers,
     )
     result["injected"] = len(hashes)
+    catchups = [
+        state["catchup_s"] for state in outage_states if "catchup_s" in state
+    ]
+    result["m13_catchup_s_p50"] = (
+        round(sorted(catchups)[len(catchups) // 2], 1) if catchups else None
+    )
+    result["m13_catchup_s_max"] = round(max(catchups), 1) if catchups else None
     result["roles"] = {
         "authority": authority,
         "followers": followers,
@@ -623,6 +705,7 @@ def main(argv=None):
     ap.add_argument("--provide-transport", default="dm", choices=("dm", "broadcast"))
     ap.add_argument("--no-d19-baseline", action="store_true")
     ap.add_argument("--cadence", default="bench", choices=("bench", "production"))
+    ap.add_argument("--bucket-slots", type=int, default=0)
     ap.add_argument(
         "--advert-rotation",
         default="round-robin",
@@ -637,6 +720,8 @@ def main(argv=None):
     )
     ap.add_argument("--baseline", action="store_true")
     ap.add_argument("--roles-from", help="replay the roles recorded in an on-run result JSON")
+    ap.add_argument("--calibration", action="store_true", help="3-node mutually-in-range bench shape")
+    ap.add_argument("--spacing", type=float, default=None, help="seconds between injected texts")
     ap.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -667,6 +752,10 @@ def main(argv=None):
         extra.append("--absent-busiest")
     if args.provide_transport != "dm":
         extra += ["--provide-transport", args.provide_transport]
+    if args.bucket_slots:
+        extra += ["--bucket-slots", str(args.bucket_slots)]
+    if args.bucket_slots:
+        extra += ["--bucket-slots", str(args.bucket_slots)]
     if args.advert_rotation != "round-robin":
         extra += ["--advert-rotation", args.advert_rotation]
     if args.busy_adverts != "firmware":
@@ -696,6 +785,10 @@ def main(argv=None):
         kwargs["k"] = args.k
     if roles is not None:
         kwargs["roles"] = roles
+    if args.calibration:
+        kwargs["calibration"] = True
+    if args.spacing is not None:
+        kwargs["spacing_s"] = args.spacing
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )

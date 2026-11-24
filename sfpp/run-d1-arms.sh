@@ -17,11 +17,13 @@ SHORT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
+PAIRED=${PAIRED:-1}
+if [[ "$TIER" == "calibration" ]]; then PAIRED=0; fi
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" ]]; then
-    echo "TIER must be 1, 2 or all" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" ]]; then
+    echo "TIER must be 1, 2, all or calibration" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -113,6 +115,9 @@ _cell() {
         return 0
     fi
     local off="$OUT/$name-off.json"
+    if [[ "$PAIRED" == "0" ]]; then
+        return 0
+    fi
     if [[ -s "$off" ]]; then
         echo "skip $name-off (exists)"
         return 0
@@ -255,7 +260,30 @@ tier1_extra_cells() {
     done
 }
 
+calibration_cells() {
+    local seed="$1"
+    for arm in chain enum sketch; do
+        run T2 "$arm" SHORT_FAST "$seed" "calib-n20" \
+            "--n 20 --hours 0.3 --calibration --spacing 15"
+        run T2 "$arm" SHORT_FAST "$seed" "calib-n5" \
+            "--n 5 --hours 0.3 --calibration --spacing 15 --bucket-slots 3"
+        run T17 "$arm" SHORT_FAST "$seed" "calib-n20" \
+            "--n 20 --hours 0.3 --calibration --spacing 15 --provide-transport broadcast"
+        run T17 "$arm" SHORT_FAST "$seed" "calib-n5" \
+            "--n 5 --hours 0.3 --calibration --spacing 15 --provide-transport broadcast --bucket-slots 2"
+        run T7 "$arm" SHORT_FAST "$seed" "calib-2h" \
+            "--hours 2 --calibration --spacing 15 --bucket-slots 6"
+    done
+}
+
 run_all() {
+    if [[ "$TIER" == "calibration" ]]; then
+        CALIB_SEEDS=${CALIB_SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
+        for seed in $CALIB_SEEDS; do
+            calibration_cells "$seed"
+        done
+        return
+    fi
     for preset in $PRESETS; do
         for seed in $SEEDS; do
             [[ "$TIER" == "2" ]] || tier1_cells "$preset" "$seed"

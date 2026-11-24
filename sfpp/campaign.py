@@ -2558,7 +2558,9 @@ class Campaign:
         # The firmware walks a fixed bucket array, one slot per EnumInterval; an empty slot still
         # consumes its turn. Sparse content/time numbering has no fixed array, so walk what exists.
         if getattr(self.opts, "bucket_mode", "local") in ("local", "global"):
-            slots = list(range(max(own) + 1))
+            slots = list(
+                range(max(max(own) + 1, int(getattr(self.opts, "bucket_slots", 0) or 0)))
+            )
         else:
             slots = own
         bucket = slots[server.next_bucket % len(slots)]
@@ -4895,6 +4897,12 @@ def build_parser():
         choices=("round-robin", "newest", "8f"),
         help="round-robin is the firmware's one bucket per EnumInterval; 8f is newest-changed "
         "first plus an on-demand pull of the newest missing bucket",
+    )
+    ap.add_argument(
+        "--bucket-slots",
+        type=int,
+        default=0,
+        help="fixed advert rotation array for calibration; 0 walks the buckets held",
     )
     ap.add_argument("--advert-interval-s", type=float, default=3600.0)
     ap.add_argument("--advert-max-interval-s", type=float, default=3600.0)
