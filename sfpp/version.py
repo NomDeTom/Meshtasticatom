@@ -537,6 +537,14 @@ HISTORY = [
         "Enum-arm results change; the duplicate outcome check compares within one arm, since enum "
         "with the sketch now follows the same confirmation path as the sketch arm.",
     ),
+    (
+        "1.43.0",
+        "Q2 review: content buckets are the first hash byte (a real prefix), time preload spans "
+        "eight windows and has a clock-skew cell, the T2/T7 bench excludes an absent archive from "
+        "writer/targets/followers, and the D18 cells pin four archives and leaderless. Adds "
+        "sfpp.test_d18 for the rules, metrics, reorder/change-adverts and absent roles.",
+        "D18 content, time and absent cells change; local and global are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

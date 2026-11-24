@@ -38,6 +38,14 @@ from .sketchindex import BUCKET_OBJECTS, bucket_of, checksum_contribution, short
 from .version import SIM_VERSION
 from .store import SfppStore
 
+CONTENT_PREFIX_BYTES = 1
+
+
+def content_bucket(message_hash):
+    """D18 content-derived bucket: the first CONTENT_PREFIX_BYTES of the object hash."""
+    return int.from_bytes(message_hash[:CONTENT_PREFIX_BYTES], "big")
+
+
 # Wire sizes from the frozen format. See sfpp-sr-wire-format.md.
 SR_ENVELOPE = 18
 SR_CHECKSUM = 9
@@ -1054,8 +1062,8 @@ class Campaign:
             return counter, bucket, bucket - 1 if bucket > 0 else None
 
         if mode == "local":
-            # What the firmware does, and the only mode describing a real mesh. Both the bucket
-            # and the moment it fills are per server. MODEL.md.
+            # D18 option 1: a per-server arrival counter, so both the bucket and the moment it
+            # fills are local. Same-index buckets are compared directly.
             server.next_counter += 1
             counter = server.next_counter
             bucket = bucket_of(counter)
@@ -1063,11 +1071,10 @@ class Campaign:
             return counter, bucket, sealed
 
         if mode == "content":
-            # D18: the bucket is a prefix of the object's own hash, so every archive derives the same
-            # bucket without a counter authority.
+            # D18 option 2: the bucket is a prefix of the object's own hash, so every archive
+            # derives the same bucket without a counter authority.
             server.next_counter += 1
-            content_bucket = int.from_bytes(message_hash[:2], "big") % 256
-            return server.next_counter, content_bucket, None
+            return server.next_counter, content_bucket(message_hash), None
 
         if mode == "window":
             # No boundaries at all. The counter still numbers arrival order so the window knows what
@@ -4966,7 +4973,7 @@ def build_parser():
     ap.add_argument(
         "--absent-busiest",
         action="store_true",
-        help="take the highest-degree archive off-air for the whole run (D18 cell)",
+        help="take the highest-degree archive off-air at placement; the T2/T7 bench scenarios exclude it from writer, targets and followers (D18)",
     )
     ap.add_argument("--short-id-bits", type=int, default=32)
     ap.add_argument(

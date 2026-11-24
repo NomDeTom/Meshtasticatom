@@ -503,9 +503,11 @@ for A/B/C and sliding windows 16/32/64 for A, `--provide-transport broadcast --b
 for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, scratch-promotion-off cells for
 A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
 `local`/`content`/`time` (with `global` as the shared-counter oracle) with one busiest-archive-absent
-cell per scheme. `TIER=d18` runs the pre-registered D18 matrix instead: four bucket modes against the
-oracle, each at 5% loss and with `--reorder-ms 5000`, plus T7 convergence/fill cells and the passive
-content variants. `--change-adverts` queues one advert per changed bucket, floored at half an
+cell per scheme. Content buckets are the first byte of the message hash (`CONTENT_PREFIX_BYTES`). `TIER=d18` runs the pre-registered D18 matrix instead: four bucket modes against the
+oracle, each at 5% loss and with `--reorder-ms 5000` (`--clock-skew-ms 600000` for time), plus T7
+convergence/fill/absent cells and the passive content variants. T2 runs four archives so an absent
+busiest is neither writer nor target; the bench scenarios exclude it from writer, targets and
+followers. `--change-adverts` queues one advert per changed bucket, floored at half an
 `EnumInterval`, and `bucket_convergence`/`bucket_fill` in each result are how the per-bucket summary
 and fill are read. The enum advert carries the firmware's 16-byte sketch by default; the receiver
 decodes it, promotes what it already heard live, and closes with no enum request when nothing is

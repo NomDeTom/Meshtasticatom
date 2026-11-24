@@ -370,36 +370,49 @@ tier1_extra_cells() {
 
 d18_cells() {
     local preset="$1"; local seed="$2"
-    local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts"
+    local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless"
     for mode in global local content time; do
         run T2 enum "$preset" "$seed" "d18-$mode-clean" \
             "$base --bucket-mode $mode"
         run T2 enum "$preset" "$seed" "d18-$mode-loss5" \
             "$base --bucket-mode $mode --extra-loss 0.05"
-        run T2 enum "$preset" "$seed" "d18-$mode-reorder" \
-            "$base --bucket-mode $mode --reorder-ms 5000"
+        if [[ "$mode" == "time" ]]; then
+            run T2 enum "$preset" "$seed" "d18-$mode-skew" \
+                "$base --bucket-mode $mode --clock-skew-ms 600000"
+        else
+            run T2 enum "$preset" "$seed" "d18-$mode-reorder" \
+                "$base --bucket-mode $mode --reorder-ms 5000"
+        fi
         run T2 enum "$preset" "$seed" "d18-$mode-absent" \
             "$base --bucket-mode $mode --absent-busiest"
     done
     for mode in global local content time; do
-        for cond in clean loss5 reorder; do
-            extra=""
-            if [[ "$cond" == "loss5" ]]; then extra="--extra-loss 0.05"; fi
-            if [[ "$cond" == "reorder" ]]; then extra="--reorder-ms 5000"; fi
+        for cond in clean loss5; do
             run T7 enum "$preset" "$seed" "d18-t7-$mode-$cond" \
-                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode $extra"
+                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --coordination leaderless"
         done
+        if [[ "$mode" == "time" ]]; then
+            run T7 enum "$preset" "$seed" "d18-t7-$mode-skew" \
+                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --clock-skew-ms 600000 --coordination leaderless"
+        else
+            run T7 enum "$preset" "$seed" "d18-t7-$mode-reorder" \
+                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --reorder-ms 5000 --coordination leaderless"
+        fi
+        run T7 enum "$preset" "$seed" "d18-t7-$mode-absent" \
+            "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --servers 4 --absent-busiest --coordination leaderless"
         run T7 enum "$preset" "$seed" "d18-fill-24h-$mode" \
-            "--hours 24 --preload-buckets 8 --change-adverts --bucket-mode $mode"
+            "--hours 24 --preload-buckets 8 --change-adverts --bucket-mode $mode --coordination leaderless"
     done
     run T2 enum "$preset" "$seed" "d18-content-broadcast" \
         "$base --bucket-mode content --provide-transport broadcast"
     run T2 enum "$preset" "$seed" "d18-content-scratchoff" \
         "$base --bucket-mode content --scratch-promotion off"
-    run T2 enum "$preset" "$seed" "d18-content-sketch-off" \
-        "$base --bucket-mode content --no-enum-advert-sketch"
-    run T7 enum "$preset" "$seed" "d18-t7-content-sketch-off" \
-        "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode content --no-enum-advert-sketch"
+    for mode in local content; do
+        run T2 enum "$preset" "$seed" "d18-$mode-sketch-off" \
+            "$base --bucket-mode $mode --no-enum-advert-sketch"
+        run T7 enum "$preset" "$seed" "d18-t7-$mode-sketch-off" \
+            "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --no-enum-advert-sketch --coordination leaderless"
+    done
 }
 
 calibration_cells() {
