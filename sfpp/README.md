@@ -512,7 +512,7 @@ servers. `SMOKE=1` runs one seed of every cell type on and off from a clean tree
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 ```
 
-about 2900 results (each with a paired SF++-off run, so about 5800 campaigns). Expect roughly 6–12 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
+about 4200 results (each with a paired SF++-off run, so about 8400 campaigns). Expect roughly 8–16 hours wall-clock on a quiet machine (most T2/T6 runs are a second;
 T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per campaign; every run is
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
@@ -527,7 +527,9 @@ Every T2 result carries `m13_catchup_s_p50`/`p90` per behind node. T17 reports `
 `transport_commit` and `dirty`, and `bench.py` refuses a dirty worktree unless `--allow-dirty`.
 The advert rotates one bucket per `EnumInterval` over the firmware's bucket array; empty slots
 consume their turn. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
-pull the newest bucket it lacks from any advert carrying a higher tip.
+pull the newest bucket it lacks from any advert carrying a higher tip. The firmware default drops
+an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
+pulls it next under the pacer.
 
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
 `d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node

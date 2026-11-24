@@ -413,6 +413,16 @@ HISTORY = [
         "campaign, so the D18 and scratch-off smoke cells run instead of failing argparse.",
         "Only the runner's cell coverage; the fixes in 1.34.0 are unchanged.",
     ),
+    (
+        "1.35.0",
+        "The follower now matches the firmware by dropping an advert that arrives while any "
+        "exchange is open. --busy-adverts 8g remembers the newest behind buckets seen while busy "
+        "(bounded, newest first) and pulls them next under the pacer, crossed with "
+        "--advert-rotation round-robin/8f. M13 production and T17/M14 cells run 20 seeds; the "
+        "rest stay at 10.",
+        "INVALIDATES earlier advert-arm results: the default mid-exchange behaviour changed, and "
+        "the M13/T17 cells now have twice the seeds.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
