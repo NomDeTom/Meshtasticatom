@@ -530,13 +530,14 @@ Every T2 result carries `m13_catchup_s_p50`/`p90` per behind node. T17 reports `
 `m14_when_p50_s` for the listen-only third node. Every result JSON carries `sim_version`,
 `transport_commit` and `dirty`, and `bench.py` refuses a dirty worktree unless `--allow-dirty`.
 The advert rotates one bucket per `EnumInterval` over the firmware's bucket array; empty slots
-consume their turn. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
+consume their turn. `--bucket-slots N` fixes the array size for calibration. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
 pull the newest bucket it lacks from any advert carrying a higher tip. The firmware default drops
 an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
 pulls it next under the pacer.
 
 `PARALLEL=N` runs N cells at once; each cell is claimed with an atomic `mkdir` under `OUT/.claims`.
-`TIER=1|2|all` puts Tom's metrics first for every seed. The script prints its estimate before running.
+`TIER=1|2|all` puts Tom's metrics first for every seed; `TIER=calibration` runs the 3-node bench
+shape separately. The script prints its estimate before running.
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
 `d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node
 `node_channel_util_percent` p90 at W = min(24 h, run), plus the paired `d19_off` and `d19_delta`.

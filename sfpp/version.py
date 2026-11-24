@@ -444,6 +444,15 @@ HISTORY = [
         "paths reserve the archive's pacer.",
         "No result changes from the caching; the runner is new.",
     ),
+    (
+        "1.38.0",
+        "Adds the 3-node mutually-in-range calibration shape: 2 archives, one listener, "
+        "15 s texts, 1-minute enum adverts, 2 s drain, five-minute chain announces, fixed "
+        "advert rotation slots (10 for T2 N20/T17 N20, 3 for N5, 6 for T7) and broadcast T17 "
+        "provides. Results record per-node SR tx bytes, the authority's pi_tx_bytes, and T7 "
+        "per-outage catch-up p50/max. TIER=calibration is separate from tiers 1/2.",
+        "Adds calibration fields/results only; the existing campaign cells are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
