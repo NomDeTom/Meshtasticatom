@@ -504,7 +504,9 @@ for A/B/C/E (passive reception), T17 (`dm` and `broadcast`) for M14, scratch-pro
 A/B/C, the authority-mode oracle cells, and the leaderless D18 schemes
 `local`/`content`/`time` with one busiest-archive-absent cell per scheme. It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
-Each on-run is paired with an off-run that replays the same scenario events with no servers.
+Each on-run is paired with an off-run that replays the same scenario events and targets with no
+servers. `SMOKE=1` runs one seed of every cell type on and off from a clean tree, prints
+`SMOKE ran=N failed=M`, and exits nonzero on any failure; a snapshot requires `failed=0`.
 
 ```bash
 bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh

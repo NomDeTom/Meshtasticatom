@@ -55,7 +55,7 @@ ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 def _opts(arm, preset, hours, advert_interval_s, loss=0.0, extra=None, behind=0, cadence="bench"):
     args = [
-        "--nodes", str(max(4, 4 + int(behind))),
+        "--nodes", str(max(13, 13 + int(behind))),
         "--topology", "uniform",
         "--area", "120",
         "--min-dist", "10",
@@ -117,6 +117,19 @@ def _held(c, node_index, hashes):
         else c.heard_text[node_index]
     )
     return all(h in held for h in hashes)
+
+
+def _roles(c):
+    """Authority, archive indexes and followers, with the same fallback for an off run."""
+    authority = c.authority if c.authority is not None else 0
+    servers = sorted(c.servers) or [0, 1, 2]
+    followers = [i for i in servers if i != authority] or [1, 2]
+    return authority, servers, followers
+
+
+def _node_text(c, node_index):
+    server = c.servers.get(node_index)
+    return server.held if server is not None else c.heard_text[node_index]
 
 
 def _bucket_audit(c):
@@ -191,7 +204,6 @@ def _result(c, scenario, arm, preset, **extra):
         "follower_airtime_percent": {
             str(i): round(c.mesh.nodes[i].utilization_tx_percent(c.mesh.now), 3)
             for i in range(len(c.mesh.nodes))
-            if i != c.authority
         },
         "baseline": report.get("baseline"),
     }
@@ -230,12 +242,13 @@ def scenario_t2(
     )
     c.generator.text_scale = 0.0
     authority = c.authority
-    writer = max(
-        c.servers,
-        key=lambda i: (len(c.mesh.neighbours[i]), -i),
-    ) if c.leaderless else authority
+    # The same writer with SF++ on or off: node 0 is the placement's first archive, and the chain
+    # writer is its authority. Never derive it from c.servers, which is empty for an off run.
+    writer = authority if arm == "chain" and authority is not None else 0
+    # The first three nodes are the bench's archives under every-nth/stride 1. Keep targets on
+    # ordinary nodes so the same targets exist with SF++ on or off.
     candidates = [
-        i for i in range(len(c.mesh.nodes)) if i != writer
+        i for i in range(len(c.mesh.nodes)) if i >= 3 and i != writer
     ]
     targets = candidates[: max(1, int(behind) or 1)]
     hashes = []
@@ -255,7 +268,7 @@ def scenario_t2(
                     state["times"][target] = (c.mesh.now - returned) / 1000.0
             if len(state["times"]) == len(targets):
                 state["catchup_s"] = max(state["times"].values())
-        c.mesh.at(c.mesh.now + 10_000.0, poll)
+        c.mesh.at(c.mesh.now + 1_000.0, poll)
 
     c.mesh.at(returned, poll)
     result = _result(
@@ -284,16 +297,26 @@ def scenario_t2(
     return result
 
 
-def scenario_t6(arm="chain", preset="SHORT_FAST", n=5, seed=1, extra=None, behind=0):
+def scenario_t6(
+    arm="chain",
+    preset="SHORT_FAST",
+    n=5,
+    seed=1,
+    hours=2.0,
+    extra=None,
+    behind=0,
+    cadence="bench",
+):
     """T2 then the at-rest convergence audit; the audit is the result."""
     result = scenario_t2(
         arm=arm,
         preset=preset,
         n=n,
         seed=seed,
-        hours=2.0,
+        hours=hours,
         extra=extra,
         behind=behind,
+        cadence=cadence,
     )
     result["scenario"] = "T6"
     return result
@@ -305,8 +328,7 @@ def scenario_t16(arm="chain", preset="SHORT_FAST", k=5, seed=1, hours=1.0, extra
         arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
     )
     c.generator.text_scale = 0.0
-    authority = c.authority
-    followers = [i for i in c.servers if i != authority]
+    authority, _, followers = _roles(c)
     sender, listener = followers[0], followers[1]
     hashes = []
     # The bench's writer had a history before it went off-air; a fresh mesh needs a tip for an
@@ -348,10 +370,11 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
         arm, preset, hours, seed, 300 if arm == "chain" else 60, extra=extra
     )
     c.generator.text_scale = 0.0
-    servers = sorted(c.servers)
+    _, servers, _ = _roles(c)
     writer = servers[0]
     follower = servers[1]
     extra_servers = servers[2:]
+    c.absent_servers.update(extra_servers)
     for i in extra_servers:
         c.mesh.at(0.0, lambda x=i: c.mesh.take_down(x))
     listener = next(
@@ -359,7 +382,7 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
     )
     if listener is None:
         return {"scenario": "T17", "error": "no non-archive listener"}
-    before = set(c.servers[follower].held)
+    before = set(_node_text(c, follower))
     hashes = []
     for target in (follower, listener):
         c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
@@ -372,7 +395,7 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
 
     def poll():
         for h in hashes:
-            if h in c.servers[follower].held and h not in state["follower_times"]:
+            if h in _node_text(c, follower) and h not in state["follower_times"]:
                 state["follower_times"][h] = (c.mesh.now - returned) / 1000.0
             if h in c.heard_text[listener] and h not in state["listener_times"]:
                 state["listener_times"][h] = (c.mesh.now - returned) / 1000.0
@@ -390,7 +413,9 @@ def scenario_t17(arm="chain", preset="SHORT_FAST", n=20, seed=1, hours=2.0, extr
         listener=listener,
         returned_s=returned / 1000.0,
     )
-    moved = [h for h in hashes if h in c.servers[follower].held and h not in before]
+    moved = [
+        h for h in hashes if h in _node_text(c, follower) and h not in before
+    ]
     overheard = [h for h in moved if h in c.heard_text[listener]]
     lags = sorted(
         state["listener_times"][h] - state["follower_times"][h]
@@ -435,8 +460,7 @@ def scenario_t7(
         extra=extra,
         cadence=cadence,
     )
-    authority = c.authority
-    followers = [i for i in c.servers if i != authority]
+    authority, _, followers = _roles(c)
     rng = random.Random(seed ^ 0x42454E43)  # "BENC"
     hashes = []
     # Steady text, one every two minutes from a rotating archive.

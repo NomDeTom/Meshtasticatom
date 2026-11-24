@@ -7,6 +7,7 @@
 #   bash /home/user/Meshtasticatom-wt/sim-current-reality/sfpp/run-d1-arms.sh
 #
 # ROOT and OUT come from the environment, so a frozen snapshot worktree can be used:
+#   SMOKE=1 bash run-d1-arms.sh  # one seed of every cell, on and off; zero failures required
 #   ROOT=/path/to/snapshot OUT=/home/user/Meshtasticatom-sim-results/d1-arms-<sha> bash run-d1-arms.sh
 # OUT defaults to d1-arms-<short sha>. It does not delete or overwrite an existing result.
 set -euo pipefail
@@ -14,11 +15,27 @@ set -euo pipefail
 ROOT=${ROOT:-/home/user/Meshtasticatom-wt/sim-current-reality}
 PY=${PY:-/home/user/Meshtasticatom/.venv/bin/python}
 SHORT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
-OUT=${OUT:-/home/user/Meshtasticatom-sim-results/d1-arms-$SHORT_SHA}
+SMOKE=${SMOKE:-0}
+if [[ "$SMOKE" == "1" ]]; then
+    if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+        echo "smoke refuses a dirty tree: commit or use a frozen worktree" >&2
+        exit 1
+    fi
+    OUT=${OUT:-/home/user/Meshtasticatom-sim-results/d1-arms-smoke-$SHORT_SHA}
+    SEEDS=1
+    PRESETS=SHORT_FAST
+    SMOKE_HOURS=${SMOKE_HOURS:-0.1}
+    SMOKE_FLAG="--hours $SMOKE_HOURS"
+else
+    OUT=${OUT:-/home/user/Meshtasticatom-sim-results/d1-arms-$SHORT_SHA}
+    SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
+    PRESETS=${PRESETS:-"SHORT_FAST MEDIUM_SLOW"}
+    SMOKE_FLAG=""
+fi
 FAILURES="$OUT/failures.log"
-SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
-PRESETS=${PRESETS:-"SHORT_FAST MEDIUM_SLOW"}
 ARMS=${ARMS:-"sketch detector enum chain coded"}
+RAN=0
+FAILED=0
 
 mkdir -p "$OUT"
 
@@ -40,16 +57,22 @@ run() {
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
-    if ! systemd-run --user --scope -q \
+    local status=0
+    set +e
+    systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $* $dirty_flag"; then
-        local status=$?
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $* $SMOKE_FLAG $dirty_flag"
+    status=$?
+    set -e
+    if [[ $status -ne 0 ]]; then
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
         echo "FAIL $name (status $status; logged to $FAILURES)"
+        FAILED=$((FAILED + 1))
         return 0
     fi
+    RAN=$((RAN + 1))
     # The paired SF++-off run replays the same scenario events with no servers.
     local off="$OUT/$name-off.json"
     if [[ -s "$off" ]]; then
@@ -57,14 +80,21 @@ run() {
         return 0
     fi
     echo "run  $name-off"
-    if ! systemd-run --user --scope -q \
+    status=0
+    set +e
+    systemd-run --user --scope -q \
         -p MemoryMax=1500M -p MemorySwapMax=512M \
         nice -n 10 bash -c \
-        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $* --baseline $dirty_flag"; then
-        local status=$?
+        "cd '$ROOT' && exec '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $* --baseline $SMOKE_FLAG $dirty_flag"
+    status=$?
+    set -e
+    if [[ $status -ne 0 ]]; then
         printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
         echo "FAIL $name-off (status $status; logged to $FAILURES)"
+        FAILED=$((FAILED + 1))
+    else
+        RAN=$((RAN + 1))
     fi
 }
 
@@ -169,4 +199,8 @@ done
 echo "done: $(find "$OUT" -name '*.json' | wc -l) results in $OUT"
 if [[ -s "$FAILURES" ]]; then
     echo "failures: $(wc -l < "$FAILURES") (see $FAILURES)"
+fi
+if [[ "$SMOKE" == "1" ]]; then
+    echo "SMOKE ran=$RAN failed=$FAILED"
+    [[ $FAILED -eq 0 ]] || exit 1
 fi

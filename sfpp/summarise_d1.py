@@ -108,11 +108,16 @@ def _key(r):
         r.get("coordination", "leaderless"),
         r.get("n"),
         r.get("behind", 0),
+        r.get("advert_rotation", "round-robin"),
     )
 
 
 def _group_key(r):
-    return _key(r)[:6] + (r.get("n"), r.get("behind", 0))
+    return _key(r)[:6] + (
+        r.get("n"),
+        r.get("behind", 0),
+        r.get("advert_rotation", "round-robin"),
+    )
 
 
 def _load(directory):
@@ -146,6 +151,22 @@ def _grouped(rows):
     for row in rows:
         groups.setdefault(_group_key(row), []).append(row)
     return groups
+
+
+def _pooled_m13(group):
+    """p50/p90 over every target and seed, not a mean of per-run percentiles."""
+    values = []
+    for row in group:
+        by_node = row.get("m13_by_node") or {}
+        if by_node:
+            values.extend(by_node.values())
+        elif isinstance(row.get("catchup_s"), (int, float)):
+            values.append(row["catchup_s"])
+    if not values:
+        return None, None
+    values.sort()
+    pick = lambda q: values[min(len(values) - 1, int(q * (len(values) - 1)))]  # noqa: E731
+    return pick(0.50), pick(0.90)
 
 
 def _d19_verdict(group):
@@ -183,26 +204,27 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dir", required=True, help="results directory (the script refuses dirty rows)")
     args = ap.parse_args(argv)
-    rows = _load(args.dir)
-    rows = [r for r in rows if not r.get("baseline")]
+    all_rows = _load(args.dir)
     # Attach the separate SF++-off result to its on counterpart, so D19 deltas are paired.
     index = {}
-    for row in rows:
+    for row in all_rows:
         off_key = (
             row.get("scenario"), row.get("preset"), row.get("arm"),
             row.get("provide_transport", "dm"), row.get("bucket_mode", "local"),
             row.get("coordination", "leaderless"), row.get("n"),
-            row.get("behind", 0), row.get("seed"),
+            row.get("behind", 0), row.get("advert_rotation", "round-robin"),
+            row.get("seed"),
         )
         index.setdefault((off_key, bool(row.get("baseline"))), row)
-    for row in rows:
+    for row in all_rows:
         if row.get("baseline"):
             continue
         off_key = (
             row.get("scenario"), row.get("preset"), row.get("arm"),
             row.get("provide_transport", "dm"), row.get("bucket_mode", "local"),
             row.get("coordination", "leaderless"), row.get("n"),
-            row.get("behind", 0), row.get("seed"),
+            row.get("behind", 0), row.get("advert_rotation", "round-robin"),
+            row.get("seed"),
         )
         off = index.get((off_key, True))
         if off and row.get("d19") and off.get("d19"):
@@ -215,6 +237,7 @@ def main(argv=None):
                 )
                 - (off["d19"].get("busiest_node_channel_util_p90") or 0.0),
             }
+    rows = [r for r in all_rows if not r.get("baseline")]
     groups = _grouped(rows)
     print(f"# D1 summary: {args.dir}")
     print(f"{len(rows)} rows, {len(groups)} groups\n")
@@ -223,23 +246,25 @@ def main(argv=None):
     header = (
         "scenario|preset|arm|transport|bucket|coord|N|behind|seeds|"
         "M13 p50|M13 p90|sync ms|sync B|M14|M14 lag|pickups|"
-        "never-held|coverage p10|live Δ|busy Δ|D19"
+        "never-held|coverage p10|live Δ|busy Δ|D19|rotation"
     )
     print(header)
     print("|".join("-" for _ in header.split("|")))
     for key in sorted(groups, key=str):
         group = groups[key]
         verdict, m = _d19_verdict(group)
-        scenario, preset, arm, transport, bucket, coord, n, behind = key
+        m13_p50, m13_p90 = _pooled_m13(group)
+        scenario, preset, arm, transport, bucket, coord, n, behind, rotation = key
         values = [
             scenario, preset, arm, transport, bucket, coord,
             _fmt(n, 0), _fmt(behind, 0), str(len(group)),
-            _fmt(m["m13_p50"], 1), _fmt(m["m13_p90"], 1),
+            _fmt(m13_p50, 1), _fmt(m13_p90, 1),
             _fmt(m["sync_airtime_ms"], 1), _fmt(m["sync_bytes"], 0),
             _fmt(m["m14_share"], 3), _fmt(m["m14_lag"], 1),
             _fmt(m["pickups"], 0), _fmt(m["never_held"], 3),
             _fmt(m["coverage_p10"], 3), _fmt(m["live_delta"], 3),
             _fmt(m["busy_delta"], 3), verdict,
+            rotation,
         ]
         print("|".join(values))
 
@@ -253,21 +278,33 @@ def main(argv=None):
     # Build a seed-keyed index for pairing.
     paired = {}
     for row in rows:
-        paired.setdefault(_key(row)[:6] + (row.get("n"), row.get("behind", 0), row.get("seed")), row)
+        paired.setdefault(
+            _key(row)[:6]
+            + (
+                row.get("n"),
+                row.get("behind", 0),
+                row.get("advert_rotation", "round-robin"),
+                row.get("seed"),
+            ),
+            row,
+        )
 
     print("scenario|preset|transport|bucket|coord|arm|against|metric|mean Δ|95% lo|95% hi|n")
     print("|".join("-" for _ in range(12)))
     seen = set()
     for row in rows:
         base_key = _key(row)
-        scenario, preset, arm, transport, bucket, coord, n, behind = base_key
-        group_key = base_key[:6] + (n, behind)
+        scenario, preset, arm, transport, bucket, coord, n, behind, rotation = base_key
+        group_key = base_key[:6] + (n, behind, rotation)
         for against, base_arm, base_coord in (
             ("C", "enum", coord),
             ("oracle", "enum", "authority"),
         ):
             base = paired.get(
-                (scenario, preset, base_arm, transport, bucket, base_coord, n, behind, row.get("seed"))
+                (
+                    scenario, preset, base_arm, transport, bucket, base_coord, n, behind,
+                    rotation, row.get("seed"),
+                )
             )
             if base is None or arm == base_arm and against == "C":
                 continue
@@ -284,11 +321,14 @@ def main(argv=None):
                         r.get("scenario"), r.get("preset"), r.get("arm"),
                         r.get("provide_transport", "dm"), r.get("bucket_mode", "local"),
                         r.get("coordination", "leaderless"), r.get("n"),
-                        r.get("behind", 0),
-                    ) != (scenario, preset, arm, transport, bucket, coord, n, behind):
+                        r.get("behind", 0), r.get("advert_rotation", "round-robin"),
+                    ) != (scenario, preset, arm, transport, bucket, coord, n, behind, rotation):
                         continue
                     b = paired.get(
-                        (scenario, preset, base_arm, transport, bucket, base_coord, n, behind, r.get("seed"))
+                        (
+                            scenario, preset, base_arm, transport, bucket, base_coord, n,
+                            behind, rotation, r.get("seed"),
+                        )
                     )
                     if b is None:
                         continue
