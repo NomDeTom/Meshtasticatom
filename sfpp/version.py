@@ -367,6 +367,19 @@ HISTORY = [
         "D1 script includes off cells for A/B/C.",
         "INVALIDATES the A/B/C scratch-off comparison only; the default is the corrected promotion.",
     ),
+    (
+        "1.31.0",
+        "Fifth-pass measurement fixes: M13 at the production 60-minute cadence with several behind "
+        "targets and the first archive eligible; T17 isolated to two active archives with an "
+        "explicit unscored M14 and lag sign; D18 whole-store local missing, capacity sweep, rx_time "
+        "and clock offsets for time buckets, absent archives excluded from the audit; pending "
+        "exchange actually cancelled on an overheard list/sketch answer; arm E is a rank-based GF(2) "
+        "RLC in archive and bystander paths; salted ground-collision cell; recovered objects enter "
+        "sliding windows and window audits; paired off runs saved as versioned results; "
+        "ALLOW_DIRTY=1 only.",
+        "INVALIDATES every earlier M13/M14/D18/D19/E/salt/window result; the off runs are now "
+        "separate versioned results.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

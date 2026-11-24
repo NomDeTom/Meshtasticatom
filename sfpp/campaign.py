@@ -416,15 +416,21 @@ class Server:
         )
         self.sid_fn = None
         self.coded_progress = {}
+        self.coded_basis = {}
+        self.bystander_coded = {}
 
     def members(self, bucket):
         return {h for h, b in self.bucket.items() if b == bucket}
 
     def window(self, size):
-        """The N objects this server ingested most recently, by its own numbering.
+        """The N objects this server ingested most recently, by arrival order.
 
-        A sliding window needs no agreement between servers at all - MODEL.md.
+        A recovered object is an arrival too; using counters alone would keep every recovered row
+        outside a sliding window. MODEL.md.
         """
+        recent = [h for h in self.insert_order if h in self.held][-size:]
+        if recent:
+            return set(recent)
         recent = sorted(self.held.items(), key=lambda kv: -kv[1])[:size]
         return {h for h, _ in recent}
 
@@ -730,6 +736,8 @@ class Campaign:
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
         self.claimed_requests = set()
+        self.absent_servers = set()
+        self.bystander_coded = {}
         self.client_metrics = {
             "requests": 0,
             "recovered": 0,
@@ -802,7 +810,6 @@ class Campaign:
         """A short ID, optionally salted; the ground-collision arm maps two objects to one."""
         if (
             self.ground_collision
-            and salt == 0
             and self.collision_sid is not None
             and message_hash in self.collision_hashes
         ):
@@ -873,6 +880,7 @@ class Campaign:
                 key=lambda i: (len(self.mesh.neighbours[i]), -i),
             )
             self.mesh.take_down(busiest)
+            self.absent_servers.add(busiest)
         liars = int(getattr(self.opts, "liar_archives", 0) or 0)
         if liars > 0:
             for i in self.rng.sample(sorted(self.servers), min(liars, len(self.servers))):
@@ -903,7 +911,7 @@ class Campaign:
     def server_separation(self):
         """Pairwise hop distances between servers - the topology arm's independent variable."""
         out = []
-        keys = sorted(self.servers)
+        keys = sorted(i for i in self.servers if i not in self.absent_servers)
         for a in keys:
             depth = self.mesh.hops_from([a])
             for b in keys:
@@ -1034,7 +1042,12 @@ class Campaign:
         # Quantise the receive clock: any window wider than the spread between two servers
         # agrees except at a boundary, which is a bounded disagreement.
         window = self.opts.time_bucket_s * 1000.0
-        bucket = int(self.mesh.now // window)
+        obj = self.generator.objects.get(message_hash)
+        when = (
+            (obj.rx_time if obj is not None else self.mesh.now)
+            + server.clock_offset_ms
+        )
+        bucket = int(when // window)
         server.next_counter += 1
         return server.next_counter, bucket, bucket - 1 if bucket > 0 else None
 
@@ -1586,6 +1599,7 @@ class Campaign:
             length,
             dst=peer,
         )
+        server.pending_exchanges[(peer, bucket)] = self.mesh.now + ENUM_EXCHANGE_TIMEOUT_MS
 
     def _recv_sketch_request(self, server, payload):
         bucket = payload["bucket"]
@@ -1620,6 +1634,9 @@ class Campaign:
     def _recv_sketch_provide(self, server, payload):
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
+        if (payload["src"], bucket) in server.pending_exchanges:
+            self.counters.overheard_suppressed += 1
+        server.pending_exchanges.pop((payload["src"], bucket), None)
         capacity = max(1, min(32, int(payload.get("capacity", 1))))
         local = server.summary(self.root_hash, bucket, capacity, self.width, salt=salt)
         difference = (
@@ -1712,10 +1729,15 @@ class Campaign:
         When the decoded difference minus our own is empty, the sketch has told us nothing to
         fetch; fall back to C's list immediately (firmware ``trySketchExchange``).
         """
+        local_scope = (
+            server.held
+            if getattr(self.opts, "bucket_mode", "local") == "local"
+            else server.members(bucket)
+        )
         wanted = [
             sid
             for sid in difference
-            if not any(self._sid(h, salt) == sid for h in server.members(bucket))
+            if not any(self._sid(h, salt) == sid for h in local_scope)
         ]
         if not wanted:
             self.counters.wrong_decodes_met += 1
@@ -2139,6 +2161,7 @@ class Campaign:
             members = sorted(server.members(bucket))
             total = len(members)
             for index in range(total):
+                coeffs = self.rng.getrandbits(total) or 1
                 length = 168  # one frame, coefficient header included
                 self.counters.coded_frames += 1
                 self.counters.coded_bytes += length
@@ -2151,6 +2174,7 @@ class Campaign:
                         "bucket": bucket,
                         "index": index,
                         "total": total,
+                        "coeffs": coeffs,
                     },
                     length,
                 )
@@ -2159,43 +2183,48 @@ class Campaign:
             lambda: self._coded_tick(server),
         )
 
+    def _add_coded_row(self, basis, mask):
+        """Insert a GF(2) row; False if it is dependent on the rows already held."""
+        rows = dict(basis)
+        x = mask
+        while x:
+            high = x.bit_length() - 1
+            if high not in rows:
+                rows[high] = x
+                basis.clear()
+                basis.update(rows)
+                return True
+            x ^= rows[high]
+        return False
+
     def _recv_coded_frame(self, node_index, payload):
-        if node_index == self.authority:
+        if node_index == self.authority and not self.leaderless:
             return
-        source = (
-            self.servers[payload["src"]]
-            if self.leaderless
-            else self.servers[self.authority]
-        )
-        if node_index not in self.servers:
-            # A bystander can file the decoded objects too, if the combinations reconstruct them.
-            authority = source
-            missing = [
-                h for h in authority.members(payload["bucket"])
-                if h not in self.heard_text[node_index]
-            ]
-            state = self.frame_slots.setdefault(node_index, {})
-            key = ("coded", payload["bucket"])
-            count = state.get(key, 0) + 1
-            state[key] = count
-            if count >= len(missing):
-                for h in missing:
-                    self._file_bystander(node_index, h, 0)
-            return
-        server = self.servers[node_index]
+        source = self.servers[payload["src"]]
         bucket = payload["bucket"]
-        total = int(payload["total"])
-        progress = server.coded_progress.get(bucket, 0) + 1
-        server.coded_progress[bucket] = progress
-        authority = source
-        missing = [
-            h for h in authority.members(bucket) if h not in server.held
-        ]
-        if progress < len(missing):
+        key = (payload["src"], bucket)
+        if node_index in self.servers:
+            server = self.servers[node_index]
+            basis = server.coded_basis.setdefault(key, {})
+            if not self._add_coded_row(basis, int(payload.get("coeffs", 0))):
+                return
+            missing = [h for h in source.members(bucket) if h not in server.held]
+            if len(basis) < len(missing):
+                return
+            for h in missing:
+                self._store_reassembled(server, h, 0, bucket=bucket)
+                self.counters.coded_recovered += 1
             return
-        for message_hash in missing:
-            self._store_reassembled(server, message_hash, 0, bucket=bucket)
-            self.counters.coded_recovered += 1
+        # A bystander needs a rank of its own and files into heard_text, not a store.
+        holder = self.bystander_coded.setdefault(node_index, {})
+        basis = holder.setdefault(key, {})
+        if not self._add_coded_row(basis, int(payload.get("coeffs", 0))):
+            return
+        missing = [h for h in source.members(bucket) if h not in self.heard_text[node_index]]
+        if len(basis) < len(missing):
+            return
+        for h in missing:
+            self._file_bystander(node_index, h, 0)
 
     def _escalate(self, server, peer_index, bucket, salt=0):
         """Arm A's failed decode falls back to arm C's directed list exchange."""
@@ -2244,7 +2273,6 @@ class Campaign:
             self.counters.overheard_suppressed += 1
         server.pending_exchanges.pop((peer, bucket), None)
         server.enum_pull_retried.discard((peer, bucket))
-        server.pending_exchanges[(peer, bucket)] = self.mesh.now + ENUM_EXCHANGE_TIMEOUT_MS
         local = server.summary(
             self.root_hash, bucket, self.arm_capacity, self.width, salt=salt
         )
@@ -2254,7 +2282,12 @@ class Campaign:
         peer_pair = server.peer_checksum.get((peer, bucket))
         peer_ids = list(payload.get("ids") or [])
         self._promote_scratch(server, bucket, set(peer_ids), salt)
-        local_ids = {self._sid(h, salt) for h in server.members(bucket)}
+        local_scope = (
+            server.held
+            if getattr(self.opts, "bucket_mode", "local") == "local"
+            else server.members(bucket)
+        )
+        local_ids = {self._sid(h, salt) for h in local_scope}
         missing_ids = [sid for sid in peer_ids if sid not in local_ids]
         if missing_ids:
             ids = missing_ids
@@ -2328,10 +2361,24 @@ class Campaign:
         The end state, where nothing is in flight, so a disagreement here is unambiguous.
         """
         if self.opts.bucket_mode == "window":
-            # There is no shared bucket to audit: the windows were never agreed. The in-flight gate
-            # on identical windows is the only checksum test window mode admits, and it is counted.
-            return 0
-        keys = sorted(self.servers)
+            keys = sorted(i for i in self.servers if i not in self.absent_servers)
+            mismatches = 0
+            for i, a in enumerate(keys):
+                for b in keys[i + 1 :]:
+                    sa = self.servers[a].window_summary(
+                        self.opts.window_size, self.arm_capacity, self.width
+                    )
+                    sb = self.servers[b].window_summary(
+                        self.opts.window_size, self.arm_capacity, self.width
+                    )
+                    if sa is None or sb is None:
+                        continue
+                    if sa.checksum == sb.checksum and self.servers[a].window(
+                        self.opts.window_size
+                    ) != self.servers[b].window(self.opts.window_size):
+                        mismatches += 1
+            return mismatches
+        keys = sorted(i for i in self.servers if i not in self.absent_servers)
         buckets = set()
         for server in self.servers.values():
             buckets |= server.buckets()
@@ -3243,7 +3290,7 @@ class Campaign:
             loss.append(1.0 - (held / sent) if sent else 0.0)
             live.append(len(set(texts) & self.live_text[i]) / sent if sent else 0.0)
         busy_p90 = 0.0
-        for i in ordinary:
+        for i in range(len(self.mesh.nodes)):
             samples = sorted(self._util_samples[i])
             if samples:
                 busy_p90 = max(
