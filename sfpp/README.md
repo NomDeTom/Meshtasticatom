@@ -352,6 +352,9 @@ thirds of rebroadcast attempts.
 | `--client-fraction`                            | 0.1           | share of non-archive nodes that are clients when requests are enabled                                                |
 | `--client-outage-hours`                        | 0.0           | mean length of a client outage, drawn 0..2x. **An assumption**, not a measured distribution; calibrate from D7 |
 | `--client-outages`                             | 1             | outages per selected client, spaced through the run (P3/S6 presence)                                                     |
+| `--range-arm`                                  | off           | Q2e on-demand stamped-time range sketch: off, A (broadcast reply) or B (archive decodes)                               |
+| `--range-capacity`                             | 32            | Q2e capacity: fixed 32, or adaptive from the reply count                                                               |
+| `--passive-bystander`                          | 0             | Q2e: last N down/returning targets send no range, enum or item request; they still advertise and answer                |
 | `--client-request-selection`                   | `nearest`     | `nearest` (addressed), `broadcast` (no claim), or `claim` (deterministic backoff, one archive answers) |
 | `--liar-archives`                              | 0             | make this many archives lie about `heard_ago_s` by `--liar-offset-s` (D3/M9)                       |
 | `--liar-offset-s`                              | 3600          | how far a lying archive moves its time claim                                                         |

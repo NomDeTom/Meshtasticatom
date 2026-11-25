@@ -483,6 +483,25 @@ def _result(c, scenario, arm, preset, **extra):
         "object_time": getattr(c.opts, "object_time", "rx"),
         "retention_hours": getattr(c.opts, "retention_hours", ""),
         "pull_retry": bool(getattr(c.opts, "pull_retry", False)),
+        "range_arm": getattr(c.opts, "range_arm", "off"),
+        "range_capacity": getattr(c, "range_capacity", "32"),
+        "range_requests": c.counters.range_requests,
+        "range_replies": c.counters.range_replies,
+        "range_splits": c.counters.range_splits,
+        "range_depth_max": getattr(c, "range_depth_max", 0),
+        "range_decode_failures": {
+            "over_capacity": c.counters.range_decode_over_capacity,
+            "checksum": c.counters.range_decode_checksum,
+            "collision": c.counters.range_decode_collision,
+        },
+        "range_fallbacks": c.counters.range_fallbacks,
+        "range_largest_c": getattr(c, "range_largest_c", 0),
+        "range_target": list(getattr(c, "range_targets", [])),
+        "range_partial_first": list(
+            getattr(c, "range_partial_first_values", [])
+        ),
+        "bystander_recovered": c.bystander_result(),
+        "bystander_requests": c.counters.bystander_requests,
         "window_summary": getattr(c.opts, "window_summary", "off"),
         "listen_only_archives": len(getattr(c, "listen_only", set())),
         "hole_found_adverts": list(getattr(c, "hole_found_adverts", [])),
@@ -593,9 +612,21 @@ def scenario_t2(
     ordinary = [
         i for i in range(len(c.mesh.nodes)) if i not in c.servers
     ]
+    passive = int(getattr(c.opts, "passive_bystander", 0) or 0)
+    if passive > 0:
+        c.passive_bystanders.update(targets[-passive:])
     hashes = []
     for target in targets:
-        c.mesh.at(60_000.0, lambda t=target: c.mesh.take_down(t))
+        def down(t=target):
+            c.range_absence_stamp[t] = max(
+                (
+                    c._object_time_ms(c.servers[t], h)
+                    for h in c.servers[t].held
+                ),
+                default=c.mesh.now,
+            )
+            c.mesh.take_down(t)
+        c.mesh.at(60_000.0, down)
     step_ms = max(1.0, float(spacing_s)) * 1000.0
     for k in range(n):
         c.mesh.at(120_000.0 + step_ms * k, lambda: hashes.append(_inject(c, writer)))
@@ -603,7 +634,10 @@ def scenario_t2(
     if return_after_h is not None:
         returned = 120_000.0 + step_ms * max(1, n) + float(return_after_h) * 3600_000.0
     for target in targets:
-        c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
+        def back(t=target):
+            c.mesh.bring_up(t)
+            c.start_range_catchup(t)
+        c.mesh.at(returned, back)
     state = {"catchup_s": None, "times": {}}
 
     def poll():
@@ -1037,6 +1071,9 @@ def main(argv=None):
         choices=("off", "directed", "broadcast"),
     )
     ap.add_argument("--listen-only-archives", type=int, default=0)
+    ap.add_argument("--range-arm", default="off", choices=("off", "A", "B"))
+    ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
+    ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--area", type=float, default=0.0)
     ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
@@ -1085,6 +1122,12 @@ def main(argv=None):
         extra += ["--sketch-capacity", str(args.sketch_capacity)]
     if args.pull_retry:
         extra.append("--pull-retry")
+    if args.range_arm != "off":
+        extra += ["--range-arm", args.range_arm]
+    if args.range_capacity != "32":
+        extra += ["--range-capacity", args.range_capacity]
+    if args.passive_bystander:
+        extra += ["--passive-bystander", str(args.passive_bystander)]
     if args.window_summary != "off":
         extra += ["--window-summary", args.window_summary]
     if args.listen_only_archives:

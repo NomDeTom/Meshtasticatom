@@ -19,17 +19,18 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
 Q2D_SEEDS=${Q2D_SEEDS:-"1 2 3 4 5"}
+Q2E_SEEDS=${Q2E_SEEDS:-"1 2 3 4 5"}
 D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18, retention, retry or q2d" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d or q2e" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -420,6 +421,41 @@ d18_cells() {
     done
 }
 
+q2e_cells() {
+    local preset="$1"; local seed="$2"
+    local base="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
+    local full="--topology uniform --area 10 --min-dist 1"
+    local line="--topology line --servers 2 --extra-loss 0.05"
+    for arm in off q2d rA32 rAad rBad; do
+        local flags=""
+        case "$arm" in
+            q2d) flags="--window-summary directed" ;;
+            rA32) flags="--range-arm A --range-capacity 32" ;;
+            rAad) flags="--range-arm A --range-capacity adaptive" ;;
+            rBad) flags="--range-arm B --range-capacity adaptive" ;;
+        esac
+        for n in 2 8 20 60; do
+            run T2 enum "$preset" "$seed" "q2e-full-n$n-$arm" \
+                "--n $n $base $full $flags"
+        done
+        for n in 8 20; do
+            run T2 enum "$preset" "$seed" "q2e-line-n$n-$arm" \
+                "--n $n $base $line $flags"
+        done
+    done
+    run T2 enum "$preset" "$seed" "q2e-bystander-full-n20" \
+        "--n 20 $base $full --behind 2 --range-arm A --range-capacity adaptive --passive-bystander 1"
+    for arm in off rAad rBad; do
+        local flags=""
+        case "$arm" in
+            rAad) flags="--range-arm A --range-capacity adaptive" ;;
+            rBad) flags="--range-arm B --range-capacity adaptive" ;;
+        esac
+        run T2 enum "$preset" "$seed" "q2e-skew-n20-$arm" \
+            "--n 20 $base $full --clock-skew-ms 600000 $flags"
+    done
+}
+
 q2d_cells() {
     local preset="$1"; local seed="$2"
     local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --window-hours 24 --window-margin-s 300"
@@ -583,6 +619,12 @@ run_all() {
     if [[ "$TIER" == "q2d" ]]; then
         for seed in $Q2D_SEEDS; do
             q2d_cells "SHORT_FAST" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "q2e" ]]; then
+        for seed in $Q2E_SEEDS; do
+            q2e_cells "SHORT_FAST" "$seed"
         done
         return
     fi
