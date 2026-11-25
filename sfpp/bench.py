@@ -476,6 +476,7 @@ def _result(c, scenario, arm, preset, **extra):
         "clock_skew_ms": getattr(c.opts, "clock_skew_ms", 0.0),
         "object_time": getattr(c.opts, "object_time", "rx"),
         "retention_hours": getattr(c.opts, "retention_hours", ""),
+        "pull_retry": bool(getattr(c.opts, "pull_retry", False)),
         "window_hours": getattr(c.opts, "window_hours", 0.0),
         "sketch_capacity": getattr(c, "arm_capacity", 4),
         "retention_by_archive": {
@@ -1018,6 +1019,7 @@ def main(argv=None):
     ap.add_argument("--window-hours", type=float, default=0.0)
     ap.add_argument("--window-margin-s", type=float, default=300.0)
     ap.add_argument("--sketch-capacity", type=int, default=0)
+    ap.add_argument("--pull-retry", action="store_true")
     ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument("--servers", type=int, default=0)
     ap.add_argument(
@@ -1062,6 +1064,8 @@ def main(argv=None):
         extra += ["--window-margin-s", str(args.window_margin_s)]
     if args.sketch_capacity:
         extra += ["--sketch-capacity", str(args.sketch_capacity)]
+    if args.pull_retry:
+        extra.append("--pull-retry")
     if args.change_adverts:
         extra.append("--change-adverts")
     if args.servers:

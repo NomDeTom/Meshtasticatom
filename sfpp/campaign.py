@@ -427,6 +427,7 @@ class Server:
         )
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
+        self.failed_pulls = {}
         self.enum_pending_items = {}
         self.enum_pull_retried = set()
         # (peer, bucket) -> advertised checksum, so a collision probe can tell when it is done.
@@ -1697,6 +1698,7 @@ class Campaign:
         if (local_count, local_checksum) == (payload["count"], payload["checksum"]):
             server.matched.add((peer, bucket))
             server.pending_exchanges.pop((peer, bucket), None)
+            server.failed_pulls.pop((peer, bucket), None)
             server.probing.pop((peer, bucket), None)
             server.collision_poison.pop(bucket, None)
             self.counters.checksum_closed += 1
@@ -1831,6 +1833,7 @@ class Campaign:
         if (payload["src"], bucket) in server.pending_exchanges:
             self.counters.overheard_suppressed += 1
         server.pending_exchanges.pop((payload["src"], bucket), None)
+        server.failed_pulls.pop((payload["src"], bucket), None)
         capacity = max(1, min(32, int(payload.get("capacity", 1))))
         local = server.summary(self.root_hash, bucket, capacity, self.width, salt=salt)
         difference = (
@@ -1882,12 +1885,41 @@ class Campaign:
         """One bounded ENUM_REQUEST retry while the exchange is still pending (G10)."""
         if (peer, bucket) not in server.pending_exchanges:
             return
-        if (peer, bucket) in server.enum_pull_retried:
+        if not getattr(self.opts, "pull_retry", False):
+            if (peer, bucket) in server.enum_pull_retried:
+                server.pending_exchanges.pop((peer, bucket), None)
+                if server.on_demand_bucket == bucket:
+                    server.on_demand_bucket = None
+                return
+            server.enum_pull_retried.add((peer, bucket))
+            self.counters.enum_retries += 1
+            self._sr_send(
+                server.index,
+                "sr:enum_request",
+                {"src": server.index, "dst": peer, "bucket": bucket},
+                SR_ENVELOPE,
+                dst=peer,
+            )
+            return
+        self._queue_failed_pull(server, peer, bucket)
+
+    def _queue_failed_pull(self, server, peer, bucket):
+        now = self.mesh.now
+        state = server.failed_pulls.get((peer, bucket))
+        if state is None:
+            state = {"attempts": 0, "next_ms": now, "first_ms": now, "salt": 0}
+        window = self.window_ms or 72 * 3600_000.0
+        if state["attempts"] >= 8 or now - state["first_ms"] > window:
+            server.failed_pulls.pop((peer, bucket), None)
             server.pending_exchanges.pop((peer, bucket), None)
             if server.on_demand_bucket == bucket:
                 server.on_demand_bucket = None
             return
-        server.enum_pull_retried.add((peer, bucket))
+        delay = min(300_000.0, 30_000.0 * (2 ** state["attempts"]))
+        state["attempts"] += 1
+        state["next_ms"] = now + delay
+        server.failed_pulls[(peer, bucket)] = state
+        server.pending_exchanges[(peer, bucket)] = now + delay
         self.counters.enum_retries += 1
         self._sr_send(
             server.index,
@@ -1896,6 +1928,26 @@ class Campaign:
             SR_ENVELOPE,
             dst=peer,
         )
+        self.mesh.at(
+            state["next_ms"],
+            lambda: self._retry_enum_pull(server, peer, bucket),
+        )
+
+    def _retry_failed_pulls(self, server, peer):
+        if not getattr(self.opts, "pull_retry", False):
+            return
+        now = self.mesh.now
+        window = self.window_ms or 72 * 3600_000.0
+        for (failed_peer, bucket), state in list(server.failed_pulls.items()):
+            if failed_peer != peer:
+                continue
+            if now - state["first_ms"] > window:
+                server.failed_pulls.pop((failed_peer, bucket), None)
+                server.pending_exchanges.pop((failed_peer, bucket), None)
+                continue
+            if now < state["next_ms"]:
+                continue
+            self._queue_failed_pull(server, failed_peer, bucket)
 
     def _exchange_busy(self, server):
         return bool(server.pending_exchanges) or any(
@@ -1939,6 +1991,7 @@ class Campaign:
                 self._queue_busy_advert(server, payload)
             return
         self.counters.adverts_heard += 1
+        self._retry_failed_pulls(server, payload["src"])
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
         if self.arm == "enum":
@@ -2596,6 +2649,7 @@ class Campaign:
         if (peer, bucket) in server.pending_exchanges:
             self.counters.overheard_suppressed += 1
         server.pending_exchanges.pop((peer, bucket), None)
+        server.failed_pulls.pop((peer, bucket), None)
         server.enum_pull_retried.discard((peer, bucket))
         if server.on_demand_bucket == bucket:
             server.on_demand_bucket = None
@@ -5102,6 +5156,11 @@ def build_parser():
         type=float,
         default=300.0,
         help="Q2b: newest in-flight margin excluded from W",
+    )
+    ap.add_argument(
+        "--pull-retry",
+        action="store_true",
+        help="Q6: retry a failed ENUM pull with 30 s doubling to 5 min, 8 attempts, giving up past W",
     )
     ap.add_argument(
         "--scratch-promotion",

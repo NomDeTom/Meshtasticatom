@@ -19,15 +19,16 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
+RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
 D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18 or retention" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention or retry" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -418,6 +419,23 @@ d18_cells() {
     done
 }
 
+retry_cells() {
+    local preset="$1"; local seed="$2"
+    local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --window-hours 24"
+    for flag in off on; do
+        local retry=""
+        if [[ "$flag" == "on" ]]; then retry="--pull-retry"; fi
+        run T2 enum "$preset" "$seed" "retry-content-line-$flag" \
+            "$base --topology line --extra-loss 0.05 --bucket-mode content $retry"
+        run T2 enum "$preset" "$seed" "retry-content-sketch-off-$flag" \
+            "$base --no-enum-advert-sketch --bucket-mode content $retry"
+        run T2 enum "$preset" "$seed" "retry-time-clean60-$flag" \
+            "$base --n 60 --bucket-mode time $retry"
+        run T2 enum "$preset" "$seed" "retry-time-skew60-$flag" \
+            "$base --n 60 --bucket-mode time --clock-skew-ms 600000 $retry"
+    done
+}
+
 retention_cells() {
     local preset="$1"; local seed="$2"
     local t7="--hours 48 --bench-load --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --coordination leaderless"
@@ -501,6 +519,12 @@ run_all() {
     if [[ "$TIER" == "retention" ]]; then
         for seed in $RET_SEEDS; do
             retention_cells "SHORT_FAST" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "retry" ]]; then
+        for seed in $RETRY_SEEDS; do
+            retry_cells "SHORT_FAST" "$seed"
         done
         return
     fi
