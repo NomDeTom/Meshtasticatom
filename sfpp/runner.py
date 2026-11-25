@@ -54,6 +54,8 @@ CONFIG = {
     "range_arm",
     "range_capacity",
     "passive_bystander",
+    "advert_arm",
+    "advert_window_capacity",
     "window_hours",
     "sketch_capacity",
     "change_adverts",

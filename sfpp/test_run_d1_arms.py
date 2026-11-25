@@ -211,6 +211,14 @@ class RunnerScript(unittest.TestCase):
         self.assertIn("--range-capacity adaptive", args)
         self.assertIn("--passive-bystander 1", args)
 
+    def test_q2f_tier_has_the_70_cell_advert_matrix(self):
+        finished = self.run_script(TIER="q2f", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=q2f expected=70 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--advert-arm W", args)
+        self.assertIn("--advert-arm B", args)
+
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)

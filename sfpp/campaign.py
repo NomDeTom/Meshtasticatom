@@ -352,6 +352,8 @@ class Counters:
         "range_decode_collision",
         "range_fallbacks",
         "bystander_requests",
+        "whole_window_adverts",
+        "whole_window_failures",
     )
 
     def __init__(self):
@@ -624,6 +626,12 @@ class Campaign:
         self.bystander_recovered_values = {}
         self.range_largest_c = 0
         self.range_depth_max = 0
+        self.advert_arm = getattr(opts, "advert_arm", "B")
+        self.advert_window_capacity = int(
+            getattr(opts, "advert_window_capacity", 48) or 48
+        )
+        self.whole_window_pending = set()
+        self.frame_sizes = []
         self.window_margin_ms = float(
             getattr(opts, "window_margin_s", 300.0) or 0.0
         ) * 1000.0
@@ -1468,6 +1476,8 @@ class Campaign:
             missing = len(union - set(requester.held))
         self.range_partial_first_values.append(missing)
         self.range_state.pop(state["node"], None)
+        for key in list(self.whole_window_pending):
+            self.whole_window_pending.discard(key)
 
     def record_bystander_return(self, node):
         server = self.servers[node]
@@ -1611,6 +1621,8 @@ class Campaign:
 
     def _schedule_change_advert(self, server, bucket):
         """D18 pacing: queue each changed bucket, floored at half an EnumInterval per send."""
+        if self.advert_arm == "W":
+            return
         if not getattr(self.opts, "change_adverts", False):
             return
         if bucket not in server.pending_change_buckets:
@@ -2058,6 +2070,89 @@ class Campaign:
             self.counters.window_digest_buckets += 1
             self._start_enum_pull(server, payload["src"], bucket)
 
+    def _advertise_whole_window(self, server):
+        if not self._in_catch_up_window():
+            self.counters.adverts_deferred += 1
+            return
+        capacity = min(48, max(4, self.advert_window_capacity))
+        bounds = self._window_bounds()
+        if bounds is None:
+            return
+        t0, t1 = bounds
+        summary = self._range_summary(server, t0, t1, capacity)
+        length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
+        self.counters.adverts += 1
+        self.counters.advert_bytes += length
+        self.counters.whole_window_adverts += 1
+        self._sr_send(
+            server.index,
+            "sr:advert",
+            {
+                "src": server.index,
+                "dst": None,
+                "whole_window": True,
+                "t0": int(t0 // 1000.0),
+                "t1": int(t1 // 1000.0),
+                "c": capacity,
+                "count": summary.count,
+                "checksum": summary.checksum,
+                "sketch": summary,
+            },
+            length,
+        )
+
+    def _recv_whole_window_advert(self, server, payload):
+        peer = payload["src"]
+        if (peer,) in self.whole_window_pending:
+            return
+        capacity = int(payload.get("c", 48))
+        bounds = self._window_bounds()
+        if bounds is None:
+            return
+        t0, t1 = bounds
+        local = self._range_summary(server, t0, t1, capacity)
+        if local.count == payload["count"] and local.checksum == payload["checksum"]:
+            return
+        peer_summary = payload.get("sketch")
+        if peer_summary is None:
+            self.counters.whole_window_failures += 1
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        if getattr(peer_summary, "collisions", 0):
+            self.counters.whole_window_failures += 1
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        difference = (
+            peer_summary.sketch().decode()
+            if local.count == 0
+            else local.difference(peer_summary.sketch())
+        )
+        if difference is None:
+            self.counters.whole_window_failures += 1
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        self._range_request_items(
+            {"node": server.index, "t0": t0, "t1": t1}, peer, difference
+        )
+
+    def _start_window_range(self, server, peer, t0, t1, capacity):
+        self.whole_window_pending.add((peer,))
+        self.range_state[server.index] = {
+            "node": server.index,
+            "t0": t0,
+            "t1": t1,
+            "probes": [peer],
+            "probe_idx": 1,
+            "outstanding": None,
+            "queue": [],
+            "target": peer,
+            "retried": True,
+            "probe_c": capacity,
+        }
+        self._range_send(
+            self.range_state[server.index], peer, t0, t1, capacity, 0
+        )
+
     def _advertise(self, server, bucket):
         """Broadcast one bucket's summary. This is the only unsolicited message in the protocol."""
         if not self._in_catch_up_window():
@@ -2471,6 +2566,9 @@ class Campaign:
         self._start_enum_pull(server, peer, bucket, salt, on_demand=True)
 
     def _recv_advert(self, server, payload):
+        if payload.get("whole_window"):
+            self._recv_whole_window_advert(server, payload)
+            return
         if payload.get("window"):
             self._recv_advert_window(server, payload)
             return
@@ -2635,6 +2733,7 @@ class Campaign:
     def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
+        self.frame_sizes.append(length)
         obj = self.generator.objects[message_hash]
         if self.object_time == "stamped":
             length += 8
@@ -3341,6 +3440,11 @@ class Campaign:
     def _tick(self, server):
         """Fixed-interval or AIMD advertising: pick a bucket and state it."""
         if self.mesh.now > self.duration_ms:
+            return
+        if self.advert_arm == "W":
+            self._advertise_whole_window(server)
+            delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
+            self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
             return
         if self.opts.bucket_mode == "window":
             before = self.counters.objects_moved
@@ -5701,6 +5805,18 @@ def build_parser():
         type=int,
         default=0,
         help="Q2e: last N down/returning targets never send range, enum or item requests",
+    )
+    ap.add_argument(
+        "--advert-arm",
+        default="B",
+        choices=("B", "W"),
+        help="Q2f: B content-bucket adverts, W one whole-window sketch advert",
+    )
+    ap.add_argument(
+        "--advert-window-capacity",
+        type=int,
+        default=48,
+        help="Q2f: capacity of the whole-window advert sketch",
     )
     ap.add_argument(
         "--scratch-promotion",

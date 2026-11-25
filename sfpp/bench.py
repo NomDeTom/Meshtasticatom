@@ -408,6 +408,22 @@ def _window_metrics(c):
     }
 
 
+def _frame_size_distribution(c):
+    bins = {"0-32": 0, "33-64": 0, "65-128": 0, "129-168": 0, "169-233": 0}
+    for size in getattr(c, "frame_sizes", []):
+        if size <= 32:
+            bins["0-32"] += 1
+        elif size <= 64:
+            bins["33-64"] += 1
+        elif size <= 128:
+            bins["65-128"] += 1
+        elif size <= 168:
+            bins["129-168"] += 1
+        else:
+            bins["169-233"] += 1
+    return bins
+
+
 def _result(c, scenario, arm, preset, **extra):
     try:
         report = c.run()
@@ -502,6 +518,11 @@ def _result(c, scenario, arm, preset, **extra):
         ),
         "bystander_recovered": c.bystander_result(),
         "bystander_requests": c.counters.bystander_requests,
+        "advert_arm": getattr(c, "advert_arm", "B"),
+        "advert_window_capacity": getattr(c, "advert_window_capacity", 48),
+        "whole_window_adverts": c.counters.whole_window_adverts,
+        "whole_window_failures": c.counters.whole_window_failures,
+        "frame_size_distribution": _frame_size_distribution(c),
         "window_summary": getattr(c.opts, "window_summary", "off"),
         "listen_only_archives": len(getattr(c, "listen_only", set())),
         "hole_found_adverts": list(getattr(c, "hole_found_adverts", [])),
@@ -1073,6 +1094,8 @@ def main(argv=None):
     ap.add_argument("--range-arm", default="off", choices=("off", "A", "B"))
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
+    ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
+    ap.add_argument("--advert-window-capacity", type=int, default=48)
     ap.add_argument("--area", type=float, default=0.0)
     ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
@@ -1127,6 +1150,10 @@ def main(argv=None):
         extra += ["--range-capacity", args.range_capacity]
     if args.passive_bystander:
         extra += ["--passive-bystander", str(args.passive_bystander)]
+    if args.advert_arm != "B":
+        extra += ["--advert-arm", args.advert_arm]
+    if args.advert_window_capacity != 48:
+        extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.window_summary != "off":
         extra += ["--window-summary", args.window_summary]
     if args.listen_only_archives:

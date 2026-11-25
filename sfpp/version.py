@@ -666,6 +666,13 @@ HISTORY = [
         "no-effect duplicates.",
         "Q2e rA32 and skew cells only.",
     ),
+    (
+        "1.49.0",
+        "Q2f: --advert-arm B|W; W sends one capacity-48 sketch over W with no bucket index, decodes "
+        "a difference directly or starts a Q2e range split. Adds whole-window advert/failure and "
+        "frame-size fields and TIER=q2f.",
+        "Only cells with --advert-arm W change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
