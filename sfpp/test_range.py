@@ -98,6 +98,7 @@ class RangeExchange(unittest.TestCase):
                 "queue": [],
                 "target": None,
                 "retried": False,
+                "probe_c": 4,
             }
             c._range_probe_next(state)
             self.assertEqual(sent, [1])

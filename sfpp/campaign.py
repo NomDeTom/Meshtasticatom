@@ -1227,6 +1227,7 @@ class Campaign:
             "queue": [],
             "target": None,
             "retried": False,
+            "probe_c": 32 if self.range_capacity == "32" else 4,
         }
         self.range_state[node] = state
         self._range_probe_next(state)
@@ -1238,7 +1239,14 @@ class Campaign:
         target = state["probes"][state["probe_idx"]]
         state["probe_idx"] += 1
         state["retried"] = False
-        self._range_send(state, target, state["t0"], state["t1"], 4, 0)
+        self._range_send(
+            state,
+            target,
+            state["t0"],
+            state["t1"],
+            state.get("probe_c", 4),
+            0,
+        )
 
     def _range_capacity(self, state, count_peer):
         if self.range_capacity == "32":
