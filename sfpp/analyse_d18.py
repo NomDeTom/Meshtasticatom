@@ -21,6 +21,9 @@ def expected_cells():
     for mode in MODES:
         for cond in T2_CONDS:
             cells.append(("T2", f"d18-{mode}-{cond}"))
+        if mode == "time":
+            cells.append(("T2", "d18-time-clean60"))
+            cells.append(("T2", "d18-time-skew60"))
         for cond in ("clean", "loss5", "absent"):
             cells.append(("T7", f"d18-t7-{mode}-{cond}"))
         cells.append(
@@ -112,6 +115,8 @@ def _airtime(rows, mode):
         ("T2", f"d18-{mode}-{cond}")
         for cond in ("clean", "loss5", "line", "absent")
     ]
+    if mode == "time":
+        tags += [("T2", "d18-time-clean60"), ("T2", "d18-time-skew60")]
     tags += [
         ("T7", f"d18-t7-{mode}-{cond}")
         for cond in ("clean", "loss5", "absent")

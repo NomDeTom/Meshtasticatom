@@ -382,6 +382,12 @@ d18_cells() {
             "$base --bucket-mode $mode --extra-loss 0.05"
         run T2 enum "$preset" "$seed" "d18-$mode-absent" \
             "$base --bucket-mode $mode --absent-busiest"
+        if [[ "$mode" == "time" ]]; then
+            run T2 enum "$preset" "$seed" "d18-time-clean60" \
+                "$base --n 60 --bucket-mode time"
+            run T2 enum "$preset" "$seed" "d18-time-skew60" \
+                "$base --n 60 --bucket-mode time --clock-skew-ms 600000"
+        fi
     done
     for mode in global local content time; do
         for cond in clean loss5; do

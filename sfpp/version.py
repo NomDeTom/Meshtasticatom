@@ -581,6 +581,12 @@ HISTORY = [
         "Defaults keep rx time, row-cap retention and no W metrics, so existing cells are "
         "unchanged.",
     ),
+    (
+        "1.44.1",
+        "Restore the T2 time-skew comparison at n = 60 with a matched clean n = 60 cell, so a "
+        "time edge is crossed and all five seeds separate; the n = 20 skew cell remains removed.",
+        "D18 time cells only; matrix 43 per seed.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

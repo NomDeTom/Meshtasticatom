@@ -157,15 +157,15 @@ class RunnerScript(unittest.TestCase):
     def test_d18_cells_run_cleanly_under_the_scope_and_leave_no_scratch(self):
         finished = self._d18()
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
-        self.assertIn("VERIFY tier=d18 expected=41 missing=0 failed=0", finished.stdout)
+        self.assertIn("VERIFY tier=d18 expected=43 missing=0 failed=0", finished.stdout)
         self.assertEqual(
-            len(self.bench_log.read_text(encoding="utf-8").splitlines()), 41
+            len(self.bench_log.read_text(encoding="utf-8").splitlines()), 43
         )
         scopes = [
             json.loads(line)
             for line in self.scope_log.read_text(encoding="utf-8").splitlines()
         ]
-        self.assertEqual(len(scopes), 41)
+        self.assertEqual(len(scopes), 43)
         for argv in scopes:
             self.assertIn("--unit=sfpp-", " ".join(argv))
             self.assertIn("RuntimeMaxSec=7200", argv)
