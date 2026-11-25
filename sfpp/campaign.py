@@ -612,6 +612,8 @@ class Campaign:
         self.hole_found_adverts = []
         self.range_arm = getattr(opts, "range_arm", "off")
         self.range_capacity = getattr(opts, "range_capacity", "32")
+        if self.range_arm == "A":
+            self.opts.provide_transport = "broadcast"
         self.passive_bystanders = set()
         self.range_state = {}
         self.range_seq = 0
@@ -1724,7 +1726,6 @@ class Campaign:
             "sr:enum_request",
             "sr:item_request",
         ):
-            self.counters.bystander_requests += 1
             return
         if src in self.listen_only:
             return

@@ -653,6 +653,12 @@ HISTORY = [
         "dereference an absent archive.",
         "Baseline replays only.",
     ),
+    (
+        "1.48.2",
+        "Arm A's range items are broadcast (so a passive bystander can overhear them), and a "
+        "passive bystander's suppressed request kinds no longer count as sent requests.",
+        "Q2e arm A / bystander only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
