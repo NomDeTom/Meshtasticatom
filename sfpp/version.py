@@ -619,6 +619,14 @@ HISTORY = [
         "the stamped clean/loss5 cells for the contrast.",
         "Q2b T7 time cells only; matrix 47 per seed.",
     ),
+    (
+        "1.46.0",
+        "Q2d: --window-summary directed|broadcast adds a W count+checksum to adverts, requests "
+        "per-bucket digests over W on a mismatch, and pulls the differing buckets; "
+        "--listen-only-archives marks passive archives and --no-outages makes the T7 all-match "
+        "control. Adds sfpp.test_window_summary and TIER=q2d.",
+        "Only cells with --window-summary change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

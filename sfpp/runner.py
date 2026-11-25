@@ -49,6 +49,8 @@ CONFIG = {
     "object_time",
     "retention_hours",
     "pull_retry",
+    "window_summary",
+    "listen_only_archives",
     "window_hours",
     "sketch_capacity",
     "change_adverts",

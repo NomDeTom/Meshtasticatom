@@ -41,6 +41,13 @@ from .store import SfppStore
 CONTENT_PREFIX_BYTES = 1
 
 
+def _xor(values):
+    out = 0
+    for value in values:
+        out ^= value
+    return out
+
+
 def content_bucket(message_hash):
     """D18 content-derived bucket: the first CONTENT_PREFIX_BYTES of the object hash."""
     return int.from_bytes(message_hash[:CONTENT_PREFIX_BYTES], "big")
@@ -331,6 +338,12 @@ class Counters:
         "chase_bytes_6_12",
         "chase_bytes_12_24",
         "chase_bytes_gt24",
+        "window_summary_mismatches",
+        "window_digest_requests",
+        "window_digest_replies",
+        "window_digest_bytes",
+        "window_digest_request_bytes",
+        "window_digest_buckets",
     )
 
     def __init__(self):
@@ -345,6 +358,8 @@ class Counters:
             + self.enum_request_bytes
             + self.enum_provide_bytes
             + self.coded_bytes
+            + self.window_digest_request_bytes
+            + self.window_digest_bytes
         )
 
     def as_dict(self):
@@ -428,6 +443,9 @@ class Server:
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
         self.failed_pulls = {}
+        self.window_digest_pending = {}
+        self.window_advert_seq = {}
+        self.window_mismatch_start = {}
         self.enum_pending_items = {}
         self.enum_pull_retried = set()
         # (peer, bucket) -> advertised checksum, so a collision probe can tell when it is done.
@@ -582,6 +600,8 @@ class Campaign:
             or getattr(opts, "capacity", 4)
         )
         self.window_ms = float(getattr(opts, "window_hours", 0.0) or 0.0) * 3600_000.0
+        self.window_summary = getattr(opts, "window_summary", "off")
+        self.hole_found_adverts = []
         self.window_margin_ms = float(
             getattr(opts, "window_margin_s", 300.0) or 0.0
         ) * 1000.0
@@ -948,6 +968,10 @@ class Campaign:
             self.servers[i] = server
             if self.chain is not None:
                 self.chain.attach(i, store)
+        passive = int(getattr(self.opts, "listen_only_archives", 0) or 0)
+        if passive > 0:
+            online = [i for i in self.designated if i not in self.absent_servers]
+            self.listen_only.update(online[-passive:])
         if getattr(self.opts, "absent_busiest", False) and self.designated:
             busiest = max(
                 self.designated,
@@ -1091,6 +1115,40 @@ class Campaign:
         if self.object_time == "stamped" and obj.stamp_ms is not None:
             return obj.stamp_ms
         return obj.rx_time + server.clock_offset_ms
+
+    def _window_bounds(self):
+        if not self.window_ms:
+            return None
+        now = self.mesh.now
+        return now - self.window_ms, now - self.window_margin_ms
+
+    def _window_bucket_digests(self, server):
+        bounds = self._window_bounds()
+        if bounds is None:
+            return {}
+        start, end = bounds
+        out = {}
+        for bucket in server.buckets():
+            members = [
+                h
+                for h in server.members(bucket)
+                if start <= self._object_time_ms(server, h) <= end
+            ]
+            if not members:
+                continue
+            checksum = 0
+            for h in members:
+                checksum ^= checksum_contribution(h)
+            out[bucket] = (len(members), checksum)
+        return out
+
+    def _window_summary(self, server):
+        digests = self._window_bucket_digests(server)
+        if not digests:
+            return 0, 0
+        return sum(value[0] for value in digests.values()), _xor(
+            value[1] for value in digests.values()
+        )
 
     def _assign(self, server, message_hash):
         """Give this object a counter and a bucket from this server's point of view.
@@ -1472,6 +1530,8 @@ class Campaign:
             "sr:enum_provide": self._recv_enum_provide,
             "sr:sketch_request": self._recv_sketch_request,
             "sr:sketch_provide": self._recv_sketch_provide,
+            "sr:window_digest_request": self._recv_window_digest_request,
+            "sr:window_digest": self._recv_window_digest,
         }[kind]
         handler(server, payload)
 
@@ -1589,6 +1649,67 @@ class Campaign:
         if difference and moved == 0 and not wanted:
             self.counters.misdecodes += 1
 
+    def _check_window_summary(self, server, payload):
+        if server.index in self.listen_only:
+            return
+        peer = payload["src"]
+        seq = server.window_advert_seq.get(peer, 0) + 1
+        server.window_advert_seq[peer] = seq
+        local = self._window_summary(server)
+        if local == (payload["window_count"], payload["window_checksum"]):
+            server.window_mismatch_start.pop(peer, None)
+            return
+        self.counters.window_summary_mismatches += 1
+        start = server.window_mismatch_start.setdefault(peer, seq)
+        if server.window_digest_pending.get(peer, 0) > self.mesh.now:
+            return
+        dst = peer if self.window_summary == "directed" else None
+        length = SR_ENVELOPE + 8
+        self.counters.window_digest_requests += 1
+        self.counters.window_digest_request_bytes += length
+        self._sr_send(
+            server.index,
+            "sr:window_digest_request",
+            {"src": server.index, "dst": dst, "window": True},
+            length,
+            dst=dst,
+        )
+        server.window_digest_pending[peer] = self.mesh.now + 30_000.0
+        self.hole_found_adverts.append(seq - start)
+        server.window_mismatch_start.pop(peer, None)
+
+    def _recv_window_digest_request(self, server, payload):
+        if server.index in self.listen_only:
+            return
+        digests = self._window_bucket_digests(server)
+        body = [(bucket, count, checksum) for bucket, (count, checksum) in sorted(digests.items())]
+        length = SR_ENVELOPE + 8 * len(body)
+        self.counters.window_digest_replies += 1
+        self.counters.window_digest_bytes += length
+        broadcast = self.window_summary == "broadcast"
+        self._sr_send(
+            server.index,
+            "sr:window_digest",
+            {
+                "src": server.index,
+                "dst": None if broadcast else payload["src"],
+                "buckets": body,
+            },
+            length,
+            dst=None if broadcast else payload["src"],
+        )
+
+    def _recv_window_digest(self, server, payload):
+        server.window_digest_pending.pop(payload["src"], None)
+        if server.index in self.listen_only:
+            return
+        for bucket, count, checksum in payload.get("buckets") or []:
+            local = self._window_bucket_digests(server).get(bucket)
+            if local == (count, checksum):
+                continue
+            self.counters.window_digest_buckets += 1
+            self._start_enum_pull(server, payload["src"], bucket)
+
     def _advertise(self, server, bucket):
         """Broadcast one bucket's summary. This is the only unsolicited message in the protocol."""
         if not self._in_catch_up_window():
@@ -1624,6 +1745,10 @@ class Campaign:
             body = summary
         if salt:
             length += 2
+        window_on = self.window_summary != "off" and self.window_ms > 0
+        if window_on:
+            length += 8
+            window_count, window_checksum = self._window_summary(server)
         # A broadcast advert is relayed by every node in earshot, where a DM pays per peer.
         # An advert is itself the discovery mechanism, so peers are known after the first.
         if self.opts.advert_transport == "dm":
@@ -1644,6 +1769,14 @@ class Campaign:
                         "count": summary.count,
                         "salt": salt,
                         "members": server.members(bucket),
+                        **(
+                            {
+                                "window_count": window_count,
+                                "window_checksum": window_checksum,
+                            }
+                            if window_on
+                            else {}
+                        ),
                     },
                     length,
                     dst=peer,
@@ -1667,6 +1800,14 @@ class Campaign:
                 # Ground truth for the safety gate only, never read by the protocol: an advert is
                 # a snapshot, judged against the set it was computed over.
                 "members": server.members(bucket),
+                **(
+                    {
+                        "window_count": window_count,
+                        "window_checksum": window_checksum,
+                    }
+                    if window_on
+                    else {}
+                ),
             },
             length,
         )
@@ -1992,6 +2133,8 @@ class Campaign:
             return
         self.counters.adverts_heard += 1
         self._retry_failed_pulls(server, payload["src"])
+        if self.window_summary != "off" and "window_count" in payload:
+            self._check_window_summary(server, payload)
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
         if self.arm == "enum":
@@ -5161,6 +5304,18 @@ def build_parser():
         "--pull-retry",
         action="store_true",
         help="Q6: retry a failed ENUM pull with 30 s doubling to 5 min, 8 attempts, giving up past W",
+    )
+    ap.add_argument(
+        "--window-summary",
+        default="off",
+        choices=("off", "directed", "broadcast"),
+        help="Q2d: add a W summary to adverts and request per-bucket digests on mismatch",
+    )
+    ap.add_argument(
+        "--listen-only-archives",
+        type=int,
+        default=0,
+        help="Q2d passive: mark the last N archives listen-only (no sends, only overheard)",
     )
     ap.add_argument(
         "--scratch-promotion",

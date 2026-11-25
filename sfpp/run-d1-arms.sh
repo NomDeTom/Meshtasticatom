@@ -19,16 +19,17 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
+Q2D_SEEDS=${Q2D_SEEDS:-"1 2 3 4 5"}
 D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18, retention or retry" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention, retry or q2d" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -419,6 +420,52 @@ d18_cells() {
     done
 }
 
+q2d_cells() {
+    local preset="$1"; local seed="$2"
+    local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --window-hours 24 --window-margin-s 300"
+    local line="--n 20 --cadence production --behind 1 --hours 12 --preload-buckets 8 --change-adverts --servers 2 --coordination leaderless --window-hours 24 --window-margin-s 300 --topology line --extra-loss 0.05"
+    for arm in off directed broadcast; do
+        local ws=""
+        if [[ "$arm" != "off" ]]; then ws="--window-summary $arm"; fi
+        run T2 enum "$preset" "$seed" "q2d-content-line-$arm" \
+            "$line --bucket-mode content $ws"
+        run T2 enum "$preset" "$seed" "q2d-content-sketch-off-$arm" \
+            "$base --no-enum-advert-sketch --bucket-mode content $ws"
+        run T2 enum "$preset" "$seed" "q2d-time-clean60-$arm" \
+            "$base --n 60 --bucket-mode time $ws"
+        run T2 enum "$preset" "$seed" "q2d-time-skew60-$arm" \
+            "$base --n 60 --bucket-mode time --clock-skew-ms 600000 $ws"
+    done
+    local t7="--hours 48 --bench-load --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --coordination leaderless --bucket-mode content --object-time stamped --retention-hours 48 --no-outages --servers 3"
+    for topo in full line; do
+        local topoarg=""
+        if [[ "$topo" == "line" ]]; then topoarg="--topology line"; fi
+        for arm in off directed broadcast; do
+            local ws=""
+            if [[ "$arm" != "off" ]]; then ws="--window-summary $arm"; fi
+            run T7 enum "$preset" "$seed" "q2d-t7-$topo-$arm" "$t7 $topoarg $ws"
+        done
+    done
+    for topo in full line; do
+        local topoarg="--topology uniform --area 10 --min-dist 1"
+        if [[ "$topo" == "line" ]]; then topoarg="--topology line"; fi
+        for group in content-line content-sketch-off time-clean60 time-skew60; do
+            local group_arg=""
+            case "$group" in
+                content-line) group_arg="$line --bucket-mode content" ;;
+                content-sketch-off) group_arg="$base --no-enum-advert-sketch --bucket-mode content" ;;
+                time-clean60) group_arg="$base --n 60 --bucket-mode time" ;;
+                time-skew60) group_arg="$base --n 60 --bucket-mode time --clock-skew-ms 600000" ;;
+            esac
+            if [[ "$group" == "content-line" && "$topo" == "full" ]]; then
+                group_arg="$base --bucket-mode content"
+            fi
+            run T2 enum "$preset" "$seed" "q2d-passive-$topo-$group" \
+                "$group_arg $topoarg --window-summary broadcast --listen-only-archives 1 --provide-transport broadcast"
+        done
+    done
+}
+
 retry_cells() {
     local preset="$1"; local seed="$2"
     local base="--n 20 --cadence production --behind 8 --hours 12 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --window-hours 24"
@@ -530,6 +577,12 @@ run_all() {
     if [[ "$TIER" == "retry" ]]; then
         for seed in $RETRY_SEEDS; do
             retry_cells "SHORT_FAST" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "q2d" ]]; then
+        for seed in $Q2D_SEEDS; do
+            q2d_cells "SHORT_FAST" "$seed"
         done
         return
     fi
