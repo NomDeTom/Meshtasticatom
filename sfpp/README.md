@@ -518,7 +518,9 @@ advert sketch. `--object-time stamped` carries a first-hearer stamp and re-files
 `--retention-hours 24,48,72` sets per-archive time retention, and `--window-hours`/`--window-margin-s`
 add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. `--pull-retry`
 remembers a failed enum pull and retries it at 30 s doubling to 5 min, eight attempts, on the timer
-and on the next advert from that peer, giving up past W.
+and on the next advert from that peer, giving up past W. `--window-summary directed|broadcast` adds a
+compact W summary to each advert and requests per-bucket digests on a mismatch; `--listen-only-archives N`
+marks the last N archives passive.
 It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
 Each on-run is paired with an off-run that replays the same scenario events and targets with no

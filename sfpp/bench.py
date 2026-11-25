@@ -461,6 +461,12 @@ def _result(c, scenario, arm, preset, **extra):
                 "chase_bytes_6_12",
                 "chase_bytes_12_24",
                 "chase_bytes_gt24",
+                "window_summary_mismatches",
+                "window_digest_requests",
+                "window_digest_replies",
+                "window_digest_bytes",
+                "window_digest_request_bytes",
+                "window_digest_buckets",
             )
         },
         "coordination": c.coordination,
@@ -477,6 +483,9 @@ def _result(c, scenario, arm, preset, **extra):
         "object_time": getattr(c.opts, "object_time", "rx"),
         "retention_hours": getattr(c.opts, "retention_hours", ""),
         "pull_retry": bool(getattr(c.opts, "pull_retry", False)),
+        "window_summary": getattr(c.opts, "window_summary", "off"),
+        "listen_only_archives": len(getattr(c, "listen_only", set())),
+        "hole_found_adverts": list(getattr(c, "hole_found_adverts", [])),
         "window_hours": getattr(c.opts, "window_hours", 0.0),
         "sketch_capacity": getattr(c, "arm_capacity", 4),
         "retention_by_archive": {
@@ -851,7 +860,7 @@ def scenario_t17(
 def scenario_t7(
     arm="chain", preset="SHORT_FAST", seed=1, hours=2.0, extra=None, cadence="bench",
     roles=None, calibration=False, spacing_s=None, bench_load=False,
-    preload_buckets=0,
+    preload_buckets=0, outages=True,
 ):
     """Two hours of steady text and random follower power cycles, then the audit."""
     c = _campaign(
@@ -908,25 +917,26 @@ def scenario_t7(
             c.mesh.at(second * 1000.0, send)
     # Random outages of 2-12 minutes, every 10 minutes, on one follower.
     outage_states = []
-    for minute in range(10, int(hours * 60) - 15, 10):
-        follower = rng.choice(followers)
-        down = minute * 60_000.0
-        up = down + rng.uniform(2.0, 12.0) * 60_000.0
-        state = {"down": down, "up": up}
+    if outages:
+        for minute in range(10, int(hours * 60) - 15, 10):
+            follower = rng.choice(followers)
+            down = minute * 60_000.0
+            up = down + rng.uniform(2.0, 12.0) * 60_000.0
+            state = {"down": down, "up": up}
 
-        def poll(f=follower, u=up, d=down, st=state):
-            missed = [h for t, h in text_events if d <= t < u]
-            if not missed:
-                return
-            if all(h in _node_text(c, f) for h in missed):
-                st.setdefault("catchup_s", (c.mesh.now - u) / 1000.0)
-                return
-            c.mesh.at(c.mesh.now + 1_000.0, poll)
+            def poll(f=follower, u=up, d=down, st=state):
+                missed = [h for t, h in text_events if d <= t < u]
+                if not missed:
+                    return
+                if all(h in _node_text(c, f) for h in missed):
+                    st.setdefault("catchup_s", (c.mesh.now - u) / 1000.0)
+                    return
+                c.mesh.at(c.mesh.now + 1_000.0, poll)
 
-        outage_states.append(state)
-        c.mesh.at(down, lambda f=follower: c.mesh.take_down(f))
-        c.mesh.at(up, lambda f=follower: c.mesh.bring_up(f))
-        c.mesh.at(up + 1_000.0, poll)
+            outage_states.append(state)
+            c.mesh.at(down, lambda f=follower: c.mesh.take_down(f))
+            c.mesh.at(up, lambda f=follower: c.mesh.bring_up(f))
+            c.mesh.at(up + 1_000.0, poll)
     result = _result(
         c,
         "T7",
@@ -1011,6 +1021,7 @@ def main(argv=None):
     ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
     ap.add_argument("--preload-buckets", type=int, default=0)
     ap.add_argument("--return-after-h", type=float, default=None)
+    ap.add_argument("--no-outages", action="store_true")
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
     ap.add_argument("--clock-skew-ms", type=float, default=0.0)
@@ -1020,6 +1031,12 @@ def main(argv=None):
     ap.add_argument("--window-margin-s", type=float, default=300.0)
     ap.add_argument("--sketch-capacity", type=int, default=0)
     ap.add_argument("--pull-retry", action="store_true")
+    ap.add_argument(
+        "--window-summary",
+        default="off",
+        choices=("off", "directed", "broadcast"),
+    )
+    ap.add_argument("--listen-only-archives", type=int, default=0)
     ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument("--servers", type=int, default=0)
     ap.add_argument(
@@ -1066,6 +1083,10 @@ def main(argv=None):
         extra += ["--sketch-capacity", str(args.sketch_capacity)]
     if args.pull_retry:
         extra.append("--pull-retry")
+    if args.window_summary != "off":
+        extra += ["--window-summary", args.window_summary]
+    if args.listen_only_archives:
+        extra += ["--listen-only-archives", str(args.listen_only_archives)]
     if args.change_adverts:
         extra.append("--change-adverts")
     if args.servers:
@@ -1137,6 +1158,8 @@ def main(argv=None):
         kwargs["preload_buckets"] = args.preload_buckets
     if args.return_after_h is not None and args.scenario == "T2":
         kwargs["return_after_h"] = args.return_after_h
+    if args.no_outages and args.scenario == "T7":
+        kwargs["outages"] = False
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )

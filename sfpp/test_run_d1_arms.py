@@ -192,6 +192,14 @@ class RunnerScript(unittest.TestCase):
         self.assertIn("--window-hours 24", args)
         self.assertIn("--sketch-capacity 16", args)
 
+    def test_q2d_tier_has_the_window_summary_cells(self):
+        finished = self.run_script(TIER="q2d", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=q2d expected=130 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--window-summary broadcast", args)
+        self.assertIn("--listen-only-archives 1", args)
+
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
