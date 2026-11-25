@@ -647,6 +647,12 @@ HISTORY = [
         "sfpp.test_range.",
         "Only cells with a range arm change.",
     ),
+    (
+        "1.48.1",
+        "The T2 absence hook tolerates an off run with no servers, so baseline replays do not "
+        "dereference an absent archive.",
+        "Baseline replays only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

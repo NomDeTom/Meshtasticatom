@@ -618,13 +618,12 @@ def scenario_t2(
     hashes = []
     for target in targets:
         def down(t=target):
-            c.range_absence_stamp[t] = max(
-                (
-                    c._object_time_ms(c.servers[t], h)
-                    for h in c.servers[t].held
-                ),
-                default=c.mesh.now,
-            )
+            server = c.servers.get(t)
+            if server is not None:
+                c.range_absence_stamp[t] = max(
+                    (c._object_time_ms(server, h) for h in server.held),
+                    default=c.mesh.now,
+                )
             c.mesh.take_down(t)
         c.mesh.at(60_000.0, down)
     step_ms = max(1.0, float(spacing_s)) * 1000.0
