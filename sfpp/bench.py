@@ -369,6 +369,7 @@ def _result(c, scenario, arm, preset, **extra):
         "chain_link_bytes": getattr(c.opts, "chain_link_bytes", 0),
         "extra_loss": getattr(c.opts, "extra_loss", 0.0),
         "reorder_ms": getattr(c.opts, "reorder_ms", 0.0),
+        "clock_skew_ms": getattr(c.opts, "clock_skew_ms", 0.0),
         "change_adverts": bool(getattr(c.opts, "change_adverts", False)),
         "enum_advert_sketch": bool(
             getattr(c.opts, "enum_advert_sketch", True)
@@ -893,6 +894,7 @@ def main(argv=None):
     ap.add_argument("--preload-buckets", type=int, default=0)
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
+    ap.add_argument("--clock-skew-ms", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument("--servers", type=int, default=0)
     ap.add_argument(
@@ -925,6 +927,8 @@ def main(argv=None):
         extra += ["--extra-loss", str(args.extra_loss)]
     if args.reorder_ms:
         extra += ["--reorder-ms", str(args.reorder_ms)]
+    if args.clock_skew_ms:
+        extra += ["--clock-skew-ms", str(args.clock_skew_ms)]
     if args.change_adverts:
         extra.append("--change-adverts")
     if args.servers:

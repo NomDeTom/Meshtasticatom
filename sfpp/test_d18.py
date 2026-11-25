@@ -156,6 +156,29 @@ class LineRelay(unittest.TestCase):
         self.assertIsNotNone(result["catchup_s"])
 
 
+class ClockSkew(unittest.TestCase):
+    def test_the_time_cell_can_set_a_clock_skew(self):
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=1,
+            seed=2,
+            hours=0.5,
+            behind=1,
+            preload_buckets=1,
+            extra=[
+                "--bucket-mode",
+                "time",
+                "--clock-skew-ms",
+                "600000",
+                "--coordination",
+                "leaderless",
+            ],
+        )
+        self.assertEqual(result["clock_skew_ms"], 600000.0)
+        self.assertGreater(result["bucket_fill"]["archives"][0]["occupied"], 0)
+
+
 class AbsentRoles(unittest.TestCase):
     def test_t2_absent_is_neither_writer_nor_target(self):
         result = bench.scenario_t2(

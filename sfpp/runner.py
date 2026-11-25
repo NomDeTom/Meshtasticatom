@@ -45,6 +45,7 @@ CONFIG = {
     "chain_link_bytes",
     "extra_loss",
     "reorder_ms",
+    "clock_skew_ms",
     "change_adverts",
     "enum_advert_sketch",
     "preload_buckets",
