@@ -68,7 +68,7 @@ class Thresholds(unittest.TestCase):
 
     def test_a_stalled_target_fails_threshold_one(self):
         def stall(scenario, tag, seed, row):
-            if scenario == "T2" and tag == "d18-local-clean" and seed == 3:
+            if scenario == "T2" and tag == "d18-local-clean" and seed in (1, 2, 3):
                 row["catchup_s"] = None
             return row
 
