@@ -350,7 +350,8 @@ thirds of rebroadcast attempts.
 | `--dm-originator-fraction`                    | 1.0           | share of nodes anyone ever types on. Below 1.0 sprinkles unattended nodes - a solar repeater, a sensor, an owner who reads and never writes - which still relay and are still valid destinations, but never start a conversation |
 | `--client-requests-per-hour`                  | 0.0           | ordinary clients that ask an archive for missed texts (R1); 0 disables the path                                     |
 | `--client-fraction`                            | 0.1           | share of non-archive nodes that are clients when requests are enabled                                                |
-| `--client-outage-hours`                        | 0.0           | mean length of a client's one outage, drawn 0..2x. **An assumption**, not a measured distribution; calibrate from D7 |
+| `--client-outage-hours`                        | 0.0           | mean length of a client outage, drawn 0..2x. **An assumption**, not a measured distribution; calibrate from D7 |
+| `--client-outages`                             | 1             | outages per selected client, spaced through the run (P3/S6 presence)                                                     |
 | `--client-request-selection`                   | `nearest`     | `nearest` (addressed), `broadcast` (no claim), or `claim` (deterministic backoff, one archive answers) |
 | `--liar-archives`                              | 0             | make this many archives lie about `heard_ago_s` by `--liar-offset-s` (D3/M9)                       |
 | `--liar-offset-s`                              | 3600          | how far a lying archive moves its time claim                                                         |
