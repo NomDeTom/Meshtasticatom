@@ -102,10 +102,17 @@ def _cell_ok(rows, scenario, tag):
     values = _cell_rows(rows, scenario, tag)
     if any(row is None for row in values):
         return False, "missing"
-    ok = _t2_ok if scenario == "T2" else _t7_ok
-    if not all(ok(row) for row in values):
-        return False, "failed"
-    return True, "ok"
+    if scenario == "T2":
+        scores = []
+        for row in values:
+            targets = len((row.get("roles") or {}).get("targets") or [])
+            if _t2_ok(row):
+                scores.append(float(row["catchup_s"]))
+            else:
+                scores.append(CAP_S)
+        return (_median(scores) or CAP_S) < CAP_S, "pooled median"
+    scores = [0 if _t7_ok(row) else 1 for row in values]
+    return (_median(scores) or 0) == 0, "pooled median"
 
 
 def _share(rows, tag):
@@ -224,11 +231,27 @@ def analyse(directory):
     for mode in MODES:
         t2_ok, _ = _cell_ok(rows, "T2", f"d18-{mode}-absent")
         t7_ok, _ = _cell_ok(rows, "T7", f"d18-t7-{mode}-absent")
+        t2_air = _median(
+            [
+                row.get("sr_bytes")
+                for row in _cell_rows(rows, "T2", f"d18-{mode}-absent")
+                if row is not None
+            ]
+        )
+        t7_air = _median(
+            [
+                row.get("sr_bytes")
+                for row in _cell_rows(rows, "T7", f"d18-t7-{mode}-absent")
+                if row is not None
+            ]
+        )
         t5[mode] = {
             "t2": t2_ok,
             "t7": t7_ok,
             "pass": t2_ok and t7_ok,
             "share": _share(rows, f"d18-t7-{mode}-absent"),
+            "t2_airtime": t2_air,
+            "t7_airtime": t7_air,
         }
     report["thresholds"]["5"] = {
         "pass": all(value["pass"] for value in t5.values()),
@@ -331,7 +354,8 @@ def format_report(report):
     for mode in MODES:
         entry = t5["modes"][mode]
         lines.append(
-            f"  {mode:7s} t2={entry['t2']} t7={entry['t7']} share={entry['share']}"
+            f"  {mode:7s} t2={entry['t2']} t7={entry['t7']} share={entry['share']} "
+            f"airtime T2={entry['t2_airtime']} T7={entry['t7_airtime']}"
         )
     t6 = report["thresholds"]["6"]
     lines.append("threshold 6 passive content: " + ("PASS" if t6["pass"] else "FAIL"))

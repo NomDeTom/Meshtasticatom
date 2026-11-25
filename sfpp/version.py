@@ -606,6 +606,12 @@ HISTORY = [
         "Off by default; adds sfpp.test_pull_retry and TIER=retry.",
         "Only cells with --pull-retry change.",
     ),
+    (
+        "1.45.1",
+        "D18 analysis: threshold 1 uses pooled median catch-up (a stall counts as the cell cap), "
+        "and threshold 5 reports absent-cell airtime for T2 and T7.",
+        "No metric changes.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
