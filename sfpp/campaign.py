@@ -2557,7 +2557,8 @@ class Campaign:
         per_frame = max(1, min(40, (MAX_PAYLOAD - SR_ENVELOPE) // 4))
         for start in range(0, max(1, len(ids)), per_frame):
             chunk = ids[start : start + per_frame]
-            length = SR_ENVELOPE + 4 * len(chunk) + (2 if salt else 0)
+            stamp_bytes = 8 * len(chunk) if self.object_time == "stamped" else 0
+            length = SR_ENVELOPE + 4 * len(chunk) + (2 if salt else 0) + stamp_bytes
             self.counters.enum_provides += 1
             self.counters.enum_provide_bytes += length
             broadcast = self.opts.provide_transport == "broadcast"
@@ -2578,7 +2579,7 @@ class Campaign:
                     else None,
                     "salt": salt,
                 },
-                length + (8 * len(chunk) if self.object_time == "stamped" else 0),
+                length,
                 dst=None if broadcast else payload["src"],
             )
 
