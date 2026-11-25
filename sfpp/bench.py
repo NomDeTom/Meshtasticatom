@@ -147,6 +147,9 @@ def _preload(c, buckets):
         span = time_ms * 8.0
         for index, obj in enumerate(objects):
             obj.rx_time = int((index + 1) * span / max(1, len(objects)))
+    if getattr(c.opts, "object_time", "rx") == "stamped":
+        for obj in objects:
+            obj.stamp_ms = obj.rx_time
     for server in c.servers.values():
         for index, obj in enumerate(objects):
             counter = index + 1
