@@ -160,6 +160,37 @@ class RangeExchange(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_whole_window_failure_starts_the_range_split(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=["--advert-arm", "W", "--window-hours", "24"],
+        )
+        try:
+            sent = []
+            c._range_send = lambda state, target, *args: sent.append(target)
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            c.mesh.now = 10_000_000.0
+            c._recv_whole_window_advert(
+                server,
+                {
+                    "src": peer,
+                    "c": 48,
+                    "count": 99,
+                    "checksum": 99,
+                    "sketch": None,
+                },
+            )
+            self.assertEqual(c.counters.whole_window_failures, 1)
+            self.assertEqual(sent, [peer])
+            self.assertIn(server.index, c.range_state)
+        finally:
+            c.close()
+
     def test_result_fields_are_present(self):
         result = bench.scenario_t2(
             arm="enum",
