@@ -199,6 +199,8 @@ class RunnerScript(unittest.TestCase):
         args = self.args_log.read_text(encoding="utf-8")
         self.assertIn("--window-summary broadcast", args)
         self.assertIn("--listen-only-archives 1", args)
+        self.assertIn("--area 10", args)
+        self.assertIn("--min-dist 1", args)
 
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()

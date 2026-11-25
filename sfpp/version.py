@@ -627,6 +627,12 @@ HISTORY = [
         "control. Adds sfpp.test_window_summary and TIER=q2d.",
         "Only cells with --window-summary change.",
     ),
+    (
+        "1.46.1",
+        "The bench passes --area and --min-dist through, so the Q2d full-range passive cells run "
+        "instead of exiting at argument parsing.",
+        "Q2d full-range cells only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
