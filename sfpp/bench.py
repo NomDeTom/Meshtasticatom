@@ -1037,6 +1037,8 @@ def main(argv=None):
         choices=("off", "directed", "broadcast"),
     )
     ap.add_argument("--listen-only-archives", type=int, default=0)
+    ap.add_argument("--area", type=float, default=0.0)
+    ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument("--servers", type=int, default=0)
     ap.add_argument(
@@ -1087,6 +1089,10 @@ def main(argv=None):
         extra += ["--window-summary", args.window_summary]
     if args.listen_only_archives:
         extra += ["--listen-only-archives", str(args.listen_only_archives)]
+    if args.area:
+        extra += ["--area", str(args.area)]
+    if args.min_dist:
+        extra += ["--min-dist", str(args.min_dist)]
     if args.change_adverts:
         extra.append("--change-adverts")
     if args.servers:
