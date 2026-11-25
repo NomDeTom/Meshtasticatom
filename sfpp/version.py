@@ -659,6 +659,13 @@ HISTORY = [
         "passive bystander's suppressed request kinds no longer count as sent requests.",
         "Q2e arm A / bystander only.",
     ),
+    (
+        "1.48.3",
+        "Q2e fixed c=32 probes at 32 from the first request, while adaptive probes at 4; the skew "
+        "cells use the rx-time shape so clock skew is measurable. This removes the n=2 and skew "
+        "no-effect duplicates.",
+        "Q2e rA32 and skew cells only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

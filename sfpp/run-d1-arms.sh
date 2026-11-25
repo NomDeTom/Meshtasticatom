@@ -452,7 +452,7 @@ q2e_cells() {
             rBad) flags="--range-arm B --range-capacity adaptive" ;;
         esac
         run T2 enum "$preset" "$seed" "q2e-skew-n20-$arm" \
-            "--n 20 $base $full --clock-skew-ms 600000 $flags"
+            "--n 20 $base $full --object-time rx --clock-skew-ms 600000 $flags"
     done
 }
 
