@@ -319,6 +319,18 @@ class Counters:
         "claims",
         "claim_suppressed",
         "duplicate_serves",
+        "retention_evicted",
+        "stamp_refiles",
+        "sketch_decode_ok",
+        "sketch_decode_fail",
+        "chase_requests_0_6",
+        "chase_requests_6_12",
+        "chase_requests_12_24",
+        "chase_requests_gt24",
+        "chase_bytes_0_6",
+        "chase_bytes_6_12",
+        "chase_bytes_12_24",
+        "chase_bytes_gt24",
     )
 
     def __init__(self):
@@ -381,6 +393,7 @@ class Server:
         self.held = {}  # message_hash -> counter as this server numbered it
         self.bucket = {}  # message_hash -> bucket as this server assigns it
         self.next_counter = 0
+        self.retention_ms = 0.0
         self.interval_ms = opts.advert_interval_s * 1000.0
         self.next_bucket = 0
         self.tip = -1
@@ -562,7 +575,22 @@ class Campaign:
         self.scratch_promotion = getattr(opts, "scratch_promotion", "on") == "on"
         self.coordination = getattr(opts, "coordination", "leaderless")
         self.leaderless = self.coordination == "leaderless"
-        self.arm_capacity = int(getattr(opts, "capacity", 4))
+        self.object_time = getattr(opts, "object_time", "rx")
+        self.arm_capacity = int(
+            getattr(opts, "sketch_capacity", 0)
+            or getattr(opts, "capacity", 4)
+        )
+        self.window_ms = float(getattr(opts, "window_hours", 0.0) or 0.0) * 3600_000.0
+        self.window_margin_ms = float(
+            getattr(opts, "window_margin_s", 300.0) or 0.0
+        ) * 1000.0
+        self.retention_spec = [
+            float(value)
+            for value in str(getattr(opts, "retention_hours", "") or "").replace(
+                " ", ""
+            ).split(",")
+            if value
+        ]
         self.coded_interval_s = float(getattr(opts, "coded_interval_s", 60.0))
         self.authority = None
         if self.arm in ("enum", "sketch", "detector"):
@@ -905,6 +933,14 @@ class Campaign:
             store = SfppStore(os.path.join(self.db_dir, f"s{i}.db"), i)
             server = Server(i, store, self.opts)
             server.sid_fn = self._sid
+            if self.retention_spec:
+                position = self.designated.index(i)
+                hours = (
+                    self.retention_spec[0]
+                    if len(self.retention_spec) == 1
+                    else self.retention_spec[position % len(self.retention_spec)]
+                )
+                server.retention_ms = hours * 3600_000.0
             skew = float(getattr(self.opts, "clock_skew_ms", 0.0) or 0.0)
             if skew:
                 server.clock_offset_ms = self.clock_rng.gauss(0.0, skew)
@@ -1047,6 +1083,14 @@ class Campaign:
             counter = self.counter_of.get(message_hash)
         return counter
 
+    def _object_time_ms(self, server, message_hash):
+        obj = self.generator.objects.get(message_hash)
+        if obj is None:
+            return self.mesh.now
+        if self.object_time == "stamped" and obj.stamp_ms is not None:
+            return obj.stamp_ms
+        return obj.rx_time + server.clock_offset_ms
+
     def _assign(self, server, message_hash):
         """Give this object a counter and a bucket from this server's point of view.
 
@@ -1086,11 +1130,7 @@ class Campaign:
         # Quantise the receive clock: any window wider than the spread between two servers
         # agrees except at a boundary, which is a bounded disagreement.
         window = self.opts.time_bucket_s * 1000.0
-        obj = self.generator.objects.get(message_hash)
-        when = (
-            (obj.rx_time if obj is not None else self.mesh.now)
-            + server.clock_offset_ms
-        )
+        when = self._object_time_ms(server, message_hash)
         bucket = int(when // window)
         server.next_counter += 1
         return server.next_counter, bucket, bucket - 1 if bucket > 0 else None
@@ -1134,10 +1174,12 @@ class Campaign:
             self.chain.on_text(cs, message_hash)
             server.held = cs.held
             return
+        obj = self.generator.objects[message_hash]
+        if self.object_time == "stamped" and obj.stamp_ms is None:
+            obj.stamp_ms = int(self.mesh.now)
         counter, bucket, sealed = self._assign(server, message_hash)
         if counter is None:
             return
-        obj = self.generator.objects[message_hash]
         if server.store.insert(obj, counter):
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
@@ -1210,17 +1252,28 @@ class Campaign:
             self.mesh.at(when, lambda s=server: self._change_advert_tick(s))
 
     def _trim_server(self, server):
-        """Firmware retention: a row cap, dropping the oldest insertion first (G17)."""
+        """Row cap and Q2b time retention, dropping the oldest insertion first (G17)."""
         cap = server.retention_rows
-        if cap <= 0 or self.arm == "chain":
+        retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
+        if (cap <= 0 and retention <= 0) or self.arm == "chain":
             return
         removed = False
-        while len(server.held) > cap and server.insert_order:
-            old = server.insert_order.pop(0)
+        now = self.mesh.now
+        while server.insert_order:
+            old = server.insert_order[0]
+            too_many = cap > 0 and len(server.held) > cap
+            too_old = (
+                retention > 0
+                and now - self._object_time_ms(server, old) > retention
+            )
+            if not too_many and not too_old:
+                break
+            server.insert_order.pop(0)
             server.held.pop(old, None)
             server.bucket.pop(old, None)
             server.provenance.pop(old, None)
             server.store.delete(old)
+            self.counters.retention_evicted += 1
             removed = True
         if removed:
             server.sid_cache.clear()
@@ -1560,9 +1613,8 @@ class Campaign:
             if self.arm == "enum" and getattr(
                 self.opts, "enum_advert_sketch", False
             ):
-                # The firmware's advert carries a 16-byte capacity-4 sketch; the plan's C does
-                # not. Run both and price the difference (G15).
-                length += 16
+                # The firmware's advert carries a capacity-4 sketch; Q2b prices 8/16 too.
+                length += sketch_bytes(capacity, self.width)
                 body = summary
             else:
                 body = None
@@ -1670,6 +1722,7 @@ class Campaign:
                 else local.difference(peer_sketch)
             )
             if difference is not None:
+                self.counters.sketch_decode_ok += 1
                 self._promote_scratch(server, bucket, set(difference), salt)
                 local_scope = (
                     server.held
@@ -1687,6 +1740,7 @@ class Campaign:
                     return
                 self._resolve(server, peer, bucket, difference, salt)
                 return
+            self.counters.sketch_decode_fail += 1
         probe_expiry = server.probing.get((peer, bucket))
         if probe_expiry is not None:
             if self.mesh.now < probe_expiry:
@@ -1921,8 +1975,10 @@ class Campaign:
 
         difference = local.difference(payload["sketch"].sketch())
         if difference is None:
+            self.counters.sketch_decode_fail += 1
             self._escalate(server, payload["src"], bucket, salt)
             return
+        self.counters.sketch_decode_ok += 1
 
         self._promote_scratch(server, bucket, set(difference), salt)
         self._resolve(server, payload["src"], bucket, difference, salt)
@@ -2036,6 +2092,8 @@ class Campaign:
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
+        if self.object_time == "stamped":
+            length += 8
         payload = {
             "src": server.index,
             "dst": peer_index,
@@ -2050,6 +2108,7 @@ class Campaign:
             "encap_from": obj.sender,
             "packet_id": obj.packet_id,
             "bucket": bucket,
+            "stamp": obj.stamp_ms if self.object_time == "stamped" else None,
         }
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
@@ -2207,6 +2266,7 @@ class Campaign:
                 full,
                 int(meta.get("heard_ago_s", 0)),
                 bucket=slot.get("bucket"),
+                stamp=meta.get("stamp"),
             )
         else:
             self._file_bystander(
@@ -2279,13 +2339,41 @@ class Campaign:
         self.counters.scratch_promoted += promoted
         return promoted
 
-    def _store_reassembled(self, server, message_hash, heard_ago_s, bucket=None):
+    def _apply_stamp(self, server, message_hash, stamp):
+        """Q2b stamped time: lowest stamp wins and the row is re-filed under it."""
+        obj = self.generator.objects.get(message_hash)
+        if obj is None:
+            return
+        stamp = max(0, min(int(stamp), int(self.mesh.now)))
+        if obj.stamp_ms is not None and stamp >= obj.stamp_ms:
+            return
+        obj.stamp_ms = stamp
+        self.counters.stamp_refiles += 1
+        if message_hash not in server.held:
+            return
+        server.held.pop(message_hash, None)
+        server.bucket.pop(message_hash, None)
+        server.store.delete(message_hash)
+        if message_hash in server.insert_order:
+            server.insert_order.remove(message_hash)
+        counter, bucket, _ = self._assign(server, message_hash)
+        if counter is None or not server.store.insert(obj, counter):
+            return
+        server.held[message_hash] = counter
+        server.bucket[message_hash] = bucket
+        server.insert_order.append(message_hash)
+        server.note_direct(message_hash, self.mesh.now, bucket)
+        self._mark_bucket_changed(server, bucket)
+
+    def _store_reassembled(self, server, message_hash, heard_ago_s, bucket=None, stamp=None):
         # Recorded before deciding whether to store: a server that already holds the message is
         # the case worth keeping both for, since that is what makes drift measurable.
         claimed_ms = (
             self.mesh.now + server.clock_offset_ms - heard_ago_s * 1000.0
         )
         server.note_replay(message_hash, claimed_ms)
+        if stamp is not None:
+            self._apply_stamp(server, message_hash, int(stamp))
         if message_hash in server.held:
             return
 
@@ -2482,9 +2570,15 @@ class Campaign:
                     "bucket": bucket,
                     "ids": chunk,
                     "hashes": [members[start + k] for k in range(len(chunk))],
+                    "stamps": [
+                        self.generator.objects[members[start + k]].stamp_ms
+                        for k in range(len(chunk))
+                    ]
+                    if self.object_time == "stamped"
+                    else None,
                     "salt": salt,
                 },
-                length,
+                length + (8 * len(chunk) if self.object_time == "stamped" else 0),
                 dst=None if broadcast else payload["src"],
             )
 
@@ -2513,6 +2607,11 @@ class Campaign:
         )
         peer_pair = server.peer_checksum.get((peer, bucket))
         peer_ids = list(payload.get("ids") or [])
+        peer_hashes = list(payload.get("hashes") or [])
+        peer_stamps = list(payload.get("stamps") or [])
+        for message_hash, stamp in zip(peer_hashes, peer_stamps):
+            if stamp is not None and message_hash in server.held:
+                self._apply_stamp(server, message_hash, int(stamp))
         self._promote_scratch(server, bucket, set(peer_ids), salt)
         local_scope = (
             server.held
@@ -2526,6 +2625,24 @@ class Campaign:
             length = SR_ENVELOPE + 4 * len(ids) + (2 if salt else 0)
             self.counters.item_requests += 1
             self.counters.item_request_bytes += length
+            now = self.mesh.now
+            for sid in ids:
+                position = peer_ids.index(sid)
+                if position >= len(peer_hashes):
+                    continue
+                age = now - self._object_time_ms(server, peer_hashes[position])
+                if age <= 6 * 3600_000:
+                    self.counters.chase_requests_0_6 += 1
+                    self.counters.chase_bytes_0_6 += 4
+                elif age <= 12 * 3600_000:
+                    self.counters.chase_requests_6_12 += 1
+                    self.counters.chase_bytes_6_12 += 4
+                elif age <= 24 * 3600_000:
+                    self.counters.chase_requests_12_24 += 1
+                    self.counters.chase_bytes_12_24 += 4
+                else:
+                    self.counters.chase_requests_gt24 += 1
+                    self.counters.chase_bytes_gt24 += 4
             self._sr_send(
                 server.index,
                 "sr:item_request",
@@ -4956,6 +5073,35 @@ def build_parser():
         help="window width for --bucket-mode time",
     )
     ap.add_argument("--capacity", type=int, default=4)
+    ap.add_argument(
+        "--sketch-capacity",
+        type=int,
+        default=0,
+        help="Q2b: enum-advert sketch capacity 4/8/16; 0 keeps --capacity",
+    )
+    ap.add_argument(
+        "--object-time",
+        default="rx",
+        choices=("rx", "stamped"),
+        help="Q2b: rx = obj.rx_time + server clock; stamped = first archive sets a carried stamp",
+    )
+    ap.add_argument(
+        "--retention-hours",
+        default="",
+        help="Q2b: per-archive time retention, e.g. 24 or 24,48,72; empty keeps the row cap only",
+    )
+    ap.add_argument(
+        "--window-hours",
+        type=float,
+        default=0.0,
+        help="Q2b: service window W in hours; 0 disables the W metrics",
+    )
+    ap.add_argument(
+        "--window-margin-s",
+        type=float,
+        default=300.0,
+        help="Q2b: newest in-flight margin excluded from W",
+    )
     ap.add_argument(
         "--scratch-promotion",
         default="on",
