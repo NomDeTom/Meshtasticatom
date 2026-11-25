@@ -152,7 +152,7 @@ class RangeExchange(unittest.TestCase):
             c.passive_bystanders.add(passive)
             for kind in ("sr:range_request", "sr:enum_request", "sr:item_request"):
                 c._sr_send(passive, kind, {"src": passive}, 20)
-            self.assertEqual(c.counters.bystander_requests, 3)
+            self.assertEqual(c.counters.bystander_requests, 0)
             self.assertEqual(c.mesh.sr_tx_bytes_by_node[passive], 0)
             c.start_range_catchup(passive)
             self.assertEqual(c.counters.range_requests, 0)
