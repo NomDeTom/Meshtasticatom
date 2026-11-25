@@ -2352,7 +2352,7 @@ class FrameReplay(unittest.TestCase):
         c.servers = {0: object()}
         c.stored = []
         c._store_reassembled = (
-            lambda server, message_hash, heard_ago, bucket=None: c.stored.append(
+            lambda server, message_hash, heard_ago, bucket=None, stamp=None: c.stored.append(
                 (message_hash, heard_ago)
             )
         )

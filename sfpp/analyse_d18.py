@@ -60,6 +60,13 @@ def load_rows(directory):
     return rows
 
 
+def _mode(tag):
+    for mode in MODES:
+        if f"-{mode}-" in tag or tag.startswith(f"d18-{mode}-"):
+            return mode
+    return "global"
+
+
 def _median(values):
     values = [value for value in values if value is not None]
     return statistics.median(values) if values else None
@@ -140,9 +147,16 @@ def analyse(directory):
 
     t1_cells = [key for key, value in report["cells"].items()]
     t1_pass = all(report["cells"][key]["pass"] for key in t1_cells)
+    mode_pass = {mode: True for mode in MODES}
+    for key, value in report["cells"].items():
+        tag = key.split(":", 1)[1]
+        mode = _mode(tag)
+        if not value["pass"]:
+            mode_pass[mode] = False
     report["thresholds"]["1"] = {
         "pass": t1_pass,
         "failed": [key for key in t1_cells if not report["cells"][key]["pass"]],
+        "modes": mode_pass,
     }
 
     t2 = {}
@@ -189,7 +203,8 @@ def analyse(directory):
     passing = [
         mode
         for mode in MODES
-        if report["thresholds"]["2"]["modes"][mode]["pass"]
+        if report["thresholds"]["1"]["modes"][mode]
+        and report["thresholds"]["2"]["modes"][mode]["pass"]
         and report["thresholds"]["3"].get("modes", {}).get(mode, {"pass": True})[
             "pass"
         ]
@@ -285,6 +300,9 @@ def format_report(report):
     if not t1["pass"]:
         for key in t1["failed"]:
             lines.append(f"  fail {key}")
+        for mode, ok in t1["modes"].items():
+            if not ok:
+                lines.append(f"  mode {mode} fails convergence")
     t2 = report["thresholds"]["2"]
     lines.append("threshold 2 local summary: " + ("PASS" if t2["pass"] else "FAIL"))
     for mode in MODES:
