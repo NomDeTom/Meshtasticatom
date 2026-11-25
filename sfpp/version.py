@@ -587,6 +587,12 @@ HISTORY = [
         "time edge is crossed and all five seeds separate; the n = 20 skew cell remains removed.",
         "D18 time cells only; matrix 43 per seed.",
     ),
+    (
+        "1.44.2",
+        "D18 threshold 1 is applied per mode, so threshold 4 ranks only modes whose own cells "
+        "converge. Document --window-margin-s and accept the stamp kwarg in the frame test.",
+        "No metric changes.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
