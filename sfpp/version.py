@@ -558,6 +558,12 @@ HISTORY = [
         "time-skew cells run instead of failing at argument parsing.",
         "Time-skew cells only.",
     ),
+    (
+        "1.43.3",
+        "The D18 T7 loss5 cells actually pass --extra-loss 0.05; they were byte-identical to the "
+        "clean cells and the duplicate check caught it.",
+        "D18 T7 loss5 cells only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

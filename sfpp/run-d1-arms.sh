@@ -391,8 +391,10 @@ d18_cells() {
     done
     for mode in global local content time; do
         for cond in clean loss5; do
+            extra=""
+            if [[ "$cond" == "loss5" ]]; then extra="--extra-loss 0.05"; fi
             run T7 enum "$preset" "$seed" "d18-t7-$mode-$cond" \
-                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --coordination leaderless"
+                "--hours 2 --bench-load --preload-buckets 8 --change-adverts --bucket-mode $mode --coordination leaderless $extra"
         done
         if [[ "$mode" == "time" ]]; then
             run T7 enum "$preset" "$seed" "d18-t7-$mode-skew" \

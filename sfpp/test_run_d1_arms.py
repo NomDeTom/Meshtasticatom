@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "sfpp" / "run-d1-arms.sh"
 
 STUB_BENCH = """#!/usr/bin/env bash
+all_args="$*"
 out=""; scenario="T2"; hours="0.1"; baseline="false"
 while (( "$#" )); do
   case "$1" in
@@ -24,6 +25,7 @@ while (( "$#" )); do
 done
 cell=$(basename "$out" .json)
 printf '%s\\n' "$out" >> "$BENCH_LOG"
+printf '%s\\t%s\\n' "$out" "$all_args" >> "${ARGS_LOG:-/dev/null}"
 if [[ -n "${TMPDIR:-}" ]]; then mkdir -p "$TMPDIR/sfpp-campaign-test"; fi
 printf '{"scenario":"%s","arm":"enum","preset":"SHORT_FAST","seed":1,"hours":%s,"sim_version":"test","baseline":%s,"cell":"%s","sfpp":{"enum_requests":1},"sr_bytes":10,"catchup_s":1}\\n' \
   "$scenario" "$hours" "$baseline" "$cell" > "$out"
@@ -84,6 +86,7 @@ class RunnerScript(unittest.TestCase):
         self.bin = base / "bin"
         self.bin.mkdir()
         self.bench_log = base / "bench.log"
+        self.args_log = base / "args.log"
         self.scope_log = base / "scope.log"
         for name, text in (
             ("stub_bench.sh", STUB_BENCH),
@@ -107,6 +110,7 @@ class RunnerScript(unittest.TestCase):
                 "STUB_BENCH": str(self.bin / "stub_bench.sh"),
                 "REAL_PY": sys.executable,
                 "BENCH_LOG": str(self.bench_log),
+                "ARGS_LOG": str(self.args_log),
                 "SCOPE_LOG": str(self.scope_log),
             }
         )
@@ -167,6 +171,14 @@ class RunnerScript(unittest.TestCase):
             self.assertIn("RuntimeMaxSec=7200", argv)
             self.assertTrue(any(arg.startswith("--setenv=TMPDIR=") for arg in argv))
         self.assertEqual(sorted(self.out.glob(".tmp/*")), [])
+        loss5 = [
+            line.split("\t", 1)[1]
+            for line in self.args_log.read_text(encoding="utf-8").splitlines()
+            if "d18-t7-" in line and "loss5" in line
+        ]
+        self.assertTrue(loss5)
+        for argv in loss5:
+            self.assertIn("--extra-loss 0.05", argv)
 
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
