@@ -202,6 +202,15 @@ class RunnerScript(unittest.TestCase):
         self.assertIn("--area 10", args)
         self.assertIn("--min-dist 1", args)
 
+    def test_q2e_tier_has_the_170_cell_range_matrix(self):
+        finished = self.run_script(TIER="q2e", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=q2e expected=170 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--range-arm A", args)
+        self.assertIn("--range-capacity adaptive", args)
+        self.assertIn("--passive-bystander 1", args)
+
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)

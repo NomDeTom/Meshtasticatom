@@ -639,6 +639,14 @@ HISTORY = [
         "the presence model supports --client-outages > 1 per node. Adds sfpp.test_presence.",
         "Chain timing moves; the client presence default stays one outage.",
     ),
+    (
+        "1.48.0",
+        "Q2e: --range-arm A|B and --range-capacity 32|adaptive, a stamped-time range set with an "
+        "inclusive W/retention cap, c=4 probe and sized re-request, replies with count/checksum/"
+        "tip, depth-4 splitting and listing fallback, and --passive-bystander. Adds TIER=q2e and "
+        "sfpp.test_range.",
+        "Only cells with a range arm change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

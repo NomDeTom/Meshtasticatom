@@ -344,6 +344,14 @@ class Counters:
         "window_digest_bytes",
         "window_digest_request_bytes",
         "window_digest_buckets",
+        "range_requests",
+        "range_replies",
+        "range_splits",
+        "range_decode_over_capacity",
+        "range_decode_checksum",
+        "range_decode_collision",
+        "range_fallbacks",
+        "bystander_requests",
     )
 
     def __init__(self):
@@ -602,6 +610,18 @@ class Campaign:
         self.window_ms = float(getattr(opts, "window_hours", 0.0) or 0.0) * 3600_000.0
         self.window_summary = getattr(opts, "window_summary", "off")
         self.hole_found_adverts = []
+        self.range_arm = getattr(opts, "range_arm", "off")
+        self.range_capacity = getattr(opts, "range_capacity", "32")
+        self.passive_bystanders = set()
+        self.range_state = {}
+        self.range_seq = 0
+        self.range_absence_stamp = {}
+        self.range_targets = []
+        self.range_partial_first_values = []
+        self.bystander_missing = {}
+        self.bystander_recovered_values = {}
+        self.range_largest_c = 0
+        self.range_depth_max = 0
         self.window_margin_ms = float(
             getattr(opts, "window_margin_s", 300.0) or 0.0
         ) * 1000.0
@@ -1150,6 +1170,316 @@ class Campaign:
             value[1] for value in digests.values()
         )
 
+    def _range_bounds(self, node):
+        now = self.mesh.now
+        span = self.window_ms or 24 * 3600_000.0
+        retention = float(getattr(self.servers.get(node), "retention_ms", 0.0) or 0.0)
+        if retention > 0:
+            span = min(span, retention)
+        last = self.range_absence_stamp.get(node)
+        t0 = now - span if last is None else last - 300_000.0
+        return max(t0, now - span), now
+
+    def _range_members(self, server, t0, t1):
+        return {
+            h
+            for h in server.held
+            if t0 <= self._object_time_ms(server, h) <= t1
+        }
+
+    def _range_summary(self, server, t0, t1, capacity):
+        from .sketchindex import BucketSummary
+
+        summary = BucketSummary(capacity)
+        for message_hash in self._range_members(server, t0, t1):
+            summary.add(self._sid(message_hash), checksum_contribution(message_hash))
+        return summary
+
+    def _range_tip(self, server, t0, t1):
+        stamps = [
+            self._object_time_ms(server, h)
+            for h in self._range_members(server, t0, t1)
+        ]
+        return int(max(stamps) // 1000.0) if stamps else 0
+
+    def start_range_catchup(self, node):
+        if self.range_arm == "off" or node not in self.servers:
+            return
+        if node in self.passive_bystanders:
+            self.record_bystander_return(node)
+            return
+        t0, t1 = self._range_bounds(node)
+        probes = [
+            i
+            for i in sorted(self.servers)
+            if i != node and i not in self.absent_servers
+        ]
+        probes.sort(key=lambda i: (-self.servers[i].tip, i))
+        state = {
+            "node": node,
+            "t0": t0,
+            "t1": t1,
+            "probes": probes,
+            "probe_idx": 0,
+            "outstanding": None,
+            "queue": [],
+            "target": None,
+            "retried": False,
+        }
+        self.range_state[node] = state
+        self._range_probe_next(state)
+
+    def _range_probe_next(self, state):
+        if state["probe_idx"] >= len(state["probes"]):
+            self._range_finish(state)
+            return
+        target = state["probes"][state["probe_idx"]]
+        state["probe_idx"] += 1
+        state["retried"] = False
+        self._range_send(state, target, state["t0"], state["t1"], 4, 0)
+
+    def _range_capacity(self, state, count_peer):
+        if self.range_capacity == "32":
+            return 32
+        own = self._range_summary(
+            self.servers[state["node"]], state["t0"], state["t1"], 48
+        ).count
+        return max(8, min(48, math.ceil(1.5 * abs(count_peer - own))))
+
+    def _range_send(self, state, target, t0, t1, capacity, depth):
+        from .sketchindex import BucketSummary
+
+        requester = self.servers[state["node"]]
+        summary = self._range_summary(requester, t0, t1, capacity)
+        self.range_seq += 1
+        range_id = self.range_seq
+        length = 36 + 4 * capacity
+        self.counters.range_requests += 1
+        self.range_largest_c = max(self.range_largest_c, capacity)
+        self.range_depth_max = max(self.range_depth_max, depth)
+        payload = {
+            "src": state["node"],
+            "dst": target,
+            "requester": state["node"],
+            "range_id": range_id,
+            "t0": int(t0 // 1000.0),
+            "t1": int(t1 // 1000.0),
+            "c": capacity,
+            "depth": depth,
+            "count": summary.count,
+            "checksum": summary.checksum,
+            "sketch": summary,
+        }
+        state["outstanding"] = {
+            "range_id": range_id,
+            "target": target,
+            "t0": t0,
+            "t1": t1,
+            "c": capacity,
+            "depth": depth,
+            "probe": depth == 0 and not state["retried"] and state["probe_idx"] <= len(state["probes"]),
+        }
+        self._sr_send(
+            state["node"],
+            "sr:range_request",
+            payload,
+            length,
+            dst=target,
+        )
+
+    def _recv_range_request(self, server, payload):
+        t0 = float(payload.get("t0", 0)) * 1000.0
+        t1 = float(payload.get("t1", 0)) * 1000.0
+        capacity = int(payload.get("c", 4))
+        summary = self._range_summary(server, t0, t1, capacity)
+        length = 40 + 4 * capacity
+        self.counters.range_replies += 1
+        broadcast = self.range_arm == "A"
+        reply = {
+            "src": server.index,
+            "dst": None if broadcast else payload["src"],
+            "requester": payload.get("requester", payload["src"]),
+            "range_id": payload.get("range_id"),
+            "t0": payload.get("t0"),
+            "t1": payload.get("t1"),
+            "c": capacity,
+            "count": summary.count,
+            "checksum": summary.checksum,
+            "sketch": summary,
+            "tip": self._range_tip(server, t0, t1),
+        }
+        self._sr_send(
+            server.index,
+            "sr:range_reply",
+            reply,
+            length,
+            dst=None if broadcast else payload["src"],
+        )
+
+    def _recv_range_reply(self, server, payload):
+        requester = payload.get("requester")
+        state = self.range_state.get(requester) if requester is not None else None
+        if state is None or state["node"] != server.index:
+            return
+        outstanding = state["outstanding"]
+        if outstanding is None or outstanding["range_id"] != payload.get("range_id"):
+            return
+        state["outstanding"] = None
+        target = outstanding["target"]
+        peer_summary = payload.get("sketch")
+        peer_count = int(payload.get("count", 0))
+        own_summary = self._range_summary(
+            self.servers[state["node"]], outstanding["t0"], outstanding["t1"], outstanding["c"]
+        )
+        outstanding["remote_count"] = peer_count
+        if outstanding["probe"] and peer_count <= own_summary.count:
+            self._range_probe_next(state)
+            return
+        if peer_summary is None:
+            self._range_fail(state, outstanding, "over_capacity")
+            return
+        if getattr(peer_summary, "collisions", 0):
+            self._range_fail(state, outstanding, "collision")
+            return
+        difference = (
+            peer_summary.sketch().decode()
+            if own_summary.count == 0
+            else own_summary.difference(peer_summary.sketch())
+        )
+        if difference is None:
+            self._range_fail(state, outstanding, "over_capacity")
+            return
+        if len(difference) != abs(peer_count - own_summary.count):
+            self._range_fail(state, outstanding, "checksum")
+            return
+        state["target"] = target
+        self.range_targets.append(target)
+        self._range_request_items(state, target, difference)
+        self._range_continue(state)
+
+    def _range_request_items(self, state, target, difference):
+        if not difference:
+            return
+        server = self.servers[target]
+        by_bucket = {}
+        index = {self._sid(h): h for h in self._range_members(server, state["t0"], state["t1"])}
+        for sid in difference:
+            message_hash = index.get(sid)
+            if message_hash is None or message_hash in self.servers[state["node"]].held:
+                continue
+            bucket = server.bucket.get(message_hash)
+            by_bucket.setdefault(bucket, []).append(sid)
+        for bucket, ids in by_bucket.items():
+            if bucket is None:
+                continue
+            length = SR_ENVELOPE + 4 * len(ids)
+            self.counters.item_requests += 1
+            self.counters.item_request_bytes += length
+            self._sr_send(
+                state["node"],
+                "sr:item_request",
+                {
+                    "src": state["node"],
+                    "dst": target,
+                    "bucket": bucket,
+                    "ids": ids,
+                },
+                length,
+                dst=target,
+            )
+
+    def _range_fail(self, state, outstanding, mode):
+        if mode == "over_capacity":
+            self.counters.range_decode_over_capacity += 1
+        elif mode == "collision":
+            self.counters.range_decode_collision += 1
+        else:
+            self.counters.range_decode_checksum += 1
+        target = outstanding["target"]
+        if not state["retried"]:
+            state["retried"] = True
+            capacity = self._range_capacity(
+                state, outstanding.get("remote_count", 8)
+            )
+            self._range_send(
+                state,
+                target,
+                outstanding["t0"],
+                outstanding["t1"],
+                capacity,
+                outstanding["depth"],
+            )
+            return
+        depth = outstanding["depth"] + 1
+        if depth <= 4:
+            mid = (outstanding["t0"] + outstanding["t1"]) / 2.0
+            self.counters.range_splits += 1
+            self.range_depth_max = max(self.range_depth_max, depth)
+            state["queue"].append((outstanding["t0"], mid, outstanding["c"], depth))
+            state["queue"].append((mid + 1, outstanding["t1"], outstanding["c"], depth))
+            self._range_continue(state)
+            return
+        self._range_fallback(state, target, outstanding["t0"], outstanding["t1"])
+
+    def _range_continue(self, state):
+        if state["outstanding"] is not None:
+            return
+        if state["queue"]:
+            t0, t1, capacity, depth = state["queue"].pop(0)
+            target = state["target"] or state["probes"][0]
+            self._range_send(state, target, t0, t1, capacity, depth)
+            return
+        self._range_finish(state)
+
+    def _range_fallback(self, state, target, t0, t1):
+        self.counters.range_fallbacks += 1
+        server = self.servers[target]
+        buckets = {
+            server.bucket.get(h)
+            for h in self._range_members(server, t0, t1)
+            if server.bucket.get(h) is not None
+        }
+        for bucket in buckets:
+            self._start_enum_pull(self.servers[state["node"]], target, bucket)
+
+    def _range_finish(self, state):
+        target = state["target"]
+        if target is not None:
+            # The target answered with a range we decoded and requested items from; the
+            # exchange did not end on a partial/behind first archive.
+            missing = 0
+        else:
+            requester = self.servers[state["node"]]
+            union = set()
+            for other in self.servers.values():
+                if other.index == state["node"] or other.index in self.absent_servers:
+                    continue
+                union |= self._range_members(other, state["t0"], state["t1"])
+            missing = len(union - set(requester.held))
+        self.range_partial_first_values.append(missing)
+        self.range_state.pop(state["node"], None)
+
+    def record_bystander_return(self, node):
+        server = self.servers[node]
+        now = self.mesh.now
+        span = self.window_ms or 24 * 3600_000.0
+        union = set()
+        for other in self.servers.values():
+            if other.index == node or other.index in self.absent_servers:
+                continue
+            union |= self._range_members(other, now - span, now)
+        self.bystander_missing[node] = union - set(server.held)
+
+    def bystander_result(self):
+        out = {}
+        for node, missing in self.bystander_missing.items():
+            server = self.servers.get(node)
+            if server is None:
+                continue
+            recovered = len(missing & set(server.held))
+            out[str(node)] = round(recovered / len(missing), 4) if missing else None
+        return out
+
     def _assign(self, server, message_hash):
         """Give this object a counter and a bucket from this server's point of view.
 
@@ -1389,6 +1719,13 @@ class Campaign:
 
     def _sr_send(self, src, kind, payload, length, dst=None):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
+        if src in self.passive_bystanders and kind in (
+            "sr:range_request",
+            "sr:enum_request",
+            "sr:item_request",
+        ):
+            self.counters.bystander_requests += 1
+            return
         if src in self.listen_only:
             return
         if dst is None:
@@ -1532,6 +1869,8 @@ class Campaign:
             "sr:sketch_provide": self._recv_sketch_provide,
             "sr:window_digest_request": self._recv_window_digest_request,
             "sr:window_digest": self._recv_window_digest,
+            "sr:range_request": self._recv_range_request,
+            "sr:range_reply": self._recv_range_reply,
         }[kind]
         handler(server, payload)
 
@@ -5335,6 +5674,24 @@ def build_parser():
         type=int,
         default=0,
         help="Q2d passive: mark the last N archives listen-only (no sends, only overheard)",
+    )
+    ap.add_argument(
+        "--range-arm",
+        default="off",
+        choices=("off", "A", "B"),
+        help="Q2e: on-demand stamped-time range sketch catch-up",
+    )
+    ap.add_argument(
+        "--range-capacity",
+        default="32",
+        choices=("32", "adaptive"),
+        help="Q2e: fixed c=32 or adaptive from the reply count",
+    )
+    ap.add_argument(
+        "--passive-bystander",
+        type=int,
+        default=0,
+        help="Q2e: last N down/returning targets never send range, enum or item requests",
     )
     ap.add_argument(
         "--scratch-promotion",

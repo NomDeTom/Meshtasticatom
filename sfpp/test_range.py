@@ -1,0 +1,206 @@
+"""Tests for the Q2e range set, capacity, splitting, widening and bystander."""
+
+import unittest
+
+from . import bench
+
+
+class RangeSet(unittest.TestCase):
+    def _campaign(self, **extra):
+        args = ["--object-time", "stamped", "--window-hours", "24"]
+        for key, value in extra.items():
+            args += [key, str(value)]
+        return bench._campaign("enum", "SHORT_FAST", 6.0, 1, 60, extra=args)
+
+    def test_range_members_are_inclusive(self):
+        c = self._campaign()
+        try:
+            c.mesh.now = 10_000_000.0
+            server = next(iter(c.servers.values()))
+            a = c.generator._make_object(0, c.mesh.new_packet_id(), 10)
+            b = c.generator._make_object(0, c.mesh.new_packet_id(), 10)
+            a.stamp_ms, b.stamp_ms = 1_000_000, 2_000_000
+            c.generator.objects[a.message_hash] = a
+            c.generator.objects[b.message_hash] = b
+            server.held[a.message_hash] = 1
+            server.held[b.message_hash] = 2
+            server.bucket[a.message_hash] = 0
+            server.bucket[b.message_hash] = 0
+            self.assertEqual(
+                c._range_members(server, 1_000_000, 2_000_000),
+                {a.message_hash, b.message_hash},
+            )
+            self.assertEqual(c._range_members(server, 1_000_001, 1_999_999), set())
+        finally:
+            c.close()
+
+    def test_t0_is_clamped_to_the_service_window(self):
+        c = self._campaign()
+        try:
+            c.mesh.now = 48 * 3600_000.0
+            server = next(iter(c.servers.values()))
+            c.range_absence_stamp[server.index] = c.mesh.now - 40 * 3600_000.0
+            t0, t1 = c._range_bounds(server.index)
+            self.assertEqual(t1, c.mesh.now)
+            self.assertEqual(t0, c.mesh.now - 24 * 3600_000.0)
+        finally:
+            c.close()
+
+    def test_adaptive_capacity_clamps_at_eight_and_forty_eight(self):
+        c = self._campaign(**{"--range-capacity": "adaptive"})
+        try:
+            c.mesh.now = 1_000_000.0
+            server = next(iter(c.servers.values()))
+            state = {"node": server.index, "t0": 0, "t1": c.mesh.now}
+            self.assertEqual(c._range_capacity(state, 1), 8)
+            self.assertEqual(c._range_capacity(state, 20), 30)
+            self.assertEqual(c._range_capacity(state, 100), 48)
+        finally:
+            c.close()
+
+    def test_the_request_and_reply_fit_one_frame_at_c48(self):
+        self.assertLessEqual(36 + 4 * 48, 233)
+        self.assertLessEqual(40 + 4 * 48, 233)
+
+
+class RangeExchange(unittest.TestCase):
+    def _campaign(self):
+        return bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=[
+                "--range-arm",
+                "A",
+                "--range-capacity",
+                "adaptive",
+                "--object-time",
+                "stamped",
+                "--window-hours",
+                "24",
+            ],
+        )
+
+    def test_widening_moves_to_the_next_cached_archive(self):
+        c = self._campaign()
+        try:
+            sent = []
+            c._range_send = lambda state, target, *args: sent.append(target)
+            state = {
+                "node": 0,
+                "t0": 0,
+                "t1": 1,
+                "probes": [1, 2],
+                "probe_idx": 0,
+                "outstanding": None,
+                "queue": [],
+                "target": None,
+                "retried": False,
+            }
+            c._range_probe_next(state)
+            self.assertEqual(sent, [1])
+            c._range_probe_next(state)
+            self.assertEqual(sent, [1, 2])
+        finally:
+            c.close()
+
+    def test_a_failed_second_attempt_splits_the_range(self):
+        c = self._campaign()
+        try:
+            sent = []
+            c._range_send = lambda state, target, *args: sent.append(target)
+            state = {
+                "node": 0,
+                "t0": 0,
+                "t1": 1000,
+                "probes": [1],
+                "probe_idx": 1,
+                "outstanding": None,
+                "queue": [],
+                "target": 1,
+                "retried": True,
+            }
+            outstanding = {
+                "target": 1,
+                "t0": 0,
+                "t1": 1000,
+                "c": 4,
+                "depth": 0,
+                "remote_count": 10,
+            }
+            c._range_fail(state, outstanding, "over_capacity")
+            self.assertEqual(c.counters.range_splits, 1)
+            self.assertEqual(c.range_depth_max, 1)
+            self.assertEqual(len(state["queue"]), 1)
+            self.assertEqual(sent, [1])
+        finally:
+            c.close()
+
+    def test_a_passive_bystander_sends_no_request_of_any_kind(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=["--servers", "3", "--range-arm", "A"],
+        )
+        try:
+            passive = next(iter(c.servers))
+            c.passive_bystanders.add(passive)
+            for kind in ("sr:range_request", "sr:enum_request", "sr:item_request"):
+                c._sr_send(passive, kind, {"src": passive}, 20)
+            self.assertEqual(c.counters.bystander_requests, 3)
+            self.assertEqual(c.mesh.sr_tx_bytes_by_node[passive], 0)
+            c.start_range_catchup(passive)
+            self.assertEqual(c.counters.range_requests, 0)
+        finally:
+            c.close()
+
+    def test_result_fields_are_present(self):
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=2,
+            seed=2,
+            hours=3.0,
+            behind=1,
+            return_after_h=1.0,
+            preload_buckets=8,
+            extra=[
+                "--servers",
+                "4",
+                "--coordination",
+                "leaderless",
+                "--object-time",
+                "stamped",
+                "--retention-hours",
+                "48",
+                "--window-hours",
+                "24",
+                "--range-arm",
+                "A",
+                "--range-capacity",
+                "32",
+            ],
+        )
+        for key in (
+            "range_requests",
+            "range_replies",
+            "range_splits",
+            "range_depth_max",
+            "range_decode_failures",
+            "range_fallbacks",
+            "range_largest_c",
+            "range_target",
+            "range_partial_first",
+            "bystander_recovered",
+            "bystander_requests",
+        ):
+            self.assertIn(key, result)
+
+
+if __name__ == "__main__":
+    unittest.main()
