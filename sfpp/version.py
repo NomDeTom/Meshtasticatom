@@ -593,6 +593,12 @@ HISTORY = [
         "converge. Document --window-margin-s and accept the stamp kwarg in the frame test.",
         "No metric changes.",
     ),
+    (
+        "1.44.3",
+        "The enum listing charges the Q2b stamp bytes in enum_provide_bytes as well as on the "
+        "wire, so stamped airtime is not undercounted.",
+        "Q2b stamped cells only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
