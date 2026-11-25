@@ -21,9 +21,6 @@ def expected_cells():
     for mode in MODES:
         for cond in T2_CONDS:
             cells.append(("T2", f"d18-{mode}-{cond}"))
-        cells.append(
-            ("T2", f"d18-{mode}-{'skew' if mode == 'time' else 'reorder'}")
-        )
         for cond in ("clean", "loss5", "absent"):
             cells.append(("T7", f"d18-t7-{mode}-{cond}"))
         cells.append(
@@ -33,7 +30,6 @@ def expected_cells():
     cells.extend(
         [
             ("T2", "d18-content-broadcast"),
-            ("T2", "d18-content-scratchoff"),
             ("T2", "d18-local-sketch-off"),
             ("T2", "d18-content-sketch-off"),
             ("T7", "d18-t7-local-sketch-off"),
@@ -115,7 +111,7 @@ def _airtime(rows, mode):
     tags = [
         ("T2", f"d18-{mode}-{cond}")
         for cond in ("clean", "loss5", "line", "absent")
-    ] + [("T2", f"d18-{mode}-{'skew' if mode == 'time' else 'reorder'}")]
+    ]
     tags += [
         ("T7", f"d18-t7-{mode}-{cond}")
         for cond in ("clean", "loss5", "absent")
@@ -222,7 +218,7 @@ def analyse(directory):
     content_share = report["thresholds"]["3"]["modes"]["content"]["share"]
     directed = _airtime(rows, "content")
     t6 = {}
-    for tag in ("d18-content-broadcast", "d18-content-scratchoff"):
+    for tag in ("d18-content-broadcast",):
         ok, _ = _cell_ok(rows, "T2", tag)
         rows_air = [
             row.get("sr_bytes")

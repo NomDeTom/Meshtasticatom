@@ -564,6 +564,13 @@ HISTORY = [
         "clean cells and the duplicate check caught it.",
         "D18 T7 loss5 cells only.",
     ),
+    (
+        "1.43.4",
+        "Drop the D18 cells the duplicate check proved inert: T2 reorder (targets are off-air "
+        "while texts arrive) and T2 time skew (one sample, few windows), and the leaderless "
+        "scratch-promotion-off cell. T7 keeps the reorder and skew cells.",
+        "D18 cell set shrinks from 46 to 41 cells per seed; no metric change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

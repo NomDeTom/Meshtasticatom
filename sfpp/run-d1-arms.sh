@@ -379,13 +379,6 @@ d18_cells() {
             "$base --bucket-mode $mode"
         run T2 enum "$preset" "$seed" "d18-$mode-loss5" \
             "$base --bucket-mode $mode --extra-loss 0.05"
-        if [[ "$mode" == "time" ]]; then
-            run T2 enum "$preset" "$seed" "d18-$mode-skew" \
-                "$base --bucket-mode $mode --clock-skew-ms 600000"
-        else
-            run T2 enum "$preset" "$seed" "d18-$mode-reorder" \
-                "$base --bucket-mode $mode --reorder-ms 5000"
-        fi
         run T2 enum "$preset" "$seed" "d18-$mode-absent" \
             "$base --bucket-mode $mode --absent-busiest"
     done
@@ -410,8 +403,6 @@ d18_cells() {
     done
     run T2 enum "$preset" "$seed" "d18-content-broadcast" \
         "$base --bucket-mode content --provide-transport broadcast"
-    run T2 enum "$preset" "$seed" "d18-content-scratchoff" \
-        "$base --bucket-mode content --scratch-promotion off"
     for mode in local content; do
         run T2 enum "$preset" "$seed" "d18-$mode-sketch-off" \
             "$base --bucket-mode $mode --no-enum-advert-sketch"
