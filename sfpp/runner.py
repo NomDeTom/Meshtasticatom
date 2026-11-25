@@ -48,6 +48,7 @@ CONFIG = {
     "clock_skew_ms",
     "object_time",
     "retention_hours",
+    "pull_retry",
     "window_hours",
     "sketch_capacity",
     "change_adverts",

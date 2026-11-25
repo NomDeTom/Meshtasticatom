@@ -599,6 +599,13 @@ HISTORY = [
         "wire, so stamped airtime is not undercounted.",
         "Q2b stamped cells only.",
     ),
+    (
+        "1.45.0",
+        "--pull-retry remembers a failed ENUM pull and retries it with 30 s doubling to 5 min, "
+        "eight attempts, on the timer and on the next advert from that peer, giving up past W. "
+        "Off by default; adds sfpp.test_pull_retry and TIER=retry.",
+        "Only cells with --pull-retry change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
