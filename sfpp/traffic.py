@@ -105,6 +105,7 @@ class TextObject:
     message_hash: bytes
     commit_hash: bytes
     payload: str = ""
+    stamp_ms: int | None = None
 
     @property
     def wire_size(self):

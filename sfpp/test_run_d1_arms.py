@@ -180,6 +180,18 @@ class RunnerScript(unittest.TestCase):
         for argv in loss5:
             self.assertIn("--extra-loss 0.05", argv)
 
+    def test_retention_tier_runs_and_carries_the_q2b_flags(self):
+        finished = self.run_script(
+            TIER="retention", RET_SEEDS="1", DUP_MIN_HOURS="999"
+        )
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=retention expected=44 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--retention-hours", args)
+        self.assertIn("--object-time stamped", args)
+        self.assertIn("--window-hours 24", args)
+        self.assertIn("--sketch-capacity 16", args)
+
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)

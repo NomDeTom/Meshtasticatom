@@ -316,6 +316,95 @@ def _bucket_fill(c):
     return {"mode": mode, "archives": rows}
 
 
+def _window_metrics(c):
+    if not getattr(c, "window_ms", 0):
+        return None
+    from .sketchindex import checksum_contribution
+
+    keys = sorted(i for i in c.servers if i not in c.absent_servers)
+    now = c.mesh.now
+    start = now - c.window_ms
+    end = now - c.window_margin_ms
+
+    def at(server, message_hash):
+        return c._object_time_ms(server, message_hash)
+
+    def inside(server, message_hash):
+        when = at(server, message_hash)
+        return start <= when <= end
+
+    sets = {
+        i: {h for h in c.servers[i].held if inside(c.servers[i], h)}
+        for i in keys
+    }
+    window_pairs = 0
+    window_agree = 0
+    bucket_pairs = 0
+    bucket_agree = 0
+    holes = {"0-6": 0, "6-12": 0, "12-24": 0, ">24": 0}
+    lost = 0
+    for pos, a in enumerate(keys):
+        for b in keys[pos + 1 :]:
+            window_pairs += 1
+            ca = len(sets[a])
+            cb = len(sets[b])
+            xa = 0
+            for h in sets[a]:
+                xa ^= checksum_contribution(h)
+            xb = 0
+            for h in sets[b]:
+                xb ^= checksum_contribution(h)
+            if ca == cb and xa == xb and sets[a] == sets[b]:
+                window_agree += 1
+            buckets = c.servers[a].buckets() | c.servers[b].buckets()
+            for bucket in buckets:
+                wa = {h for h in c.servers[a].members(bucket) if inside(c.servers[a], h)}
+                wb = {h for h in c.servers[b].members(bucket) if inside(c.servers[b], h)}
+                if not wa and not wb:
+                    continue
+                bucket_pairs += 1
+                xa = 0
+                for h in wa:
+                    xa ^= checksum_contribution(h)
+                xb = 0
+                for h in wb:
+                    xb ^= checksum_contribution(h)
+                if wa == wb and xa == xb:
+                    bucket_agree += 1
+            for holder, other in ((a, b), (b, a)):
+                for h in sets[holder] - sets[other]:
+                    age = now - at(c.servers[holder], h)
+                    if age <= 6 * 3600_000:
+                        holes["0-6"] += 1
+                    elif age <= 12 * 3600_000:
+                        holes["6-12"] += 1
+                    elif age <= 24 * 3600_000:
+                        holes["12-24"] += 1
+                    else:
+                        holes[">24"] += 1
+            for holder, other in ((a, b), (b, a)):
+                for h in c.servers[holder].held:
+                    if h in c.servers[other].held:
+                        continue
+                    if now - at(c.servers[holder], h) > c.window_ms:
+                        lost += 1
+    outside = {
+        str(i): sum(1 for h in c.servers[i].held if not inside(c.servers[i], h))
+        for i in keys
+    }
+    return {
+        "window_hours": c.window_ms / 3600_000.0,
+        "margin_s": c.window_margin_ms / 1000.0,
+        "window_agree_share": round(window_agree / window_pairs, 4) if window_pairs else None,
+        "bucket_summary_agree_share_w": round(bucket_agree / bucket_pairs, 4)
+        if bucket_pairs
+        else None,
+        "holes_by_age": holes,
+        "holes_accepted_lost": lost,
+        "objects_outside_w": outside,
+    }
+
+
 def _result(c, scenario, arm, preset, **extra):
     try:
         report = c.run()
@@ -357,6 +446,18 @@ def _result(c, scenario, arm, preset, **extra):
                 "sketch_requests",
                 "sketch_provides",
                 "enum_requests",
+                "retention_evicted",
+                "stamp_refiles",
+                "sketch_decode_ok",
+                "sketch_decode_fail",
+                "chase_requests_0_6",
+                "chase_requests_6_12",
+                "chase_requests_12_24",
+                "chase_requests_gt24",
+                "chase_bytes_0_6",
+                "chase_bytes_6_12",
+                "chase_bytes_12_24",
+                "chase_bytes_gt24",
             )
         },
         "coordination": c.coordination,
@@ -370,11 +471,20 @@ def _result(c, scenario, arm, preset, **extra):
         "extra_loss": getattr(c.opts, "extra_loss", 0.0),
         "reorder_ms": getattr(c.opts, "reorder_ms", 0.0),
         "clock_skew_ms": getattr(c.opts, "clock_skew_ms", 0.0),
+        "object_time": getattr(c.opts, "object_time", "rx"),
+        "retention_hours": getattr(c.opts, "retention_hours", ""),
+        "window_hours": getattr(c.opts, "window_hours", 0.0),
+        "sketch_capacity": getattr(c, "arm_capacity", 4),
+        "retention_by_archive": {
+            str(index): server.retention_ms / 3600_000.0
+            for index, server in sorted(c.servers.items())
+        },
         "change_adverts": bool(getattr(c.opts, "change_adverts", False)),
         "enum_advert_sketch": bool(
             getattr(c.opts, "enum_advert_sketch", True)
         ),
         "shared_root": c.root_hash.hex(),
+        "window_metrics": _window_metrics(c),
         "bucket_fill": _bucket_fill(c),
         "bucket_convergence": _bucket_convergence(c),
         "calibration": bool(getattr(c.opts, "calibration", False)),
@@ -436,6 +546,7 @@ def scenario_t2(
     calibration=False,
     spacing_s=30.0,
     preload_buckets=0,
+    return_after_h=None,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -476,6 +587,8 @@ def scenario_t2(
     for k in range(n):
         c.mesh.at(120_000.0 + step_ms * k, lambda: hashes.append(_inject(c, writer)))
     returned = 120_000.0 + step_ms * max(1, n) + 60_000.0
+    if return_after_h is not None:
+        returned = 120_000.0 + step_ms * max(1, n) + float(return_after_h) * 3600_000.0
     for target in targets:
         c.mesh.at(returned, lambda t=target: c.mesh.bring_up(t))
     state = {"catchup_s": None, "times": {}}
@@ -508,6 +621,7 @@ def scenario_t2(
     result["m13_catchup_s_p90"] = p90
     result["m13_by_node"] = {str(k): round(v, 1) for k, v in state["times"].items()}
     result["m13_target_role"] = "archive-held"
+    result["hole_age_h"] = return_after_h
     result["roles"] = {
         "writer": writer,
         "targets": targets,
@@ -892,9 +1006,15 @@ def main(argv=None):
     ap.add_argument("--spacing", type=float, default=None, help="seconds between injected texts")
     ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
     ap.add_argument("--preload-buckets", type=int, default=0)
+    ap.add_argument("--return-after-h", type=float, default=None)
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
     ap.add_argument("--clock-skew-ms", type=float, default=0.0)
+    ap.add_argument("--object-time", default="rx", choices=("rx", "stamped"))
+    ap.add_argument("--retention-hours", default="")
+    ap.add_argument("--window-hours", type=float, default=0.0)
+    ap.add_argument("--window-margin-s", type=float, default=300.0)
+    ap.add_argument("--sketch-capacity", type=int, default=0)
     ap.add_argument("--change-adverts", action="store_true")
     ap.add_argument("--servers", type=int, default=0)
     ap.add_argument(
@@ -929,6 +1049,16 @@ def main(argv=None):
         extra += ["--reorder-ms", str(args.reorder_ms)]
     if args.clock_skew_ms:
         extra += ["--clock-skew-ms", str(args.clock_skew_ms)]
+    if args.object_time != "rx":
+        extra += ["--object-time", args.object_time]
+    if args.retention_hours:
+        extra += ["--retention-hours", args.retention_hours]
+    if args.window_hours:
+        extra += ["--window-hours", str(args.window_hours)]
+    if args.window_margin_s != 300.0:
+        extra += ["--window-margin-s", str(args.window_margin_s)]
+    if args.sketch_capacity:
+        extra += ["--sketch-capacity", str(args.sketch_capacity)]
     if args.change_adverts:
         extra.append("--change-adverts")
     if args.servers:
@@ -998,6 +1128,8 @@ def main(argv=None):
         kwargs["bench_load"] = True
     if args.preload_buckets:
         kwargs["preload_buckets"] = args.preload_buckets
+    if args.return_after_h is not None and args.scenario == "T2":
+        kwargs["return_after_h"] = args.return_after_h
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )

@@ -19,14 +19,15 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
+RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" ]]; then
-    echo "TIER must be 1, 2, all, calibration or d18" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18 or retention" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -411,6 +412,52 @@ d18_cells() {
     done
 }
 
+retention_cells() {
+    local preset="$1"; local seed="$2"
+    local t7="--hours 48 --bench-load --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --coordination leaderless"
+    for mode in content time; do
+        for ret in 24 48 72 24,48,72; do
+            local tag=$(printf '%s' "$ret" | tr ',' '-')
+            run T7 enum "$preset" "$seed" "ret-$mode-$tag-clean" \
+                "$t7 --bucket-mode $mode --object-time stamped --retention-hours $ret"
+            run T7 enum "$preset" "$seed" "ret-$mode-$tag-loss5" \
+                "$t7 --bucket-mode $mode --object-time stamped --retention-hours $ret --extra-loss 0.05"
+            if [[ "$mode" == "time" ]]; then
+                run T7 enum "$preset" "$seed" "ret-$mode-$tag-skew" \
+                    "$t7 --bucket-mode $mode --object-time stamped --retention-hours $ret --clock-skew-ms 600000"
+            fi
+        done
+        run T7 enum "$preset" "$seed" "ret-rx-$mode" \
+            "$t7 --bucket-mode $mode --object-time rx --retention-hours 48"
+    done
+    for age in 6 24 48; do
+        local rets="24"
+        if [[ "$age" == "24" ]]; then rets="24 48"; fi
+        if [[ "$age" == "48" ]]; then rets="24 48 72"; fi
+        for ret in $rets; do
+            local tag=$(printf '%s' "$ret" | tr ',' '-')
+            for mode in content time; do
+                run T2 enum "$preset" "$seed" "ret-hole$age-$mode-$tag" \
+                    "--n 20 --cadence production --behind 8 --hours $((age + 12)) --return-after-h $age --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --servers 4 --coordination leaderless --object-time stamped --retention-hours $ret --bucket-mode $mode"
+            done
+        done
+    done
+    for mode in content time; do
+        run T2 enum "$preset" "$seed" "ret-hole24-rx-$mode" \
+            "--n 20 --cadence production --behind 8 --hours 36 --return-after-h 24 --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --servers 4 --coordination leaderless --object-time rx --retention-hours 48 --bucket-mode $mode"
+    done
+    for cap in 4 8 16; do
+        run T7 enum "$preset" "$seed" "ret-sketch-t7-c$cap" \
+            "$t7 --bucket-mode content --sketch-capacity $cap"
+        run T2 enum "$preset" "$seed" "ret-sketch-t2-c$cap" \
+            "--n 20 --cadence production --behind 8 --hours 36 --return-after-h 24 --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --servers 4 --coordination leaderless --sketch-capacity $cap --bucket-mode content"
+    done
+    run T7 enum "$preset" "$seed" "ret-sketch-t7-off" \
+        "$t7 --bucket-mode content --no-enum-advert-sketch"
+    run T2 enum "$preset" "$seed" "ret-sketch-t2-off" \
+        "--n 20 --cadence production --behind 8 --hours 36 --return-after-h 24 --preload-buckets 8 --change-adverts --window-hours 24 --window-margin-s 300 --servers 4 --coordination leaderless --no-enum-advert-sketch --bucket-mode content"
+}
+
 calibration_cells() {
     local seed="$1"
     for arm in chain enum sketch; do
@@ -442,6 +489,12 @@ run_all() {
     if [[ "$TIER" == "d18" ]]; then
         for seed in $D18_SEEDS; do
             d18_cells "$D18_PRESET" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "retention" ]]; then
+        for seed in $RET_SEEDS; do
+            retention_cells "SHORT_FAST" "$seed"
         done
         return
     fi

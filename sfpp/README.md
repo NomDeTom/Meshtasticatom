@@ -513,7 +513,10 @@ followers. `--change-adverts` queues one advert per changed bucket, floored at h
 `EnumInterval`, and `bucket_convergence`/`bucket_fill` in each result are how the per-bucket summary
 and fill are read. The enum advert carries the firmware's 16-byte sketch by default; the receiver
 decodes it, promotes what it already heard live, and closes with no enum request when nothing is
-missing. `--no-enum-advert-sketch` is the sketch-less comparison, charged 16 B less per advert.
+missing. `--no-enum-advert-sketch` is the sketch-less comparison; `--sketch-capacity 4|8|16` prices the
+advert sketch. `--object-time stamped` carries a first-hearer stamp and re-files on a lower one,
+`--retention-hours 24,48,72` sets per-archive time retention, and `--window-hours` adds the W-scoped
+bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix.
 It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
 Each on-run is paired with an off-run that replays the same scenario events and targets with no

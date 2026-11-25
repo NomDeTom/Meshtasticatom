@@ -571,6 +571,16 @@ HISTORY = [
         "scratch-promotion-off cell. T7 keeps the reorder and skew cells.",
         "D18 cell set shrinks from 46 to 41 cells per seed; no metric change.",
     ),
+    (
+        "1.44.0",
+        "Q2b: --object-time stamped carries a first-hearer stamp in item frames and enum listings "
+        "and re-files on a lower stamp; --retention-hours sets per-archive time retention; "
+        "--window-hours/margin add W-scoped bucket, window, hole-age and lost metrics; chase "
+        "counters are binned by hole age; --sketch-capacity (and --capacity) price the enum "
+        "advert sketch. Adds TIER=retention and sfpp.test_retention.",
+        "Defaults keep rx time, row-cap retention and no W metrics, so existing cells are "
+        "unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
