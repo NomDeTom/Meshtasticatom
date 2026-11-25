@@ -552,6 +552,12 @@ HISTORY = [
         "tested on synthetic fixture results.",
         "No metric changes.",
     ),
+    (
+        "1.43.2",
+        "The bench passes --clock-skew-ms through to the campaign and records it, so the D18 "
+        "time-skew cells run instead of failing at argument parsing.",
+        "Time-skew cells only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
