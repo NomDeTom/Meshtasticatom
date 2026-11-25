@@ -612,6 +612,13 @@ HISTORY = [
         "and threshold 5 reports absent-cell airtime for T2 and T7.",
         "No metric changes.",
     ),
+    (
+        "1.45.2",
+        "Q2b skew correction: the stamped T7 time cells are skew-immune by construction; replace "
+        "the inert stamped skew arms with a matched rx-time clean/skew pair per retention, keeping "
+        "the stamped clean/loss5 cells for the contrast.",
+        "Q2b T7 time cells only; matrix 47 per seed.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

@@ -185,7 +185,7 @@ class RunnerScript(unittest.TestCase):
             TIER="retention", RET_SEEDS="1", DUP_MIN_HOURS="999"
         )
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
-        self.assertIn("VERIFY tier=retention expected=44 missing=0 failed=0", finished.stdout)
+        self.assertIn("VERIFY tier=retention expected=47 missing=0 failed=0", finished.stdout)
         args = self.args_log.read_text(encoding="utf-8")
         self.assertIn("--retention-hours", args)
         self.assertIn("--object-time stamped", args)

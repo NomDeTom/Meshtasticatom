@@ -446,13 +446,18 @@ retention_cells() {
                 "$t7 --bucket-mode $mode --object-time stamped --retention-hours $ret"
             run T7 enum "$preset" "$seed" "ret-$mode-$tag-loss5" \
                 "$t7 --bucket-mode $mode --object-time stamped --retention-hours $ret --extra-loss 0.05"
-            if [[ "$mode" == "time" ]]; then
-                run T7 enum "$preset" "$seed" "ret-$mode-$tag-skew" \
-                    "$t7 --bucket-mode $mode --object-time stamped --retention-hours $ret --clock-skew-ms 600000"
-            fi
         done
-        run T7 enum "$preset" "$seed" "ret-rx-$mode" \
-            "$t7 --bucket-mode $mode --object-time rx --retention-hours 48"
+        if [[ "$mode" == "content" ]]; then
+            run T7 enum "$preset" "$seed" "ret-rx-content" \
+                "$t7 --bucket-mode content --object-time rx --retention-hours 48"
+        fi
+    done
+    for ret in 24 48 72 24,48,72; do
+        local tag=$(printf '%s' "$ret" | tr ',' '-')
+        run T7 enum "$preset" "$seed" "ret-rx-time-$tag-clean" \
+            "$t7 --bucket-mode time --object-time rx --retention-hours $ret"
+        run T7 enum "$preset" "$seed" "ret-rx-time-$tag-skew" \
+            "$t7 --bucket-mode time --object-time rx --retention-hours $ret --clock-skew-ms 600000"
     done
     for age in 6 24 48; do
         local rets="24"
