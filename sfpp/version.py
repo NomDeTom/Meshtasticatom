@@ -633,6 +633,12 @@ HISTORY = [
         "instead of exiting at argument parsing.",
         "Q2d full-range cells only.",
     ),
+    (
+        "1.47.0",
+        "Audit close: the chain announce is the firmware's fixed interval (no 0.8-1.2 jitter), and "
+        "the presence model supports --client-outages > 1 per node. Adds sfpp.test_presence.",
+        "Chain timing moves; the client presence default stays one outage.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

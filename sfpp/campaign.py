@@ -2957,8 +2957,11 @@ class Campaign:
             self.chain.announce(self.chain.servers[server.index])
         else:
             self.counters.adverts_deferred += 1
-        delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
-        self.mesh.at(self.mesh.now + delay, lambda: self._chain_tick(server))
+        # SFPP-SR's announce is a fixed interval; the jitter was invented.
+        self.mesh.at(
+            self.mesh.now + server.interval_ms,
+            lambda: self._chain_tick(server),
+        )
 
     def _next_advert_bucket(self, server):
         """The firmware's one-bucket-per-interval rotation, or Stage 8f's newest-changed first."""
@@ -3058,14 +3061,16 @@ class Campaign:
     def _schedule_client_requests(self):
         """Ordinary nodes that return from an outage and ask an archive for what they missed.
 
-        Presence is one outage per client, drawn uniformly over 0..2× the mean. It is an
-        assumption (S6), not a measured distribution; the bench and D7's real gaps calibrate it.
+        Presence is `--client-outages` outages per client, each drawn uniformly over 0..2× the
+        mean length and spaced through the run. It is an assumption (S6), not a measured
+        distribution; the bench and D7's real gaps calibrate it.
         """
         rate = float(getattr(self.opts, "client_requests_per_hour", 0.0) or 0.0)
         if rate <= 0:
             return
         fraction = float(getattr(self.opts, "client_fraction", 0.1) or 0.0)
         outage_hours = float(getattr(self.opts, "client_outage_hours", 0.0) or 0.0)
+        outages = max(1, int(getattr(self.opts, "client_outages", 1) or 1))
         candidates = [i for i in range(len(self.mesh.nodes)) if i not in self.servers]
         if not candidates:
             return
@@ -3082,12 +3087,20 @@ class Campaign:
             self.client_requests[node] = state
             first = self.rng.expovariate(1.0 / mean_gap)
             if outage_hours > 0:
-                until = self.rng.uniform(0.0, 2.0 * outage_hours) * 3600_000.0
-                state["outage_until"] = until
-                self.client_metrics["outages"] += 1
-                self.mesh.at(0.0, lambda n=node: self.mesh.take_down(n))
-                self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
-                first = until + first
+                step = self.duration_ms / (outages + 1)
+                last_up = 0.0
+                for k in range(outages):
+                    down = 0.0 if k == 0 else k * step
+                    until = min(
+                        self.duration_ms,
+                        down + self.rng.uniform(0.0, 2.0 * outage_hours) * 3600_000.0,
+                    )
+                    state["outage_until"] = until
+                    self.client_metrics["outages"] += 1
+                    self.mesh.at(down, lambda n=node: self.mesh.take_down(n))
+                    self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
+                    last_up = max(last_up, until)
+                first = last_up + first
             self.mesh.at(first, lambda n=node: self._client_request(n))
 
     def _nearest_archive(self, node):
@@ -4917,8 +4930,14 @@ def build_parser():
         "--client-outage-hours",
         type=float,
         default=0.0,
-        help="mean length of a client's one outage, drawn 0..2x; an assumption, not a measured "
+        help="mean length of a client outage, drawn 0..2x; an assumption, not a measured "
         "distribution",
+    )
+    ap.add_argument(
+        "--client-outages",
+        type=int,
+        default=1,
+        help="outages per selected client, spaced through the run (P3/S6)",
     )
     ap.add_argument(
         "--stretch",

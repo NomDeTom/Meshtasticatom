@@ -51,6 +51,20 @@ class AdvertRotation(unittest.TestCase):
         self.assertGreater(result["sfpp"]["item_requests"], 0)
 
 
+class ChainCadence(unittest.TestCase):
+    def test_chain_announce_uses_a_fixed_interval(self):
+        c = bench._campaign("chain", "SHORT_FAST", 1.0, 1, 300)
+        try:
+            server = next(iter(c.servers.values()))
+            server.interval_ms = 300_000.0
+            c.mesh.now = 0.0
+            c._chain_tick(server)
+            times = [event[0] for event in c.mesh._queue]
+            self.assertIn(300_000.0, times)
+        finally:
+            c.close()
+
+
 class ScratchCleanup(unittest.TestCase):
     def test_a_scenario_run_leaves_no_scratch_directory(self):
         pattern = os.path.join(tempfile.gettempdir(), "sfpp-campaign-*")
