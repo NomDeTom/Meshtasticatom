@@ -26,6 +26,10 @@ RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
 Q2D_SEEDS=${Q2D_SEEDS:-"1 2 3 4 5"}
 Q2E_SEEDS=${Q2E_SEEDS:-"1 2 3 4 5"}
 Q2F_SEEDS=${Q2F_SEEDS:-"1 2 3 4 5"}
+# The Q2e mesh strings, shared verbatim by Q2f so the B/W arms run on the same shape.
+Q2E_BASE="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
+Q2E_FULL="--topology uniform --area 10 --min-dist 1"
+Q2E_LINE="--topology line --servers 2 --extra-loss 0.05"
 D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
@@ -424,9 +428,8 @@ d18_cells() {
 
 q2f_cells() {
     local preset="$1"; local seed="$2"
-    local base="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
-    local full="--topology uniform --area 10 --min-dist 1"
-    local line="--topology line --servers 2 --extra-loss 0.05"
+    local base="$Q2E_BASE"; local full="$Q2E_FULL"; local line="$Q2E_LINE"
+    [[ "$base" == "$Q2E_BASE" && "$full" == "$Q2E_FULL" && "$line" == "$Q2E_LINE" ]] || { echo "q2f base/full/line differ from q2e" >&2; exit 1; }
     for arm in B W; do
         local flags="--advert-arm $arm"
         for n in 2 8 20 60; do
@@ -446,9 +449,7 @@ q2f_cells() {
 
 q2e_cells() {
     local preset="$1"; local seed="$2"
-    local base="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
-    local full="--topology uniform --area 10 --min-dist 1"
-    local line="--topology line --servers 2 --extra-loss 0.05"
+    local base="$Q2E_BASE"; local full="$Q2E_FULL"; local line="$Q2E_LINE"
     for arm in off q2d rA32 rAad rBad; do
         local flags=""
         case "$arm" in
