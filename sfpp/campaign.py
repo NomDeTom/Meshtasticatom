@@ -791,14 +791,22 @@ class Campaign:
         )
         # Resolved before the mesh is built, because it decides the conf the budget is computed
         # against and, for a real snapshot, the geometry too. MODEL.md.
-        self.scenario = TR.load(
-            getattr(opts, "scenario", None),
-            area=self.area,
-            seed=seed,
-            bbox=getattr(opts, "bbox", None),
-            limit=getattr(opts, "scenario_limit", None),
-            offline=getattr(opts, "offline", False),
-        )
+        topology_file = getattr(opts, "topology_file", None)
+        if topology_file:
+            if getattr(opts, "scenario", None):
+                raise ValueError("--topology-file and --scenario are alternatives")
+            from .topology_real import load_topology
+
+            self.scenario = load_topology(topology_file)
+        else:
+            self.scenario = TR.load(
+                getattr(opts, "scenario", None),
+                area=self.area,
+                seed=seed,
+                bbox=getattr(opts, "bbox", None),
+                limit=getattr(opts, "scenario_limit", None),
+                offline=getattr(opts, "offline", False),
+            )
         if self.scenario is not None:
             asked = set(getattr(opts, "unlock_scenario", None) or [])
             if "all" in asked:
@@ -810,6 +818,8 @@ class Campaign:
             )
         mirror = int(getattr(opts, "mirror", 1) or 1)
         if mirror > 1 and self.scenario is not None:
+            if self.scenario.links:
+                raise ValueError("--mirror cannot apply to a topology file's link table")
             self.scenario = TR.mirror(self.scenario, mirror)
         self.terrain = TR.apply(
             self.conf,
@@ -887,6 +897,11 @@ class Campaign:
             ducting=_ducting(opts, seed, self.area),
             scenario=self.scenario,
             terrain=self.terrain,
+            fixed_links=(
+                self.scenario.links
+                if self.scenario is not None and self.scenario.links
+                else None
+            ),
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
             duty_cycle_percent=duty_cycle_percent,
@@ -1127,15 +1142,27 @@ class Campaign:
 
         Draws from its own stream, not the run's - TRAPS 12.
         """
-        strategy = Placement.BY_NAME[self.opts.place]
-        wanted = self.server_count()
-        # Only the strided placement has a second parameter, as the line topology has the budget.
-        extra = (
-            {"stride": self.opts.place_stride} if self.opts.place == "every-nth" else {}
+        recorded = (
+            list(self.scenario.archives)
+            if self.scenario is not None and self.scenario.archives
+            else []
         )
-        indexes = strategy(
-            self.mesh, wanted, self.placement_rng, self.opts.hops_apart, **extra
-        )
+        if recorded:
+            indexes = recorded
+            wanted = len(indexes)
+        else:
+            strategy = Placement.BY_NAME[self.opts.place]
+            wanted = self.server_count()
+            # Only the strided placement has a second parameter, as the line topology has the
+            # budget.
+            extra = (
+                {"stride": self.opts.place_stride}
+                if self.opts.place == "every-nth"
+                else {}
+            )
+            indexes = strategy(
+                self.mesh, wanted, self.placement_rng, self.opts.hops_apart, **extra
+            )
         self.designated = sorted(indexes)
         # D1's C arm is the bench's authority -> follower shape: one archive advertises, the rest
         # compare. The lowest-index archive is the authority, matching the bench's stratum 0.
@@ -5927,6 +5954,13 @@ def build_parser():
         type=float,
         default=200.0,
         help="how long the periodic emitter holds the channel each time it fires",
+    )
+    ap.add_argument(
+        "--topology-file",
+        default=None,
+        help="an anonymised topology file from sfpp.topology_real: node indices, local metres, "
+        "roles, archive flags and a directed SNR for every link. Its geometry decides the node "
+        "count and its archive flags decide the archives",
     )
     ap.add_argument(
         "--scenario",

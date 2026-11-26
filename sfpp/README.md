@@ -394,6 +394,7 @@ assumed without saying so.
 | Flag                      | Default | Meaning                                                                                            |
 | ------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
 | `--scenario`              | -       | `flat`, `rolling`, `ridge`, `valleys`, `coastal`, `alpine` put ground under a **generated** mesh; `batumi` is a **real** mesh over real ground and decides its own node count and roles; `map` cuts `--bbox` out of the public map |
+| `--topology-file`         | -       | an anonymised topology JSON from `sfpp.topology_real`: node indices, local metres, roles, archive flags and a directed SNR for every link. Its geometry decides the node count and its archive flags decide the archives |
 | `--bbox`                  | -       | `min_lat,min_lon,max_lat,max_lon`. Required by `--scenario map`                                     |
 | `--scenario-limit`        | -       | keep at most this many nodes from a `map` fetch                                                     |
 | `--mirror`                | 1       | tile a real scenario into this many mirrored copies, ground and all. Reflected, not repeated: a translated copy lands on terrain the grid never surveyed and gets a featureless plateau. Seam-spanning pairs are outside a fitted scenario's training range |
