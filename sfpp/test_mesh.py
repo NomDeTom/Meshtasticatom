@@ -2985,6 +2985,68 @@ class Propagation(unittest.TestCase):
         self.assertGreaterEqual(ducted["lost_to_collision"], calm["lost_to_collision"])
 
 
+class ScenarioRadioAttributes(unittest.TestCase):
+    """Measured heights, gains and per-site noise, without moving a default run."""
+
+    @staticmethod
+    def _scenario(nodes, gains=None, noise=None, heights=None, fixed=False):
+        from .terrain import Scenario
+
+        return Scenario(
+            name="test",
+            points=[(float(i) * 1000.0, 0.0) for i in range(nodes)],
+            antenna_height=list(heights) if heights else [],
+            antenna_gain=list(gains) if gains else [],
+            noise_level=list(noise) if noise else [],
+            fixed_geometry=fixed,
+        )
+
+    def test_empty_scenario_attributes_are_byte_identical(self):
+        plain = small_mesh(nodes=12, seed=5, area=6000.0)
+        scenario = self._scenario(12)
+        with_scenario = small_mesh(
+            nodes=12, seed=5, area=6000.0, scenario=scenario
+        )
+        self.assertEqual(plain.rssi, with_scenario.rssi)
+        self.assertEqual(plain.tx_gain, with_scenario.tx_gain)
+        self.assertEqual(plain.rx_gain, with_scenario.rx_gain)
+
+    def test_a_scenario_gain_reaches_each_direction(self):
+        plain = small_mesh(nodes=10, seed=5, area=5000.0)
+        gains = [0.0] * 10
+        gains[0] = 10.0
+        raised = small_mesh(
+            nodes=10, seed=5, area=5000.0, scenario=self._scenario(10, gains=gains)
+        )
+        for j in range(1, 10):
+            self.assertAlmostEqual(raised.rssi[0][j] - plain.rssi[0][j], 10.0)
+            self.assertAlmostEqual(raised.rssi[j][0] - plain.rssi[j][0], 10.0)
+
+    def test_per_site_noise_is_the_receiver_s_own_floor(self):
+        plain = small_mesh(nodes=10, seed=5, area=5000.0)
+        conf = plain.conf
+        noise = [conf.NOISE_LEVEL] * 10
+        noise[1] = conf.NOISE_LEVEL + 8.0
+        shifted = small_mesh(
+            nodes=10, seed=5, area=5000.0, scenario=self._scenario(10, noise=noise)
+        )
+        for i in range(10):
+            if i == 1:
+                continue
+            # Node 1 is 8 dB deafer, so what reaches it is 8 dB weaker in the reference frame.
+            self.assertAlmostEqual(shifted.rssi[i][1] - plain.rssi[i][1], -8.0)
+            self.assertAlmostEqual(shifted.rssi[1][i], plain.rssi[1][i])
+
+    def test_the_fspl_excess_model_is_selectable(self):
+        conf = M.make_config(preset="NARROW_SLOW", model="fspl-excess")
+        from lib.phy import path_loss_model_name
+
+        self.assertEqual(path_loss_model_name(conf.MODEL), "fspl-excess")
+        self.assertEqual(conf.FSPL_EXCESS_N, 2.0)
+        self.assertEqual(conf.FSPL_EXCESS_DB, 0.0)
+        self.assertEqual(conf.FSPL_EXCESS_SIGMA_DB, 0.0)
+
+
 class ModelSurfaceAndProposals(unittest.TestCase):
     """What a run rests on has to be in the run's own output, not in a reader's memory."""
 

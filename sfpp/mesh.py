@@ -2301,6 +2301,7 @@ class Mesh:
         duty_cycle_percent=None,
         region_name="US",
         fixed_links=None,
+        node_noise_dbm=None,
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2363,6 +2364,12 @@ class Mesh:
         self.rx_gain = [
             self.siting_gain[i] + (amp[i][1] if amp else 0.0) for i in range(len(nodes))
         ]
+        # Per-receiver noise floors. None is the run's single configured floor; when present, each
+        # link is expressed in the reference floor's frame so the rest of the transport can keep
+        # comparing one RSSI matrix against one sensitivity.
+        self.node_noise_dbm = (
+            list(node_noise_dbm) if node_noise_dbm is not None else None
+        )
         self._set_airtime_window()
         # A moving noise floor, or None for the static one. See NoiseField.
         self.noise = noise
@@ -2595,6 +2602,8 @@ class Mesh:
             "beyond_calibration": 0,
         }
 
+        reference_noise = conf.NOISE_LEVEL
+        receiver_noise = self.node_noise_dbm
         for i in range(n):
             for j in range(i + 1, n):
                 d = max(1.0, points[i].euclidean_distance(points[j]))
@@ -2646,6 +2655,12 @@ class Mesh:
                 else:
                     self.rssi[i][j] = base + self.tx_gain[i] + self.rx_gain[j] + skew - shadow
                     self.rssi[j][i] = base + self.tx_gain[j] + self.rx_gain[i] - skew - shadow
+                if receiver_noise is not None:
+                    # Put each receiver's floor on the run's reference scale. Everything
+                    # downstream still subtracts `conf.NOISE_LEVEL`, so the SNR is the one that
+                    # receiver actually saw without threading a second floor through the MAC.
+                    self.rssi[i][j] += reference_noise - receiver_noise[j]
+                    self.rssi[j][i] += reference_noise - receiver_noise[i]
 
         self._finish_link_graph(sensitivity)
 
@@ -5080,6 +5095,21 @@ def build(
     # positions for the same reason boards are: a roof or a basement is a property of the node.
     sitings = assign_sitings(node_count, siting_mix, rng)
     amplifiers = assign_amplifiers(node_count, amplifier_mix, rng)
+    siting_gain = [SITINGS[name] for name in sitings]
+    # Measured antenna gain, when the place carries it, adds to the siting gain. Empty keeps the
+    # generated-mesh population exactly as it was.
+    if scenario is not None and scenario.antenna_gain:
+        for i, gain in enumerate(scenario.antenna_gain):
+            if gain is not None:
+                siting_gain[i] += float(gain)
+    node_noise = None
+    if scenario is not None and scenario.noise_level:
+        node_noise = [
+            float(scenario.noise_level[i])
+            if i < len(scenario.noise_level) and scenario.noise_level[i] is not None
+            else conf.NOISE_LEVEL
+            for i in range(node_count)
+        ]
     # Firmware version per node, drawn at random rather than by degree: whether an owner has updated
     # is unrelated to how well sited the node is, and assuming otherwise would decide the result.
     default_profile = profile if isinstance(profile, Profile) else Profile(profile)
@@ -5143,7 +5173,7 @@ def build(
         extra_loss=extra_loss,
         burst_loss=burst_loss,
         burst_ms=burst_ms,
-        siting_gain=[SITINGS[name] for name in sitings],
+        siting_gain=siting_gain,
         amplifier_gain=amplifiers,
         noise=noise,
         ducting=ducting,
@@ -5154,6 +5184,7 @@ def build(
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
         fixed_links=fixed_links,
+        node_noise_dbm=node_noise,
     )
     # The per-link policies' knobs. Set here rather than in Mesh's signature: they belong to a
     # proposal, and a transport that has never been asked for one should not carry three more

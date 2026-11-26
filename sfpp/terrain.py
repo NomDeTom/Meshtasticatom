@@ -317,6 +317,10 @@ class Scenario:
     roles: list = field(default_factory=list)
     hop_limits: list = field(default_factory=list)
     antenna_gain: list = field(default_factory=list)
+    # Per-site noise floors in dBm, in node order. Empty is the run's single configured floor,
+    # which is what every scenario had before this existed.
+    noise_level: list = field(default_factory=list)
+    noise_sigma_db: float = None
     terrain_rows: list = None
     clutter_file: Path = None
     calibration: dict = field(default_factory=dict)
@@ -671,6 +675,8 @@ def mirror(scenario, copies, gap_m=1500.0):
         roles=repeat(scenario.roles),
         hop_limits=repeat(scenario.hop_limits),
         antenna_gain=repeat(scenario.antenna_gain),
+        noise_level=repeat(scenario.noise_level),
+        noise_sigma_db=scenario.noise_sigma_db,
         terrain_rows=terrain,
         clutter_file=path,
         calibration=scenario.calibration,
@@ -765,13 +771,25 @@ def apply(conf, scenario, terrain=True, clutter=True, link_calibration=True):
         conf.CLUTTER_GRID_FILE = None
 
     calibration = scenario.calibration or {}
+    if getattr(scenario, "noise_sigma_db", None) is not None:
+        conf.NOISE_SIGMA_DB = float(scenario.noise_sigma_db)
+    # A calibrated topology names the path-loss model it was fitted with, so the run's own radio
+    # model is the one the file describes rather than the vendored default.
+    if "path_loss_model" in calibration:
+        from lib.phy import path_loss_model_id
+
+        conf.MODEL = path_loss_model_id(calibration["path_loss_model"])
     # Measurements of the place, not of the link model, so they arrive with the scenario whatever
     # the calibration flag says. An explicit --noise-model still wins, being applied after.
     for source, target in (
         ("noise_level", "NOISE_LEVEL"),
+        ("noise_sigma_db", "NOISE_SIGMA_DB"),
         ("path_loss_distance_floor_m", "PATH_LOSS_DISTANCE_FLOOR_M"),
         ("reported_snr_min_db", "REPORTED_SNR_MIN_DB"),
         ("reported_snr_max_db", "REPORTED_SNR_MAX_DB"),
+        ("fspl_excess_n", "FSPL_EXCESS_N"),
+        ("fspl_excess_db", "FSPL_EXCESS_DB"),
+        ("fspl_excess_sigma_db", "FSPL_EXCESS_SIGMA_DB"),
     ):
         if source in calibration:
             setattr(conf, target, float(calibration[source]))

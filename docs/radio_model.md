@@ -218,7 +218,7 @@ normalizes both Hz- and MHz-scale inputs so that the predicate does not depend o
 
 ## Path loss
 
-Seven models, chosen by `MODEL` or by name through `--path-loss-model`. All take distance in metres
+Eight models, chosen by `MODEL` or by name through `--path-loss-model`. All take distance in metres
 and frequency in MHz and return loss in dB. `lib.phy.PATH_LOSS_MODELS` is the mapping, and
 `loraMesh.py --list-path-loss-models` prints it with the current default marked.
 
@@ -231,6 +231,7 @@ and frequency in MHz and return loss in dB. `lib.phy.PATH_LOSS_MODELS` is the ma
 | `hata-rural` | 4 | Okumura-Hata, rural |
 | `3gpp-suburban` | 5 | **default** |
 | `3gpp-urban` | 6 | |
+| `fspl-excess` | 7 | free space at 1 km plus a fitted excess slope and level |
 
 A name resolves to exactly the integer the dispatch has always read, so naming one changes nothing
 about what it computes. An unknown name raises rather than falling back to the default - a typo that
@@ -241,7 +242,13 @@ put two nodes on the same point, and a preset can raise the floor further as a n
 calibration: the Hata and 3GPP formulas are not meaningful at apartment scale, and map positions are
 coarse enough that two pins being close does not mean two antennas have 20 m of clear air.
 
-**Free space is the floor under every model.** Each of the seven is an empirical fit with a validity
+`fspl-excess` answers the case the Hata and 3GPP forms cannot: a mesh whose long links are line of
+sight. It anchors at free space at 1 km, then adds `10 * FSPL_EXCESS_N * log10(d / 1 km)` and
+`FSPL_EXCESS_DB`. The defaults (`n = 2`, no excess) reproduce free space exactly, so selecting the
+model alone moves nothing. `FSPL_EXCESS_SIGMA_DB` is the shadowing spread its callers draw from, not
+part of the median loss this function returns.
+
+**Free space is the floor under every model.** Each of the eight is an empirical fit with a validity
 range — Okumura-Hata wants a base station 30–200 m up and a mobile 1–10 m up — and this simulator
 passes antenna height above local ground for *both*, usually 1.5 m. Asked far enough outside that
 range the 3GPP form's linear height terms dominate and it returns a negative loss, i.e. gain: 900 m of

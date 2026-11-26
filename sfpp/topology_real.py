@@ -6,14 +6,13 @@ paths add hop segments: their ends are matched to positioned nodes, and ends wit
 their own nodes. Everything derived from them is written as indices, local metres and statistics -
 never a name, a key or a latitude.
 
-Two fits live here. The SNR fit is a left-censored log-distance model: a measured link contributes
-its SNR; a node the observers know about but did not hear contributes only the fact that its SNR is
-under the decode floor. Censoring uses the link file's last-hop nodes rather than every CoreScope
-infill node: a node that never appears in the link file may simply not have transmitted, so its
-absence is not evidence that an observer failed to hear it. The range model is fitted on link
-existence instead: recorded hops are positives, and active node pairs in the same distance range
-that were never seen are negatives. That answers how far links actually reach, which the observer
-SNR fit under-predicts because most of its evidence is short observer links.
+The radio model is calibrated against both kinds of evidence. Measured observer links carry an SNR,
+so they fit the model's level and slope; recorded hops carry only the fact that a link exists, so
+they are never used as evidence that a missing pair has no link. Four candidates are compared by
+five-fold cross-validation over the measured links: free space plus an excess slope and level, a
+two-ray model on real site heights, and the simulator's 3GPP-suburban and Hata-rural models. The
+winner must also keep held-out recorded hops decodable, because a model that fits the short observer
+links by denying the 40-60 km paths is not a model of this mesh.
 """
 
 import argparse
@@ -31,6 +30,21 @@ RADIUS_M = 40000.0
 EARTH_RADIUS_M = 6371000.0
 FLOOR_DB = -10.0
 CODING_CORRECTION_DB = 1.0
+# The radio the calibration fits: the uk-mesh-region's own 869.618 MHz, 22 dBm and 3 dBi at each end.
+# The link file reports SNR against each observer's band, so a site's floor enters the budget
+# directly; -100 dBm is the fallback for the snapshots that carry no `noise_floor`.
+FREQ_HZ = 869.617981e6
+PTX_DBM = 22.0
+ANTENNA_GAIN_DBI = 3.0
+DEFAULT_NOISE_DBM = -100.0
+# Reported SNR saturates near +12.5 dB on these radios. Treat stronger readings as a lower bound
+# rather than a precise measurement, so seven very short links cannot flatten the fitted slope.
+SNR_CAP_DB = 12.5
+REPEATER_MAST_DEFAULT_M = 10.0
+COMPANION_HEIGHT_M = 1.5
+COMPANION_GAIN_DBI = 0.0
+CV_FOLDS = 5
+MIN_HOP_DECODABLE = 0.9
 MATCH_RADIUS_M = 50.0
 MERGE_RADIUS_M = 100.0
 MIN_HOP_COUNT = 5
@@ -95,6 +109,10 @@ def _collect_nodes(links, core):
         lat, lon = float(record["lat"]), float(record["lon"])
         if not _in_box(lat, lon):
             return
+        elevation = record.get("elevation_m")
+        elevation = float(elevation) if isinstance(elevation, (int, float)) else None
+        noise = record.get("noise_floor")
+        noise = float(noise) if isinstance(noise, (int, float)) else None
         if key not in nodes:
             nodes[key] = {
                 "lat": lat,
@@ -102,10 +120,20 @@ def _collect_nodes(links, core):
                 "role": _role(record),
                 "kind": "observer" if archive else _kind(record),
                 "archive": bool(archive),
+                "elevation_m": elevation,
+                "noise_dbm": noise,
             }
-        elif archive:
-            nodes[key]["archive"] = True
-            nodes[key]["kind"] = "observer"
+        else:
+            existing_elevation = nodes[key].get("elevation_m")
+            if existing_elevation is not None:
+                elevation = existing_elevation
+            if elevation is not None:
+                nodes[key]["elevation_m"] = elevation
+            if nodes[key].get("noise_dbm") is None and noise is not None:
+                nodes[key]["noise_dbm"] = noise
+            if archive:
+                nodes[key]["archive"] = True
+                nodes[key]["kind"] = "observer"
 
     for observer in links.get("observers", []):
         add(observer, archive=True)
@@ -150,6 +178,8 @@ def _add_hop_node(nodes, lat, lon):
         "role": "REPEATER",
         "kind": "repeater",
         "archive": False,
+        "elevation_m": None,
+        "noise_dbm": None,
     }
     return key
 
@@ -479,6 +509,193 @@ def _shadow_draw(i, j, sigma):
     return random.Random(seed).gauss(0.0, sigma)
 
 
+# ---- the radio model: candidates, fitting and held-out validation --------------------------
+
+
+def _free_space(distance_m):
+    from lib.phy import free_space_path_loss
+
+    return free_space_path_loss(max(float(distance_m), 1e-3), FREQ_HZ)
+
+
+def _baseline_loss(distance_m, model_id):
+    """The simulator's own path-loss function, with its default 1 m antennas."""
+    from lib.phy import estimate_path_loss
+
+    class _Conf:
+        PATH_LOSS_DISTANCE_FLOOR_M = 0.001
+        HM = 1.0
+
+    return estimate_path_loss(_Conf, max(float(distance_m), 0.001), FREQ_HZ,
+                              1.0, 1.0, model=model_id)
+
+
+def _model_loss(name, params, distance_m, heights):
+    distance_m = max(float(distance_m), 1e-3)
+    if name == "fspl-excess":
+        return (
+            _free_space(1000.0)
+            + 10.0 * float(params["n"]) * math.log10(distance_m / 1000.0)
+            + float(params["excess_db"])
+        )
+    if name == "two-ray":
+        mast = float(params.get("mast_height_m", REPEATER_MAST_DEFAULT_M))
+        h_t = float(heights[0]) if heights[0] is not None else mast
+        h_r = float(heights[1]) if heights[1] is not None else mast
+        two_ray = (
+            40.0 * math.log10(distance_m)
+            - 20.0 * math.log10(max(h_t, 0.5))
+            - 20.0 * math.log10(max(h_r, 0.5))
+        )
+        return max(_free_space(distance_m), two_ray) + float(params["excess_db"])
+    if name == "3gpp-suburban":
+        return _baseline_loss(distance_m, 5)
+    if name == "hata-rural":
+        return _baseline_loss(distance_m, 4)
+    raise ValueError(f"unknown radio model {name!r}")
+
+
+def _predict_mean(name, params, sample):
+    loss = _model_loss(name, params, sample["distance_m"], sample["heights"])
+    return PTX_DBM + 2.0 * ANTENNA_GAIN_DBI - loss - sample["noise_dbm"]
+
+
+def _radio_nll(name, params, samples):
+    if name in ("fspl-excess", "two-ray"):
+        if name == "fspl-excess":
+            n, excess, log_sigma = params
+            if not (0.05 <= n <= 8.0 and -30.0 <= excess <= 90.0):
+                return 1e300
+            fitted = {"n": n, "excess_db": excess, "sigma_db": math.exp(log_sigma)}
+        else:
+            mast, excess, log_sigma = params
+            if not (0.5 <= mast <= 150.0 and -30.0 <= excess <= 90.0):
+                return 1e300
+            fitted = {
+                "mast_height_m": mast,
+                "excess_db": excess,
+                "sigma_db": math.exp(log_sigma),
+            }
+        sigma = math.exp(log_sigma)
+        if not (0.2 <= sigma <= 50.0):
+            return 1e300
+        total = 0.0
+        for sample in samples:
+            mu = _predict_mean(name, fitted, sample)
+            if sample["snr_db"] >= SNR_CAP_DB:
+                z = (SNR_CAP_DB - mu) / sigma
+                total -= _log_phi(z)
+            else:
+                z = (sample["snr_db"] - mu) / sigma
+                total += 0.5 * z * z + log_sigma + _LOG_SQRT_2PI
+        return total
+    raise ValueError(f"no free parameters for {name!r}")
+
+
+def _fit_model(name, samples):
+    """Fit one candidate on the measured links. Baselines keep their own absolute level."""
+    if name in ("3gpp-suburban", "hata-rural"):
+        residuals = [
+            sample["snr_db"] - _predict_mean(name, {}, sample) for sample in samples
+        ]
+        sigma = math.sqrt(sum(r * r for r in residuals) / max(len(residuals), 1))
+        return {"sigma_db": sigma, "height_m": 1.0}
+    starts = (
+        [
+            (0.7, 34.0, math.log(5.0)),
+            (1.0, 32.0, math.log(6.0)),
+            (2.0, 25.0, math.log(6.0)),
+            (3.0, 18.0, math.log(8.0)),
+        ]
+        if name == "fspl-excess"
+        else [
+            (10.0, 20.0, math.log(6.0)),
+            (5.0, 25.0, math.log(8.0)),
+            (30.0, 12.0, math.log(6.0)),
+            (2.0, 28.0, math.log(10.0)),
+        ]
+    )
+    best_params, best_nll = None, None
+    for start in starts:
+        params, nll = _nelder_mead(
+            lambda p: _radio_nll(name, p, samples), start
+        )
+        if best_nll is None or nll < best_nll:
+            best_params, best_nll = params, nll
+    if name == "fspl-excess":
+        n, excess, log_sigma = best_params
+        return {"n": n, "excess_db": excess, "sigma_db": math.exp(log_sigma)}
+    mast, excess, log_sigma = best_params
+    return {
+        "mast_height_m": mast,
+        "excess_db": excess,
+        "sigma_db": math.exp(log_sigma),
+    }
+
+
+def _fold_indices(items, folds=CV_FOLDS):
+    order = sorted(
+        range(len(items)),
+        key=lambda i: (items[i]["distance_m"], items[i].get("label", "")),
+    )
+    out = [[] for _ in range(folds)]
+    for rank, index in enumerate(order):
+        out[rank % folds].append(index)
+    return out
+
+
+def _cross_validate(samples, hops, folds=CV_FOLDS):
+    """Held-out error on measured links, and held-out hop decodability, per candidate."""
+    link_folds = _fold_indices(samples, folds)
+    hop_folds = _fold_indices(hops, folds)
+    rows = []
+    for name in ("fspl-excess", "two-ray", "3gpp-suburban", "hata-rural"):
+        errors = []
+        decodable = 0
+        hop_total = 0
+        for fold in range(folds):
+            held_links = set(link_folds[fold])
+            train = [
+                sample for index, sample in enumerate(samples)
+                if index not in held_links
+            ]
+            params = _fit_model(name, train)
+            for index in link_folds[fold]:
+                sample = samples[index]
+                errors.append(sample["snr_db"] - _predict_mean(name, params, sample))
+            held_hops = [hops[index] for index in hop_folds[fold]]
+            hop_total += len(held_hops)
+            decodable += sum(
+                1 for hop in held_hops
+                if _predict_mean(name, params, hop) >= FLOOR_DB
+            )
+        rows.append(
+            {
+                "model": name,
+                "rms_db": round(
+                    math.sqrt(sum(e * e for e in errors) / max(len(errors), 1)), 4
+                ),
+                "median_abs_db": round(
+                    statistics.median(abs(e) for e in errors), 4
+                ),
+                "hop_decodable_share": round(decodable / max(hop_total, 1), 4),
+                "held_out_links": len(errors),
+                "held_out_hops": hop_total,
+            }
+        )
+    return rows
+
+
+def _hop_receiver_noise(node_a, node_b):
+    """The worse of the two floors: a hop must clear the decode floor in both directions."""
+    values = [
+        node.get("noise_dbm")
+        for node in (node_a, node_b)
+        if node.get("noise_dbm") is not None
+    ]
+    return max(values) if values else DEFAULT_NOISE_DBM
+
+
 def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTION_DB,
                    radius_m=RADIUS_M, segments=None):
     nodes_by_key = _collect_nodes(links, core)
@@ -490,69 +707,63 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
     keys = sorted(nodes_by_key)
     index_of = {key: index for index, key in enumerate(keys)}
     ordered = [nodes_by_key[key] for key in keys]
+    for node in ordered:
+        if node.get("noise_dbm") is None:
+            node["noise_dbm"] = DEFAULT_NOISE_DBM
 
-    measured_directed = {}
+    observer_indices = {
+        index_of[_key(record)]
+        for record in links.get("observers", [])
+        if _key(record) in index_of
+    }
+
     measured_series = {}
-    measured_pairs = set()
     for link in links.get("links", []):
         a = str(link.get("node_a_id", "")).lower()
         b = str(link.get("node_b_id", "")).lower()
         if a not in index_of or b not in index_of:
             continue
         i, j = index_of[a], index_of[b]
-        snr = float(link["snr"]) - float(correction_db)
-        measured_directed[(i, j)] = snr
-        measured_series.setdefault(frozenset((i, j)), []).append(snr)
-        measured_pairs.add(frozenset((i, j)))
-
-    link_observations = []
-    for link in links.get("links", []):
-        a = str(link.get("node_a_id", "")).lower()
-        b = str(link.get("node_b_id", "")).lower()
-        if a not in index_of or b not in index_of:
-            continue
-        link_observations.append(
-            (
-                _distance_m(nodes_by_key[a], nodes_by_key[b]),
-                float(link["snr"]),
-            )
+        measured_series.setdefault(frozenset((i, j)), []).append(
+            float(link["snr"]) - float(correction_db)
         )
-
-    observers = [
-        _key(record)
-        for record in links.get("observers", [])
-        if _key(record) in index_of
-    ]
-    known = sorted(
-        {
-            _key(record)
-            for record in links.get("observers", []) + links.get("lastHopNodes", [])
-            if _key(record) in index_of
-        }
-    )
-    nonlink_distances = []
-    for observer in observers:
-        for node in known:
-            if observer == node:
-                continue
-            i, j = index_of[observer], index_of[node]
-            if frozenset((i, j)) in measured_pairs:
-                continue
-            distance = _distance_m(nodes_by_key[observer], nodes_by_key[node])
-            if distance <= radius_m:
-                nonlink_distances.append(distance)
-
-    model, report = fit_censored(link_observations, nonlink_distances, floor_db)
-    intercept = model["intercept_1km_db"] - float(correction_db)
-    exponent = model["exponent"]
-    sigma = model["sigma_db"]
-
+    measured_pairs = set(measured_series)
     measured_pair_snr = {
         pair: statistics.median(values) for pair, values in measured_series.items()
     }
+    measured_directed = {}
+    for pair, snr in measured_pair_snr.items():
+        i, j = sorted(pair)
+        measured_directed[(i, j)] = snr
+        measured_directed[(j, i)] = snr
+
+    def link_noise(i, j):
+        if i in observer_indices:
+            return ordered[i]["noise_dbm"]
+        if j in observer_indices:
+            return ordered[j]["noise_dbm"]
+        return DEFAULT_NOISE_DBM
+
+    def sample(i, j, snr_db=0.0, noise=None):
+        a, b = ordered[i], ordered[j]
+        if noise is None:
+            noise = max(a["noise_dbm"], b["noise_dbm"])
+        return {
+            "distance_m": _distance_m(a, b),
+            "snr_db": float(snr_db),
+            "noise_dbm": float(noise),
+            "heights": (a.get("elevation_m"), b.get("elevation_m")),
+            "label": f"{i}:{j}",
+        }
+
+    link_samples = [
+        sample(*sorted(pair), snr_db=snr, noise=link_noise(*sorted(pair)))
+        for pair, snr in measured_pair_snr.items()
+    ]
 
     recorded_pairs = set()
     recorded_counts = {}
+    recorded_hop_samples = []
     long_dropped = []
     self_dropped = 0
     below_count = 0
@@ -576,60 +787,108 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         recorded_pairs.add(pair)
         recorded_counts[pair] = max(recorded_counts.get(pair, 0), int(count))
 
-    active_keys = {
-        _key(record)
-        for record in links.get("observers", []) + links.get("lastHopNodes", [])
-        if _key(record) in index_of
-    }
-    for a, b, _ in segment_pairs:
-        if a in index_of:
-            active_keys.add(a)
-        if b in index_of:
-            active_keys.add(b)
-
-    existence_model = None
-    existence_report = None
-    if recorded_pairs:
-        positives = []
-        for pair in recorded_pairs:
-            i, j = sorted(pair)
-            positives.append(_distance_m(ordered[i], ordered[j]))
-        seen = set(recorded_pairs) | set(measured_pairs)
-        active = sorted(index_of[key] for key in active_keys if key in index_of)
-        low, high = min(positives), max(positives)
-        negatives = []
-        for x in range(len(active)):
-            for y in range(x + 1, len(active)):
-                i, j = active[x], active[y]
-                if frozenset((i, j)) in seen:
-                    continue
-                distance = _distance_m(ordered[i], ordered[j])
-                if low <= distance <= high:
-                    negatives.append(distance)
-        if negatives:
-            existence_model, existence_report = fit_existence(positives, negatives)
-            existence_report["active_nodes"] = len(active)
-
-    directed = {}
-    for pair, snr in measured_pair_snr.items():
+    for pair in sorted(recorded_pairs, key=lambda p: sorted(p)):
         i, j = sorted(pair)
-        directed[(i, j)] = snr
-        directed[(j, i)] = snr
+        hop = sample(i, j)
+        hop["count"] = int(recorded_counts[pair])
+        recorded_hop_samples.append(hop)
 
+    cross_validation = _cross_validate(link_samples, recorded_hop_samples)
+    ranking = sorted(cross_validation, key=lambda row: row["rms_db"])
+    eligible = [
+        row for row in ranking if row["hop_decodable_share"] >= MIN_HOP_DECODABLE
+    ]
+    selected = (eligible or ranking)[0]["model"]
+    params = _fit_model(selected, link_samples)
+
+    residuals = [
+        item["snr_db"] - _predict_mean(selected, params, item)
+        for item in link_samples
+    ]
+    decodable = [
+        _predict_mean(selected, params, hop) >= floor_db
+        for hop in recorded_hop_samples
+    ]
+    weighted_total = sum(hop["count"] for hop in recorded_hop_samples)
+    weighted_decodable = sum(
+        hop["count"] for hop, ok in zip(recorded_hop_samples, decodable) if ok
+    )
+    sigma = float(params.get("sigma_db", 0.0))
+    # The mast is the two-ray candidate's own fitted value; the selected model may not use it,
+    # but every node still carries a height and gain so a later terrain run can.
+    mast_height = _fit_model("two-ray", link_samples).get(
+        "mast_height_m", REPEATER_MAST_DEFAULT_M
+    )
+    if not math.isfinite(mast_height) or not 0.5 <= mast_height <= 150.0:
+        mast_height = REPEATER_MAST_DEFAULT_M
+
+    for node in ordered:
+        if node.get("kind") == "companion":
+            node["height_m"] = COMPANION_HEIGHT_M
+            node["gain_db"] = COMPANION_GAIN_DBI
+        else:
+            elevation = node.get("elevation_m")
+            node["height_m"] = (
+                float(elevation)
+                if isinstance(elevation, (int, float)) and elevation > 0
+                else float(mast_height)
+            )
+            node["gain_db"] = ANTENNA_GAIN_DBI
+
+    radio_report = {
+        "selected": selected,
+        "selected_by": (
+            "lowest held-out RMS among candidates whose held-out recorded hops are at least "
+            f"{MIN_HOP_DECODABLE:.0%} decodable"
+        ),
+        "ptx_dbm": PTX_DBM,
+        "gain_dbi_per_end": ANTENNA_GAIN_DBI,
+        "frequency_hz": FREQ_HZ,
+        "decode_floor_db": float(floor_db),
+        "default_noise_dbm": DEFAULT_NOISE_DBM,
+        "noise_sigma_db": round(
+            statistics.pstdev([node["noise_dbm"] for node in ordered]), 4
+        ),
+        "params": {
+            key: round(float(value), 4) for key, value in params.items()
+        },
+        "links": len(link_samples),
+        "recorded_hops": len(recorded_hop_samples),
+        "residual_mean_db": round(statistics.mean(residuals), 4),
+        "residual_rms_db": round(
+            math.sqrt(sum(r * r for r in residuals) / max(len(residuals), 1)), 4
+        ),
+        "residual_median_abs_db": round(
+            statistics.median(abs(r) for r in residuals), 4
+        ),
+        "correlation": round(
+            _pearson(
+                [_predict_mean(selected, params, item) for item in link_samples],
+                [item["snr_db"] for item in link_samples],
+            ),
+            4,
+        ),
+        "hop_decodable_share": round(
+            sum(decodable) / max(len(decodable), 1), 4
+        ),
+        "hop_decodable_share_weighted": round(
+            weighted_decodable / max(weighted_total, 1), 4
+        ),
+        "cross_validation": cross_validation,
+        "mast_height_m": round(float(mast_height), 4),
+    }
+
+    directed = dict(measured_directed)
+    modelled_pairs = set()
     for pair in sorted(recorded_pairs, key=lambda p: sorted(p)):
         if pair in measured_pair_snr:
             continue
         i, j = sorted(pair)
-        distance = _distance_m(ordered[i], ordered[j])
-        mean = intercept - 10.0 * exponent * _log_distance(distance)
-        if existence_model is not None:
-            snr = _conditional_snr(i, j, mean, sigma, floor_db)
-        else:
-            snr = mean + _shadow_draw(i, j, sigma)
+        mean = _predict_mean(selected, params, sample(i, j))
+        snr = _conditional_snr(i, j, mean, sigma, floor_db)
         directed[(i, j)] = snr
         directed[(j, i)] = snr
 
-    pair_probability = {}
     for i in range(len(ordered)):
         for j in range(i + 1, len(ordered)):
             pair = frozenset((i, j))
@@ -638,23 +897,13 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
             distance = _distance_m(ordered[i], ordered[j])
             if distance > radius_m:
                 continue
-            if existence_model is None:
-                snr = (
-                    intercept
-                    - 10.0 * exponent * _log_distance(distance)
-                    + _shadow_draw(i, j, sigma)
-                )
-                directed[(i, j)] = snr
-                directed[(j, i)] = snr
+            mean = _predict_mean(selected, params, sample(i, j))
+            snr = mean + _shadow_draw(i, j, sigma)
+            if snr < floor_db:
                 continue
-            probability = _pair_probability(existence_model, distance)
-            pair_probability[pair] = probability
-            if _pair_uniform(i, j, EXISTENCE_SALT) >= probability:
-                continue
-            mean = intercept - 10.0 * exponent * _log_distance(distance)
-            snr = _conditional_snr(i, j, mean, sigma, floor_db)
             directed[(i, j)] = snr
             directed[(j, i)] = snr
+            modelled_pairs.add(pair)
 
     archives = [index for index, node in enumerate(ordered) if node["archive"]]
     hop_report = {
@@ -673,13 +922,20 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         "measured_pairs": measured_pairs,
         "recorded_pairs": recorded_pairs,
         "recorded_counts": recorded_counts,
-        "pair_probability": pair_probability,
-        "existence": existence_model,
-        "existence_report": existence_report,
+        "modelled_pairs": modelled_pairs,
+        "pair_probability": {},
+        "existence": None,
+        "existence_report": None,
         "hop_report": hop_report,
         "directed": directed,
-        "report": report,
-        "model": model,
+        "radio": radio_report,
+        "report": {
+            "links": len(link_samples),
+            "decode_floor_db": float(floor_db),
+            "sigma_db": sigma,
+            "model": selected,
+        },
+        "model": params,
         "correction_db": float(correction_db),
     }
 
@@ -692,6 +948,7 @@ def write_topology(path, built, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
     archives = set(built["archives"])
     measured = built.get("measured_pair_snr", {})
     recorded = built.get("recorded_pairs", set())
+    modelled = built.get("modelled_pairs", set())
     payload = {
         "schema": "sfpp-topology-v2",
         "preset": "NARROW_SLOW",
@@ -700,9 +957,14 @@ def write_topology(path, built, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         "archive_count": len(archives),
         "radius_m": float(radius_m),
         "coding_correction_db": float(correction_db),
-        "fit": built["report"],
-        "existence_fit": built.get("existence_report"),
+        "radio_model": built["radio"],
         "hop_evidence": built.get("hop_report"),
+        "link_counts": {
+            "measured": len(measured),
+            "recorded": len(recorded),
+            "modelled": len(modelled),
+            "directed": len(built["directed"]),
+        },
         "nodes": [
             {
                 "index": index,
@@ -710,6 +972,9 @@ def write_topology(path, built, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
                 "y": round(node["y"], 2),
                 "role": node["role"],
                 "archive": index in archives,
+                "height_m": round(float(node["height_m"]), 2),
+                "gain_db": round(float(node["gain_db"]), 2),
+                "noise_dbm": round(float(node["noise_dbm"]), 2),
             }
             for index, node in enumerate(ordered)
         ],
@@ -720,6 +985,7 @@ def write_topology(path, built, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
                 "snr": round(float(snr), 3),
                 "measured": frozenset((a, b)) in measured,
                 "recorded": frozenset((a, b)) in recorded,
+                "modelled": frozenset((a, b)) in modelled,
             }
             for (a, b), snr in sorted(built["directed"].items())
         ],
@@ -822,9 +1088,9 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
               labels="archives"):
     """A plain SVG map: projected metres, anonymised indices, roles and link evidence.
 
-    Modelled pairs are faint and scaled by their existence probability; recorded hops are the
-    main network layer, with line width set by log(count); measured links are coloured by SNR.
-    Nodes within 100 m share a marker. Only archive indices are labelled unless `labels="all"`.
+    Modelled pairs are the faint network layer. Recorded hops are lighter, with line width set by
+    log(count). Measured links sit on top, coloured by SNR. Nodes within 100 m share a marker.
+    Only archive indices are labelled unless `labels="all"`.
     """
     if mode not in ("sim", "mean"):
         raise ValueError(f"unknown SVG mode {mode!r}; expected 'sim' or 'mean'")
@@ -833,10 +1099,8 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     ordered = built["ordered"]
-    report = built["report"]
-    model = built["model"]
-    correction = built["correction_db"]
-    floor = report["decode_floor_db"]
+    radio = built["radio"]
+    floor = radio["decode_floor_db"]
 
     measured_snr = dict(built.get("measured_pair_snr") or {})
     if not measured_snr:
@@ -850,9 +1114,7 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
         pair_snr.setdefault(frozenset((i, j)), []).append(float(snr))
     recorded_pairs = set(built.get("recorded_pairs") or set())
     recorded_counts = built.get("recorded_counts") or {}
-    pair_probability = built.get("pair_probability") or {}
-    existence = built.get("existence")
-    existence_report = built.get("existence_report")
+    modelled_pairs = set(built.get("modelled_pairs") or set())
 
     clusters = _cluster_nodes(ordered, built["archives"])
 
@@ -936,48 +1198,30 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
             f'opacity="{opacity:.2f}"/>'
         )
 
-    # Modelled pairs: faint, and only their upper probability band.
+    # Modelled pairs: the faint background of links the calibrated PHY predicts.
     modelled_count = 0
-    if existence is not None and pair_probability:
-        for pair in sorted(pair_probability, key=lambda p: sorted(p)):
-            probability = float(pair_probability[pair])
-            if probability < 0.5:
-                continue
-            if probability >= 0.8:
-                stroke, stroke_width, opacity = "#8a969f", 1.0, 0.42
-            else:
-                stroke, stroke_width, opacity = "#9aa4ad", 0.55, 0.16
-            i, j = sorted(pair)
-            line(i, j, stroke, stroke_width, opacity)
-            modelled_count += 1
-    else:
-        for pair in sorted(pair_snr, key=lambda p: sorted(p)):
-            if pair in measured_snr or pair in recorded_pairs:
-                continue
-            values = pair_snr[pair]
-            if mode == "sim" and max(values) < floor:
-                continue
-            i, j = sorted(pair)
-            line(i, j, "#9aa4ad", 0.55, 0.32)
-            modelled_count += 1
+    for pair in sorted(modelled_pairs, key=lambda p: sorted(p)):
+        i, j = sorted(pair)
+        line(i, j, "#9aa4ad", 0.55, 0.28)
+        modelled_count += 1
 
-    # Recorded hops: the main network layer, width set by log(count).
+    # Recorded hops: lighter than the measurements, width set by log(count).
     recorded_count = 0
     for pair in sorted(recorded_pairs, key=lambda p: sorted(p)):
         i, j = sorted(pair)
         count = max(int(recorded_counts.get(pair, MIN_HOP_COUNT)), MIN_HOP_COUNT)
-        stroke_width = 0.7 + 0.8 * math.log10(count / MIN_HOP_COUNT)
-        line(i, j, "#2f4b7c", stroke_width, 0.82)
+        stroke_width = 0.6 + 0.7 * math.log10(count / MIN_HOP_COUNT)
+        line(i, j, "#5b7db1", stroke_width, 0.55)
         recorded_count += 1
 
-    # Measured links on top, coloured by their median SNR.
+    # Measured links on top of the recorded hops, coloured by their median SNR.
     measured_count = 0
     for pair in sorted(measured_snr, key=lambda p: sorted(p)):
         values = pair_snr.get(pair, [measured_snr[pair]])
         if mode == "sim" and max(values) < floor:
             continue
         i, j = sorted(pair)
-        line(i, j, _snr_colour(measured_snr[pair]), 1.9, 0.95)
+        line(i, j, _snr_colour(measured_snr[pair]), 2.0, 0.96)
         measured_count += 1
 
     # Merged node markers, with only archive indices labelled by default.
@@ -1027,30 +1271,37 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
         f"{len(ordered)} nodes, {len(built['archives'])} archives, "
         f"{len(clusters)} markers"
     )
-    subtitle = (
-        f"log-distance fit: exponent {report['exponent']:.2f}, "
-        f"sigma {report['sigma_db']:.1f} dB; model radius {radius_m / 1000.0:.0f} km"
+    selected_row = next(
+        row for row in radio["cross_validation"]
+        if row["model"] == radio["selected"]
     )
-    if existence_report:
-        note = (
-            "existence P(link): "
-            f"5 km {existence_report['p_link_5km']:.2f}, "
-            f"10 km {existence_report['p_link_10km']:.2f}, "
-            f"20 km {existence_report['p_link_20km']:.2f}, "
-            f"40 km {existence_report['p_link_40km']:.2f}; "
-            "labels: archives" if labels == "archives" else
-            "existence P(link): "
-            f"5 km {existence_report['p_link_5km']:.2f}, "
-            f"10 km {existence_report['p_link_10km']:.2f}, "
-            f"20 km {existence_report['p_link_20km']:.2f}, "
-            f"40 km {existence_report['p_link_40km']:.2f}; "
-            f"labels: {labels}"
+    row_rms = selected_row["rms_db"]
+    row_median = selected_row["median_abs_db"]
+    params = radio["params"]
+    if radio["selected"] == "fspl-excess":
+        model_text = (
+            f"free space + excess: n {params['n']:.2f}, "
+            f"excess {params['excess_db']:.1f} dB, sigma {params['sigma_db']:.1f} dB"
+        )
+    elif radio["selected"] == "two-ray":
+        model_text = (
+            f"two-ray: mast {params['mast_height_m']:.1f} m, "
+            f"excess {params['excess_db']:.1f} dB, sigma {params['sigma_db']:.1f} dB"
         )
     else:
-        note = (
-            "node labels are anonymised indices; modelled links are the ones the run uses, "
-            f"SNR >= {floor:.1f} dB in either direction"
+        model_text = (
+            f"{radio['selected']}: sigma {params['sigma_db']:.1f} dB"
         )
+    subtitle = (
+        f"calibrated PHY - {model_text}; "
+        f"{radio['ptx_dbm']:.0f} dBm + {radio['gain_dbi_per_end']:.0f} dBi each end, "
+        f"radius {radius_m / 1000.0:.0f} km"
+    )
+    note = (
+        "node labels are anonymised indices; "
+        f"held-out RMS {row_rms:.1f} dB, median |e| {row_median:.1f} dB; "
+        f"{radio['hop_decodable_share']:.0%} of recorded hops decodable"
+    )
     parts.append(
         f'<text x="{margin:.1f}" y="30" font-size="20" font-family="sans-serif" '
         f'font-weight="bold" fill="#111111">{escape(title)}</text>'
@@ -1154,7 +1405,7 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     x = margin
     parts.append(
         f'<line x1="{x:.1f}" y1="{legend_y2:.1f}" x2="{x + 34:.1f}" '
-        f'y2="{legend_y2:.1f}" stroke="#2f4b7c" stroke-width="3.0" opacity="0.82"/>'
+        f'y2="{legend_y2:.1f}" stroke="#5b7db1" stroke-width="3.0" opacity="0.55"/>'
     )
     parts.append(
         f'<text x="{x + 40:.1f}" y="{legend_y2 + 4:.1f}" font-size="11" '
@@ -1163,11 +1414,11 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     x += 300.0
     parts.append(
         f'<line x1="{x:.1f}" y1="{legend_y2:.1f}" x2="{x + 30:.1f}" '
-        f'y2="{legend_y2:.1f}" stroke="#8a969f" stroke-width="1.0" opacity="0.42"/>'
+        f'y2="{legend_y2:.1f}" stroke="#9aa4ad" stroke-width="1.0" opacity="0.28"/>'
     )
     parts.append(
         f'<text x="{x + 36:.1f}" y="{legend_y2 + 4:.1f}" font-size="11" '
-        'font-family="sans-serif" fill="#333333">modelled P(link) &gt;= 0.5</text>'
+        'font-family="sans-serif" fill="#333333">modelled link (calibrated PHY)</text>'
     )
     parts.append("</svg>")
 
@@ -1177,43 +1428,82 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
 
 
 def load_topology(path):
-    """A Scenario carrying the file's points, roles, archives and directed link SNRs."""
+    """A Scenario carrying the file's points, roles, radio attributes and directed link SNRs."""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     rows = sorted(payload["nodes"], key=lambda row: int(row["index"]))
     points = [(float(row["x"]), float(row["y"])) for row in rows]
     roles = [str(row.get("role") or "CLIENT") for row in rows]
     archives = [int(row["index"]) for row in rows if row.get("archive")]
+    heights = (
+        [
+            float(row["height_m"]) if row.get("height_m") is not None else None
+            for row in rows
+        ]
+        if any("height_m" in row for row in rows)
+        else []
+    )
+    gains = (
+        [
+            float(row["gain_db"]) if row.get("gain_db") is not None else 0.0
+            for row in rows
+        ]
+        if any("gain_db" in row for row in rows)
+        else []
+    )
+    noise = (
+        [
+            float(row["noise_dbm"]) if row.get("noise_dbm") is not None else None
+            for row in rows
+        ]
+        if any("noise_dbm" in row for row in rows)
+        else []
+    )
     links = {
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
     }
+    radio = payload.get("radio_model") or {}
+    calibration = {}
+    if "default_noise_dbm" in radio:
+        calibration["noise_level"] = float(radio["default_noise_dbm"])
+    if radio.get("selected"):
+        calibration["path_loss_model"] = str(radio["selected"])
+        params = radio.get("params") or {}
+        if "n" in params:
+            calibration["fspl_excess_n"] = float(params["n"])
+        if "excess_db" in params:
+            calibration["fspl_excess_db"] = float(params["excess_db"])
+        if "sigma_db" in params:
+            calibration["fspl_excess_sigma_db"] = float(params["sigma_db"])
     return Scenario(
         name=f"topology:{Path(path).stem}",
         points=points,
-        antenna_height=[],
+        antenna_height=heights,
+        antenna_gain=gains,
+        noise_level=noise,
         roles=roles,
         archives=archives,
         links=links,
+        calibration=calibration,
         fixed_geometry=True,
     )
 
 
 def _format_report(built, correction_db):
-    report = built["report"]
+    radio = built["radio"]
     ordered = built["ordered"]
     hops = built.get("hop_report") or {}
-    existence = built.get("existence_report")
     roles = {}
     for node in ordered:
         roles[node["role"]] = roles.get(node["role"], 0) + 1
     role_text = ", ".join(f"{role}={count}" for role, count in sorted(roles.items()))
+    params = radio["params"]
     lines = [
         "uk-mesh-region topology",
         f"  nodes: {len(ordered)} ({hops.get('nodes_added', 0)} added from hops)",
         f"  archives: {len(built['archives'])}",
         f"  roles: {role_text}",
-        f"  measured links: {report['links']}",
-        f"  non-links in fit: {report['non_links']}",
+        f"  measured links: {len(built['measured_pair_snr'])}",
         f"  recorded hop segments: {hops.get('segments_total', 0)}",
         f"  recorded links: {hops.get('recorded_links', 0)}",
         (
@@ -1223,41 +1513,49 @@ def _format_report(built, correction_db):
             f"{len(hops.get('dropped_long_hops') or [])} long {LONG_HOP_M / 1000.0:.0f} km "
             f"with count under {LONG_HOP_MIN_COUNT}"
         ),
-        f"  directed links written: {len(built['directed'])}",
-        f"  path-loss fit (left-censored at {report['decode_floor_db']:.1f} dB SNR):",
-        f"    exponent: {report['exponent']:.3f}",
-        f"    intercept at 1 km: {report['intercept_1km_db']:.2f} dB",
-        f"    sigma: {report['sigma_db']:.2f} dB",
-        f"    correlation: {report['correlation']:.3f}",
         (
-            "    residuals: mean "
-            f"{report['residual_mean_db']:.2f} dB, RMS {report['residual_rms_db']:.2f} dB, "
-            f"median |e| {report['residual_median_abs_db']:.2f} dB"
+            "  links written: "
+            f"{len(built['measured_pair_snr'])} measured, "
+            f"{len(built['recorded_pairs'])} recorded, "
+            f"{len(built.get('modelled_pairs') or [])} modelled, "
+            f"{len(built['directed'])} directed"
         ),
         (
-            f"  coding correction: -{correction_db:.1f} dB "
-            "(MeshCore CR4/8 -> NARROW_SLOW CR4/6)"
+            f"  radio: {radio['selected']} at {radio['ptx_dbm']:.0f} dBm, "
+            f"{radio['gain_dbi_per_end']:.0f} dBi each end, "
+            f"site floor {radio['default_noise_dbm']:.0f} dBm, "
+            f"decode floor {radio['decode_floor_db']:.0f} dB"
         ),
+        "  fitted parameters:",
     ]
-    if existence:
-        lines.extend(
-            [
-                (
-                    "  existence fit: "
-                    f"logistic intercept {existence['intercept']:.3f}, "
-                    f"slope {existence['slope_per_decade']:.3f} log-odds per decade, "
-                    f"{existence['positives']} positives, "
-                    f"{existence['negatives']} negatives"
-                ),
-                (
-                    "    P(link): "
-                    f"5 km {existence['p_link_5km']:.3f}, "
-                    f"10 km {existence['p_link_10km']:.3f}, "
-                    f"20 km {existence['p_link_20km']:.3f}, "
-                    f"40 km {existence['p_link_40km']:.3f}"
-                ),
-            ]
+    for key, value in params.items():
+        lines.append(f"    {key}: {value:.4f}")
+    lines.extend(
+        [
+            (
+                "    residuals on measured links: mean "
+                f"{radio['residual_mean_db']:.2f} dB, RMS {radio['residual_rms_db']:.2f} dB, "
+                f"median |e| {radio['residual_median_abs_db']:.2f} dB"
+            ),
+            (
+                "    recorded hops decodable: "
+                f"{radio['hop_decodable_share']:.1%} unweighted, "
+                f"{radio['hop_decodable_share_weighted']:.1%} weighted by hop count"
+            ),
+            "  held-out cross-validation:",
+            "    model                  RMS   median |e|   hops decodable",
+        ]
+    )
+    for row in radio["cross_validation"]:
+        marker = "  <- selected" if row["model"] == radio["selected"] else ""
+        lines.append(
+            f"    {row['model']:<22} {row['rms_db']:5.2f} "
+            f"{row['median_abs_db']:9.2f}   {row['hop_decodable_share']:6.1%}{marker}"
         )
+    lines.append(
+        f"  coding correction: -{correction_db:.1f} dB "
+        "(MeshCore CR4/8 -> NARROW_SLOW CR4/6)"
+    )
     if hops.get("dropped_long_hops"):
         dropped = ", ".join(
             f"{item['distance_m'] / 1000.0:.1f} km (count {item['count']})"
