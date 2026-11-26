@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import campaign as C
 from . import mesh as M
+from . import replay_schedule as RS
 from . import traffic as T
 from .version import SIM_VERSION
 
@@ -50,7 +51,7 @@ def _git_state():
         _GIT = (commit, dirty)
     return _GIT
 
-BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
+BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW", "NARROW_SLOW")
 ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
@@ -64,8 +65,13 @@ def _opts(
     behind=0,
     cadence="bench",
     calibration=False,
+    region="EU_868",
+    topology_file=None,
 ):
-    if calibration:
+    if topology_file:
+        # The place decides the node count, geometry and archives; the bench's own shape does not.
+        geometry = ["--topology-file", str(topology_file)]
+    elif calibration:
         geometry = [
             "--nodes", "3",
             "--servers", "3",
@@ -79,16 +85,22 @@ def _opts(
             "--area", "120",
             "--min-dist", "10",
         ]
-    args = geometry + [
-        "--topology", "uniform",
+    shape = (
+        []
+        if topology_file
+        else [
+            "--topology", "uniform",
+            "--place", "every-nth",
+            "--place-stride", "1",
+        ]
+    )
+    args = geometry + shape + [
         "--no-link-shadowing",
         "--no-hop-spread",
         "--hop-limit", "3",
-        "--place", "every-nth",
-        "--place-stride", "1",
         "--protocol", arm,
         "--preset", preset,
-        "--region", "EU_868",
+        "--region", region,
         "--tx-power", "2",
         "--hours", str(hours),
         "--advert-interval-s", str(advert_interval_s),
@@ -116,12 +128,13 @@ def _opts(
 
 def _campaign(
     arm, preset, hours, seed, advert_interval_s, loss=0.0, extra=None, behind=0,
-    cadence="bench", calibration=False,
+    cadence="bench", calibration=False, region="EU_868", topology_file=None,
 ):
     return C.Campaign(
         _opts(
             arm, preset, hours, advert_interval_s, loss=loss, extra=extra,
-            behind=behind, cadence=cadence, calibration=calibration,
+            behind=behind, cadence=cadence, calibration=calibration, region=region,
+            topology_file=topology_file,
         ),
         seed,
     )
@@ -234,6 +247,71 @@ def _inject(c, origin, length=60):
         payload=obj.message_hash,
     )
     return obj.message_hash
+
+
+def _replay_text(c, row):
+    """Compose one replayed text at its mapped sender; return its hash, or None if it never left."""
+    destination = T.BROADCAST if int(row["dst_index"]) < 0 else int(row["dst_index"])
+    obj = c.generator._make_object(
+        int(row["src_index"]),
+        c.mesh.new_packet_id(),
+        int(row["payload_len"]),
+        destination=destination,
+    )
+    c.generator.objects[obj.message_hash] = obj
+    c.generator.text_order.append(obj.message_hash)
+    packet = c.mesh.originate(
+        int(row["src_index"]),
+        T.TEXT_MESSAGE_APP,
+        int(row["payload_len"]),
+        kind="text",
+        payload=obj.message_hash,
+        destination=destination,
+    )
+    if packet is None:
+        # An away sender composes nothing, so this text does not exist in the run.
+        c.generator.objects.pop(obj.message_hash, None)
+        c.generator.text_order.remove(obj.message_hash)
+        return None
+    return obj.message_hash
+
+
+def _away_window(value):
+    if value is None:
+        return None
+    parts = str(value).split(",")
+    if len(parts) != 2:
+        raise ValueError("--away-h wants <start>,<end> in hours")
+    start, end = float(parts[0]), float(parts[1])
+    if end <= start:
+        raise ValueError("--away-h needs the end after the start")
+    return start, end
+
+
+def _archive_channels(c):
+    """Per archive: channel utilisation and how much of the run's text it heard live."""
+    total = len(c.generator.text_order)
+    util = getattr(c, "_util_samples", [])
+    tx_util = getattr(c, "_tx_util_samples", [])
+    out = {}
+    for index, server in sorted(c.servers.items()):
+        samples = util[index] if index < len(util) else []
+        tx_samples = tx_util[index] if index < len(tx_util) else []
+        live = len(c.live_text.get(index, ()))
+        held = len(server.held)
+        out[str(index)] = {
+            "channel_util_percent": (
+                round(sum(samples) / len(samples), 3) if samples else None
+            ),
+            "air_util_tx_percent": (
+                round(sum(tx_samples) / len(tx_samples), 3) if tx_samples else None
+            ),
+            "live_texts": live,
+            "held_texts": held,
+            "live_text_share": round(live / total, 4) if total else None,
+            "held_share": round(held / total, 4) if total else None,
+        }
+    return out
 
 
 def _held(c, node_index, hashes):
@@ -492,7 +570,7 @@ def _result(c, scenario, arm, preset, **extra):
         "preset": preset,
         "seed": c.seed,
         "hours": getattr(c.opts, "hours", None),
-        "region": "EU_868",
+        "region": c.region,
         "nodes": len(c.mesh.nodes),
         "servers": len(c.servers),
         "audit_mismatches": _bucket_audit(c),
@@ -627,6 +705,7 @@ def _result(c, scenario, arm, preset, **extra):
         "preload_buckets": getattr(c.opts, "preload_buckets", 0),
         "busy_adverts": getattr(c.opts, "busy_adverts", "firmware"),
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
+        "archive_channels": _archive_channels(c),
         "sr_bytes": c.counters.sr_bytes(),
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
         "wall_seconds": report.get("wall_seconds"),
@@ -695,6 +774,117 @@ def _result(c, scenario, arm, preset, **extra):
     return out
 
 
+def _t2_replay(c, arm, preset, rows, away_archive, away_h):
+    """T2 driven by a replay schedule instead of synthetic texts, with one archive away."""
+    c.generator.text_scale = 0.0
+    composed = []
+    for row in rows:
+        def send(r=row):
+            message_hash = _replay_text(c, r)
+            if message_hash is not None:
+                composed.append((float(r["t_s"]) * 1000.0, message_hash))
+        c.mesh.at(float(row["t_s"]) * 1000.0, send)
+    servers = sorted(c.servers)
+    window = _away_window(away_h)
+    target = None
+    start_ms = end_ms = None
+    if away_archive is not None:
+        if not servers:
+            raise ValueError("--away-archive needs an archive")
+        if not 0 <= int(away_archive) < len(servers):
+            raise ValueError("--away-archive is outside the archive list")
+        if window is None:
+            raise ValueError("--away-archive needs --away-h")
+        target = servers[int(away_archive)]
+        start_ms = window[0] * 3600_000.0
+        end_ms = window[1] * 3600_000.0
+    elif window is not None:
+        raise ValueError("--away-h needs --away-archive")
+    state = {"missed": None, "catchup_s": None}
+
+    if target is not None:
+        def down():
+            c.absent_servers.add(target)
+            c.mesh.take_down(target)
+
+        def back():
+            state["missed"] = [
+                h for _, h in composed if h not in c.servers[target].held
+            ]
+            c.mesh.bring_up(target)
+            c.absent_servers.discard(target)
+            c.start_range_catchup(target)
+            c.start_hybrid_holdoff()
+
+        def poll():
+            missed = state["missed"]
+            if (
+                missed is not None
+                and state["catchup_s"] is None
+                and all(h in c.servers[target].held for h in missed)
+            ):
+                state["catchup_s"] = (c.mesh.now - end_ms) / 1000.0
+            c.mesh.at(c.mesh.now + 1_000.0, poll)
+
+        c.mesh.at(start_ms, down)
+        c.mesh.at(end_ms, back)
+        c.mesh.at(end_ms, poll)
+
+    result = _result(
+        c,
+        "T2",
+        arm,
+        preset,
+        n=len(rows),
+        authority=target,
+        writer=None,
+        behind=1 if target is not None else 0,
+        behind_nodes=[target] if target is not None else [],
+        returned_s=None if end_ms is None else end_ms / 1000.0,
+    )
+    catchup = state["catchup_s"]
+    result["catchup_s"] = catchup
+    result["m13_catchup_s_p50"] = catchup
+    result["m13_catchup_s_p90"] = catchup
+    result["m13_by_node"] = (
+        {str(target): round(catchup, 1)} if catchup is not None else {}
+    )
+    result["m13_target_role"] = "replayed-text"
+    result["hole_age_h"] = None if window is None else window[1] - window[0]
+    replayed = [h for _, h in composed]
+    result["replay"] = {
+        "rows": len(rows),
+        "texts": len(composed),
+        "span_s": round(max((t for t, _ in composed), default=0.0) / 1000.0, 1),
+        "away_archive": target,
+        "away_h": list(window) if window is not None else None,
+        "missed_texts": None if state["missed"] is None else len(state["missed"]),
+        "live_text_by_archive": {
+            str(index): {
+                "live_texts": len(set(replayed) & c.live_text.get(index, set())),
+                "share": (
+                    round(len(set(replayed) & c.live_text.get(index, set())) / len(replayed), 4)
+                    if replayed
+                    else None
+                ),
+            }
+            for index in servers
+        },
+    }
+    result["roles"] = {
+        "writer": None,
+        "targets": [target] if target is not None else [],
+        "archives": servers,
+        "absent": sorted(c.absent_servers),
+        "ordinary": [
+            i for i in range(len(c.mesh.nodes)) if i not in c.servers
+        ],
+        "authority": None,
+        "joiner": None,
+    }
+    return result
+
+
 def scenario_t2(
     arm="chain",
     preset="SHORT_FAST",
@@ -715,6 +905,11 @@ def scenario_t2(
     joiner_past_w_h=6.0,
     joiner_objects=64,
     joiner_window_h=24.0,
+    region="EU_868",
+    topology_file=None,
+    replay_texts=None,
+    away_archive=None,
+    away_h=None,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -728,8 +923,14 @@ def scenario_t2(
         behind=behind,
         cadence=cadence,
         calibration=calibration,
+        region=region,
+        topology_file=topology_file,
     )
     _preload(c, preload_buckets)
+    if replay_texts:
+        return _t2_replay(
+            c, arm, preset, RS.read_schedule(replay_texts), away_archive, away_h
+        )
     join_index = c._joiner_index() if joiner_after_h is not None else None
     joiner_hashes = {"in": [], "past": []}
     join_ms = float(joiner_after_h) * 3600_000.0 if joiner_after_h is not None else None
@@ -1331,6 +1532,30 @@ def main(argv=None):
         choices=("uniform", "clustered", "corridor", "hub", "chain", "line", "mixed"),
     )
     ap.add_argument(
+        "--topology-file",
+        default=None,
+        help="an anonymised topology JSON from sfpp.topology_real; the place decides the nodes, "
+        "geometry and archives",
+    )
+    ap.add_argument(
+        "--replay-texts",
+        default=None,
+        help="T2 sends from this replay CSV (t_s,src_index,dst_index,payload_len) instead of "
+        "synthetic texts",
+    )
+    ap.add_argument(
+        "--away-archive",
+        type=int,
+        default=None,
+        help="T2 replay: the ordinal of the archive to take off-air, 0 being the first",
+    )
+    ap.add_argument(
+        "--away-h",
+        default=None,
+        help="T2 replay: the away window as <start>,<end> hours",
+    )
+    ap.add_argument("--region", default="EU_868")
+    ap.add_argument(
         "--enum-advert-sketch", action=argparse.BooleanOptionalAction, default=True
     )
     ap.add_argument(
@@ -1470,6 +1695,24 @@ def main(argv=None):
             kwargs["behind"] = args.behind
     if args.scenario == "T2" and args.behind:
         kwargs["behind"] = args.behind
+    if (
+        args.topology_file
+        or args.replay_texts
+        or args.away_archive is not None
+        or args.away_h
+        or args.region != "EU_868"
+    ) and args.scenario != "T2":
+        raise SystemExit("--topology-file, --replay-texts, --away-* and --region are T2 options")
+    if args.scenario == "T2":
+        kwargs["region"] = args.region
+        if args.topology_file:
+            kwargs["topology_file"] = args.topology_file
+        if args.replay_texts:
+            kwargs["replay_texts"] = args.replay_texts
+        if args.away_archive is not None:
+            kwargs["away_archive"] = args.away_archive
+        if args.away_h:
+            kwargs["away_h"] = args.away_h
     if args.scenario == "T16":
         kwargs["k"] = args.k
     if roles is not None:
