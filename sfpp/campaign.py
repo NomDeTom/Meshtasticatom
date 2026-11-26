@@ -17,6 +17,7 @@ Usage, from sim/:
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -68,6 +69,42 @@ FRAME_HASH_BYTES = 8
 # ciphertext in the first frame; the rest carry less.
 FRAME_ENVELOPE_META = 25
 FRAME_ENVELOPE_REST = 17
+# Whole-set reconciliation by declared age: the scope packs retention, window and row count into
+# four bytes, replacing the one-byte version, and the carried age becomes a two-byte minifloat.
+WAGE_SCOPE_EXTRA_BYTES = 3
+AGE_MINIFLOAT_BYTES = 2
+
+
+def varint_len(value):
+    """Bytes a non-negative integer takes as a protobuf varint."""
+    value = max(0, int(value))
+    length = 1
+    while value >= 0x80:
+        value >>= 7
+        length += 1
+    return length
+
+
+def age_field_bytes(age_s):
+    """The firmware's field 17: a two-byte tag plus the age seconds as a varint."""
+    return 2 + varint_len(max(0, int(age_s)))
+
+
+def encode_age_minifloat(age_s):
+    """A 4-bit exponent and 10-bit mantissa, in whole seconds."""
+    age = max(0, int(age_s))
+    exponent = 0
+    while (age >> exponent) > 0x3FF and exponent < 15:
+        exponent += 1
+    return (exponent << 10) | ((age >> exponent) & 0x3FF)
+
+
+def decode_age_minifloat(code):
+    exponent = (int(code) >> 10) & 0xF
+    mantissa = int(code) & 0x3FF
+    return mantissa << exponent
+
+
 # Q2i Wsf: one level per step through (advert cap, item-frame body max). The floors are the last
 # level, so a smaller body still fits the envelope and a 4-frame set covers the traffic mix.
 SHRINK_LEVELS = ((48, 168), (32, 128), (16, 96), (8, 64))
@@ -364,6 +401,20 @@ class Counters:
         "whole_window_failures",
         "whole_window_skips",
         "duplicate_item_requests",
+        "requests_past_own_window",
+        "serves_refused_own_window",
+        "serves_refused_requester_scope",
+        "serve_refused_missing",
+        "accepts_past_own_window",
+        "resurrections",
+        "resurrection_suppressed",
+        "tomb_suppressed_requests",
+        "tombstones_expired",
+        "tombstones_held",
+        "chase_unserved",
+        "wage_no_overlap",
+        "wage_scope_requests",
+        "advert_bytes_d22",
     )
 
     def __init__(self):
@@ -432,6 +483,11 @@ class Server:
         self.last_advert_write_count = 0
         self.item_request_inflight = {}
         self.retention_ms = 0.0
+        self.window_ms = float(getattr(opts, "window_hours", 0.0) or 0.0) * 3600_000.0
+        self.declared_retention_h = 0
+        self.declared_window_h = 0
+        self.tombstones = {}  # message_hash -> evicted_at_ms
+        self.evicted_ids = set()
         self.interval_ms = opts.advert_interval_s * 1000.0
         self.next_bucket = 0
         self.tip = -1
@@ -634,6 +690,29 @@ class Campaign:
             or getattr(opts, "capacity", 4)
         )
         self.window_ms = float(getattr(opts, "window_hours", 0.0) or 0.0) * 3600_000.0
+        self.wage_tomb = bool(getattr(opts, "wage_tomb", False))
+        self.wage = bool(getattr(opts, "wage", False)) or self.wage_tomb
+        self.wage_window_spec = str(
+            getattr(opts, "wage_window_hours", "from-retention")
+            or "from-retention"
+        )
+        self.wage_standard_tiers = [
+            int(value)
+            for value in str(
+                getattr(opts, "wage_standard_tiers", "") or ""
+            ).replace(" ", "").split(",")
+            if value
+        ]
+        self.elapsed_windows = bool(
+            getattr(opts, "elapsed_windows", False)
+        ) or self.wage
+        self.stamp_noise_ms = (
+            float(getattr(opts, "stamp_noise_s", 0.0) or 0.0) * 1000.0
+        )
+        self.joiner_after_h = getattr(opts, "joiner_after_h", None)
+        self.joiner_window_h = float(
+            getattr(opts, "joiner_window_h", 24.0) or 24.0
+        )
         self.window_summary = getattr(opts, "window_summary", "off")
         self.hole_found_adverts = []
         self.range_arm = getattr(opts, "range_arm", "off")
@@ -673,6 +752,12 @@ class Campaign:
         self.window_margin_ms = float(
             getattr(opts, "window_margin_s", 300.0) or 0.0
         ) * 1000.0
+        raw_tomb = getattr(opts, "tomb_margin_s", None)
+        self.tomb_margin_ms = (
+            self.window_margin_ms
+            if raw_tomb is None
+            else float(raw_tomb) * 1000.0
+        )
         self.retention_spec = [
             float(value)
             for value in str(getattr(opts, "retention_hours", "") or "").replace(
@@ -964,6 +1049,52 @@ class Campaign:
             return max(1, round(value * len(self.mesh.nodes)))
         return int(value)
 
+    def _joiner_index(self):
+        """The last placed archive joins late; None when no joiner is asked for."""
+        if self.joiner_after_h is None or not self.designated:
+            return None
+        return self.designated[-1]
+
+    def _wage_window_hours(self, retention_h):
+        """An archive's declared window: its own retention, a forced value, or a standard tier."""
+        window_h = float(retention_h or 0.0)
+        spec = self.wage_window_spec
+        if spec and spec != "from-retention":
+            try:
+                window_h = float(spec)
+            except ValueError:
+                window_h = float(retention_h or 0.0)
+        elif self.wage_standard_tiers:
+            tiers = [value for value in self.wage_standard_tiers if value <= retention_h]
+            if tiers:
+                window_h = max(tiers)
+        if retention_h and window_h > retention_h:
+            window_h = float(retention_h)
+        return max(0.0, window_h)
+
+    def _server_window_bounds(self, server):
+        window = float(getattr(server, "window_ms", 0.0) or 0.0)
+        if window <= 0:
+            return None
+        now = self.mesh.now
+        return now - window, now - self.window_margin_ms
+
+    def _age_noise_ms(self, server, message_hash):
+        """Fixed per-object, per-archive age error in [-m, +m], from the hash and the seed."""
+        if not self.stamp_noise_ms:
+            return 0.0
+        key = (
+            bytes(message_hash)
+            + int(getattr(server, "index", 0)).to_bytes(4, "little")
+            + int(self.seed).to_bytes(4, "little")
+        )
+        digest = hashlib.blake2b(key, digest_size=8).digest()
+        span = int(self.stamp_noise_ms)
+        if span <= 0:
+            return 0.0
+        value = int.from_bytes(digest, "little") % (2 * span + 1) - span
+        return float(value)
+
     def _sid(self, message_hash, salt=0):
         """A short ID, optionally salted; the ground-collision arm maps two objects to one."""
         if (
@@ -1030,6 +1161,7 @@ class Campaign:
             store = SfppStore(os.path.join(self.db_dir, f"s{i}.db"), i)
             server = Server(i, store, self.opts)
             server.sid_fn = self._sid
+            hours = 0.0
             if self.retention_spec:
                 position = self.designated.index(i)
                 hours = (
@@ -1038,6 +1170,19 @@ class Campaign:
                     else self.retention_spec[position % len(self.retention_spec)]
                 )
                 server.retention_ms = hours * 3600_000.0
+            if self._joiner_index() == i:
+                hours = self.joiner_window_h
+                server.retention_ms = hours * 3600_000.0
+            server.declared_retention_h = int(round(hours))
+            if self.wage:
+                window_h = self._wage_window_hours(hours)
+                server.window_ms = window_h * 3600_000.0
+                server.declared_window_h = int(round(window_h))
+            else:
+                server.window_ms = self.window_ms
+                server.declared_window_h = int(
+                    round(self.window_ms / 3600_000.0)
+                )
             skew = float(getattr(self.opts, "clock_skew_ms", 0.0) or 0.0)
             if skew:
                 server.clock_offset_ms = self.clock_rng.gauss(0.0, skew)
@@ -1189,8 +1334,10 @@ class Campaign:
         if obj is None:
             return self.mesh.now
         if self.object_time == "stamped" and obj.stamp_ms is not None:
-            return obj.stamp_ms
-        return obj.rx_time + server.clock_offset_ms
+            base = float(obj.stamp_ms)
+        else:
+            base = float(obj.rx_time + server.clock_offset_ms)
+        return base + self._age_noise_ms(server, message_hash)
 
     def _window_bounds(self):
         if not self.window_ms:
@@ -1228,8 +1375,11 @@ class Campaign:
 
     def _range_bounds(self, node):
         now = self.mesh.now
+        server = self.servers.get(node)
         span = self.window_ms or 24 * 3600_000.0
-        retention = float(getattr(self.servers.get(node), "retention_ms", 0.0) or 0.0)
+        if self.wage and server is not None and getattr(server, "window_ms", 0):
+            span = server.window_ms
+        retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
         if retention > 0:
             span = min(span, retention)
         last = self.range_absence_stamp.get(node)
@@ -1237,11 +1387,16 @@ class Campaign:
         return max(t0, now - span), now
 
     def _range_members(self, server, t0, t1):
-        return {
+        members = {
             h
             for h in server.held
             if t0 <= self._object_time_ms(server, h) <= t1
         }
+        if self.wage_tomb:
+            for h in server.tombstones:
+                if t0 <= self._object_time_ms(server, h) <= t1:
+                    members.add(h)
+        return members
 
     def _range_summary(self, server, t0, t1, capacity):
         from .sketchindex import BucketSummary
@@ -1433,14 +1588,24 @@ class Campaign:
         self._range_continue(state)
 
     def _item_hashes_to_request(self, server, hashes):
-        if not self.item_dedupe:
-            return list(hashes)
         now = self.mesh.now
-        for h, expiry in list(server.item_request_inflight.items()):
-            if expiry <= now:
-                server.item_request_inflight.pop(h, None)
+        if self.item_dedupe:
+            for h, expiry in list(server.item_request_inflight.items()):
+                if expiry <= now:
+                    server.item_request_inflight.pop(h, None)
         out = []
         for h in hashes:
+            if self.wage:
+                age = now - self._object_time_ms(server, h)
+                if age > server.window_ms:
+                    self.counters.requests_past_own_window += 1
+                    continue
+                if self.wage_tomb and h in server.tombstones:
+                    self.counters.tomb_suppressed_requests += 1
+                    continue
+            if not self.item_dedupe:
+                out.append(h)
+                continue
             if h in server.held:
                 continue
             if h in server.item_request_inflight:
@@ -1477,17 +1642,21 @@ class Campaign:
             by_bucket.setdefault(bucket, []).append(self._sid(message_hash))
         for bucket, ids in by_bucket.items():
             length = SR_ENVELOPE + 4 * len(ids)
+            request = {
+                "src": state["node"],
+                "dst": target,
+                "bucket": bucket,
+                "ids": ids,
+            }
+            if self.wage:
+                request["t0"] = int(state["t0"] // 1000.0)
+                request["t1"] = int(state["t1"] // 1000.0)
             self.counters.item_requests += 1
             self.counters.item_request_bytes += length
             self._sr_send(
                 state["node"],
                 "sr:item_request",
-                {
-                    "src": state["node"],
-                    "dst": target,
-                    "bucket": bucket,
-                    "ids": ids,
-                },
+                request,
                 length,
                 dst=target,
             )
@@ -1681,6 +1850,9 @@ class Campaign:
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
             server.write_count += 1
+            if message_hash in server.evicted_ids:
+                self.counters.resurrections += 1
+                server.evicted_ids.discard(message_hash)
             server.item_request_inflight.pop(message_hash, None)
             server.note_direct(message_hash, self.mesh.now, bucket)
             self._mark_bucket_changed(server, bucket)
@@ -1751,14 +1923,37 @@ class Campaign:
             server.change_event_at = when
             self.mesh.at(when, lambda s=server: self._change_advert_tick(s))
 
+    def _bound_tombstones(self, server):
+        """Oldest tombstones go first; the map is reconciliation state, not a store."""
+        limit = max(256, 4 * max(0, int(server.retention_rows)))
+        if len(server.tombstones) <= limit:
+            return
+        for h in sorted(
+            server.tombstones, key=lambda key: server.tombstones[key]
+        )[: len(server.tombstones) - limit]:
+            server.tombstones.pop(h, None)
+
+    def _expire_tombstones(self, server, now):
+        if not server.tombstones:
+            return
+        expired = [
+            h
+            for h, evicted_at in server.tombstones.items()
+            if now - evicted_at >= self.tomb_margin_ms
+        ]
+        for h in expired:
+            server.tombstones.pop(h, None)
+            self.counters.tombstones_expired += 1
+
     def _trim_server(self, server):
-        """Row cap and Q2b time retention, dropping the oldest insertion first (G17)."""
+        """Row cap and time retention, dropping the oldest insertion first (G17)."""
         cap = server.retention_rows
         retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
         if (cap <= 0 and retention <= 0) or self.arm == "chain":
             return
         removed = False
         now = self.mesh.now
+        self._expire_tombstones(server, now)
         while server.insert_order:
             old = server.insert_order[0]
             too_many = cap > 0 and len(server.held) > cap
@@ -1773,8 +1968,16 @@ class Campaign:
             server.bucket.pop(old, None)
             server.provenance.pop(old, None)
             server.store.delete(old)
+            server.evicted_ids.add(old)
+            if self.wage_tomb:
+                server.tombstones[old] = now
+                self._bound_tombstones(server)
             self.counters.retention_evicted += 1
             removed = True
+        if server.tombstones:
+            self.counters.tombstones_held = sum(
+                len(other.tombstones) for other in self.servers.values()
+            )
         if removed:
             server.sid_cache.clear()
 
@@ -2229,36 +2432,47 @@ class Campaign:
         if not self._in_catch_up_window():
             self.counters.adverts_deferred += 1
             return
+        if self.elapsed_windows:
+            self._trim_server(server)
         self._shrink_tick(server)
         capacity = self._whole_window_capacity(server)
         if self.shrink_on_loss:
             capacity = min(capacity, self._shrink_cap(server))
         self.advert_capacities.append(capacity)
-        bounds = self._window_bounds()
+        bounds = (
+            self._server_window_bounds(server)
+            if self.wage
+            else self._window_bounds()
+        )
         if bounds is None:
             return
         t0, t1 = bounds
         summary = self._range_summary(server, t0, t1, capacity)
         length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
+        d22 = length + WAGE_SCOPE_EXTRA_BYTES
+        if self.wage:
+            length += WAGE_SCOPE_EXTRA_BYTES
+            d22 = length
         self.counters.adverts += 1
         self.counters.advert_bytes += length
+        self.counters.advert_bytes_d22 += d22
         self.counters.whole_window_adverts += 1
-        self._sr_send(
-            server.index,
-            "sr:advert",
-            {
-                "src": server.index,
-                "dst": None,
-                "whole_window": True,
-                "t0": int(t0 // 1000.0),
-                "t1": int(t1 // 1000.0),
-                "c": capacity,
-                "count": summary.count,
-                "checksum": summary.checksum,
-                "sketch": summary,
-            },
-            length,
-        )
+        payload = {
+            "src": server.index,
+            "dst": None,
+            "whole_window": True,
+            "t0": int(t0 // 1000.0),
+            "t1": int(t1 // 1000.0),
+            "c": capacity,
+            "count": summary.count,
+            "checksum": summary.checksum,
+            "sketch": summary,
+        }
+        if self.wage:
+            payload["R"] = server.declared_retention_h
+            payload["W"] = server.declared_window_h
+            payload["N"] = len(server.held)
+        self._sr_send(server.index, "sr:advert", payload, length)
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
@@ -2267,6 +2481,9 @@ class Campaign:
         if (peer,) in self.whole_window_pending:
             return
         capacity = int(payload.get("c", 48))
+        if self.wage:
+            self._recv_wage_advert(server, payload, peer, capacity)
+            return
         bounds = self._window_bounds()
         if bounds is None:
             return
@@ -2285,6 +2502,50 @@ class Campaign:
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         if getattr(peer_summary, "collisions", 0):
+            self.counters.whole_window_failures += 1
+            self._shrink_failure(server, decode=True)
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        difference = (
+            peer_summary.sketch().decode()
+            if local.count == 0
+            else local.difference(peer_summary.sketch())
+        )
+        if difference is None:
+            self.counters.whole_window_failures += 1
+            self._shrink_failure(server, decode=True)
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        self._range_request_items(
+            {"node": server.index, "t0": t0, "t1": t1}, peer, difference
+        )
+
+    def _recv_wage_advert(self, server, payload, peer, capacity):
+        """Compare only over a window both archives can cover."""
+        peer_window = float(payload.get("W", 0) or 0) * 3600_000.0
+        own_window = float(getattr(server, "window_ms", 0.0) or 0.0)
+        if peer_window <= 0 or own_window <= 0:
+            return
+        smallest = min(own_window, peer_window)
+        if smallest < self.window_margin_ms:
+            self.counters.wage_no_overlap += 1
+            return
+        now = self.mesh.now
+        t0 = now - smallest
+        t1 = now - self.window_margin_ms
+        if peer_window > own_window:
+            self.counters.wage_scope_requests += 1
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        local = self._range_summary(server, t0, t1, capacity)
+        if local.count == payload["count"] and local.checksum == payload["checksum"]:
+            return
+        if abs(int(payload["count"]) - local.count) > capacity:
+            self.counters.whole_window_skips += 1
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
+        peer_summary = payload.get("sketch")
+        if peer_summary is None or getattr(peer_summary, "collisions", 0):
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
             self._start_window_range(server, peer, t0, t1, capacity)
@@ -2904,10 +3165,16 @@ class Campaign:
     def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
-        self.frame_sizes.append(length)
         obj = self.generator.objects[message_hash]
-        if self.object_time == "stamped":
+        age_s = max(0, int(heard_ago_s))
+        if self.wage:
+            age_s = decode_age_minifloat(encode_age_minifloat(age_s))
+            length += AGE_MINIFLOAT_BYTES
+        elif self.elapsed_windows:
+            length += age_field_bytes(age_s)
+        elif self.object_time == "stamped":
             length += 8
+        self.frame_sizes.append(length)
         payload = {
             "src": server.index,
             "dst": peer_index,
@@ -2917,12 +3184,16 @@ class Campaign:
             "total": total,
             "part": part,
             "meta": meta,
-            "heard_ago_s": int(heard_ago_s),
+            "heard_ago_s": age_s,
             "encap_to": obj.destination,
             "encap_from": obj.sender,
             "packet_id": obj.packet_id,
             "bucket": bucket,
-            "stamp": obj.stamp_ms if self.object_time == "stamped" else None,
+            "stamp": (
+                None
+                if self.wage
+                else obj.stamp_ms if self.object_time == "stamped" else None
+            ),
         }
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
@@ -2972,30 +3243,56 @@ class Campaign:
                 bucket=bucket,
             )
 
+    def _wage_may_serve(self, server, message_hash, payload):
+        if not self.wage:
+            return True
+        when = self._object_time_ms(server, message_hash)
+        if self.mesh.now - when > server.window_ms:
+            self.counters.serves_refused_own_window += 1
+            return False
+        t0 = payload.get("t0")
+        t1 = payload.get("t1")
+        if t0 is not None and t1 is not None:
+            if not (float(t0) * 1000.0 <= when <= float(t1) * 1000.0):
+                self.counters.serves_refused_requester_scope += 1
+                return False
+        return True
+
     def _recv_item_request(self, server, payload):
+        peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
         if payload.get("window"):
-            peer = self.servers[payload["src"]]
             salt = int(payload.get("salt", 0))
             for sid in payload["ids"]:
-                for message_hash in [
+                matches = [
                     h for h in server.held if self._sid(h, salt) == sid
-                ]:
-                    if not peer.holds(message_hash):
-                        self._send_object(
-                            server, payload["src"], message_hash, bucket=payload.get("bucket")
-                        )
+                ]
+                if not matches and self.wage:
+                    self.counters.serve_refused_missing += 1
+                for message_hash in matches:
+                    if peer is not None and peer.holds(message_hash):
+                        continue
+                    if not self._wage_may_serve(server, message_hash, payload):
+                        continue
+                    self._send_object(
+                        server, payload["src"], message_hash, bucket=payload.get("bucket")
+                    )
             return
         salt = int(payload.get("salt", 0))
         for sid in payload["ids"]:
-            for message_hash in self._hashes_for(server, sid, payload["bucket"], salt):
-                peer = self.servers[payload["src"]]
-                if message_hash not in peer.held:
-                    self._send_object(
-                        server,
-                        payload["src"],
-                        message_hash,
-                        bucket=payload.get("bucket"),
-                    )
+            matches = self._hashes_for(server, sid, payload["bucket"], salt)
+            if not matches and self.wage:
+                self.counters.serve_refused_missing += 1
+            for message_hash in matches:
+                if peer is not None and message_hash in peer.held:
+                    continue
+                if not self._wage_may_serve(server, message_hash, payload):
+                    continue
+                self._send_object(
+                    server,
+                    payload["src"],
+                    message_hash,
+                    bucket=payload.get("bucket"),
+                )
 
     def _frame_key(self, message_hash):
         return bytes(message_hash)[:FRAME_HASH_BYTES]
@@ -3193,6 +3490,16 @@ class Campaign:
             self._apply_stamp(server, message_hash, int(stamp))
         if message_hash in server.held:
             return
+        if self.wage:
+            if int(heard_ago_s) * 1000.0 > server.window_ms:
+                self.counters.accepts_past_own_window += 1
+                return
+            if self.wage_tomb and message_hash in server.tombstones:
+                self.counters.resurrection_suppressed += 1
+                return
+        if message_hash in server.evicted_ids:
+            self.counters.resurrections += 1
+            server.evicted_ids.discard(message_hash)
 
         if bucket is not None:
             # Firmware storeRecoveredObject places the row in the requested bucket; duplicate
@@ -6037,6 +6344,48 @@ def build_parser():
         action="store_true",
         help="Q2i Wsf: lower the advert cap and item-frame body while an archive's recent failure rate is high",
     )
+    ap.add_argument(
+        "--elapsed-windows",
+        action="store_true",
+        help="price whole-set advert and item-frame bytes by declared elapsed windows",
+    )
+    ap.add_argument(
+        "--wage",
+        action="store_true",
+        help="per-archive declared retention and window, with scope-limited reconciliation",
+    )
+    ap.add_argument(
+        "--wage-tomb",
+        action="store_true",
+        help="remember evicted hashes for a tombstone margin so an age edge causes no chase",
+    )
+    ap.add_argument(
+        "--wage-standard-tiers",
+        default="",
+        help="map each retention to the largest standard window tier at or below it, e.g. 24,48",
+    )
+    ap.add_argument(
+        "--wage-window-hours",
+        default="from-retention",
+        help="declared window: from-retention, or a fixed number of hours",
+    )
+    ap.add_argument(
+        "--tomb-margin-s",
+        type=float,
+        default=None,
+        help="how long an evicted hash stays a tombstone; defaults to --window-margin-s",
+    )
+    ap.add_argument(
+        "--stamp-noise-s",
+        type=float,
+        default=0.0,
+        help="fixed per-object, per-archive age error, drawn in +/- this many seconds",
+    )
+    ap.add_argument("--joiner-after-h", type=float, default=None)
+    ap.add_argument("--joiner-old-h", type=float, default=24.0)
+    ap.add_argument("--joiner-past-w-h", type=float, default=6.0)
+    ap.add_argument("--joiner-objects", type=int, default=64)
+    ap.add_argument("--joiner-window-h", type=float, default=24.0)
     ap.add_argument(
         "--scratch-promotion",
         default="on",
