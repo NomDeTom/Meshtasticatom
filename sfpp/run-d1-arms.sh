@@ -19,7 +19,7 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" || "$TIER" == "q2i" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" || "$TIER" == "q2i" || "$TIER" == "q2j" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
@@ -30,16 +30,20 @@ Q2G_SEEDS=${Q2G_SEEDS:-"1 2 3 4 5"}
 Q2H_SEEDS=${Q2H_SEEDS:-"1 2 3 4 5"}
 Q2C_SEEDS=${Q2C_SEEDS:-"1 2 3 4 5"}
 Q2I_SEEDS=${Q2I_SEEDS:-"1 2 3 4 5"}
+Q2J_SEEDS=${Q2J_SEEDS:-"1 2 3 4 5"}
 # The Q2e mesh strings, shared verbatim by Q2f so the B/W arms run on the same shape.
 Q2E_BASE="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
 Q2E_FULL="--topology uniform --area 10 --min-dist 1"
 Q2E_LINE="--topology line --servers 2 --extra-loss 0.05"
+Q2J_BASE="--cadence production --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --window-margin-s 300 --retention-rows 0 --advert-arm W --advert-window-capacity adaptive --item-dedupe --elapsed-windows"
+Q2J_FULL="--topology uniform --area 10 --min-dist 1"
+Q2J_LINE3="--topology line --servers 3 --extra-loss 0.05"
 D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" && "$TIER" != "q2i" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h, q2c or q2i" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" && "$TIER" != "q2i" && "$TIER" != "q2j" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h, q2c, q2i or q2j" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -139,7 +143,7 @@ run() {
     fi
     if [[ "$COUNT_ONLY" == "1" ]]; then
         EST_CELLS=$((EST_CELLS + 1))
-        if [[ "$extra" == *"--hours 24"* ]]; then
+        if [[ "$extra" == *"--hours 24"* || "$extra" == *"--hours 96"* ]]; then
             EST_LONG=$((EST_LONG + 2))
         else
             EST_SHORT=$((EST_SHORT + 2))
@@ -500,6 +504,62 @@ q2i_cells() {
     done
 }
 
+q2j_cells() {
+    local preset="$1"; local seed="$2"
+    local base="$Q2J_BASE"; local full="$Q2J_FULL"; local line="$Q2J_LINE3"
+    for arm in Wdd Wage Wage+tomb; do
+        local flags=""
+        case "$arm" in
+            Wdd) flags="--elapsed-windows" ;;
+            Wage) flags="--wage" ;;
+            Wage+tomb) flags="--wage --wage-tomb" ;;
+        esac
+        for shape in full-n2 full-n8 full-n20 full-n60 line-n8 line-n20; do
+            local mesh="$full"; local n="${shape##*-n}"
+            [[ "$shape" == line-* ]] && mesh="$line"
+            local parity="--window-hours 24"
+            if [[ "$arm" != "Wdd" ]]; then parity="--wage-window-hours 24"; fi
+            run T2 enum "$preset" "$seed" "q2j-a-$shape-$arm" \
+                "--hours 12 --return-after-h 1 --n $n $base $mesh --retention-hours 48 $parity $flags"
+        done
+        for rw in r24 r72 mix; do
+            local retention="24"
+            local window="--window-hours 24"
+            case "$rw" in
+                r24) retention="24"; window="--window-hours 24" ;;
+                r72) retention="72"; window="--window-hours 72" ;;
+                mix) retention="24,48,72"; window="--window-hours 24" ;;
+            esac
+            if [[ "$arm" != "Wdd" ]]; then window=""; fi
+            for topo in full line; do
+                local mesh="$full"; [[ "$topo" == "line" ]] && mesh="$line"
+                run T2 enum "$preset" "$seed" "q2j-b-$topo-n60-$rw-$arm" \
+                    "--hours 96 --return-after-h 48 --n 60 $base $mesh --retention-hours $retention $window $flags"
+            done
+        done
+        for topo in full line; do
+            local mesh="$full"; local servers=""
+            if [[ "$topo" == "line" ]]; then mesh="$line"; servers="--servers 4"; fi
+            run T2 enum "$preset" "$seed" "q2j-c-$topo-$arm" \
+                "--hours 96 --n 60 $base $mesh $servers --retention-hours 24,48,72,24 --window-hours 24 --joiner-after-h 48 --joiner-old-h 24 --joiner-past-w-h 6 --joiner-objects 64 --joiner-window-h 24 $flags"
+        done
+        for topo in full line; do
+            local mesh="$full"; [[ "$topo" == "line" ]] && mesh="$line"
+            run T2 enum "$preset" "$seed" "q2j-d-$topo-$arm" \
+                "--hours 96 --return-after-h 48 --n 60 $base $mesh --retention-hours 24,48,72 --window-hours 24 --stamp-noise-s 300 $flags"
+        done
+    done
+    for topo in full line; do
+        local mesh="$full"; [[ "$topo" == "line" ]] && mesh="$line"
+        for arm in Wage Wage-std; do
+            local flags="--wage"
+            [[ "$arm" == "Wage-std" ]] && flags="--wage --wage-standard-tiers 24,48"
+            run T2 enum "$preset" "$seed" "q2j-e-$topo-$arm" \
+                "--hours 96 --return-after-h 48 --n 60 $base $mesh --retention-hours 72 $flags"
+        done
+    done
+}
+
 q2g_cells() {
     local preset="$1"; local seed="$2"
     local base="$Q2E_BASE"; local full="$Q2E_FULL"; local line="$Q2E_LINE"
@@ -774,6 +834,12 @@ run_all() {
     if [[ "$TIER" == "q2i" ]]; then
         for seed in $Q2I_SEEDS; do
             q2i_cells "SHORT_FAST" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "q2j" ]]; then
+        for seed in $Q2J_SEEDS; do
+            q2j_cells "SHORT_FAST" "$seed"
         done
         return
     fi

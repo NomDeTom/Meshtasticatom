@@ -179,6 +179,48 @@ def _preload(c, buckets):
             chain_server.counter = len(objects)
 
 
+def _preload_joiner(c, server, join_ms, old_h, past_h, count):
+    """Give a late-joining archive its own off-air packets, in and past its window."""
+    join_ms = float(join_ms)
+    in_start = join_ms - float(old_h) * 3600_000.0
+    in_end = join_ms - c.window_margin_ms
+    past_start = in_start - float(past_h) * 3600_000.0
+    in_count = max(1, int(count) // 2)
+    objects = []
+    for k in range(int(count)):
+        if k < in_count:
+            when = in_start + (in_end - in_start) * (k + 1) / (in_count + 1)
+            band = "in"
+        else:
+            span = past_start + (in_start - past_start) * (k - in_count + 1) / (
+                int(count) - in_count + 1
+            )
+            when = span
+            band = "past"
+        obj = c.generator._make_object(server.index, c.mesh.new_packet_id(), 60)
+        obj.rx_time = int(when)
+        obj.stamp_ms = int(when)
+        c.generator.objects[obj.message_hash] = obj
+        c.generator.text_order.append(obj.message_hash)
+        objects.append((obj, band))
+    for index, (obj, _band) in enumerate(objects, start=1):
+        server.store.insert(obj, index)
+        server.held[obj.message_hash] = index
+        server.bucket[obj.message_hash] = C.bucket_of(index)
+        server.insert_order.append(obj.message_hash)
+        server.note_direct(obj.message_hash, obj.rx_time, C.bucket_of(index))
+    server.next_counter = len(objects)
+    server.write_count = len(objects)
+    server.sid_cache.clear()
+    if c.chain is not None and server.index in c.chain.servers:
+        chain_server = c.chain.servers[server.index]
+        chain_server.held = dict(server.held)
+    return {
+        "in": [obj.message_hash for obj, band in objects if band == "in"],
+        "past": [obj.message_hash for obj, band in objects if band == "past"],
+    }
+
+
 def _inject(c, origin, length=60):
     """Compose one server-originated text and return its message hash."""
     obj = c.generator._make_object(origin, c.mesh.new_packet_id(), length)
@@ -498,6 +540,20 @@ def _result(c, scenario, arm, preset, **extra):
                 "window_digest_bytes",
                 "window_digest_request_bytes",
                 "window_digest_buckets",
+                "requests_past_own_window",
+                "serves_refused_own_window",
+                "serves_refused_requester_scope",
+                "serve_refused_missing",
+                "accepts_past_own_window",
+                "resurrections",
+                "resurrection_suppressed",
+                "tomb_suppressed_requests",
+                "tombstones_expired",
+                "tombstones_held",
+                "chase_unserved",
+                "wage_no_overlap",
+                "wage_scope_requests",
+                "advert_bytes_d22",
             )
         },
         "coordination": c.coordination,
@@ -596,6 +652,25 @@ def _result(c, scenario, arm, preset, **extra):
             str(index): server.shrink_level
             for index, server in sorted(c.servers.items())
         }
+    if getattr(c, "wage", False) or getattr(c, "elapsed_windows", False):
+        out["wage"] = getattr(c, "wage", False)
+        out["wage_tomb"] = getattr(c, "wage_tomb", False)
+        out["wage_standard_tiers"] = list(
+            getattr(c, "wage_standard_tiers", [])
+        )
+        out["advert_bytes_d22"] = c.counters.advert_bytes_d22
+        out["archives"] = {
+            str(index): {
+                "window_h": getattr(server, "declared_window_h", 0),
+                "retention_h": getattr(server, "declared_retention_h", 0),
+                "rows": len(server.held),
+                "tombstones": len(server.tombstones),
+            }
+            for index, server in sorted(c.servers.items())
+        }
+        out["tombstones_held"] = sum(
+            len(server.tombstones) for server in c.servers.values()
+        )
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
@@ -633,6 +708,11 @@ def scenario_t2(
     spacing_s=30.0,
     preload_buckets=0,
     return_after_h=None,
+    joiner_after_h=None,
+    joiner_old_h=24.0,
+    joiner_past_w_h=6.0,
+    joiner_objects=64,
+    joiner_window_h=24.0,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -648,6 +728,20 @@ def scenario_t2(
         calibration=calibration,
     )
     _preload(c, preload_buckets)
+    join_index = c._joiner_index() if joiner_after_h is not None else None
+    joiner_hashes = {"in": [], "past": []}
+    join_ms = float(joiner_after_h) * 3600_000.0 if joiner_after_h is not None else None
+    if join_index is not None:
+        c.mesh.take_down(join_index)
+        c.absent_servers.add(join_index)
+        joiner_hashes = _preload_joiner(
+            c,
+            c.servers[join_index],
+            join_ms,
+            joiner_old_h,
+            joiner_past_w_h,
+            joiner_objects,
+        )
     c.generator.text_scale = 0.0
     authority = c.authority
     archives = [
@@ -663,6 +757,8 @@ def scenario_t2(
         # M13 is archive catch-up: the target is another archive, never the writer, and never an
         # ordinary node (a non-archive has no repair path to catch up through).
         targets = [i for i in archives if i != writer][: max(1, int(behind) or 1)]
+        if join_index is not None:
+            targets = []
     ordinary = [
         i for i in range(len(c.mesh.nodes)) if i not in c.servers
     ]
@@ -693,6 +789,24 @@ def scenario_t2(
             c.start_range_catchup(t)
             c.start_hybrid_holdoff()
         c.mesh.at(returned, back)
+    joiner_state = {"reached": {}, "recovered_first_s": None}
+    if join_index is not None:
+        for index in sorted(c.servers):
+            if index == join_index:
+                continue
+            joiner_state["reached"][index] = {
+                "in": set(),
+                "past": set(),
+                "first_ms": None,
+            }
+
+        def join():
+            c.mesh.bring_up(join_index)
+            c.absent_servers.discard(join_index)
+            c.start_range_catchup(join_index)
+            c.start_hybrid_holdoff()
+
+        c.mesh.at(join_ms, join)
     state = {"catchup_s": None, "times": {}}
 
     def poll():
@@ -700,8 +814,27 @@ def scenario_t2(
             for target in targets:
                 if target not in state["times"] and _held(c, target, hashes):
                     state["times"][target] = (c.mesh.now - returned) / 1000.0
-            if len(state["times"]) == len(targets):
+            if targets and len(state["times"]) == len(targets):
                 state["catchup_s"] = max(state["times"].values())
+        if (
+            join_index is not None
+            and c.mesh.now >= join_ms
+        ):
+            now = c.mesh.now
+            for index, record in joiner_state["reached"].items():
+                held = c.servers[index].held
+                for band in ("in", "past"):
+                    for h in joiner_hashes[band]:
+                        if h in held and h not in record[band]:
+                            record[band].add(h)
+                            if record["first_ms"] is None:
+                                record["first_ms"] = now - join_ms
+            if (
+                hashes
+                and joiner_state["recovered_first_s"] is None
+                and _held(c, join_index, hashes)
+            ):
+                joiner_state["recovered_first_s"] = (now - join_ms) / 1000.0
         c.mesh.at(c.mesh.now + 1_000.0, poll)
 
     c.mesh.at(returned, poll)
@@ -724,6 +857,43 @@ def scenario_t2(
     result["m13_by_node"] = {str(k): round(v, 1) for k, v in state["times"].items()}
     result["m13_target_role"] = "archive-held"
     result["hole_age_h"] = return_after_h
+    if join_index is not None:
+        reached = {
+            str(index): {
+                "in": len(record["in"]),
+                "past": len(record["past"]),
+                "first_s": (
+                    None
+                    if record["first_ms"] is None
+                    else round(record["first_ms"] / 1000.0, 1)
+                ),
+            }
+            for index, record in joiner_state["reached"].items()
+        }
+        result["joiner"] = {
+            "index": join_index,
+            "join_s": round(join_ms / 1000.0, 1),
+            "window_h": joiner_window_h,
+            "objects_in_window": len(joiner_hashes["in"]),
+            "objects_past_window": len(joiner_hashes["past"]),
+            "reached": reached,
+        }
+        result["joiner_old_reached_count"] = {
+            key: value["in"] + value["past"] for key, value in reached.items()
+        }
+        result["joiner_old_first_s"] = {
+            key: value["first_s"] for key, value in reached.items()
+        }
+        result["joiner_old_in_window"] = {
+            key: value["in"] for key, value in reached.items()
+        }
+        result["joiner_old_liminal"] = {
+            key: value["past"] for key, value in reached.items()
+        }
+        result["joiner_recovered_count"] = len(
+            set(hashes) & set(c.servers[join_index].held)
+        )
+        result["joiner_recovered_first_s"] = joiner_state["recovered_first_s"]
     result["roles"] = {
         "writer": writer,
         "targets": targets,
@@ -731,6 +901,7 @@ def scenario_t2(
         "absent": sorted(c.absent_servers),
         "ordinary": ordinary,
         "authority": writer,
+        "joiner": join_index,
     }
     return result
 
@@ -1116,6 +1287,7 @@ def main(argv=None):
     ap.add_argument("--clock-skew-ms", type=float, default=0.0)
     ap.add_argument("--object-time", default="rx", choices=("rx", "stamped"))
     ap.add_argument("--retention-hours", default="")
+    ap.add_argument("--retention-rows", type=int, default=None)
     ap.add_argument("--window-hours", type=float, default=0.0)
     ap.add_argument("--window-margin-s", type=float, default=300.0)
     ap.add_argument("--sketch-capacity", type=int, default=0)
@@ -1133,6 +1305,18 @@ def main(argv=None):
     ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--item-dedupe", action="store_true")
     ap.add_argument("--shrink-on-loss", action="store_true")
+    ap.add_argument("--elapsed-windows", action="store_true")
+    ap.add_argument("--wage", action="store_true")
+    ap.add_argument("--wage-tomb", action="store_true")
+    ap.add_argument("--wage-standard-tiers", default="")
+    ap.add_argument("--wage-window-hours", default="from-retention")
+    ap.add_argument("--tomb-margin-s", type=float, default=None)
+    ap.add_argument("--stamp-noise-s", type=float, default=0.0)
+    ap.add_argument("--joiner-after-h", type=float, default=None)
+    ap.add_argument("--joiner-old-h", type=float, default=24.0)
+    ap.add_argument("--joiner-past-w-h", type=float, default=6.0)
+    ap.add_argument("--joiner-objects", type=int, default=64)
+    ap.add_argument("--joiner-window-h", type=float, default=24.0)
     ap.add_argument("--passive-share", default="0", choices=("0", "50", "most"))
     ap.add_argument("--holdoff-adverts", type=int, default=0, choices=(0, 1, 4))
     ap.add_argument("--area", type=float, default=0.0)
@@ -1175,6 +1359,8 @@ def main(argv=None):
         extra += ["--object-time", args.object_time]
     if args.retention_hours:
         extra += ["--retention-hours", args.retention_hours]
+    if args.retention_rows is not None:
+        extra += ["--retention-rows", str(args.retention_rows)]
     if args.window_hours:
         extra += ["--window-hours", str(args.window_hours)]
     if args.window_margin_s != 300.0:
@@ -1197,6 +1383,22 @@ def main(argv=None):
         extra.append("--item-dedupe")
     if args.shrink_on_loss:
         extra.append("--shrink-on-loss")
+    if args.elapsed_windows:
+        extra.append("--elapsed-windows")
+    if args.wage:
+        extra.append("--wage")
+    if args.wage_tomb:
+        extra.append("--wage-tomb")
+    if args.wage_standard_tiers:
+        extra += ["--wage-standard-tiers", args.wage_standard_tiers]
+    if args.wage_window_hours != "from-retention":
+        extra += ["--wage-window-hours", str(args.wage_window_hours)]
+    if args.tomb_margin_s is not None:
+        extra += ["--tomb-margin-s", str(args.tomb_margin_s)]
+    if args.stamp_noise_s:
+        extra += ["--stamp-noise-s", str(args.stamp_noise_s)]
+    if args.joiner_after_h is not None:
+        extra += ["--joiner-after-h", str(args.joiner_after_h)]
     if args.passive_share != "0":
         extra += ["--passive-share", args.passive_share]
     if args.holdoff_adverts:
@@ -1280,6 +1482,12 @@ def main(argv=None):
         kwargs["preload_buckets"] = args.preload_buckets
     if args.return_after_h is not None and args.scenario == "T2":
         kwargs["return_after_h"] = args.return_after_h
+    if args.joiner_after_h is not None and args.scenario == "T2":
+        kwargs["joiner_after_h"] = args.joiner_after_h
+        kwargs["joiner_old_h"] = args.joiner_old_h
+        kwargs["joiner_past_w_h"] = args.joiner_past_w_h
+        kwargs["joiner_objects"] = args.joiner_objects
+        kwargs["joiner_window_h"] = args.joiner_window_h
     if args.no_outages and args.scenario == "T7":
         kwargs["outages"] = False
     result = SCENARIOS[args.scenario](

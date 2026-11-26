@@ -359,6 +359,14 @@ thirds of rebroadcast attempts.
 | `--advert-window-capacity`                     | 48            | Q2f/Q2g: W sketch capacity 48, or `adaptive` = clamp(ceil(1.5 x writes since the previous advert), 4, 48)              |
 | `--item-dedupe`                                | off           | Q2h: one in-flight item request per hash across peers; splits/fallbacks skip requested or held items                     |
 | `--shrink-on-loss`                             | off           | Q2i Wsf: step the advert cap and item-frame body through (48,168)->(32,128)->(16,96)->(8,64) on recent loss          |
+| `--elapsed-windows`                            | off           | price W dd item frames with the firmware age field (2-byte tag plus varint) instead of the sim stamp                  |
+| `--wage`                                       | off           | each archive declares R/W/N and reconciles only over a window both sides can cover                                     |
+| `--wage-tomb`                                  | off           | keep evicted hashes for `--tomb-margin-s` so an age edge causes no chase or resurrection                               |
+| `--wage-standard-tiers`                        | empty         | map each retention to the largest listed window tier at or below it, e.g. `24,48`                                      |
+| `--wage-window-hours`                          | `from-retention` | declared window: `from-retention` or a fixed number of hours                                                       |
+| `--tomb-margin-s`                              | empty         | how long an evicted hash stays a tombstone; empty follows `--window-margin-s`                                          |
+| `--stamp-noise-s`                              | 0             | fixed per-object, per-archive age error, drawn in +/- this many seconds                                                |
+| `--joiner-after-h`                             | off           | the last archive joins this many hours in, with `--joiner-old-h`, `--joiner-past-w-h`, `--joiner-objects`, `--joiner-window-h` |
 | `--passive-share`                              | 0             | Q2c: archives that never send range/enum/item requests: 0, 50 (half) or most (all but one)                             |
 | `--holdoff-adverts`                            | 0             | Q2c hybrid: passive archives become active after this many advert intervals (0, 1 or 4)                                |
 | `--client-request-selection`                   | `nearest`     | `nearest` (addressed), `broadcast` (no claim), or `claim` (deterministic backoff, one archive answers) |
