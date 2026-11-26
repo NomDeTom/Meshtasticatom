@@ -68,6 +68,14 @@ FRAME_HASH_BYTES = 8
 # ciphertext in the first frame; the rest carry less.
 FRAME_ENVELOPE_META = 25
 FRAME_ENVELOPE_REST = 17
+# Q2i Wsf: one level per step through (advert cap, item-frame body max). The floors are the last
+# level, so a smaller body still fits the envelope and a 4-frame set covers the traffic mix.
+SHRINK_LEVELS = ((48, 168), (32, 128), (16, 96), (8, 64))
+SHRINK_WINDOW_INTERVALS = 8
+SHRINK_STEP_COOLDOWN = 4
+SHRINK_STEP_DOWN_FAILURES = 2
+SHRINK_STEP_DOWN_RATE = 0.20
+SHRINK_STEP_UP_RATE = 0.05
 FRAME_DEADLINE_MS = 120_000.0
 FRAME_REQUEST_DELAY_MS = 5_000.0
 FRAME_SLOTS_ARCHIVE = 2  # the firmware's archive reassembler default
@@ -429,6 +437,17 @@ class Server:
         self.tip = -1
         self.bucket_generation = {}
         self.advertised_generation = {}
+        # Q2i Wsf: rolling advert intervals and the per-archive loss signal.
+        self.shrink_level = 0
+        self.shrink_interval = 0
+        self.shrink_last_step = -SHRINK_STEP_COOLDOWN
+        self.shrink_samples = []
+        self.shrink_fail_total = 0
+        self.shrink_decode_total = 0
+        self.shrink_heard_total = 0
+        self.shrink_last_fail = 0
+        self.shrink_last_decode = 0
+        self.shrink_last_heard = 0
         self.change_event_at = 0.0
         self.change_advert_at = 0.0
         self.pending_change_buckets = []
@@ -641,6 +660,9 @@ class Campaign:
         )
         self.advert_capacities = []
         self.item_dedupe = bool(getattr(opts, "item_dedupe", False))
+        self.shrink_on_loss = bool(getattr(opts, "shrink_on_loss", False))
+        self.shrink_step_downs = 0
+        self.shrink_step_ups = 0
         self.passive_share = str(getattr(opts, "passive_share", "0"))
         self.holdoff_adverts = int(getattr(opts, "holdoff_adverts", 0) or 0)
         self.passive_archives = set()
@@ -1477,6 +1499,7 @@ class Campaign:
             self.counters.range_decode_collision += 1
         else:
             self.counters.range_decode_checksum += 1
+        self._shrink_failure(self.servers.get(state.get("node")), decode=True)
         target = outstanding["target"]
         if not state["retried"]:
             state["retried"] = True
@@ -2146,11 +2169,70 @@ class Campaign:
         server.last_advert_write_count = server.write_count
         return max(4, min(48, math.ceil(1.5 * writes)))
 
+    def _shrink_failure(self, server, decode=False):
+        """One event against the archive that saw it. Off unless Wsf is on."""
+        if not self.shrink_on_loss or server is None:
+            return
+        server.shrink_fail_total += 1
+        if decode:
+            server.shrink_decode_total += 1
+
+    def _shrink_cap(self, server):
+        level = server.shrink_level if self.shrink_on_loss else 0
+        return SHRINK_LEVELS[level][0]
+
+    def _shrink_body_max(self, server):
+        level = server.shrink_level if self.shrink_on_loss else 0
+        return SHRINK_LEVELS[level][1]
+
+    def _shrink_tick(self, server):
+        """Close one advert interval and move at most one level, Wsf only.
+
+        The sample is the failures and adverts heard since the previous own advert. The decision is
+        taken before this advert goes out, so a step changes its capacity.
+        """
+        if not self.shrink_on_loss:
+            return
+        failures = server.shrink_fail_total - server.shrink_last_fail
+        heard = server.shrink_heard_total - server.shrink_last_heard
+        decode = server.shrink_decode_total - server.shrink_last_decode
+        server.shrink_last_fail = server.shrink_fail_total
+        server.shrink_last_heard = server.shrink_heard_total
+        server.shrink_last_decode = server.shrink_decode_total
+        server.shrink_samples.append((failures, heard, decode))
+        del server.shrink_samples[:-SHRINK_WINDOW_INTERVALS]
+        server.shrink_interval += 1
+        samples = server.shrink_samples
+        total_fail = sum(f for f, _, _ in samples)
+        total_heard = sum(h for _, h, _ in samples)
+        since = server.shrink_interval - server.shrink_last_step
+        if (
+            total_fail >= SHRINK_STEP_DOWN_FAILURES
+            and total_heard > 0
+            and total_fail >= SHRINK_STEP_DOWN_RATE * total_heard
+        ):
+            if server.shrink_level < len(SHRINK_LEVELS) - 1 and since >= SHRINK_STEP_COOLDOWN:
+                server.shrink_level += 1
+                server.shrink_last_step = server.shrink_interval
+                self.shrink_step_downs += 1
+            return
+        clean = len(samples) >= SHRINK_WINDOW_INTERVALS and all(
+            d == 0 and (f == 0 if h == 0 else f <= SHRINK_STEP_UP_RATE * h)
+            for f, h, d in samples
+        )
+        if server.shrink_level > 0 and clean and since >= SHRINK_STEP_COOLDOWN:
+            server.shrink_level -= 1
+            server.shrink_last_step = server.shrink_interval
+            self.shrink_step_ups += 1
+
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
             self.counters.adverts_deferred += 1
             return
+        self._shrink_tick(server)
         capacity = self._whole_window_capacity(server)
+        if self.shrink_on_loss:
+            capacity = min(capacity, self._shrink_cap(server))
         self.advert_capacities.append(capacity)
         bounds = self._window_bounds()
         if bounds is None:
@@ -2180,6 +2262,8 @@ class Campaign:
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
+        if self.shrink_on_loss:
+            server.shrink_heard_total += 1
         if (peer,) in self.whole_window_pending:
             return
         capacity = int(payload.get("c", 48))
@@ -2197,10 +2281,12 @@ class Campaign:
         peer_summary = payload.get("sketch")
         if peer_summary is None:
             self.counters.whole_window_failures += 1
+            self._shrink_failure(server, decode=True)
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         if getattr(peer_summary, "collisions", 0):
             self.counters.whole_window_failures += 1
+            self._shrink_failure(server, decode=True)
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         difference = (
@@ -2210,6 +2296,7 @@ class Campaign:
         )
         if difference is None:
             self.counters.whole_window_failures += 1
+            self._shrink_failure(server, decode=True)
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         self._range_request_items(
@@ -2558,6 +2645,7 @@ class Campaign:
                 return
             server.enum_pull_retried.add((peer, bucket))
             self.counters.enum_retries += 1
+            self._shrink_failure(server)
             self._sr_send(
                 server.index,
                 "sr:enum_request",
@@ -2586,6 +2674,7 @@ class Campaign:
         server.failed_pulls[(peer, bucket)] = state
         server.pending_exchanges[(peer, bucket)] = now + delay
         self.counters.enum_retries += 1
+        self._shrink_failure(server)
         self._sr_send(
             server.index,
             "sr:enum_request",
@@ -2763,20 +2852,21 @@ class Campaign:
             server.sid_cache[key] = index
         return index.get(sid, [])
 
-    def _split_object(self, obj):
+    def _split_object(self, obj, body_max=FRAME_BODY_MAX):
         """Split an object's ciphertext into ITEM_FRAME slices, or None past FRAME_MAX.
 
         Sized like SfppFrame::split: a single frame if the body fits, otherwise a first frame that
         carries the envelope and rest frames that carry only key, index and ciphertext. The split is
-        a function of the object alone, so two archives emitting the same message agree.
+        a function of the object alone, so two archives emitting the same message agree. Wsf passes
+        a smaller body_max so a lossy archive sends more, smaller frames.
         """
         data = obj.encrypted_bytes
         if not data:
             return None
-        first = FRAME_BODY_MAX - FRAME_ENVELOPE_META
+        first = body_max - FRAME_ENVELOPE_META
         if len(data) <= first:
             return [(0, 1, data, True)]
-        rest = FRAME_BODY_MAX - FRAME_ENVELOPE_REST
+        rest = body_max - FRAME_ENVELOPE_REST
         total = 1 + (len(data) - first + rest - 1) // rest
         if total > FRAME_MAX:
             return None
@@ -2848,7 +2938,10 @@ class Campaign:
     def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         obj = self.generator.objects[message_hash]
-        frames = self._split_object(obj)
+        body_max = (
+            self._shrink_body_max(server) if self.shrink_on_loss else FRAME_BODY_MAX
+        )
+        frames = self._split_object(obj, body_max)
         if frames is None:
             self.counters.frames_oversize += 1
             return
@@ -3147,6 +3240,7 @@ class Campaign:
             return
         state["retries"] += 1
         self.counters.item_retries += 1
+        self._shrink_failure(server)
         ids = sorted(state["ids"])
         length = SR_ENVELOPE + 4 * len(ids)
         self._sr_send(
@@ -5937,6 +6031,11 @@ def build_parser():
         "--item-dedupe",
         action="store_true",
         help="Q2h: at most one in-flight item request per hash, and splits/fallbacks skip requested/held items",
+    )
+    ap.add_argument(
+        "--shrink-on-loss",
+        action="store_true",
+        help="Q2i Wsf: lower the advert cap and item-frame body while an archive's recent failure rate is high",
     )
     ap.add_argument(
         "--scratch-promotion",

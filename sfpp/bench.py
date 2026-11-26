@@ -588,6 +588,14 @@ def _result(c, scenario, arm, preset, **extra):
         "baseline": report.get("baseline"),
     }
     out.update(extra)
+    if getattr(c, "shrink_on_loss", False):
+        out["shrink_on_loss"] = True
+        out["shrink_step_downs"] = c.shrink_step_downs
+        out["shrink_step_ups"] = c.shrink_step_ups
+        out["shrink_final_levels"] = {
+            str(index): server.shrink_level
+            for index, server in sorted(c.servers.items())
+        }
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
@@ -1124,6 +1132,7 @@ def main(argv=None):
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
     ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--item-dedupe", action="store_true")
+    ap.add_argument("--shrink-on-loss", action="store_true")
     ap.add_argument("--passive-share", default="0", choices=("0", "50", "most"))
     ap.add_argument("--holdoff-adverts", type=int, default=0, choices=(0, 1, 4))
     ap.add_argument("--area", type=float, default=0.0)
@@ -1186,6 +1195,8 @@ def main(argv=None):
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.item_dedupe:
         extra.append("--item-dedupe")
+    if args.shrink_on_loss:
+        extra.append("--shrink-on-loss")
     if args.passive_share != "0":
         extra += ["--passive-share", args.passive_share]
     if args.holdoff_adverts:
