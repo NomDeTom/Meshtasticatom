@@ -424,9 +424,9 @@ d18_cells() {
 
 q2f_cells() {
     local preset="$1"; local seed="$2"
-    local base="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
+    local base="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300 --extra-loss 0.05"
     local full="--topology uniform --area 10 --min-dist 1"
-    local line="--topology line --servers 2 --extra-loss 0.05"
+    local line="--topology line"
     for arm in B W; do
         local flags="--advert-arm $arm"
         for n in 2 8 20 60; do
