@@ -2300,6 +2300,7 @@ class Mesh:
         tm_rate_max_packets=0,
         duty_cycle_percent=None,
         region_name="US",
+        fixed_links=None,
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2311,6 +2312,8 @@ class Mesh:
         # A grid, not a per-node height: the budget asks what is between two nodes, and an
         # elevation answers half of that. None is the flat world. TRANSPORT.md.
         self.terrain = terrain
+        # Directed pair -> SNR in dB, when a topology file has already decided the link graph.
+        self.fixed_links = fixed_links
         self._lift_to_terrain()
         # The mesh-wide default. Individual nodes carry their own and may disagree with it; this
         # is what a node gets when nothing said otherwise, and what the report labels the run with.
@@ -2533,6 +2536,17 @@ class Mesh:
         self.rssi = [[-999.0] * n for _ in range(n)]
         self.neighbours = [[] for _ in range(n)]
         sensitivity = _phy().effective_sensitivity(conf)
+        if self.fixed_links is not None:
+            self.loss_terms = {
+                "terrain_db": 0.0,
+                "clutter_db": 0.0,
+                "pairs": 0,
+                "beyond_calibration": 0,
+            }
+            for (i, j), snr in self.fixed_links.items():
+                self.rssi[i][j] = float(snr) + conf.NOISE_LEVEL
+            self._finish_link_graph(sensitivity)
+            return
 
         # Drawn ONCE for the life of the mesh, so a rebuild moves nothing it was not asked to
         # move and advances no shared stream. TRANSPORT.md.
@@ -2633,6 +2647,11 @@ class Mesh:
                     self.rssi[i][j] = base + self.tx_gain[i] + self.rx_gain[j] + skew - shadow
                     self.rssi[j][i] = base + self.tx_gain[j] + self.rx_gain[i] - skew - shadow
 
+        self._finish_link_graph(sensitivity)
+
+    def _finish_link_graph(self, sensitivity):
+        """Turn the directed RSSI matrix into neighbour and duct-reach lists."""
+        n = len(self.nodes)
         # The widest lift any configured duct can produce, so a delivery filters a candidate set
         # rather than scanning every receiver per transmission.
         headroom = self.ducting.gain_db if self.ducting else 0.0
@@ -5028,6 +5047,7 @@ def build(
     ducting=None,
     scenario=None,
     terrain=None,
+    fixed_links=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
     duty_cycle_percent=None,
@@ -5133,6 +5153,7 @@ def build(
         tm_rate_max_packets=tm_rate_max_packets,
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
+        fixed_links=fixed_links,
     )
     # The per-link policies' knobs. Set here rather than in Mesh's signature: they belong to a
     # proposal, and a transport that has never been asked for one should not carry three more
