@@ -414,8 +414,16 @@ def _snr_colour(snr):
     return f"#{red:02x}{green:02x}{blue:02x}"
 
 
-def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
-    """A plain SVG map: projected metres, anonymised indices, roles and link evidence."""
+def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim"):
+    """A plain SVG map: projected metres, anonymised indices, roles and link evidence.
+
+    `mode="sim"` draws the links the simulator actually uses: every unordered pair whose own SNR
+    clears the decode floor in at least one direction, whether measured or modelled. `mode="mean"`
+    keeps the older view, where a modelled pair is drawn when the fit's mean prediction clears the
+    floor.
+    """
+    if mode not in ("sim", "mean"):
+        raise ValueError(f"unknown SVG mode {mode!r}; expected 'sim' or 'mean'")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     ordered = built["ordered"]
@@ -423,6 +431,13 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
     model = built["model"]
     correction = built["correction_db"]
     floor = report["decode_floor_db"]
+
+    measured_snr = {}
+    for (i, j), snr in built["measured_directed"].items():
+        measured_snr.setdefault(frozenset((i, j)), []).append(float(snr))
+    pair_snr = {}
+    for (i, j), snr in built["directed"].items():
+        pair_snr.setdefault(frozenset((i, j)), []).append(float(snr))
 
     xs = [node["x"] for node in ordered]
     ys = [node["y"] for node in ordered]
@@ -461,14 +476,20 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
     intercept = model["intercept_1km_db"] - correction
     exponent = model["exponent"]
     sigma = model["sigma_db"]
-    measured_pairs = {
-        frozenset(pair) for pair in built["measured_directed"]
-    }
-    modelled = []
-    for i in range(len(ordered)):
-        for j in range(i + 1, len(ordered)):
-            if frozenset((i, j)) in measured_pairs:
+    modelled_count = 0
+    for pair in sorted(pair_snr, key=lambda p: sorted(p)):
+        if pair in measured_snr:
+            continue
+        i, j = sorted(pair)
+        values = pair_snr[pair]
+        if mode == "sim":
+            # The simulator keeps a pair when either direction clears the floor.
+            if max(values) < floor:
                 continue
+            occupancy = _snr_colour(max(values))
+            stroke_width = 0.55
+            opacity = 0.38
+        else:
             distance = _distance_m(ordered[i], ordered[j])
             if distance > radius_m:
                 continue
@@ -478,25 +499,31 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
             )
             if p_receive < 0.5:
                 continue
-            modelled.append(
-                f'<line x1="{sx(ordered[i]["x"]):.2f}" y1="{sy(ordered[i]["y"]):.2f}" '
-                f'x2="{sx(ordered[j]["x"]):.2f}" y2="{sy(ordered[j]["y"]):.2f}" '
-                'stroke="#9aa4ad" stroke-width="0.45" opacity="0.32"/>'
-            )
-    parts.extend(modelled)
+            occupancy = "#9aa4ad"
+            stroke_width = 0.45
+            opacity = 0.32
+        parts.append(
+            f'<line x1="{sx(ordered[i]["x"]):.2f}" y1="{sy(ordered[i]["y"]):.2f}" '
+            f'x2="{sx(ordered[j]["x"]):.2f}" y2="{sy(ordered[j]["y"]):.2f}" '
+            f'stroke="{occupancy}" stroke-width="{stroke_width:.2f}" '
+            f'opacity="{opacity:.2f}"/>'
+        )
+        modelled_count += 1
 
-    # Measured links, one line per unordered pair, coloured by their median SNR.
-    measured = {}
-    for (i, j), snr in built["measured_directed"].items():
-        measured.setdefault(frozenset((i, j)), []).append(float(snr))
-    for pair in sorted(measured, key=lambda p: sorted(p)):
+    # Measured links, one line per unordered pair, coloured by their mean SNR.
+    measured_count = 0
+    for pair in sorted(measured_snr, key=lambda p: sorted(p)):
+        values = pair_snr.get(pair, measured_snr[pair])
+        if mode == "sim" and max(values) < floor:
+            continue
         i, j = sorted(pair)
-        snr = statistics.mean(measured[pair])
+        snr = statistics.mean(measured_snr[pair])
         parts.append(
             f'<line x1="{sx(ordered[i]["x"]):.2f}" y1="{sy(ordered[i]["y"]):.2f}" '
             f'x2="{sx(ordered[j]["x"]):.2f}" y2="{sy(ordered[j]["y"]):.2f}" '
             f'stroke="{_snr_colour(snr)}" stroke-width="1.7" opacity="0.9"/>'
         )
+        measured_count += 1
 
     for index, node in enumerate(ordered):
         kind = node.get("kind") or ("observer" if node.get("archive") else "repeater")
@@ -512,10 +539,26 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
         )
 
     # Title and subtitle.
-    title = (
-        f"NE mesh topology - {len(ordered)} nodes, {len(built['archives'])} archives, "
-        f"{report['links']} measured links"
-    )
+    if mode == "sim":
+        title = (
+            f"NE mesh topology - {measured_count} measured links, "
+            f"{modelled_count} modelled-usable links, {len(ordered)} nodes, "
+            f"{len(built['archives'])} archives"
+        )
+        note = (
+            "node labels are anonymised indices; links are the ones the run uses, "
+            f"SNR >= {floor:.1f} dB in either direction"
+        )
+    else:
+        title = (
+            f"NE mesh topology - {measured_count} measured links, "
+            f"{modelled_count} modelled links (mean), {len(ordered)} nodes, "
+            f"{len(built['archives'])} archives"
+        )
+        note = (
+            "node labels are anonymised indices; modelled links are "
+            "P(receive) >= 0.5"
+        )
     subtitle = (
         f"log-distance fit: exponent {report['exponent']:.2f}, "
         f"sigma {report['sigma_db']:.1f} dB; model radius {radius_m / 1000.0:.0f} km"
@@ -530,8 +573,7 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
     )
     parts.append(
         f'<text x="{margin:.1f}" y="80" font-size="11" font-family="sans-serif" '
-        'fill="#666666">node labels are anonymised indices; modelled links are '
-        'P(receive) &gt;= 0.5</text>'
+        f'fill="#666666">{escape(note)}</text>'
     )
 
     # Scale bar: the largest round length under a quarter of the map width.
@@ -560,7 +602,7 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
         f'font-family="sans-serif" fill="#222222">{bar_m / 1000.0:.0f} km</text>'
     )
 
-    # Legend across the bottom, with a measured-SNR ramp.
+    # Legend across the bottom, with the SNR ramp both link kinds use.
     legend_y = height - 74.0
     items = [
         ("observer", "archive / observer"),
@@ -579,34 +621,41 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0):
             f'<text x="{x + 16:.1f}" y="{legend_y + 4:.1f}" font-size="11" '
             f'font-family="sans-serif" fill="#333333">{escape(label)}</text>'
         )
-        x += 155.0
+        x += 145.0
     parts.append(
         f'<line x1="{x:.1f}" y1="{legend_y:.1f}" x2="{x + 30:.1f}" '
-        f'y2="{legend_y:.1f}" stroke="#2166ac" stroke-width="1.7"/>'
+        f'y2="{legend_y:.1f}" stroke="#7f8c8d" stroke-width="1.7"/>'
     )
     parts.append(
         f'<text x="{x + 36:.1f}" y="{legend_y + 4:.1f}" font-size="11" '
-        'font-family="sans-serif" fill="#333333">measured SNR</text>'
+        'font-family="sans-serif" fill="#333333">measured link</text>'
     )
+    x += 120.0
     parts.append(
-        f'<rect x="{x + 120:.1f}" y="{legend_y - 4:.1f}" width="54" height="8" '
+        f'<rect x="{x:.1f}" y="{legend_y - 4:.1f}" width="54" height="8" '
         'fill="url(#snr)" stroke="#bbbbbb" stroke-width="0.5"/>'
     )
     parts.append(
-        f'<text x="{x + 120:.1f}" y="{legend_y + 14:.1f}" font-size="9" '
+        f'<text x="{x:.1f}" y="{legend_y + 14:.1f}" font-size="9" '
         'font-family="sans-serif" fill="#555555">-15 dB</text>'
     )
     parts.append(
-        f'<text x="{x + 150:.1f}" y="{legend_y + 14:.1f}" font-size="9" '
+        f'<text x="{x + 32:.1f}" y="{legend_y + 14:.1f}" font-size="9" '
         'font-family="sans-serif" fill="#555555">+10 dB</text>'
     )
+    x += 130.0
     parts.append(
-        f'<line x1="{x + 190:.1f}" y1="{legend_y:.1f}" x2="{x + 220:.1f}" '
-        f'y2="{legend_y:.1f}" stroke="#9aa4ad" stroke-width="0.6" opacity="0.5"/>'
+        f'<line x1="{x:.1f}" y1="{legend_y:.1f}" x2="{x + 30:.1f}" '
+        f'y2="{legend_y:.1f}" stroke="#7f8c8d" stroke-width="0.6" opacity="0.5"/>'
+    )
+    label = (
+        "modelled link (usable)"
+        if mode == "sim"
+        else "modelled P(receive) &gt;= 0.5"
     )
     parts.append(
-        f'<text x="{x + 226:.1f}" y="{legend_y + 4:.1f}" font-size="11" '
-        'font-family="sans-serif" fill="#333333">modelled P(receive) &gt;= 0.5</text>'
+        f'<text x="{x + 36:.1f}" y="{legend_y + 4:.1f}" font-size="11" '
+        f'font-family="sans-serif" fill="#333333">{label}</text>'
     )
     parts.append("</svg>")
 
@@ -683,6 +732,12 @@ def main(argv=None):
     )
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--svg", default=str(DEFAULT_SVG))
+    parser.add_argument(
+        "--svg-mode",
+        choices=("sim", "mean"),
+        default="sim",
+        help="'sim' draws the links the simulator uses; 'mean' keeps the old mean-prediction view",
+    )
     parser.add_argument("--floor-db", type=float, default=FLOOR_DB)
     parser.add_argument(
         "--coding-correction-db", type=float, default=CODING_CORRECTION_DB
@@ -707,7 +762,7 @@ def main(argv=None):
         radius_m=args.radius_km * 1000.0,
     )
     svg_path = write_svg(
-        args.svg, built, radius_m=args.radius_km * 1000.0
+        args.svg, built, radius_m=args.radius_km * 1000.0, mode=args.svg_mode
     )
     print(_format_report(built, args.coding_correction_db))
     print(f"  wrote: {path}")
