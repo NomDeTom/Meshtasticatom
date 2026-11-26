@@ -197,5 +197,112 @@ class TopologyFile(unittest.TestCase):
         self.assertGreater(report["sigma_db"], 0.0)
 
 
+def _hop_fixture():
+    links, core = _fixture()
+    segments = {
+        "segments": [
+            # Both ends match positioned nodes.
+            {"positions": [[54.55, -1.45], [54.70, -1.30]], "count": 10},
+            # One end brings in a new repeater.
+            {"positions": [[54.50, -1.50], [54.80, -1.20]], "count": 10},
+            # Below the count-5 threshold.
+            {"positions": [[54.50, -1.50], [54.60, -1.40]], "count": 3},
+            # Over 60 km and under count 50: a possible hash collision.
+            {"positions": [[54.65, -1.35], [56.10, -1.00]], "count": 10},
+            # Over 60 km but with enough evidence: kept.
+            {"positions": [[54.65, -1.35], [56.20, -0.90]], "count": 60},
+        ]
+    }
+    return links, core, segments
+
+
+class RecordedHops(unittest.TestCase):
+    def _built(self):
+        links, core, segments = _hop_fixture()
+        return T.build_topology(links, core, segments=segments), links, core, segments
+
+    def test_new_nodes_and_recorded_links(self):
+        built, _, _, segments = self._built()
+        self.assertEqual(len(built["ordered"]), 8)
+        self.assertEqual(built["hop_report"]["nodes_added"], 3)
+        self.assertEqual(built["hop_report"]["recorded_links"], 3)
+        self.assertEqual(built["hop_report"]["segments_below_min_count"], 1)
+        self.assertEqual(len(built["recorded_pairs"]), 3)
+        self.assertIn(
+            frozenset((0, 1)),
+            built["recorded_pairs"] | built["measured_pairs"],
+        )
+        # The recorded pair beyond the model radius is still in the link table.
+        far = [
+            T._distance_m(built["ordered"][i], built["ordered"][j])
+            for pair in built["recorded_pairs"]
+            for i, j in [sorted(pair)]
+        ]
+        self.assertGreater(max(far), T.RADIUS_M)
+
+    def test_long_hops_need_count_fifty(self):
+        built, _, _, _ = self._built()
+        dropped = built["hop_report"]["dropped_long_hops"]
+        self.assertEqual(len(dropped), 1)
+        self.assertGreater(dropped[0]["distance_m"], T.LONG_HOP_M)
+        self.assertLess(dropped[0]["count"], T.LONG_HOP_MIN_COUNT)
+
+    def test_existence_fit_and_snr_floor(self):
+        built, _, _, _ = self._built()
+        report = built["existence_report"]
+        self.assertIsNotNone(report)
+        self.assertGreater(report["positives"], 0)
+        self.assertGreater(report["negatives"], 0)
+        self.assertLess(report["slope_per_decade"], 0.0)
+        self.assertGreater(report["p_link_5km"], report["p_link_40km"])
+        for (i, j), snr in built["directed"].items():
+            pair = frozenset((i, j))
+            if pair in built["recorded_pairs"] and pair not in built["measured_pair_snr"]:
+                self.assertGreaterEqual(snr, T.FLOOR_DB - 1e-9)
+
+    def test_draws_are_deterministic(self):
+        first, _, _, _ = self._built()
+        second, _, _, _ = self._built()
+        self.assertEqual(first["directed"], second["directed"])
+        self.assertEqual(first["recorded_pairs"], second["recorded_pairs"])
+
+    def test_written_file_has_no_hop_coordinates(self):
+        built, _, _, segments = self._built()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = T.write_topology(Path(tmp) / "topology.json", built)
+            text = path.read_text(encoding="utf-8")
+        self.assertIn('"sfpp-topology-v2"', text)
+        self.assertNotIn("hop:", text)
+        for segment in segments["segments"]:
+            for lat, lon in segment["positions"]:
+                self.assertNotIn(f"{lat:.7f}", text)
+                self.assertNotIn(f"{lon:.7f}", text)
+
+    def test_svg_layers_labels_and_merge(self):
+        built, _, _, _ = self._built()
+        with tempfile.TemporaryDirectory() as tmp:
+            default = T.write_svg(Path(tmp) / "default.svg", built)
+            labelled = T.write_svg(Path(tmp) / "all.svg", built, labels="all")
+            default_text = default.read_text(encoding="utf-8")
+            all_text = labelled.read_text(encoding="utf-8")
+        self.assertIn("recorded hops", default_text)
+        self.assertIn('stroke="#2f4b7c"', default_text)
+        self.assertIn('stroke="#eeeeee"', default_text)
+        self.assertIn("SNR dB", default_text)
+        self.assertIn('stop-color="#1a7f37"', default_text)
+        self.assertIn('font-weight="bold"', default_text)
+        self.assertNotIn('font-weight="normal"', default_text)
+        self.assertIn('font-weight="normal"', all_text)
+
+        close = [
+            {"x": 0.0, "y": 0.0, "kind": "repeater", "archive": False},
+            {"x": 50.0, "y": 0.0, "kind": "repeater", "archive": False},
+            {"x": 1000.0, "y": 0.0, "kind": "repeater", "archive": False},
+        ]
+        clusters = T._cluster_nodes(close, [])
+        self.assertEqual(len(clusters), 2)
+        self.assertEqual(clusters[0]["count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
