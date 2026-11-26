@@ -644,6 +644,8 @@ class Campaign:
         self.passive_share = str(getattr(opts, "passive_share", "0"))
         self.holdoff_adverts = int(getattr(opts, "holdoff_adverts", 0) or 0)
         self.passive_archives = set()
+        self.passive_archives_released = set()
+        self.holdoff_from_return = False
         self.whole_window_pending = set()
         self.frame_sizes = []
         self.window_margin_ms = float(
@@ -1234,6 +1236,17 @@ class Campaign:
         ]
         return int(max(stamps) // 1000.0) if stamps else 0
 
+    def start_hybrid_holdoff(self):
+        if not self.holdoff_adverts or not self.passive_archives:
+            return
+        interval_ms = self.opts.advert_interval_s * 1000.0
+        when = self.mesh.now + self.holdoff_adverts * interval_ms
+        for index in list(self.passive_archives):
+            self.mesh.at(
+                when,
+                lambda i=index: self.passive_archives_released.add(i),
+            )
+
     def start_range_catchup(self, node):
         if self.range_arm == "off" or node not in self.servers:
             return
@@ -1794,7 +1807,10 @@ class Campaign:
 
     def _sr_send(self, src, kind, payload, length, dst=None):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
-        if (src in self.passive_bystanders or src in self.passive_archives) and kind in (
+        if (
+            src in self.passive_bystanders
+            or (src in self.passive_archives and src not in self.passive_archives_released)
+        ) and kind in (
             "sr:range_request",
             "sr:enum_request",
             "sr:item_request",
@@ -4103,11 +4119,8 @@ class Campaign:
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._tick(s))
 
-        if self.holdoff_adverts and self.passive_archives:
-            interval_ms = self.opts.advert_interval_s * 1000.0
-            when = self.mesh.now + self.holdoff_adverts * interval_ms
-            for index in list(self.passive_archives):
-                self.mesh.at(when, lambda i=index: self.passive_archives.discard(i))
+        if self.holdoff_adverts and self.passive_archives and not self.holdoff_from_return:
+            self.start_hybrid_holdoff()
         self.mesh.run(self.duration_ms + 900_000)
         self.final_audit_failures = 0 if self.opts.baseline else self._final_audit()
         return self._report(time.time() - started)
