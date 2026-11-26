@@ -1490,9 +1490,14 @@ def main(argv=None):
         kwargs["joiner_window_h"] = args.joiner_window_h
     if args.no_outages and args.scenario == "T7":
         kwargs["outages"] = False
+    # Cells build Campaign directly, so campaign.main()'s native decoder switch never ran here.
+    from . import native_sketch
+
+    decoder = native_sketch.activate()
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )
+    result["decoder"] = decoder
     result["calibration"] = bool(args.calibration)
     result["preload_buckets"] = args.preload_buckets
     result["chain_scratch"] = args.chain_scratch
