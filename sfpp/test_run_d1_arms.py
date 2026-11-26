@@ -233,6 +233,15 @@ class RunnerScript(unittest.TestCase):
         args = self.args_log.read_text(encoding="utf-8")
         self.assertIn("--item-dedupe", args)
 
+    def test_q2i_tier_has_the_130_cell_shrink_matrix(self):
+        finished = self.run_script(TIER="q2i", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=q2i expected=130 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--shrink-on-loss", args)
+        self.assertIn("--extra-loss 0.10", args)
+        self.assertIn("--extra-loss 0.20", args)
+
     def test_q2c_tier_has_the_175_cell_passive_matrix(self):
         finished = self.run_script(TIER="q2c", DUP_MIN_HOURS="999")
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)

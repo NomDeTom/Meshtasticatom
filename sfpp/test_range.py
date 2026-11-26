@@ -3,6 +3,7 @@
 import unittest
 
 from . import bench
+from . import campaign as C
 
 
 class RangeSet(unittest.TestCase):
@@ -326,6 +327,99 @@ class RangeExchange(unittest.TestCase):
             "bystander_requests",
         ):
             self.assertIn(key, result)
+
+
+class LossAwareShrink(unittest.TestCase):
+    def _campaign(self, shrink):
+        extra = [
+            "--advert-arm",
+            "W",
+            "--advert-window-capacity",
+            "adaptive",
+            "--item-dedupe",
+        ]
+        if shrink:
+            extra.append("--shrink-on-loss")
+        return bench._campaign("enum", "SHORT_FAST", 6.0, 1, 60, extra=extra)
+
+    def test_a_lossy_window_steps_down_one_level_and_then_waits(self):
+        c = self._campaign(True)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_fail_total = 2
+            server.shrink_heard_total = 10
+            c._shrink_tick(server)
+            self.assertEqual(server.shrink_level, 1)
+            self.assertEqual(c.shrink_step_downs, 1)
+            server.shrink_fail_total = 4
+            c._shrink_tick(server)
+            self.assertEqual(server.shrink_level, 1)
+            self.assertEqual(c.shrink_step_downs, 1)
+        finally:
+            c.close()
+
+    def test_the_level_floors_at_cap_eight_and_body_sixty_four(self):
+        c = self._campaign(True)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_level = len(C.SHRINK_LEVELS) - 1
+            server.shrink_fail_total = 100
+            server.shrink_heard_total = 10
+            c._shrink_tick(server)
+            self.assertEqual(server.shrink_level, len(C.SHRINK_LEVELS) - 1)
+            self.assertEqual(c._shrink_cap(server), 8)
+            self.assertEqual(c._shrink_body_max(server), 64)
+        finally:
+            c.close()
+
+    def test_eight_clean_intervals_step_up_one_level_per_four(self):
+        c = self._campaign(True)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_level = 2
+            server.shrink_last_step = -100
+            for _ in range(8):
+                c._shrink_tick(server)
+            self.assertEqual(server.shrink_level, 1)
+            self.assertEqual(c.shrink_step_ups, 1)
+            c._shrink_tick(server)
+            self.assertEqual(server.shrink_level, 1)
+        finally:
+            c.close()
+
+    def test_a_decode_failure_holds_the_step_up(self):
+        c = self._campaign(True)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_level = 2
+            server.shrink_last_step = -100
+            for _ in range(7):
+                c._shrink_tick(server)
+            server.shrink_decode_total = 1
+            c._shrink_tick(server)
+            self.assertEqual(server.shrink_level, 2)
+            self.assertEqual(c.shrink_step_ups, 0)
+        finally:
+            c.close()
+
+    def test_flag_off_is_wdd(self):
+        c = self._campaign(False)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_fail_total = 100
+            server.shrink_heard_total = 10
+            c._shrink_tick(server)
+            self.assertFalse(c.shrink_on_loss)
+            self.assertEqual(server.shrink_level, 0)
+            self.assertEqual(c._shrink_cap(server), 48)
+            self.assertEqual(c._shrink_body_max(server), 168)
+            obj = c.generator._make_object(0, c.mesh.new_packet_id(), 300)
+            self.assertEqual(
+                c._split_object(obj),
+                c._split_object(obj, C.FRAME_BODY_MAX),
+            )
+        finally:
+            c.close()
 
 
 if __name__ == "__main__":
