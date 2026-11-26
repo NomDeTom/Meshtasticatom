@@ -658,6 +658,7 @@ def scenario_t2(
     ordinary = [
         i for i in range(len(c.mesh.nodes)) if i not in c.servers
     ]
+    c.holdoff_from_return = True
     passive = int(getattr(c.opts, "passive_bystander", 0) or 0)
     if passive > 0:
         c.passive_bystanders.update(targets[-passive:])
@@ -682,6 +683,7 @@ def scenario_t2(
         def back(t=target):
             c.mesh.bring_up(t)
             c.start_range_catchup(t)
+            c.start_hybrid_holdoff()
         c.mesh.at(returned, back)
     state = {"catchup_s": None, "times": {}}
 

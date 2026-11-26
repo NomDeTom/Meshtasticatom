@@ -695,6 +695,13 @@ HISTORY = [
         "Adds TIER=q2c (175 cells) on the Wdd advert arm.",
         "Only cells with --passive-share set change.",
     ),
+    (
+        "1.52.1",
+        "Q2c hybrid selection keeps the same non-empty passive set as the passive-share arm and "
+        "starts the hold-off at the T2 return, not at run start; the selected set stays in the "
+        "result after release.",
+        "Q2c hybrid cells only.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

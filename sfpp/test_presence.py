@@ -93,6 +93,26 @@ class PassiveShare(unittest.TestCase):
         finally:
             c.close()
 
+    def test_hybrid_keeps_the_same_nonempty_passive_set(self):
+        common = ["--servers", "4", "--passive-share", "50"]
+        passive = bench._campaign(
+            "enum", "SHORT_FAST", 1.0, 1, 60, extra=common
+        )
+        hybrid = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            1.0,
+            1,
+            60,
+            extra=common + ["--holdoff-adverts", "1"],
+        )
+        try:
+            self.assertTrue(passive.passive_archives)
+            self.assertEqual(hybrid.passive_archives, passive.passive_archives)
+        finally:
+            passive.close()
+            hybrid.close()
+
     def test_holdoff_reactivates_a_passive_archive(self):
         c = bench._campaign(
             "enum",
@@ -114,7 +134,8 @@ class PassiveShare(unittest.TestCase):
         try:
             self.assertTrue(c.passive_archives)
             c.run()
-            self.assertFalse(c.passive_archives)
+            self.assertTrue(c.passive_archives_released)
+            self.assertEqual(c.passive_archives_released, c.passive_archives)
         finally:
             c.close()
 
