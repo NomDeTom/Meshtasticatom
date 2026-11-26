@@ -253,6 +253,20 @@ class RunnerScript(unittest.TestCase):
         self.assertIn("--joiner-after-h 48", args)
         self.assertIn("--stamp-noise-s 300", args)
 
+    def test_q2j2_tier_has_the_180_cell_edge_matrix(self):
+        finished = self.run_script(TIER="q2j2", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=q2j2 expected=180 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--text-span-h", args)
+        self.assertIn("--return-at-h", args)
+        self.assertIn("--retention-rows 120", args)
+        self.assertIn("--joiner-edge-h 1", args)
+        self.assertIn("--joiner-retention-h 48", args)
+        self.assertIn("--provide-transport broadcast", args)
+        self.assertIn("--wage", args)
+        self.assertIn("--wage-tomb", args)
+
     def test_q2c_tier_has_the_175_cell_passive_matrix(self):
         finished = self.run_script(TIER="q2c", DUP_MIN_HOURS="999")
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)

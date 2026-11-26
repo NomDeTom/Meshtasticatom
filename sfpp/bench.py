@@ -179,30 +179,65 @@ def _preload(c, buckets):
             chain_server.counter = len(objects)
 
 
-def _preload_joiner(c, server, join_ms, old_h, past_h, count):
+def _preload_joiner(c, server, join_ms, old_h, past_h, count, edge_h=0.0):
     """Give a late-joining archive its own off-air packets, in and past its window."""
     join_ms = float(join_ms)
-    in_start = join_ms - float(old_h) * 3600_000.0
-    in_end = join_ms - c.window_margin_ms
-    past_start = in_start - float(past_h) * 3600_000.0
     in_count = max(1, int(count) // 2)
     objects = []
-    for k in range(int(count)):
-        if k < in_count:
-            when = in_start + (in_end - in_start) * (k + 1) / (in_count + 1)
-            band = "in"
-        else:
-            span = past_start + (in_start - past_start) * (k - in_count + 1) / (
-                int(count) - in_count + 1
-            )
-            when = span
-            band = "past"
-        obj = c.generator._make_object(server.index, c.mesh.new_packet_id(), 60)
-        obj.rx_time = int(when)
-        obj.stamp_ms = int(when)
-        c.generator.objects[obj.message_hash] = obj
-        c.generator.text_order.append(obj.message_hash)
-        objects.append((obj, band))
+    if float(edge_h or 0.0) > 0.0:
+        # A young in-window band, a dense band just inside the edge and a dense band just
+        # outside it, so per-object age error has packets to push across in both directions.
+        window_ms = float(getattr(server, "window_ms", 0.0) or 0.0)
+        edge_ms = float(edge_h) * 3600_000.0
+        margin = c.window_margin_ms
+        edge_lo = max(margin, window_ms - edge_ms)
+        edge_hi = max(edge_lo, window_ms - margin)
+        young_hi = max(margin, window_ms - edge_ms)
+        outside_hi = window_ms + edge_ms
+        young_count = max(1, int(count) // 3)
+        edge_in_count = max(1, int(count) // 3)
+        edge_out_count = max(1, int(count) - young_count - edge_in_count)
+        for k in range(int(count)):
+            if k < young_count:
+                age = margin + (young_hi - margin) * (k + 1) / (young_count + 1)
+                band = "in"
+            elif k < young_count + edge_in_count:
+                pos = k - young_count
+                age = edge_lo + (edge_hi - edge_lo) * (pos + 1) / (edge_in_count + 1)
+                band = "in"
+            else:
+                pos = k - young_count - edge_in_count
+                age = window_ms + (outside_hi - window_ms) * (
+                    pos + 1
+                ) / (edge_out_count + 1)
+                band = "past"
+            when = join_ms - age
+            obj = c.generator._make_object(server.index, c.mesh.new_packet_id(), 60)
+            obj.rx_time = int(when)
+            obj.stamp_ms = int(when)
+            c.generator.objects[obj.message_hash] = obj
+            c.generator.text_order.append(obj.message_hash)
+            objects.append((obj, band))
+    else:
+        in_start = join_ms - float(old_h) * 3600_000.0
+        in_end = join_ms - c.window_margin_ms
+        past_start = in_start - float(past_h) * 3600_000.0
+        for k in range(int(count)):
+            if k < in_count:
+                when = in_start + (in_end - in_start) * (k + 1) / (in_count + 1)
+                band = "in"
+            else:
+                span = past_start + (in_start - past_start) * (k - in_count + 1) / (
+                    int(count) - in_count + 1
+                )
+                when = span
+                band = "past"
+            obj = c.generator._make_object(server.index, c.mesh.new_packet_id(), 60)
+            obj.rx_time = int(when)
+            obj.stamp_ms = int(when)
+            c.generator.objects[obj.message_hash] = obj
+            c.generator.text_order.append(obj.message_hash)
+            objects.append((obj, band))
     for index, (obj, _band) in enumerate(objects, start=1):
         server.store.insert(obj, index)
         server.held[obj.message_hash] = index
@@ -710,11 +745,15 @@ def scenario_t2(
     spacing_s=30.0,
     preload_buckets=0,
     return_after_h=None,
+    return_at_h=None,
+    text_span_h=None,
     joiner_after_h=None,
     joiner_old_h=24.0,
     joiner_past_w_h=6.0,
     joiner_objects=64,
     joiner_window_h=24.0,
+    joiner_retention_h=None,
+    joiner_edge_h=0.0,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -743,6 +782,7 @@ def scenario_t2(
             joiner_old_h,
             joiner_past_w_h,
             joiner_objects,
+            joiner_edge_h,
         )
     c.generator.text_scale = 0.0
     authority = c.authority
@@ -780,11 +820,22 @@ def scenario_t2(
             c.mesh.take_down(t)
         c.mesh.at(60_000.0, down)
     step_ms = max(1.0, float(spacing_s)) * 1000.0
-    for k in range(n):
-        c.mesh.at(120_000.0 + step_ms * k, lambda: hashes.append(_inject(c, writer)))
+    if text_span_h is not None:
+        span_ms = max(0.0, float(text_span_h)) * 3600_000.0
+        start_ms = 120_000.0
+        if n > 1:
+            inject_at = [start_ms + span_ms * k / (n - 1) for k in range(n)]
+        else:
+            inject_at = [start_ms]
+    else:
+        inject_at = [120_000.0 + step_ms * k for k in range(n)]
+    for when in inject_at:
+        c.mesh.at(when, lambda: hashes.append(_inject(c, writer)))
     returned = 120_000.0 + step_ms * max(1, n) + 60_000.0
     if return_after_h is not None:
         returned = 120_000.0 + step_ms * max(1, n) + float(return_after_h) * 3600_000.0
+    if return_at_h is not None:
+        returned = float(return_at_h) * 3600_000.0
     for target in targets:
         def back(t=target):
             c.mesh.bring_up(t)
@@ -792,6 +843,7 @@ def scenario_t2(
             c.start_hybrid_holdoff()
         c.mesh.at(returned, back)
     joiner_state = {"reached": {}, "recovered_first_s": None}
+    joined_missed = {"hashes": []}
     if join_index is not None:
         for index in sorted(c.servers):
             if index == join_index:
@@ -803,18 +855,56 @@ def scenario_t2(
             }
 
         def join():
+            joined_missed["hashes"] = list(hashes)
             c.mesh.bring_up(join_index)
             c.absent_servers.discard(join_index)
             c.start_range_catchup(join_index)
             c.start_hybrid_holdoff()
 
         c.mesh.at(join_ms, join)
-    state = {"catchup_s": None, "times": {}}
+    state = {"catchup_s": None, "times": {}, "missed": None}
+    continuous = text_span_h is not None or return_at_h is not None
+
+    def _in_window(server, message_hash, at_ms):
+        window = float(getattr(server, "window_ms", 0.0) or 0.0)
+        if not continuous or window <= 0:
+            return True
+        # A missed object in the last hour of the window ages out while the repair runs;
+        # catch-up is measured on the stable core and the edge band is left to the event
+        # counters.
+        cutoff = max(0.0, window - 3600_000.0)
+        return at_ms - c._object_time_ms(server, message_hash) <= cutoff
+
+    def _target_expected(target):
+        if not continuous:
+            return list(hashes)
+        server = c.servers.get(target)
+        if server is None:
+            return list(state["missed"] or [])
+        return [
+            h for h in state["missed"] or [] if _in_window(server, h, returned)
+        ]
+
+    def _joiner_expected():
+        server = c.servers.get(join_index)
+        if not continuous:
+            return list(hashes)
+        if server is None:
+            return list(joined_missed["hashes"])
+        return [
+            h
+            for h in joined_missed["hashes"]
+            if _in_window(server, h, join_ms)
+        ]
 
     def poll():
+        if continuous and state["missed"] is None:
+            state["missed"] = list(hashes)
         if hashes:
             for target in targets:
-                if target not in state["times"] and _held(c, target, hashes):
+                if target not in state["times"] and _held(
+                    c, target, _target_expected(target)
+                ):
                     state["times"][target] = (c.mesh.now - returned) / 1000.0
             if targets and len(state["times"]) == len(targets):
                 state["catchup_s"] = max(state["times"].values())
@@ -831,10 +921,11 @@ def scenario_t2(
                             record[band].add(h)
                             if record["first_ms"] is None:
                                 record["first_ms"] = now - join_ms
+            expected = _joiner_expected()
             if (
-                hashes
+                expected
                 and joiner_state["recovered_first_s"] is None
-                and _held(c, join_index, hashes)
+                and _held(c, join_index, expected)
             ):
                 joiner_state["recovered_first_s"] = (now - join_ms) / 1000.0
         c.mesh.at(c.mesh.now + 1_000.0, poll)
@@ -858,7 +949,9 @@ def scenario_t2(
     result["m13_catchup_s_p90"] = p90
     result["m13_by_node"] = {str(k): round(v, 1) for k, v in state["times"].items()}
     result["m13_target_role"] = "archive-held"
-    result["hole_age_h"] = return_after_h
+    result["hole_age_h"] = (
+        return_at_h if return_at_h is not None else return_after_h
+    )
     if join_index is not None:
         reached = {
             str(index): {
@@ -893,7 +986,7 @@ def scenario_t2(
             key: value["past"] for key, value in reached.items()
         }
         result["joiner_recovered_count"] = len(
-            set(hashes) & set(c.servers[join_index].held)
+            set(_joiner_expected()) & set(c.servers[join_index].held)
         )
         result["joiner_recovered_first_s"] = joiner_state["recovered_first_s"]
     result["roles"] = {
@@ -1283,6 +1376,18 @@ def main(argv=None):
     ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
     ap.add_argument("--preload-buckets", type=int, default=0)
     ap.add_argument("--return-after-h", type=float, default=None)
+    ap.add_argument(
+        "--return-at-h",
+        type=float,
+        default=None,
+        help="bring the absent targets up at this absolute hour instead of a delay",
+    )
+    ap.add_argument(
+        "--text-span-h",
+        type=float,
+        default=None,
+        help="spread the injected texts evenly across this many hours from t=120 s",
+    )
     ap.add_argument("--no-outages", action="store_true")
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
@@ -1292,6 +1397,12 @@ def main(argv=None):
     ap.add_argument("--retention-rows", type=int, default=None)
     ap.add_argument("--window-hours", type=float, default=0.0)
     ap.add_argument("--window-margin-s", type=float, default=300.0)
+    ap.add_argument(
+        "--advert-interval-s",
+        type=float,
+        default=None,
+        help="override the campaign advert interval (default comes from --cadence)",
+    )
     ap.add_argument("--sketch-capacity", type=int, default=0)
     ap.add_argument("--pull-retry", action="store_true")
     ap.add_argument(
@@ -1319,6 +1430,18 @@ def main(argv=None):
     ap.add_argument("--joiner-past-w-h", type=float, default=6.0)
     ap.add_argument("--joiner-objects", type=int, default=64)
     ap.add_argument("--joiner-window-h", type=float, default=24.0)
+    ap.add_argument(
+        "--joiner-retention-h",
+        type=float,
+        default=None,
+        help="joiner retention when it differs from its window",
+    )
+    ap.add_argument(
+        "--joiner-edge-h",
+        type=float,
+        default=0.0,
+        help="place the joiner's packets in a dense band on each side of its window edge",
+    )
     ap.add_argument("--passive-share", default="0", choices=("0", "50", "most"))
     ap.add_argument("--holdoff-adverts", type=int, default=0, choices=(0, 1, 4))
     ap.add_argument("--area", type=float, default=0.0)
@@ -1367,6 +1490,8 @@ def main(argv=None):
         extra += ["--window-hours", str(args.window_hours)]
     if args.window_margin_s != 300.0:
         extra += ["--window-margin-s", str(args.window_margin_s)]
+    if args.advert_interval_s is not None:
+        extra += ["--advert-interval-s", str(args.advert_interval_s)]
     if args.sketch_capacity:
         extra += ["--sketch-capacity", str(args.sketch_capacity)]
     if args.pull_retry:
@@ -1401,6 +1526,16 @@ def main(argv=None):
         extra += ["--stamp-noise-s", str(args.stamp_noise_s)]
     if args.joiner_after_h is not None:
         extra += ["--joiner-after-h", str(args.joiner_after_h)]
+        if args.joiner_old_h != 24.0:
+            extra += ["--joiner-old-h", str(args.joiner_old_h)]
+        if args.joiner_past_w_h != 6.0:
+            extra += ["--joiner-past-w-h", str(args.joiner_past_w_h)]
+        if args.joiner_objects != 64:
+            extra += ["--joiner-objects", str(args.joiner_objects)]
+        if args.joiner_window_h != 24.0:
+            extra += ["--joiner-window-h", str(args.joiner_window_h)]
+        if args.joiner_retention_h is not None:
+            extra += ["--joiner-retention-h", str(args.joiner_retention_h)]
     if args.passive_share != "0":
         extra += ["--passive-share", args.passive_share]
     if args.holdoff_adverts:
@@ -1484,12 +1619,20 @@ def main(argv=None):
         kwargs["preload_buckets"] = args.preload_buckets
     if args.return_after_h is not None and args.scenario == "T2":
         kwargs["return_after_h"] = args.return_after_h
+    if args.return_at_h is not None and args.scenario == "T2":
+        kwargs["return_at_h"] = args.return_at_h
+    if args.text_span_h is not None and args.scenario == "T2":
+        kwargs["text_span_h"] = args.text_span_h
     if args.joiner_after_h is not None and args.scenario == "T2":
         kwargs["joiner_after_h"] = args.joiner_after_h
         kwargs["joiner_old_h"] = args.joiner_old_h
         kwargs["joiner_past_w_h"] = args.joiner_past_w_h
         kwargs["joiner_objects"] = args.joiner_objects
         kwargs["joiner_window_h"] = args.joiner_window_h
+        if args.joiner_retention_h is not None:
+            kwargs["joiner_retention_h"] = args.joiner_retention_h
+        if args.joiner_edge_h:
+            kwargs["joiner_edge_h"] = args.joiner_edge_h
     if args.no_outages and args.scenario == "T7":
         kwargs["outages"] = False
     # Cells build Campaign directly, so campaign.main()'s native decoder switch never ran here.

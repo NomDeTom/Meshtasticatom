@@ -1,6 +1,7 @@
 """Tests for whole-set reconciliation by declared elapsed-time windows."""
 
 import unittest
+from unittest import mock
 
 from . import bench
 from . import campaign as C
@@ -450,6 +451,74 @@ class Joiner(unittest.TestCase):
         self.assertEqual(result["joiner"]["objects_past_window"], 4)
         self.assertTrue(result["joiner_old_reached_count"])
         self.assertIn("joiner_recovered_count", result)
+
+
+class JoinerEdge(unittest.TestCase):
+    def test_edge_preload_holds_packets_each_side_of_its_window(self):
+        c = _campaign(
+            servers="4",
+            retention_hours="24,48,72",
+            wage=True,
+            joiner_after_h="48",
+            joiner_window_h="24",
+            joiner_retention_h="48",
+        )
+        try:
+            index = c._joiner_index()
+            self.assertIsNotNone(index)
+            server = c.servers[index]
+            self.assertEqual(server.window_ms, 24 * 3600_000.0)
+            self.assertEqual(server.retention_ms, 48 * 3600_000.0)
+            join_ms = 48 * 3600_000.0
+            hashes = bench._preload_joiner(
+                c, server, join_ms, 24, 1, 12, edge_h=1.0
+            )
+            self.assertEqual(len(hashes["in"]), 8)
+            self.assertEqual(len(hashes["past"]), 4)
+            inside_ages = []
+            for h in hashes["in"]:
+                age = join_ms - c._object_time_ms(server, h)
+                self.assertGreaterEqual(age, c.window_margin_ms - 1)
+                self.assertLessEqual(
+                    age, 24 * 3600_000.0 - c.window_margin_ms + 1
+                )
+                self.assertIn(h, server.held)
+                inside_ages.append(age)
+            self.assertTrue(any(age >= 23 * 3600_000.0 for age in inside_ages))
+            self.assertTrue(any(age < 23 * 3600_000.0 for age in inside_ages))
+            for h in hashes["past"]:
+                age = join_ms - c._object_time_ms(server, h)
+                self.assertGreaterEqual(age, 24 * 3600_000.0 - 1)
+                self.assertLessEqual(age, 25 * 3600_000.0 + 1)
+                self.assertIn(h, server.held)
+        finally:
+            c.close()
+
+
+class ContinuousText(unittest.TestCase):
+    def test_text_span_spreads_injections_and_return_is_absolute(self):
+        times = []
+        real = bench._inject
+
+        def spy(c, origin, length=60):
+            times.append(c.mesh.now)
+            return real(c, origin, length)
+
+        with mock.patch.object(bench, "_inject", side_effect=spy):
+            result = bench.scenario_t2(
+                arm="enum",
+                preset="SHORT_FAST",
+                n=6,
+                seed=1,
+                hours=2.0,
+                extra=["--object-time", "stamped"],
+                text_span_h=2.0,
+                return_at_h=1.5,
+            )
+        self.assertEqual(len(times), 6)
+        self.assertAlmostEqual(times[0], 120_000.0)
+        self.assertAlmostEqual(times[-1], 120_000.0 + 2 * 3600_000.0)
+        self.assertEqual(result["returned_s"], 1.5 * 3600.0)
 
 
 class AgeNoise(unittest.TestCase):
