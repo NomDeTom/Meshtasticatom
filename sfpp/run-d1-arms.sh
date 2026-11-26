@@ -430,17 +430,22 @@ d18_cells() {
 q2g_cells() {
     local preset="$1"; local seed="$2"
     local base="$Q2E_BASE"; local full="$Q2E_FULL"; local line="$Q2E_LINE"
-    local flags="--advert-arm W --advert-window-capacity adaptive"
-    for n in 2 8 20 60; do
-        run T2 enum "$preset" "$seed" "q2g-full-n$n-Wad" \
-            "--n $n $base $full $flags"
+    for arm in W48 Wad; do
+        local flags="--advert-arm W --advert-window-capacity 48"
+        if [[ "$arm" == "Wad" ]]; then
+            flags="--advert-arm W --advert-window-capacity adaptive"
+        fi
+        for n in 2 8 20 60; do
+            run T2 enum "$preset" "$seed" "q2g-full-n$n-$arm" \
+                "--n $n $base $full $flags"
+        done
+        for n in 8 20; do
+            run T2 enum "$preset" "$seed" "q2g-line-n$n-$arm" \
+                "--n $n $base $line $flags"
+        done
+        run T2 enum "$preset" "$seed" "q2g-skew-n20-$arm" \
+            "--n 20 $base $full --object-time rx --clock-skew-ms 600000 $flags"
     done
-    for n in 8 20; do
-        run T2 enum "$preset" "$seed" "q2g-line-n$n-Wad" \
-            "--n $n $base $line $flags"
-    done
-    run T2 enum "$preset" "$seed" "q2g-skew-n20-Wad" \
-        "--n 20 $base $full --object-time rx --clock-skew-ms 600000 $flags"
 }
 
 q2f_cells() {
