@@ -542,6 +542,8 @@ def _result(c, scenario, arm, preset, **extra):
         "whole_window_adverts": c.counters.whole_window_adverts,
         "whole_window_failures": c.counters.whole_window_failures,
         "whole_window_skips": c.counters.whole_window_skips,
+        "item_dedupe": bool(getattr(c, "item_dedupe", False)),
+        "duplicate_item_requests": c.counters.duplicate_item_requests,
         "frame_size_distribution": _frame_size_distribution(c),
         "window_summary": getattr(c.opts, "window_summary", "off"),
         "listen_only_archives": len(getattr(c, "listen_only", set())),
@@ -1116,6 +1118,7 @@ def main(argv=None):
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
     ap.add_argument("--advert-window-capacity", default="48")
+    ap.add_argument("--item-dedupe", action="store_true")
     ap.add_argument("--area", type=float, default=0.0)
     ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
@@ -1174,6 +1177,8 @@ def main(argv=None):
         extra += ["--advert-arm", args.advert_arm]
     if str(args.advert_window_capacity) != "48":
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
+    if args.item_dedupe:
+        extra.append("--item-dedupe")
     if args.window_summary != "off":
         extra += ["--window-summary", args.window_summary]
     if args.listen_only_archives:

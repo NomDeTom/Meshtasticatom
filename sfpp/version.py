@@ -681,6 +681,13 @@ HISTORY = [
         "split. Adds whole_window_skips, the capacity distribution and TIER=q2g.",
         "Only adaptive W cells change.",
     ),
+    (
+        "1.51.0",
+        "Q2h: --item-dedupe allows one in-flight item request per message hash across peers and "
+        "makes splits/fallbacks skip items already requested or held. Adds duplicate_item_requests "
+        "and TIER=q2h.",
+        "Only cells with --item-dedupe change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
