@@ -171,7 +171,7 @@ class RangeExchange(unittest.TestCase):
         )
         try:
             sent = []
-            c._range_send = lambda state, target, *args: sent.append(target)
+            c._range_send = lambda state, target, *args: sent.append((target, args[2]))
             server = next(iter(c.servers.values()))
             peer = next(i for i in c.servers if i != server.index)
             c.mesh.now = 10_000_000.0
@@ -180,14 +180,67 @@ class RangeExchange(unittest.TestCase):
                 {
                     "src": peer,
                     "c": 48,
-                    "count": 99,
+                    "count": 1,
                     "checksum": 99,
                     "sketch": None,
                 },
             )
             self.assertEqual(c.counters.whole_window_failures, 1)
-            self.assertEqual(sent, [peer])
+            self.assertEqual(sent, [(peer, 4)])
             self.assertIn(server.index, c.range_state)
+        finally:
+            c.close()
+
+    def test_a_count_above_the_capacity_skips_the_decode(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=["--advert-arm", "W", "--window-hours", "24"],
+        )
+        try:
+            sent = []
+            c._range_send = lambda state, target, *args: sent.append((target, args[2]))
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            c.mesh.now = 10_000_000.0
+            c._recv_whole_window_advert(
+                server,
+                {
+                    "src": peer,
+                    "c": 4,
+                    "count": 99,
+                    "checksum": 99,
+                    "sketch": None,
+                },
+            )
+            self.assertEqual(c.counters.whole_window_skips, 1)
+            self.assertEqual(c.counters.whole_window_failures, 0)
+            self.assertEqual(sent, [(peer, 4)])
+        finally:
+            c.close()
+
+    def test_the_adaptive_advert_capacity_clamps_on_writes(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=["--advert-arm", "W", "--advert-window-capacity", "adaptive"],
+        )
+        try:
+            server = next(iter(c.servers.values()))
+            server.write_count = 0
+            server.last_advert_write_count = 0
+            server.write_count += 1
+            self.assertEqual(c._whole_window_capacity(server), 4)
+            server.write_count += 20
+            self.assertEqual(c._whole_window_capacity(server), 30)
+            server.write_count += 100
+            self.assertEqual(c._whole_window_capacity(server), 48)
         finally:
             c.close()
 

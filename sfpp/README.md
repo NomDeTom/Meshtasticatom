@@ -356,7 +356,7 @@ thirds of rebroadcast attempts.
 | `--range-capacity`                             | 32            | Q2e capacity: fixed 32, or adaptive from the reply count                                                               |
 | `--passive-bystander`                          | 0             | Q2e: last N down/returning targets send no range, enum or item request; they still advertise and answer                |
 | `--advert-arm`                                 | B             | Q2f: B content-bucket adverts, W one whole-window sketch advert over W                                                 |
-| `--advert-window-capacity`                     | 48            | Q2f: capacity of W's whole-window advert sketch                                                                       |
+| `--advert-window-capacity`                     | 48            | Q2f/Q2g: W sketch capacity 48, or `adaptive` = clamp(ceil(1.5 x writes since the previous advert), 4, 48)              |
 | `--client-request-selection`                   | `nearest`     | `nearest` (addressed), `broadcast` (no claim), or `claim` (deterministic backoff, one archive answers) |
 | `--liar-archives`                              | 0             | make this many archives lie about `heard_ago_s` by `--liar-offset-s` (D3/M9)                       |
 | `--liar-offset-s`                              | 3600          | how far a lying archive moves its time claim                                                         |
