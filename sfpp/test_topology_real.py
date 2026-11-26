@@ -186,15 +186,44 @@ class TopologyFile(unittest.TestCase):
         radio = built["radio"]
         self.assertIn(
             radio["selected"],
-            ("fspl-excess", "two-ray", "3gpp-suburban", "hata-rural"),
+            ("fspl-excess", "two-slope", "two-ray", "3gpp-suburban", "hata-rural"),
         )
-        self.assertEqual(len(radio["cross_validation"]), 4)
+        self.assertEqual(len(radio["cross_validation"]), 5)
         self.assertEqual(radio["links"], 3)
         for key in ("residual_rms_db", "residual_median_abs_db", "correlation"):
             self.assertTrue(math.isfinite(radio[key]), key)
         self.assertGreater(radio["params"]["sigma_db"], 0.0)
         self.assertGreaterEqual(radio["hop_decodable_share"], 0.0)
         self.assertLessEqual(radio["hop_decodable_share"], 1.0)
+        for row in radio["cross_validation"]:
+            self.assertIn("negative_not_decodable_share", row)
+            self.assertIn("held_out_negatives", row)
+
+    def test_observer_non_links_are_censored_negatives(self):
+        links, core = _fixture()
+        links["observers"][0]["noise_floor"] = -97.0
+        for node in core["nodes"]:
+            if node["public_key"] == SECRET_KEYS["e"]:
+                node["relay_count_1h"] = 5
+        built = T.build_topology(links, core)
+        self.assertTrue(built["negative_samples"])
+        for negative in built["negative_samples"]:
+            self.assertIn(negative["observer_index"], built["archives"])
+            self.assertEqual(
+                negative["noise_dbm"],
+                built["ordered"][negative["observer_index"]]["noise_dbm"],
+            )
+            self.assertLessEqual(negative["distance_m"], T.RADIUS_M)
+            self.assertNotIn(
+                frozenset((negative["observer_index"], negative["other_index"])),
+                built["measured_pairs"],
+            )
+        radio = built["radio"]
+        self.assertGreater(radio["negative_samples"], 0)
+        self.assertGreaterEqual(radio["negative_not_decodable_share"], 0.0)
+        for row in radio["cross_validation"]:
+            self.assertEqual(row["held_out_negatives"], len(built["negative_samples"]))
+            self.assertIsNotNone(row["negative_not_decodable_share"])
 
 
 def _hop_fixture():
@@ -326,9 +355,9 @@ class CalibratedRadioAndAttributes(unittest.TestCase):
         radio = payload["radio_model"]
         self.assertIn(
             radio["selected"],
-            ("fspl-excess", "two-ray", "3gpp-suburban", "hata-rural"),
+            ("fspl-excess", "two-slope", "two-ray", "3gpp-suburban", "hata-rural"),
         )
-        self.assertEqual(len(radio["cross_validation"]), 4)
+        self.assertEqual(len(radio["cross_validation"]), 5)
         self.assertIn("link_counts", payload)
         self.assertEqual(payload["link_counts"]["measured"], 3)
         for row in payload["nodes"]:

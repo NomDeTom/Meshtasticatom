@@ -6,13 +6,16 @@ paths add hop segments: their ends are matched to positioned nodes, and ends wit
 their own nodes. Everything derived from them is written as indices, local metres and statistics -
 never a name, a key or a latitude.
 
-The radio model is calibrated against both kinds of evidence. Measured observer links carry an SNR,
-so they fit the model's level and slope; recorded hops carry only the fact that a link exists, so
-they are never used as evidence that a missing pair has no link. Four candidates are compared by
-five-fold cross-validation over the measured links: free space plus an excess slope and level, a
-two-ray model on real site heights, and the simulator's 3GPP-suburban and Hata-rural models. The
-winner must also keep held-out recorded hops decodable, because a model that fits the short observer
-links by denying the 40-60 km paths is not a model of this mesh.
+The radio model is calibrated against three kinds of evidence. Measured observer links carry an
+SNR, so they fit the model's level and slope. Recorded hops carry only the fact that a link exists.
+Observer non-links carry the other side: a positioned node within range that an observer never
+measured and no recorded hop touched, while the node was active, is censored below the decode floor
+at that observer's noise. Only observer pairs give negatives - a silent repeater pair may simply
+have had no traffic, so it is never evidence. Five candidates are compared by five-fold
+cross-validation: free space plus an excess slope and level, a two-slope breakpoint, a two-ray model
+on real site heights, and the simulator's 3GPP-suburban and Hata-rural models. The winner is the
+lowest held-out RMS among models that keep held-out recorded hops at least 90% decodable. When the
+observer non-links make that unreachable, the shortfall is reported rather than hidden.
 """
 
 import argparse
@@ -99,6 +102,15 @@ def _kind(record):
     return "repeater"
 
 
+def _is_active(record):
+    """Whether the snapshot saw this node relay anything in the last hour or day."""
+    for field in ("relay_count_1h", "relay_count_24h"):
+        value = record.get(field)
+        if isinstance(value, (int, float)) and value > 0:
+            return True
+    return False
+
+
 def _collect_nodes(links, core):
     nodes = {}
 
@@ -113,6 +125,7 @@ def _collect_nodes(links, core):
         elevation = float(elevation) if isinstance(elevation, (int, float)) else None
         noise = record.get("noise_floor")
         noise = float(noise) if isinstance(noise, (int, float)) else None
+        active = _is_active(record)
         if key not in nodes:
             nodes[key] = {
                 "lat": lat,
@@ -122,6 +135,7 @@ def _collect_nodes(links, core):
                 "archive": bool(archive),
                 "elevation_m": elevation,
                 "noise_dbm": noise,
+                "active": active,
             }
         else:
             existing_elevation = nodes[key].get("elevation_m")
@@ -131,6 +145,8 @@ def _collect_nodes(links, core):
                 nodes[key]["elevation_m"] = elevation
             if nodes[key].get("noise_dbm") is None and noise is not None:
                 nodes[key]["noise_dbm"] = noise
+            if active:
+                nodes[key]["active"] = True
             if archive:
                 nodes[key]["archive"] = True
                 nodes[key]["kind"] = "observer"
@@ -180,6 +196,7 @@ def _add_hop_node(nodes, lat, lon):
         "archive": False,
         "elevation_m": None,
         "noise_dbm": None,
+        "active": False,
     }
     return key
 
@@ -538,6 +555,19 @@ def _model_loss(name, params, distance_m, heights):
             + 10.0 * float(params["n"]) * math.log10(distance_m / 1000.0)
             + float(params["excess_db"])
         )
+    if name == "two-slope":
+        n_close = float(params["n_close"])
+        n_far = float(params["n_far"])
+        log_break = math.log10(max(float(params["breakpoint_km"]), 1e-3))
+        log_distance = _log_distance(distance_m)
+        base = _free_space(1000.0) + float(params["excess_db"])
+        if log_distance <= log_break:
+            return base + 10.0 * n_close * log_distance
+        return (
+            base
+            + 10.0 * n_close * log_break
+            + 10.0 * n_far * (log_distance - log_break)
+        )
     if name == "two-ray":
         mast = float(params.get("mast_height_m", REPEATER_MAST_DEFAULT_M))
         h_t = float(heights[0]) if heights[0] is not None else mast
@@ -560,77 +590,118 @@ def _predict_mean(name, params, sample):
     return PTX_DBM + 2.0 * ANTENNA_GAIN_DBI - loss - sample["noise_dbm"]
 
 
-def _radio_nll(name, params, samples):
-    if name in ("fspl-excess", "two-ray"):
-        if name == "fspl-excess":
-            n, excess, log_sigma = params
-            if not (0.05 <= n <= 8.0 and -30.0 <= excess <= 90.0):
-                return 1e300
-            fitted = {"n": n, "excess_db": excess, "sigma_db": math.exp(log_sigma)}
+def _decode_probability(name, params, sample, floor_db=FLOOR_DB):
+    """P(the shadowed SNR clears the decode floor), from the model's mean and spread."""
+    sigma = float(params.get("sigma_db", 0.0))
+    margin = _predict_mean(name, params, sample) - float(floor_db)
+    if sigma <= 0.0:
+        return 1.0 if margin >= 0.0 else 0.0
+    return 0.5 * math.erfc(-(margin / sigma) / _SQRT2)
+
+
+def _radio_parameters(name, params):
+    """Validate a parameter vector and name the fitted parameters it describes."""
+    if name == "fspl-excess":
+        n, excess, log_sigma = params
+        if not (0.05 <= n <= 8.0 and -30.0 <= excess <= 90.0):
+            return None, None
+        fitted = {"n": n, "excess_db": excess, "sigma_db": math.exp(log_sigma)}
+    elif name == "two-slope":
+        n_close, n_far, log_break, excess, log_sigma = params
+        break_km = math.exp(log_break)
+        if not (
+            0.05 <= n_close <= 8.0
+            and 0.05 <= n_far <= 8.0
+            and 1.0 <= break_km <= 80.0
+            and -30.0 <= excess <= 90.0
+        ):
+            return None, None
+        fitted = {
+            "n_close": n_close,
+            "n_far": n_far,
+            "breakpoint_km": break_km,
+            "excess_db": excess,
+            "sigma_db": math.exp(log_sigma),
+        }
+    elif name == "two-ray":
+        mast, excess, log_sigma = params
+        if not (0.5 <= mast <= 150.0 and -30.0 <= excess <= 90.0):
+            return None, None
+        fitted = {
+            "mast_height_m": mast,
+            "excess_db": excess,
+            "sigma_db": math.exp(log_sigma),
+        }
+    else:
+        raise ValueError(f"no free parameters for {name!r}")
+    sigma = math.exp(log_sigma)
+    if not (0.2 <= sigma <= 50.0):
+        return None, None
+    return fitted, log_sigma
+
+
+def _radio_nll(name, params, samples, negatives=(), floor_db=FLOOR_DB):
+    fitted, log_sigma = _radio_parameters(name, params)
+    if fitted is None:
+        return 1e300
+    sigma = math.exp(log_sigma)
+    total = 0.0
+    for sample in samples:
+        mu = _predict_mean(name, fitted, sample)
+        if sample["snr_db"] >= SNR_CAP_DB:
+            z = (SNR_CAP_DB - mu) / sigma
+            total -= _log_phi(z)
         else:
-            mast, excess, log_sigma = params
-            if not (0.5 <= mast <= 150.0 and -30.0 <= excess <= 90.0):
-                return 1e300
-            fitted = {
-                "mast_height_m": mast,
-                "excess_db": excess,
-                "sigma_db": math.exp(log_sigma),
-            }
-        sigma = math.exp(log_sigma)
-        if not (0.2 <= sigma <= 50.0):
-            return 1e300
-        total = 0.0
-        for sample in samples:
-            mu = _predict_mean(name, fitted, sample)
-            if sample["snr_db"] >= SNR_CAP_DB:
-                z = (SNR_CAP_DB - mu) / sigma
-                total -= _log_phi(z)
-            else:
-                z = (sample["snr_db"] - mu) / sigma
-                total += 0.5 * z * z + log_sigma + _LOG_SQRT_2PI
-        return total
-    raise ValueError(f"no free parameters for {name!r}")
+            z = (sample["snr_db"] - mu) / sigma
+            total += 0.5 * z * z + log_sigma + _LOG_SQRT_2PI
+    for sample in negatives:
+        mu = _predict_mean(name, fitted, sample)
+        z = (floor_db - mu) / sigma
+        total -= _log_phi(z)
+    return total
 
 
-def _fit_model(name, samples):
-    """Fit one candidate on the measured links. Baselines keep their own absolute level."""
+def _fit_model(name, samples, negatives=(), floor_db=FLOOR_DB):
+    """Fit one candidate on the measured links and observer non-links.
+
+    Baselines keep their own absolute level and only estimate their spread from the links.
+    """
     if name in ("3gpp-suburban", "hata-rural"):
         residuals = [
             sample["snr_db"] - _predict_mean(name, {}, sample) for sample in samples
         ]
         sigma = math.sqrt(sum(r * r for r in residuals) / max(len(residuals), 1))
         return {"sigma_db": sigma, "height_m": 1.0}
-    starts = (
-        [
+    if name == "fspl-excess":
+        starts = [
             (0.7, 34.0, math.log(5.0)),
             (1.0, 32.0, math.log(6.0)),
             (2.0, 25.0, math.log(6.0)),
             (3.0, 18.0, math.log(8.0)),
         ]
-        if name == "fspl-excess"
-        else [
+    elif name == "two-slope":
+        starts = [
+            (3.0, 1.5, math.log(5.0), 20.0, math.log(6.0)),
+            (4.0, 2.0, math.log(3.0), 15.0, math.log(6.0)),
+            (2.0, 1.0, math.log(10.0), 25.0, math.log(7.0)),
+            (5.0, 2.0, math.log(2.0), 10.0, math.log(8.0)),
+        ]
+    else:
+        starts = [
             (10.0, 20.0, math.log(6.0)),
             (5.0, 25.0, math.log(8.0)),
             (30.0, 12.0, math.log(6.0)),
             (2.0, 28.0, math.log(10.0)),
         ]
-    )
     best_params, best_nll = None, None
     for start in starts:
         params, nll = _nelder_mead(
-            lambda p: _radio_nll(name, p, samples), start
+            lambda p: _radio_nll(name, p, samples, negatives, floor_db), start
         )
         if best_nll is None or nll < best_nll:
             best_params, best_nll = params, nll
-    if name == "fspl-excess":
-        n, excess, log_sigma = best_params
-        return {"n": n, "excess_db": excess, "sigma_db": math.exp(log_sigma)}
-    mast, excess, log_sigma = best_params
-    return {
-        "mast_height_m": mast,
-        "excess_db": excess,
-        "sigma_db": math.exp(log_sigma),
-    }
+    fitted, _ = _radio_parameters(name, best_params)
+    return fitted
 
 
 def _fold_indices(items, folds=CV_FOLDS):
@@ -644,22 +715,31 @@ def _fold_indices(items, folds=CV_FOLDS):
     return out
 
 
-def _cross_validate(samples, hops, folds=CV_FOLDS):
-    """Held-out error on measured links, and held-out hop decodability, per candidate."""
+def _cross_validate(samples, hops, negatives=(), folds=CV_FOLDS,
+                    floor_db=FLOOR_DB):
+    """Held-out error on links, hop decodability and observer non-links, per candidate."""
     link_folds = _fold_indices(samples, folds)
     hop_folds = _fold_indices(hops, folds)
+    negative_folds = _fold_indices(list(negatives), folds)
     rows = []
-    for name in ("fspl-excess", "two-ray", "3gpp-suburban", "hata-rural"):
+    for name in ("fspl-excess", "two-slope", "two-ray", "3gpp-suburban", "hata-rural"):
         errors = []
         decodable = 0
         hop_total = 0
+        not_decodable = 0
+        negative_total = 0
         for fold in range(folds):
             held_links = set(link_folds[fold])
+            held_negatives = set(negative_folds[fold])
             train = [
                 sample for index, sample in enumerate(samples)
                 if index not in held_links
             ]
-            params = _fit_model(name, train)
+            train_negatives = [
+                sample for index, sample in enumerate(negatives)
+                if index not in held_negatives
+            ]
+            params = _fit_model(name, train, train_negatives, floor_db)
             for index in link_folds[fold]:
                 sample = samples[index]
                 errors.append(sample["snr_db"] - _predict_mean(name, params, sample))
@@ -667,7 +747,13 @@ def _cross_validate(samples, hops, folds=CV_FOLDS):
             hop_total += len(held_hops)
             decodable += sum(
                 1 for hop in held_hops
-                if _predict_mean(name, params, hop) >= FLOOR_DB
+                if _predict_mean(name, params, hop) >= floor_db
+            )
+            held_negatives = [negatives[index] for index in negative_folds[fold]]
+            negative_total += len(held_negatives)
+            not_decodable += sum(
+                1 for sample in held_negatives
+                if _predict_mean(name, params, sample) < floor_db
             )
         rows.append(
             {
@@ -679,8 +765,14 @@ def _cross_validate(samples, hops, folds=CV_FOLDS):
                     statistics.median(abs(e) for e in errors), 4
                 ),
                 "hop_decodable_share": round(decodable / max(hop_total, 1), 4),
+                "negative_not_decodable_share": (
+                    round(not_decodable / negative_total, 4)
+                    if negative_total
+                    else None
+                ),
                 "held_out_links": len(errors),
                 "held_out_hops": hop_total,
+                "held_out_negatives": negative_total,
             }
         )
     return rows
@@ -762,6 +854,7 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
     ]
 
     recorded_pairs = set()
+    touched_pairs = set()
     recorded_counts = {}
     recorded_hop_samples = []
     long_dropped = []
@@ -774,6 +867,7 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         if i == j:
             self_dropped += 1
             continue
+        touched_pairs.add(frozenset((i, j)))
         if count < MIN_HOP_COUNT:
             below_count += 1
             continue
@@ -793,13 +887,46 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         hop["count"] = int(recorded_counts[pair])
         recorded_hop_samples.append(hop)
 
-    cross_validation = _cross_validate(link_samples, recorded_hop_samples)
+    # A node an observer never heard is not a silent pair if the node was relaying: the
+    # observer logs everything it decodes, so the absence is evidence of a sub-floor link.
+    # Only observer pairs count; a repeater-repeater silence may just mean no traffic.
+    negative_samples = []
+    negative_keys = set()
+    for oi in sorted(observer_indices):
+        observer = ordered[oi]
+        for ni, node in enumerate(ordered):
+            if ni == oi or not node.get("active"):
+                continue
+            pair = frozenset((oi, ni))
+            if pair in measured_pairs or pair in touched_pairs:
+                continue
+            if _distance_m(observer, node) > radius_m:
+                continue
+            key = (oi, ni)
+            if key in negative_keys:
+                continue
+            negative_keys.add(key)
+            negative = sample(oi, ni, noise=observer["noise_dbm"])
+            negative["observer_index"] = oi
+            negative["other_index"] = ni
+            negative_samples.append(negative)
+
+    cross_validation = _cross_validate(
+        link_samples, recorded_hop_samples, negative_samples, floor_db=floor_db
+    )
     ranking = sorted(cross_validation, key=lambda row: row["rms_db"])
     eligible = [
         row for row in ranking if row["hop_decodable_share"] >= MIN_HOP_DECODABLE
     ]
     selected = (eligible or ranking)[0]["model"]
-    params = _fit_model(selected, link_samples)
+    selected_by = (
+        "lowest held-out RMS among candidates whose held-out recorded hops are at least "
+        f"{MIN_HOP_DECODABLE:.0%} decodable"
+        if eligible
+        else "lowest held-out RMS; no candidate kept held-out recorded hops at least "
+        f"{MIN_HOP_DECODABLE:.0%} decodable"
+    )
+    params = _fit_model(selected, link_samples, negative_samples, floor_db)
 
     residuals = [
         item["snr_db"] - _predict_mean(selected, params, item)
@@ -809,6 +936,10 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         _predict_mean(selected, params, hop) >= floor_db
         for hop in recorded_hop_samples
     ]
+    negative_not_decodable = [
+        _predict_mean(selected, params, sample) < floor_db
+        for sample in negative_samples
+    ]
     weighted_total = sum(hop["count"] for hop in recorded_hop_samples)
     weighted_decodable = sum(
         hop["count"] for hop, ok in zip(recorded_hop_samples, decodable) if ok
@@ -816,9 +947,9 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
     sigma = float(params.get("sigma_db", 0.0))
     # The mast is the two-ray candidate's own fitted value; the selected model may not use it,
     # but every node still carries a height and gain so a later terrain run can.
-    mast_height = _fit_model("two-ray", link_samples).get(
-        "mast_height_m", REPEATER_MAST_DEFAULT_M
-    )
+    mast_height = _fit_model(
+        "two-ray", link_samples, negative_samples, floor_db
+    ).get("mast_height_m", REPEATER_MAST_DEFAULT_M)
     if not math.isfinite(mast_height) or not 0.5 <= mast_height <= 150.0:
         mast_height = REPEATER_MAST_DEFAULT_M
 
@@ -837,10 +968,8 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
 
     radio_report = {
         "selected": selected,
-        "selected_by": (
-            "lowest held-out RMS among candidates whose held-out recorded hops are at least "
-            f"{MIN_HOP_DECODABLE:.0%} decodable"
-        ),
+        "selected_by": selected_by,
+        "hop_gate_met": bool(eligible),
         "ptx_dbm": PTX_DBM,
         "gain_dbi_per_end": ANTENNA_GAIN_DBI,
         "frequency_hz": FREQ_HZ,
@@ -854,6 +983,12 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         },
         "links": len(link_samples),
         "recorded_hops": len(recorded_hop_samples),
+        "negative_samples": len(negative_samples),
+        "negative_not_decodable_share": (
+            round(sum(negative_not_decodable) / len(negative_not_decodable), 4)
+            if negative_not_decodable
+            else None
+        ),
         "residual_mean_db": round(statistics.mean(residuals), 4),
         "residual_rms_db": round(
             math.sqrt(sum(r * r for r in residuals) / max(len(residuals), 1)), 4
@@ -880,6 +1015,7 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
 
     directed = dict(measured_directed)
     modelled_pairs = set()
+    pair_probability = {}
     for pair in sorted(recorded_pairs, key=lambda p: sorted(p)):
         if pair in measured_pair_snr:
             continue
@@ -897,7 +1033,11 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
             distance = _distance_m(ordered[i], ordered[j])
             if distance > radius_m:
                 continue
-            mean = _predict_mean(selected, params, sample(i, j))
+            item = sample(i, j)
+            pair_probability[pair] = _decode_probability(
+                selected, params, item, floor_db
+            )
+            mean = _predict_mean(selected, params, item)
             snr = mean + _shadow_draw(i, j, sigma)
             if snr < floor_db:
                 continue
@@ -923,7 +1063,8 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         "recorded_pairs": recorded_pairs,
         "recorded_counts": recorded_counts,
         "modelled_pairs": modelled_pairs,
-        "pair_probability": {},
+        "negative_samples": negative_samples,
+        "pair_probability": pair_probability,
         "existence": None,
         "existence_report": None,
         "hop_report": hop_report,
@@ -1088,9 +1229,10 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
               labels="archives"):
     """A plain SVG map: projected metres, anonymised indices, roles and link evidence.
 
-    Modelled pairs are the faint network layer. Recorded hops are lighter, with line width set by
-    log(count). Measured links sit on top, coloured by SNR. Nodes within 100 m share a marker.
-    Only archive indices are labelled unless `labels="all"`.
+    Modelled pairs are the faint network layer, kept to P(decode) >= 0.8 so the sheet stays
+    readable. Recorded hops are lighter, with line width set by log(count). Measured links sit on
+    top, coloured by SNR. Nodes within 100 m share a marker. Only archive indices are labelled
+    unless `labels="all"`.
     """
     if mode not in ("sim", "mean"):
         raise ValueError(f"unknown SVG mode {mode!r}; expected 'sim' or 'mean'")
@@ -1115,6 +1257,7 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     recorded_pairs = set(built.get("recorded_pairs") or set())
     recorded_counts = built.get("recorded_counts") or {}
     modelled_pairs = set(built.get("modelled_pairs") or set())
+    pair_probability = built.get("pair_probability") or {}
 
     clusters = _cluster_nodes(ordered, built["archives"])
 
@@ -1198,9 +1341,12 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
             f'opacity="{opacity:.2f}"/>'
         )
 
-    # Modelled pairs: the faint background of links the calibrated PHY predicts.
+    # Modelled pairs: the faint background, only where the fitted PHY expects the link
+    # to clear the floor at least four times in five. The sparser band keeps the map legible.
     modelled_count = 0
     for pair in sorted(modelled_pairs, key=lambda p: sorted(p)):
+        if float(pair_probability.get(pair, 1.0)) < 0.8:
+            continue
         i, j = sorted(pair)
         line(i, j, "#9aa4ad", 0.55, 0.28)
         modelled_count += 1
@@ -1283,6 +1429,12 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
             f"free space + excess: n {params['n']:.2f}, "
             f"excess {params['excess_db']:.1f} dB, sigma {params['sigma_db']:.1f} dB"
         )
+    elif radio["selected"] == "two-slope":
+        model_text = (
+            f"two-slope: n {params['n_close']:.2f}/{params['n_far']:.2f} "
+            f"at {params['breakpoint_km']:.1f} km, "
+            f"excess {params['excess_db']:.1f} dB, sigma {params['sigma_db']:.1f} dB"
+        )
     elif radio["selected"] == "two-ray":
         model_text = (
             f"two-ray: mast {params['mast_height_m']:.1f} m, "
@@ -1297,10 +1449,17 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
         f"{radio['ptx_dbm']:.0f} dBm + {radio['gain_dbi_per_end']:.0f} dBi each end, "
         f"radius {radius_m / 1000.0:.0f} km"
     )
+    negative_share = selected_row.get("negative_not_decodable_share")
+    negative_text = (
+        f"{negative_share:.0%} of observer non-links below floor"
+        if negative_share is not None
+        else "no observer non-links"
+    )
     note = (
         "node labels are anonymised indices; "
         f"held-out RMS {row_rms:.1f} dB, median |e| {row_median:.1f} dB; "
-        f"{radio['hop_decodable_share']:.0%} of recorded hops decodable"
+        f"{radio['hop_decodable_share']:.0%} of recorded hops decodable, "
+        f"{negative_text}"
     )
     parts.append(
         f'<text x="{margin:.1f}" y="30" font-size="20" font-family="sans-serif" '
@@ -1504,6 +1663,7 @@ def _format_report(built, correction_db):
         f"  archives: {len(built['archives'])}",
         f"  roles: {role_text}",
         f"  measured links: {len(built['measured_pair_snr'])}",
+        f"  observer non-links (censored): {radio.get('negative_samples', 0)}",
         f"  recorded hop segments: {hops.get('segments_total', 0)}",
         f"  recorded links: {hops.get('recorded_links', 0)}",
         (
@@ -1542,15 +1702,24 @@ def _format_report(built, correction_db):
                 f"{radio['hop_decodable_share']:.1%} unweighted, "
                 f"{radio['hop_decodable_share_weighted']:.1%} weighted by hop count"
             ),
+            (
+                "    observer non-links below floor: "
+                f"{radio['negative_not_decodable_share']:.1%}"
+                if radio.get("negative_not_decodable_share") is not None
+                else "    observer non-links below floor: n/a"
+            ),
             "  held-out cross-validation:",
-            "    model                  RMS   median |e|   hops decodable",
+            "    model                  RMS   median |e|   hops decodable   non-links below",
         ]
     )
     for row in radio["cross_validation"]:
         marker = "  <- selected" if row["model"] == radio["selected"] else ""
+        negative = row.get("negative_not_decodable_share")
+        negative_text = f"{negative:6.1%}" if negative is not None else "   n/a"
         lines.append(
             f"    {row['model']:<22} {row['rms_db']:5.2f} "
-            f"{row['median_abs_db']:9.2f}   {row['hop_decodable_share']:6.1%}{marker}"
+            f"{row['median_abs_db']:9.2f}   {row['hop_decodable_share']:6.1%}   "
+            f"{negative_text}{marker}"
         )
     lines.append(
         f"  coding correction: -{correction_db:.1f} dB "
