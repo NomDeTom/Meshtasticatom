@@ -709,6 +709,12 @@ class Config:
         # Optional calibration knobs; the defaults are plain simulator behaviour.
         # A packaged preset can tighten them - see docs/configuration.md.
         self.PATH_LOSS_DISTANCE_FLOOR_M = 0.001
+        # `fspl-excess`: free-space loss at 1 km, plus 10*n*log10(d/1km), plus a fitted level.
+        # Defaults reproduce free space exactly, so choosing the model alone moves nothing.
+        self.FSPL_EXCESS_N = 2.0
+        self.FSPL_EXCESS_DB = 0.0
+        # Shadowing in dB, for callers that draw a per-link deviation from the median loss.
+        self.FSPL_EXCESS_SIGMA_DB = 0.0
         self.REPORTED_SNR_MIN_DB = None
         self.REPORTED_SNR_MAX_DB = None
         self.LINK_CALIBRATION_MODEL_ENABLED = False

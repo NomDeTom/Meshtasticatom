@@ -111,9 +111,7 @@ class TopologyFile(unittest.TestCase):
         built, _, _ = self._built()
         self.assertEqual(len(built["ordered"]), 5)
         self.assertEqual(len(built["archives"]), 2)
-        self.assertEqual(built["report"]["links"], 3)
-        # A never heard B, B never heard A, and neither heard across A-D / B-C.
-        self.assertEqual(built["report"]["non_links"], 2)
+        self.assertEqual(built["radio"]["links"], 3)
         roles = [node["role"] for node in built["ordered"]]
         self.assertEqual(roles, ["REPEATER", "REPEATER", "REPEATER", "REPEATER", "CLIENT"])
 
@@ -143,7 +141,7 @@ class TopologyFile(unittest.TestCase):
         self.assertIn("<svg", text)
         self.assertIn("3 measured links", text)
         self.assertIn("5 nodes, 2 archives", text)
-        self.assertIn("exponent", text)
+        self.assertIn("calibrated PHY", text)
         self.assertIn("km", text)
         for secret in SECRET_KEYS.values():
             self.assertNotIn(secret, text)
@@ -183,18 +181,20 @@ class TopologyFile(unittest.TestCase):
             mesh.rssi[2][1] - conf.NOISE_LEVEL, scenario.links[(1, 2)]
         )
 
-    def test_fit_is_finite(self):
+    def test_calibration_is_finite_and_compares_models(self):
         built, _, _ = self._built()
-        report = built["report"]
-        for key in (
-            "exponent",
-            "intercept_1km_db",
-            "sigma_db",
-            "correlation",
-            "residual_rms_db",
-        ):
-            self.assertTrue(math.isfinite(report[key]), key)
-        self.assertGreater(report["sigma_db"], 0.0)
+        radio = built["radio"]
+        self.assertIn(
+            radio["selected"],
+            ("fspl-excess", "two-ray", "3gpp-suburban", "hata-rural"),
+        )
+        self.assertEqual(len(radio["cross_validation"]), 4)
+        self.assertEqual(radio["links"], 3)
+        for key in ("residual_rms_db", "residual_median_abs_db", "correlation"):
+            self.assertTrue(math.isfinite(radio[key]), key)
+        self.assertGreater(radio["params"]["sigma_db"], 0.0)
+        self.assertGreaterEqual(radio["hop_decodable_share"], 0.0)
+        self.assertLessEqual(radio["hop_decodable_share"], 1.0)
 
 
 def _hop_fixture():
@@ -247,18 +247,18 @@ class RecordedHops(unittest.TestCase):
         self.assertGreater(dropped[0]["distance_m"], T.LONG_HOP_M)
         self.assertLess(dropped[0]["count"], T.LONG_HOP_MIN_COUNT)
 
-    def test_existence_fit_and_snr_floor(self):
+    def test_recorded_hops_are_decodable_and_missing_hops_are_not_negatives(self):
         built, _, _, _ = self._built()
-        report = built["existence_report"]
-        self.assertIsNotNone(report)
-        self.assertGreater(report["positives"], 0)
-        self.assertGreater(report["negatives"], 0)
-        self.assertLess(report["slope_per_decade"], 0.0)
-        self.assertGreater(report["p_link_5km"], report["p_link_40km"])
+        self.assertIsNone(built["existence"])
+        self.assertIsNone(built["existence_report"])
+        self.assertGreater(len(built["recorded_pairs"]), 0)
         for (i, j), snr in built["directed"].items():
             pair = frozenset((i, j))
             if pair in built["recorded_pairs"] and pair not in built["measured_pair_snr"]:
                 self.assertGreaterEqual(snr, T.FLOOR_DB - 1e-9)
+        # A pair not recorded by traffic is still modelled by the calibrated PHY; it is not a
+        # negative sample in any fit.
+        self.assertTrue(built["modelled_pairs"] or len(built["ordered"]) < 3)
 
     def test_draws_are_deterministic(self):
         first, _, _, _ = self._built()
@@ -286,10 +286,12 @@ class RecordedHops(unittest.TestCase):
             default_text = default.read_text(encoding="utf-8")
             all_text = labelled.read_text(encoding="utf-8")
         self.assertIn("recorded hops", default_text)
-        self.assertIn('stroke="#2f4b7c"', default_text)
+        self.assertIn('stroke="#5b7db1"', default_text)
         self.assertIn('stroke="#eeeeee"', default_text)
         self.assertIn("SNR dB", default_text)
         self.assertIn('stop-color="#1a7f37"', default_text)
+        self.assertIn("calibrated PHY", default_text)
+        self.assertIn("modelled link", default_text)
         self.assertIn('font-weight="bold"', default_text)
         self.assertNotIn('font-weight="normal"', default_text)
         self.assertIn('font-weight="normal"', all_text)
@@ -302,6 +304,107 @@ class RecordedHops(unittest.TestCase):
         clusters = T._cluster_nodes(close, [])
         self.assertEqual(len(clusters), 2)
         self.assertEqual(clusters[0]["count"], 2)
+
+
+class CalibratedRadioAndAttributes(unittest.TestCase):
+    def _built(self):
+        links, core, segments = _hop_fixture()
+        return T.build_topology(links, core, segments=segments)
+
+    def test_every_node_carries_height_gain_and_noise(self):
+        built = self._built()
+        for node in built["ordered"]:
+            self.assertIsNotNone(node.get("height_m"))
+            self.assertIsNotNone(node.get("gain_db"))
+            self.assertIsNotNone(node.get("noise_dbm"))
+
+    def test_written_file_carries_radio_model_and_link_counts(self):
+        built = self._built()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = T.write_topology(Path(tmp) / "topology.json", built)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        radio = payload["radio_model"]
+        self.assertIn(
+            radio["selected"],
+            ("fspl-excess", "two-ray", "3gpp-suburban", "hata-rural"),
+        )
+        self.assertEqual(len(radio["cross_validation"]), 4)
+        self.assertIn("link_counts", payload)
+        self.assertEqual(payload["link_counts"]["measured"], 3)
+        for row in payload["nodes"]:
+            self.assertIn("height_m", row)
+            self.assertIn("gain_db", row)
+            self.assertIn("noise_dbm", row)
+
+    def test_loader_reads_per_node_radio_attributes(self):
+        built = self._built()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = T.write_topology(Path(tmp) / "topology.json", built)
+            scenario = T.load_topology(path)
+        self.assertEqual(len(scenario.antenna_height), len(built["ordered"]))
+        self.assertEqual(len(scenario.antenna_gain), len(built["ordered"]))
+        self.assertEqual(len(scenario.noise_level), len(built["ordered"]))
+        self.assertTrue(any(gain for gain in scenario.antenna_gain))
+        self.assertTrue(all(
+            noise is not None for noise in scenario.noise_level
+        ))
+
+    def test_loader_leaves_an_old_file_s_radio_alone(self):
+        payload = {
+            "schema": "sfpp-topology-v2",
+            "nodes": [
+                {"index": 0, "x": 0.0, "y": 0.0, "role": "REPEATER", "archive": False},
+                {"index": 1, "x": 100.0, "y": 0.0, "role": "REPEATER", "archive": False},
+            ],
+            "links": [{"a": 0, "b": 1, "snr": -5.0}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            scenario = T.load_topology(path)
+        self.assertEqual(scenario.antenna_height, [])
+        self.assertEqual(scenario.antenna_gain, [])
+        self.assertEqual(scenario.noise_level, [])
+        self.assertEqual(scenario.calibration, {})
+
+    def test_a_calibrated_file_names_its_model_and_parameters(self):
+        from . import mesh as M
+        from . import terrain as TR
+
+        built = self._built()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = T.write_topology(Path(tmp) / "topology.json", built)
+            scenario = T.load_topology(path)
+        self.assertEqual(
+            scenario.calibration["path_loss_model"], built["radio"]["selected"]
+        )
+        conf = M.make_config(preset="NARROW_SLOW", region="EU_N_868")
+        TR.apply(conf, scenario)
+        from lib.phy import path_loss_model_name
+
+        self.assertEqual(
+            path_loss_model_name(conf.MODEL), built["radio"]["selected"]
+        )
+        if built["radio"]["selected"] == "fspl-excess":
+            self.assertAlmostEqual(
+                conf.FSPL_EXCESS_N, built["radio"]["params"]["n"]
+            )
+            self.assertAlmostEqual(
+                conf.FSPL_EXCESS_DB, built["radio"]["params"]["excess_db"]
+            )
+
+    def test_recorded_hop_share_is_reported_both_ways(self):
+        built = self._built()
+        radio = built["radio"]
+        self.assertGreaterEqual(
+            radio["hop_decodable_share"], 0.0
+        )
+        self.assertGreaterEqual(
+            radio["hop_decodable_share_weighted"], 0.0
+        )
+        self.assertLessEqual(
+            radio["hop_decodable_share_weighted"], 1.0
+        )
 
 
 if __name__ == "__main__":

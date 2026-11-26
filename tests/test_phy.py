@@ -12,7 +12,7 @@ class TestPhy(unittest.TestCase):
 
         model = -1 # invalid model
         self.assertRaises(ValueError, lib.phy.estimate_path_loss, conf, 50, 915, 3, 3, model)
-        model = 7 # invalid model
+        model = 8 # invalid model
         self.assertRaises(ValueError, lib.phy.estimate_path_loss, conf, 50, 915, 3, 3, model)
         model = 10 # invalid model
         self.assertRaises(ValueError, lib.phy.estimate_path_loss, conf, 50, 915, 3, 3, model)
@@ -72,6 +72,47 @@ class TestPhy(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "unsupported path loss model"):
             lib.phy.estimate_path_loss(conf, 1500, conf.FREQ, model=99)
+
+    def test_fspl_excess_defaults_reproduce_free_space(self):
+        conf = Config()
+        for distance in (10.0, 100.0, 1000.0, 10000.0, 60000.0):
+            with self.subTest(distance=distance):
+                self.assertAlmostEqual(
+                    lib.phy.estimate_path_loss(conf, distance, conf.FREQ, model=7),
+                    lib.phy.free_space_path_loss(distance, conf.FREQ),
+                    places=9,
+                )
+
+    def test_fspl_excess_fits_a_slope_and_a_level(self):
+        conf = Config()
+        conf.FSPL_EXCESS_N = 3.0
+        conf.FSPL_EXCESS_DB = 12.0
+        anchor = lib.phy.free_space_path_loss(1000.0, conf.FREQ)
+        # 1 km is the anchor: only the level term moves it.
+        self.assertAlmostEqual(
+            lib.phy.estimate_path_loss(conf, 1000.0, conf.FREQ, model=7),
+            anchor + 12.0,
+            places=9,
+        )
+        # Ten times the distance costs 30 dB of excess, not 20.
+        self.assertAlmostEqual(
+            lib.phy.estimate_path_loss(conf, 10000.0, conf.FREQ, model=7)
+            - lib.phy.estimate_path_loss(conf, 1000.0, conf.FREQ, model=7),
+            30.0,
+            places=9,
+        )
+
+    def test_fspl_excess_is_named_and_still_floored_by_free_space(self):
+        conf = Config()
+        self.assertEqual(lib.phy.path_loss_model_id("fspl-excess"), 7)
+        self.assertEqual(lib.phy.path_loss_model_name(7), "fspl-excess")
+        conf.FSPL_EXCESS_N = 0.0
+        conf.FSPL_EXCESS_DB = 0.0
+        # A sub-free-space slope cannot make a path better than free space.
+        self.assertGreaterEqual(
+            lib.phy.estimate_path_loss(conf, 60000.0, conf.FREQ, model=7),
+            lib.phy.free_space_path_loss(60000.0, conf.FREQ) - 1e-9,
+        )
 
 
 if __name__ == '__main__':

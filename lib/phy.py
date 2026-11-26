@@ -346,6 +346,10 @@ PATH_LOSS_MODELS = {
     "hata-rural": 4,
     "3gpp-suburban": 5,
     "3gpp-urban": 6,
+    # Free space anchored at 1 km, plus a fitted excess slope and level. A site-height-independent
+    # alternative for meshes whose long links are line of sight: the Hata and 3GPP forms carry
+    # linear height terms that deny a 60 km path outright.
+    "fspl-excess": 7,
 }
 
 
@@ -432,6 +436,17 @@ def estimate_path_loss(conf, dist, freq, txZ=None, rxZ=None, model=None):
         Lpl = (44.9 - 6.55 * math.log10(txZ)) * (math.log10(dist) - 3.0) \
             + 45.5 + (35.46 - 1.1 * rxZ) * (math.log10(freq) - 6.0) \
             - 13.82 * math.log10(rxZ) + 0.7 * rxZ + C
+
+    # Free-space anchor at 1 km plus a fitted excess slope (`n`) and level (`FSPL_EXCESS_DB`).
+    # The shadowing sigma (`FSPL_EXCESS_SIGMA_DB`) belongs to the caller, exactly as the other
+    # models' shadowing does: this function answers the median path loss.
+    elif model == 7:
+        anchor_1km = free_space_path_loss(1000.0, freq)
+        Lpl = (
+            anchor_1km
+            + 10.0 * float(conf.FSPL_EXCESS_N) * math.log10(dist / 1000.0)
+            + float(conf.FSPL_EXCESS_DB)
+        )
     else:
         raise ValueError(f"unsupported path loss model: {model}")
 

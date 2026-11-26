@@ -16,8 +16,8 @@ from lib.phy import (
 
 class PathLossModelNames(unittest.TestCase):
     def test_every_model_the_dispatch_accepts_has_a_name(self):
-        """docs/radio_model.md says seven, and the dispatch raises outside [0, 6]."""
-        self.assertEqual(sorted(PATH_LOSS_MODELS.values()), list(range(7)))
+        """docs/radio_model.md names every model the dispatch accepts."""
+        self.assertEqual(sorted(PATH_LOSS_MODELS.values()), list(range(8)))
 
     def test_names_and_ids_round_trip(self):
         for name, model_id in PATH_LOSS_MODELS.items():
@@ -29,9 +29,9 @@ class PathLossModelNames(unittest.TestCase):
         with self.assertRaises(ValueError):
             path_loss_model_id("3ggp-suburban")
         with self.assertRaises(ValueError):
-            path_loss_model_id(7)
+            path_loss_model_id(8)
         with self.assertRaises(ValueError):
-            path_loss_model_name(7)
+            path_loss_model_name(8)
 
     def test_the_config_default_is_named(self):
         self.assertEqual(path_loss_model_name(Config().MODEL), "3gpp-suburban")
