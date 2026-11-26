@@ -141,7 +141,8 @@ class TopologyFile(unittest.TestCase):
             path = T.write_svg(Path(tmp) / "topology.svg", built)
             text = path.read_text(encoding="utf-8")
         self.assertIn("<svg", text)
-        self.assertIn("5 nodes, 2 archives, 3 measured links", text)
+        self.assertIn("3 measured links", text)
+        self.assertIn("5 nodes, 2 archives", text)
         self.assertIn("exponent", text)
         self.assertIn("km", text)
         for secret in SECRET_KEYS.values():
