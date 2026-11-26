@@ -219,10 +219,10 @@ class RunnerScript(unittest.TestCase):
         self.assertIn("--advert-arm W", args)
         self.assertIn("--advert-arm B", args)
 
-    def test_q2g_tier_has_the_35_cell_adaptive_matrix(self):
+    def test_q2g_tier_has_the_70_cell_adaptive_matrix(self):
         finished = self.run_script(TIER="q2g", DUP_MIN_HOURS="999")
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
-        self.assertIn("VERIFY tier=q2g expected=35 missing=0 failed=0", finished.stdout)
+        self.assertIn("VERIFY tier=q2g expected=70 missing=0 failed=0", finished.stdout)
         args = self.args_log.read_text(encoding="utf-8")
         self.assertIn("--advert-window-capacity adaptive", args)
 
