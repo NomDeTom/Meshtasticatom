@@ -1,9 +1,11 @@
 """Smoke tests for the bench scenarios; the scheduler runs the real campaigns."""
 
 import glob
+import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from . import bench
 
@@ -132,6 +134,87 @@ class T2CatchUp(unittest.TestCase):
         )
         self.assertEqual(result["scenario"], "T7")
         self.assertEqual(result["audit_mismatches"], 0)
+
+
+class RealTopologyReplay(unittest.TestCase):
+    def _fixture(self, root):
+        archives = (0, 1)
+        nodes = [
+            {
+                "index": index,
+                "x": index * 40.0,
+                "y": (index % 2) * 30.0,
+                "role": "REPEATER",
+                "archive": index in archives,
+            }
+            for index in range(6)
+        ]
+        links = [
+            {"a": a, "b": b, "snr": 18.0, "measured": False}
+            for a in range(len(nodes))
+            for b in range(len(nodes))
+            if a != b
+        ]
+        topology = root / "topology.json"
+        topology.write_text(
+            json.dumps({"nodes": nodes, "links": links}, indent=1)
+        )
+        schedule = root / "replay.csv"
+        rows = [
+            (10.0, 2, -1, 40),
+            (20.0, 3, -1, 50),
+            (30.0, 4, -1, 60),
+            (40.0, 5, -1, 70),
+            (50.0, 2, -1, 80),
+            (60.0, 3, -1, 90),
+        ]
+        schedule.write_text(
+            "t_s,src_index,dst_index,payload_len\n"
+            + "\n".join(
+                f"{t_s},{src},{dst},{length}" for t_s, src, dst, length in rows
+            )
+            + "\n"
+        )
+        return topology, schedule
+
+    def test_topology_and_replay_drive_one_t2_cell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            topology, schedule = self._fixture(Path(tmp))
+            result = bench.scenario_t2(
+                arm="enum",
+                preset="NARROW_SLOW",
+                seed=1,
+                hours=0.02,
+                topology_file=str(topology),
+                replay_texts=str(schedule),
+                away_archive=0,
+                away_h="0.005,0.012",
+                region="EU_N_868",
+            )
+        self.assertEqual(result["scenario"], "T2")
+        self.assertEqual(result["region"], "EU_N_868")
+        self.assertEqual(result["nodes"], 6)
+        self.assertEqual(result["servers"], 2)
+        self.assertEqual(result["replay"]["rows"], 6)
+        self.assertEqual(result["replay"]["texts"], 6)
+        self.assertEqual(result["replay"]["away_archive"], 0)
+        self.assertEqual(result["replay"]["away_h"], [0.005, 0.012])
+        self.assertIsNotNone(result["catchup_s"])
+        self.assertEqual(len(result["archive_channels"]), 2)
+        self.assertEqual(
+            set(result["replay"]["live_text_by_archive"]), {"0", "1"}
+        )
+        away = result["archive_channels"]["0"]["live_texts"]
+        self.assertLess(away, result["replay"]["texts"])
+        for row in result["archive_channels"].values():
+            self.assertIn("channel_util_percent", row)
+            self.assertIn("live_text_share", row)
+
+    def test_away_options_are_t2_only(self):
+        with self.assertRaises(SystemExit):
+            bench.main(
+                ["--scenario", "T7", "--replay-texts", "x.csv", "--allow-dirty"]
+            )
 
 
 if __name__ == "__main__":
