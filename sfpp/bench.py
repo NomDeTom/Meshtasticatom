@@ -544,6 +544,9 @@ def _result(c, scenario, arm, preset, **extra):
         "whole_window_skips": c.counters.whole_window_skips,
         "item_dedupe": bool(getattr(c, "item_dedupe", False)),
         "duplicate_item_requests": c.counters.duplicate_item_requests,
+        "passive_share": getattr(c, "passive_share", "0"),
+        "holdoff_adverts": getattr(c, "holdoff_adverts", 0),
+        "passive_archives": sorted(getattr(c, "passive_archives", set())),
         "frame_size_distribution": _frame_size_distribution(c),
         "window_summary": getattr(c.opts, "window_summary", "off"),
         "listen_only_archives": len(getattr(c, "listen_only", set())),
@@ -1119,6 +1122,8 @@ def main(argv=None):
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
     ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--item-dedupe", action="store_true")
+    ap.add_argument("--passive-share", default="0", choices=("0", "50", "most"))
+    ap.add_argument("--holdoff-adverts", type=int, default=0, choices=(0, 1, 4))
     ap.add_argument("--area", type=float, default=0.0)
     ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
@@ -1179,6 +1184,10 @@ def main(argv=None):
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.item_dedupe:
         extra.append("--item-dedupe")
+    if args.passive_share != "0":
+        extra += ["--passive-share", args.passive_share]
+    if args.holdoff_adverts:
+        extra += ["--holdoff-adverts", str(args.holdoff_adverts)]
     if args.window_summary != "off":
         extra += ["--window-summary", args.window_summary]
     if args.listen_only_archives:

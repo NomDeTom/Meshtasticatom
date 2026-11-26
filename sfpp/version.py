@@ -688,6 +688,13 @@ HISTORY = [
         "and TIER=q2h.",
         "Only cells with --item-dedupe change.",
     ),
+    (
+        "1.52.0",
+        "Q2c: --passive-share {0,50,most} and --holdoff-adverts {0,1,4}; passive archives advertise "
+        "and answer but send no range/enum/item request, and hybrid arms activate after H intervals. "
+        "Adds TIER=q2c (175 cells) on the Wdd advert arm.",
+        "Only cells with --passive-share set change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

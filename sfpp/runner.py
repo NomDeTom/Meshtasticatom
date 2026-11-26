@@ -57,6 +57,8 @@ CONFIG = {
     "advert_arm",
     "advert_window_capacity",
     "item_dedupe",
+    "passive_share",
+    "holdoff_adverts",
     "window_hours",
     "sketch_capacity",
     "change_adverts",
