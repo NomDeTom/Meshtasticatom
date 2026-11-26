@@ -421,6 +421,100 @@ class LossAwareShrink(unittest.TestCase):
         finally:
             c.close()
 
+    def test_level_three_sends_item_frame_bodies_at_most_sixty_four(self):
+        c = self._campaign(True)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_level = len(C.SHRINK_LEVELS) - 1
+            peer = next(i for i in c.servers if i != server.index)
+            obj = c.generator._make_object(0, c.mesh.new_packet_id(), 100)
+            c.generator.objects[obj.message_hash] = obj
+            frames = c._split_object(obj, c._shrink_body_max(server))
+            self.assertIsNotNone(frames)
+            self.assertLessEqual(max(len(part) for _, _, part, _ in frames), 64)
+            before = len(c.frame_sizes)
+            c._send_object(server, peer, obj.message_hash)
+            sent = c.frame_sizes[before:]
+            self.assertTrue(sent)
+            self.assertLessEqual(max(sent), 64)
+        finally:
+            c.close()
+
+    def test_level_three_caps_the_advert_capacity_at_eight(self):
+        c = self._campaign(True)
+        try:
+            server = next(iter(c.servers.values()))
+            server.shrink_level = len(C.SHRINK_LEVELS) - 1
+            server.write_count = 100
+            server.last_advert_write_count = 0
+            self.assertLessEqual(c._whole_window_capacity(server), 8)
+        finally:
+            c.close()
+
+    def test_a_loss_heavy_cell_steps_down(self):
+        extra = [
+            "--advert-arm",
+            "W",
+            "--advert-window-capacity",
+            "adaptive",
+            "--item-dedupe",
+            "--shrink-on-loss",
+            "--window-hours",
+            "24",
+            "--window-margin-s",
+            "300",
+            "--extra-loss",
+            "0.20",
+        ]
+        c = bench._campaign(
+            "enum", "SHORT_FAST", 2.0, 1, 60, extra=extra
+        )
+        try:
+            c.run()
+            self.assertGreater(c.shrink_step_downs, 0)
+            self.assertGreater(
+                max(server.shrink_level for server in c.servers.values()), 0
+            )
+        finally:
+            c.close()
+
+    def test_the_loss_hook_is_inert_with_the_flag_off(self):
+        c = self._campaign(False)
+        try:
+            server = next(iter(c.servers.values()))
+            before = (
+                server.shrink_fail_total,
+                server.shrink_decode_total,
+                server.shrink_level,
+            )
+            c._on_sr_loss(server.index, 0, "sr:advert")
+            self.assertEqual(
+                before,
+                (
+                    server.shrink_fail_total,
+                    server.shrink_decode_total,
+                    server.shrink_level,
+                ),
+            )
+        finally:
+            c.close()
+
+    def test_retry_counters_reach_the_result_json(self):
+        extra = [
+            "--advert-arm",
+            "W",
+            "--advert-window-capacity",
+            "adaptive",
+            "--item-dedupe",
+            "--shrink-on-loss",
+            "--window-hours",
+            "24",
+        ]
+        c = bench._campaign("enum", "SHORT_FAST", 0.5, 1, 60, extra=extra)
+        result = bench._result(c, "T2", "enum", "SHORT_FAST")
+        self.assertIn("item_retries", result["sfpp"])
+        self.assertIn("enum_retries", result["sfpp"])
+
 
 if __name__ == "__main__":
     unittest.main()

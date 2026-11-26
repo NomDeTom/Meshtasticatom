@@ -892,6 +892,7 @@ class Campaign:
             duty_cycle_percent=duty_cycle_percent,
             region_name=self.region,
         )
+        self.mesh.on_sr_loss = self._on_sr_loss
         self.root_hash = bytes(range(16))
         # Salted short IDs: None is the firmware; per-advert draws a fresh 16-bit salt and charges
         # the field. A deliberate ground collision maps two objects to one unsalted ID.
@@ -1668,7 +1669,10 @@ class Campaign:
             self.counters.range_decode_collision += 1
         else:
             self.counters.range_decode_checksum += 1
-        self._shrink_failure(self.servers.get(state.get("node")), decode=True)
+        if mode != "over_capacity":
+            # A sketch too small for the difference is a split/fallback event, not packet loss;
+            # only a reply that arrived corrupt or collided is a loss signal.
+            self._shrink_failure(self.servers.get(state.get("node")), decode=True)
         target = outstanding["target"]
         if not state["retried"]:
             state["retried"] = True
@@ -2101,6 +2105,7 @@ class Campaign:
 
         def onward():
             if lost:
+                self._shrink_failure(self.servers.get(path[0]), decode=True)
                 if attempt < self.opts.sr_retries:
                     self._unicast_hop(path, i, kind, payload, length, attempt + 1)
                 return
@@ -2367,10 +2372,25 @@ class Campaign:
 
     def _whole_window_capacity(self, server):
         if not self.advert_window_capacity_adaptive:
-            return min(48, max(4, self.advert_window_capacity))
-        writes = max(0, server.write_count - server.last_advert_write_count)
-        server.last_advert_write_count = server.write_count
-        return max(4, min(48, math.ceil(1.5 * writes)))
+            capacity = min(48, max(4, self.advert_window_capacity))
+        else:
+            writes = max(0, server.write_count - server.last_advert_write_count)
+            server.last_advert_write_count = server.write_count
+            capacity = max(4, min(48, math.ceil(1.5 * writes)))
+        if self.shrink_on_loss:
+            capacity = min(capacity, self._shrink_cap(server))
+        return capacity
+
+    def _on_sr_loss(self, src, dst, kind):
+        """One store-and-forward packet lost on the air, charged to the archive that sent it.
+
+        Broadcast adverts have no acknowledgement, so a lost one would otherwise never reach the
+        failure signal. Charging the sender lets a lossy archive see that its own frames are not
+        arriving and shrink them, which is the arm's hypothesis. Off unless Wsf is on.
+        """
+        if not self.shrink_on_loss or not kind or not str(kind).startswith("sr:"):
+            return
+        self._shrink_failure(self.servers.get(src), decode=True)
 
     def _shrink_failure(self, server, decode=False):
         """One event against the archive that saw it. Off unless Wsf is on."""
@@ -2436,8 +2456,6 @@ class Campaign:
             self._trim_server(server)
         self._shrink_tick(server)
         capacity = self._whole_window_capacity(server)
-        if self.shrink_on_loss:
-            capacity = min(capacity, self._shrink_cap(server))
         self.advert_capacities.append(capacity)
         bounds = (
             self._server_window_bounds(server)
