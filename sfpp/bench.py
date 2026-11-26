@@ -50,7 +50,7 @@ def _git_state():
         _GIT = (commit, dirty)
     return _GIT
 
-BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW")
+BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW", "NARROW_SLOW")
 ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
@@ -221,8 +221,14 @@ def _preload_joiner(c, server, join_ms, old_h, past_h, count):
     }
 
 
-def _inject(c, origin, length=60):
-    """Compose one server-originated text and return its message hash."""
+def _inject(c, origin, length=None):
+    """Compose one server-originated text and return its message hash.
+
+    `length` defaults to the campaign's text source: the replay corpus when one is set, else the
+    60-byte injection every existing arm uses.
+    """
+    if length is None:
+        length = c.next_text_length()
     obj = c.generator._make_object(origin, c.mesh.new_packet_id(), length)
     c.generator.objects[obj.message_hash] = obj
     c.generator.text_order.append(obj.message_hash)
@@ -715,6 +721,9 @@ def scenario_t2(
     joiner_past_w_h=6.0,
     joiner_objects=64,
     joiner_window_h=24.0,
+    second_absence_after_h=None,
+    second_absence_hours=1.0,
+    second_n=0,
 ):
     """Nodes off-air while N texts arrive at the writer, then return (M13)."""
     c = _campaign(
@@ -785,12 +794,48 @@ def scenario_t2(
     returned = 120_000.0 + step_ms * max(1, n) + 60_000.0
     if return_after_h is not None:
         returned = 120_000.0 + step_ms * max(1, n) + float(return_after_h) * 3600_000.0
+    second_phase = second_absence_after_h is not None and second_n > 0
     for target in targets:
         def back(t=target):
             c.mesh.bring_up(t)
             c.start_range_catchup(t)
+            if second_phase:
+                c.start_enum_catchup(t)
             c.start_hybrid_holdoff()
         c.mesh.at(returned, back)
+    hashes2 = []
+    second_returned = None
+    if second_phase:
+        second_down = float(second_absence_after_h) * 3600_000.0
+        if second_down <= returned:
+            second_down = returned + 60_000.0
+        second_returned = second_down + max(
+            0.0, float(second_absence_hours)
+        ) * 3600_000.0
+        for target in targets:
+            def down_again(t=target):
+                server = c.servers.get(t)
+                if server is not None:
+                    c.range_absence_stamp[t] = max(
+                        (c._object_time_ms(server, h) for h in server.held),
+                        default=c.mesh.now,
+                    )
+                c.mesh.take_down(t)
+
+            c.mesh.at(second_down, down_again)
+        for k in range(int(second_n)):
+            c.mesh.at(
+                second_down + 60_000.0 + step_ms * k,
+                lambda: hashes2.append(_inject(c, writer)),
+            )
+        for target in targets:
+            def back_again(t=target):
+                c.mesh.bring_up(t)
+                c.start_range_catchup(t)
+                c.start_enum_catchup(t)
+                c.start_hybrid_holdoff()
+
+            c.mesh.at(second_returned, back_again)
     joiner_state = {"reached": {}, "recovered_first_s": None}
     if join_index is not None:
         for index in sorted(c.servers):
@@ -809,7 +854,7 @@ def scenario_t2(
             c.start_hybrid_holdoff()
 
         c.mesh.at(join_ms, join)
-    state = {"catchup_s": None, "times": {}}
+    state = {"catchup_s": None, "times": {}, "catchup2_s": None, "times2": {}}
 
     def poll():
         if hashes:
@@ -818,6 +863,14 @@ def scenario_t2(
                     state["times"][target] = (c.mesh.now - returned) / 1000.0
             if targets and len(state["times"]) == len(targets):
                 state["catchup_s"] = max(state["times"].values())
+        if hashes2 and second_returned is not None:
+            for target in targets:
+                if target not in state["times2"] and _held(c, target, hashes2):
+                    state["times2"][target] = (
+                        c.mesh.now - second_returned
+                    ) / 1000.0
+            if targets and len(state["times2"]) == len(targets):
+                state["catchup2_s"] = max(state["times2"].values())
         if (
             join_index is not None
             and c.mesh.now >= join_ms
@@ -859,6 +912,26 @@ def scenario_t2(
     result["m13_by_node"] = {str(k): round(v, 1) for k, v in state["times"].items()}
     result["m13_target_role"] = "archive-held"
     result["hole_age_h"] = return_after_h
+    result["catchup2_s"] = state["catchup2_s"]
+    result["second_returned_s"] = (
+        None if second_returned is None else second_returned / 1000.0
+    )
+    result["second_hole_age_h"] = second_absence_after_h
+    result["second_n"] = int(second_n)
+    if hashes2:
+        result["m13_catchup2_s_p50"], p90_2 = _m13_percentiles(
+            state["times2"].values()
+        )
+        result["m13_catchup2_s_p90"] = p90_2
+        result["m13_catchup2_by_node"] = {
+            str(k): round(v, 1) for k, v in state["times2"].items()
+        }
+    observed = [
+        value
+        for value in (state["catchup_s"], state["catchup2_s"])
+        if value is not None
+    ]
+    result["catchup_worst_s"] = max(observed) if observed else None
     if join_index is not None:
         reached = {
             str(index): {
@@ -896,6 +969,18 @@ def scenario_t2(
             set(hashes) & set(c.servers[join_index].held)
         )
         result["joiner_recovered_first_s"] = joiner_state["recovered_first_s"]
+    if second_returned is not None:
+        result["second_objects_held"] = {
+            str(t): sum(1 for h in hashes2 if h and h in c.servers[t].held)
+            for t in targets
+        }
+        result["second_objects_injected"] = len(hashes2)
+    if hashes:
+        result["catchup_objects_held"] = {
+            str(t): sum(1 for h in hashes if h and h in c.servers[t].held)
+            for t in targets
+        }
+        result["catchup_objects_injected"] = len(hashes)
     result["roles"] = {
         "writer": writer,
         "targets": targets,
@@ -1239,6 +1324,7 @@ def main(argv=None):
     ap.add_argument("--scenario", required=True, choices=sorted(SCENARIOS))
     ap.add_argument("--arm", default="chain", choices=ARMS)
     ap.add_argument("--preset", default="SHORT_FAST", choices=BENCH_PRESETS)
+    ap.add_argument("--region", default=None, help="pass through to the campaign's region")
     ap.add_argument("--n", type=int, default=5, help="T2/T6 texts")
     ap.add_argument("--k", type=int, default=5, help="T16 texts")
     ap.add_argument("--seed", type=int, default=1)
@@ -1283,6 +1369,16 @@ def main(argv=None):
     ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
     ap.add_argument("--preload-buckets", type=int, default=0)
     ap.add_argument("--return-after-h", type=float, default=None)
+    ap.add_argument("--second-absence-after-h", type=float, default=None)
+    ap.add_argument("--second-absence-hours", type=float, default=1.0)
+    ap.add_argument("--second-n", type=int, default=0)
+    ap.add_argument("--text-lengths-csv", default=None)
+    ap.add_argument("--frame-body-max", type=int, default=168, choices=(168, 128, 96, 64))
+    ap.add_argument("--frame-ids-per-listing", type=int, default=None, choices=(40, 20, 10))
+    ap.add_argument("--frame-ids-per-request", type=int, default=None, choices=(40, 20, 10))
+    ap.add_argument("--length-loss-model", default="sim", choices=("sim", "none", "steep"))
+    ap.add_argument("--steep-loss-tau-s", type=float, default=2.0)
+    ap.add_argument("--steep-loss-exponent", type=float, default=1.0)
     ap.add_argument("--no-outages", action="store_true")
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
@@ -1353,6 +1449,22 @@ def main(argv=None):
         extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
     if args.extra_loss:
         extra += ["--extra-loss", str(args.extra_loss)]
+    if args.region:
+        extra += ["--region", args.region]
+    if args.frame_body_max != 168:
+        extra += ["--frame-body-max", str(args.frame_body_max)]
+    if args.frame_ids_per_listing is not None:
+        extra += ["--frame-ids-per-listing", str(args.frame_ids_per_listing)]
+    if args.frame_ids_per_request is not None:
+        extra += ["--frame-ids-per-request", str(args.frame_ids_per_request)]
+    if args.length_loss_model != "sim":
+        extra += ["--length-loss-model", args.length_loss_model]
+    if args.steep_loss_tau_s != 2.0:
+        extra += ["--steep-loss-tau-s", str(args.steep_loss_tau_s)]
+    if args.steep_loss_exponent != 1.0:
+        extra += ["--steep-loss-exponent", str(args.steep_loss_exponent)]
+    if args.text_lengths_csv:
+        extra += ["--text-lengths-csv", args.text_lengths_csv]
     if args.reorder_ms:
         extra += ["--reorder-ms", str(args.reorder_ms)]
     if args.clock_skew_ms:
@@ -1484,6 +1596,10 @@ def main(argv=None):
         kwargs["preload_buckets"] = args.preload_buckets
     if args.return_after_h is not None and args.scenario == "T2":
         kwargs["return_after_h"] = args.return_after_h
+    if args.second_absence_after_h is not None and args.scenario == "T2":
+        kwargs["second_absence_after_h"] = args.second_absence_after_h
+        kwargs["second_absence_hours"] = args.second_absence_hours
+        kwargs["second_n"] = args.second_n
     if args.joiner_after_h is not None and args.scenario == "T2":
         kwargs["joiner_after_h"] = args.joiner_after_h
         kwargs["joiner_old_h"] = args.joiner_old_h

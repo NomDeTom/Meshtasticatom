@@ -3453,31 +3453,57 @@ class Mesh:
         if callback is not None and kind and str(kind).startswith("sr:"):
             callback(tx_node, rx, kind)
 
+    def _length_loss_success(self, level, length, coding_rate):
+        """The success probability for one RSSI level under the selected length-loss model."""
+        import lib.radio_loss as radio_loss
+
+        model = getattr(self, "length_loss_model", "sim")
+        if model == "sim":
+            return radio_loss.payload_success_probability(
+                self.conf, level, coding_rate, length
+            )
+        reference = self.conf.PHY_LOSS_REFERENCE_PACKET_BYTES
+        base = radio_loss.payload_success_probability(
+            self.conf, level, coding_rate, reference
+        )
+        if model == "none":
+            return base
+        tau = float(getattr(self, "steep_loss_tau_s", 2.0) or 0.0)
+        gamma = float(getattr(self, "steep_loss_exponent", 1.0) or 0.0)
+        if tau <= 0.0 or gamma <= 0.0:
+            return base
+        airtime_s = self.airtime_ms(length, coding_rate) / 1000.0
+        return base * math.exp(-((airtime_s / tau) ** gamma))
+
     def _lost_to_phy(self, rssi, length, coding_rate=None, rx=None, start=0.0, end=0.0):
         """The empirical SNR-to-PER curve. More redundancy survives a worse link.
 
         One draw whatever the profile, and noise arrives as an RSSI penalty - TRANSPORT.md.
-        """
-        import lib.radio_loss as radio_loss
 
+        The length-loss model is a length-sensitivity lever. `sim` is the shipped gentle penalty;
+        `none` evaluates the same curve at the 40-byte reference, removing the length term;
+        `steep` uses the reference curve times exp(-(airtime/tau)**gamma), a crystal-drift
+        survival that falls with airtime. The default is `sim`, so an arm that never asks for a
+        model is byte-identical.
+        """
         if not self.conf.PHY_LOSS_MODEL_ENABLED:
             return False
         cr = coding_rate or self.conf.current_preset["cr"]
+
+        def success(level):
+            return self._length_loss_success(level, length, cr)
+
         draw = self.rng.random()
         if self.noise is None or rx is None:
-            return draw > radio_loss.payload_success_probability(
-                self.conf, rssi, cr, length
-            )
+            return draw > success(rssi)
         excursion = self.noise.excursion_db(
             rx, self.nodes[rx].position(), start, end
         )
-        lost = draw > radio_loss.payload_success_probability(
-            self.conf, rssi - excursion, cr, length
-        )
+        lost = draw > success(rssi - excursion)
         if excursion:
             # What the band did, separated from what the link is. Free: the same draw judged against
             # the calm-band probability says whether the excursion is what decided this packet.
-            calm = radio_loss.payload_success_probability(self.conf, rssi, cr, length)
+            calm = success(rssi)
             if lost and draw <= calm:
                 self.stats["lost_to_noise_excursion"] += 1
             elif not lost and draw > calm:

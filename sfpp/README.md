@@ -359,6 +359,13 @@ thirds of rebroadcast attempts.
 | `--advert-window-capacity`                     | 48            | Q2f/Q2g: W sketch capacity 48, or `adaptive` = clamp(ceil(1.5 x writes since the previous advert), 4, 48)              |
 | `--item-dedupe`                                | off           | Q2h: one in-flight item request per hash across peers; splits/fallbacks skip requested or held items                     |
 | `--shrink-on-loss`                             | off           | Q2i Wsf: step the advert cap and item-frame body through (48,168)->(32,128)->(16,96)->(8,64) on recent loss          |
+| `--frame-body-max`                             | 168           | fixed item-frame body cap, one of 168, 128, 96 or 64 bytes                                                       |
+| `--frame-ids-per-listing`                      | empty         | short IDs per ENUM_PROVIDE listing frame (40, 20 or 10); empty keeps the firmware's 40                           |
+| `--frame-ids-per-request`                      | empty         | short IDs per ITEM_REQUEST frame (40, 20 or 10); empty keeps one unsplit request                                  |
+| `--length-loss-model`                          | `sim`         | `sim` keeps the shipped length penalty, `none` removes it, `steep` adds a crystal-drift loss in airtime           |
+| `--steep-loss-tau-s`                           | 2.0           | steep: survival `exp(-(airtime/tau)^gamma)`, tau in seconds                                                        |
+| `--steep-loss-exponent`                        | 1.0           | steep: exponent `gamma` on the airtime ratio                                                                       |
+| `--text-lengths-csv`                           | empty         | draw injected text lengths from this CSV's `payload_len` column, deterministically per seed                      |
 | `--elapsed-windows`                            | off           | price W dd item frames with the firmware age field (2-byte tag plus varint) instead of the sim stamp                  |
 | `--wage`                                       | off           | each archive declares R/W/N and reconciles only over a window both sides can cover                                     |
 | `--wage-tomb`                                  | off           | keep evicted hashes for `--tomb-margin-s` so an age edge causes no chase or resurrection                               |

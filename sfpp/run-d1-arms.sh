@@ -19,7 +19,7 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" || "$TIER" == "q2i" || "$TIER" == "q2j" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" || "$TIER" == "q2i" || "$TIER" == "q2j" || "$TIER" == "q2l" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
@@ -31,6 +31,8 @@ Q2H_SEEDS=${Q2H_SEEDS:-"1 2 3 4 5"}
 Q2C_SEEDS=${Q2C_SEEDS:-"1 2 3 4 5"}
 Q2I_SEEDS=${Q2I_SEEDS:-"1 2 3 4 5"}
 Q2J_SEEDS=${Q2J_SEEDS:-"1 2 3 4 5"}
+if [[ "$SMOKE" == "1" ]]; then Q2L_SEEDS=${Q2L_SEEDS:-1}; else Q2L_SEEDS=${Q2L_SEEDS:-"1 2 3"}; fi
+Q2L_CSV=${Q2L_CSV:-/home/user/mesh-corpus/nemesh/derived/nyc-replay-full.csv}
 # The Q2e mesh strings, shared verbatim by Q2f so the B/W arms run on the same shape.
 Q2E_BASE="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
 Q2E_FULL="--topology uniform --area 10 --min-dist 1"
@@ -42,8 +44,8 @@ D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" && "$TIER" != "q2i" && "$TIER" != "q2j" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h, q2c, q2i or q2j" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" && "$TIER" != "q2i" && "$TIER" != "q2j" && "$TIER" != "q2l" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h, q2c, q2i, q2j or q2l" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -560,6 +562,38 @@ q2j_cells() {
     done
 }
 
+q2l_cells() {
+    local preset="$1"; local seed="$2"
+    local full="$Q2E_FULL"; local line="$Q2E_LINE"
+    local region=""
+    if [[ "$preset" == "NARROW_SLOW" ]]; then region="--region EU_N_868"; fi
+    # The replay lengths make the body lever bite; the window bucket keeps the whole differing set
+    # in one listing, so the ID levers and the sketch-overflow fallback both run. The second
+    # absence is the late repair, after the first catch-up.
+    local base="$Q2E_BASE --behind 0 --hours 16 --preload-buckets 0 --bucket-mode window --window-size 64 --second-absence-after-h 10 --second-absence-hours 1 --second-n 20 --text-lengths-csv $Q2L_CSV $region"
+    for loss in none sim steep; do
+        for mesh in full line; do
+            local geom="$full"; [[ "$mesh" == "line" ]] && geom="$line"
+            for body in 168 128 96 64; do
+                run T2 enum "$preset" "$seed" "q2l-$loss-$mesh-b$body-i40" \
+                    "--n 60 $base $geom --length-loss-model $loss --frame-body-max $body --frame-ids-per-listing 40 --frame-ids-per-request 40"
+            done
+            for ids in 20 10; do
+                run T2 enum "$preset" "$seed" "q2l-$loss-$mesh-b168-i$ids" \
+                    "--n 60 $base $geom --length-loss-model $loss --frame-body-max 168 --frame-ids-per-listing $ids --frame-ids-per-request $ids"
+            done
+            if [[ "$preset" == "NARROW_SLOW" && "$loss" == "steep" ]]; then
+                for body in 128 96 64; do
+                    for ids in 20 10; do
+                        run T2 enum "$preset" "$seed" "q2l-$loss-$mesh-b$body-i$ids" \
+                            "--n 60 $base $geom --length-loss-model $loss --frame-body-max $body --frame-ids-per-listing $ids --frame-ids-per-request $ids"
+                    done
+                done
+            fi
+        done
+    done
+}
+
 q2g_cells() {
     local preset="$1"; local seed="$2"
     local base="$Q2E_BASE"; local full="$Q2E_FULL"; local line="$Q2E_LINE"
@@ -840,6 +874,14 @@ run_all() {
     if [[ "$TIER" == "q2j" ]]; then
         for seed in $Q2J_SEEDS; do
             q2j_cells "SHORT_FAST" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "q2l" ]]; then
+        for preset in SHORT_FAST NARROW_SLOW; do
+            for seed in $Q2L_SEEDS; do
+                q2l_cells "$preset" "$seed"
+            done
         done
         return
     fi
