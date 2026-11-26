@@ -166,6 +166,7 @@ def _preload(c, buckets):
             server.bucket[obj.message_hash] = bucket
             server.insert_order.append(obj.message_hash)
         server.next_counter = len(objects)
+        server.write_count = len(objects)
         server.sid_cache.clear()
         if c.chain is not None and server.index in c.chain.servers:
             chain_server = c.chain.servers[server.index]
@@ -424,6 +425,20 @@ def _frame_size_distribution(c):
     return bins
 
 
+def _advert_capacity_distribution(c):
+    bins = {"4-8": 0, "9-16": 0, "17-32": 0, "33-48": 0}
+    for capacity in getattr(c, "advert_capacities", []):
+        if capacity <= 8:
+            bins["4-8"] += 1
+        elif capacity <= 16:
+            bins["9-16"] += 1
+        elif capacity <= 32:
+            bins["17-32"] += 1
+        else:
+            bins["33-48"] += 1
+    return bins
+
+
 def _result(c, scenario, arm, preset, **extra):
     try:
         report = c.run()
@@ -520,8 +535,13 @@ def _result(c, scenario, arm, preset, **extra):
         "bystander_requests": c.counters.bystander_requests,
         "advert_arm": getattr(c, "advert_arm", "B"),
         "advert_window_capacity": getattr(c, "advert_window_capacity", 48),
+        "advert_window_adaptive": bool(
+            getattr(c, "advert_window_capacity_adaptive", False)
+        ),
+        "advert_capacity_distribution": _advert_capacity_distribution(c),
         "whole_window_adverts": c.counters.whole_window_adverts,
         "whole_window_failures": c.counters.whole_window_failures,
+        "whole_window_skips": c.counters.whole_window_skips,
         "frame_size_distribution": _frame_size_distribution(c),
         "window_summary": getattr(c.opts, "window_summary", "off"),
         "listen_only_archives": len(getattr(c, "listen_only", set())),
@@ -1095,7 +1115,7 @@ def main(argv=None):
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
-    ap.add_argument("--advert-window-capacity", type=int, default=48)
+    ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--area", type=float, default=0.0)
     ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
@@ -1152,7 +1172,7 @@ def main(argv=None):
         extra += ["--passive-bystander", str(args.passive_bystander)]
     if args.advert_arm != "B":
         extra += ["--advert-arm", args.advert_arm]
-    if args.advert_window_capacity != 48:
+    if str(args.advert_window_capacity) != "48":
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.window_summary != "off":
         extra += ["--window-summary", args.window_summary]

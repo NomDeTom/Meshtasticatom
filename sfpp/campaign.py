@@ -354,6 +354,7 @@ class Counters:
         "bystander_requests",
         "whole_window_adverts",
         "whole_window_failures",
+        "whole_window_skips",
     )
 
     def __init__(self):
@@ -418,6 +419,8 @@ class Server:
         self.held = {}  # message_hash -> counter as this server numbered it
         self.bucket = {}  # message_hash -> bucket as this server assigns it
         self.next_counter = 0
+        self.write_count = 0
+        self.last_advert_write_count = 0
         self.retention_ms = 0.0
         self.interval_ms = opts.advert_interval_s * 1000.0
         self.next_bucket = 0
@@ -627,9 +630,14 @@ class Campaign:
         self.range_largest_c = 0
         self.range_depth_max = 0
         self.advert_arm = getattr(opts, "advert_arm", "B")
-        self.advert_window_capacity = int(
-            getattr(opts, "advert_window_capacity", 48) or 48
+        raw_capacity = str(getattr(opts, "advert_window_capacity", "48") or "48")
+        self.advert_window_capacity_adaptive = raw_capacity == "adaptive"
+        self.advert_window_capacity = (
+            48
+            if self.advert_window_capacity_adaptive
+            else max(4, min(48, int(raw_capacity)))
         )
+        self.advert_capacities = []
         self.whole_window_pending = set()
         self.frame_sizes = []
         self.window_margin_ms = float(
@@ -1593,6 +1601,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            server.write_count += 1
             server.note_direct(message_hash, self.mesh.now, bucket)
             self._mark_bucket_changed(server, bucket)
             self._trim_server(server)
@@ -2070,11 +2079,19 @@ class Campaign:
             self.counters.window_digest_buckets += 1
             self._start_enum_pull(server, payload["src"], bucket)
 
+    def _whole_window_capacity(self, server):
+        if not self.advert_window_capacity_adaptive:
+            return min(48, max(4, self.advert_window_capacity))
+        writes = max(0, server.write_count - server.last_advert_write_count)
+        server.last_advert_write_count = server.write_count
+        return max(4, min(48, math.ceil(1.5 * writes)))
+
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
             self.counters.adverts_deferred += 1
             return
-        capacity = min(48, max(4, self.advert_window_capacity))
+        capacity = self._whole_window_capacity(server)
+        self.advert_capacities.append(capacity)
         bounds = self._window_bounds()
         if bounds is None:
             return
@@ -2113,6 +2130,10 @@ class Campaign:
         local = self._range_summary(server, t0, t1, capacity)
         if local.count == payload["count"] and local.checksum == payload["checksum"]:
             return
+        if abs(int(payload["count"]) - local.count) > capacity:
+            self.counters.whole_window_skips += 1
+            self._start_window_range(server, peer, t0, t1, capacity)
+            return
         peer_summary = payload.get("sketch")
         if peer_summary is None:
             self.counters.whole_window_failures += 1
@@ -2145,12 +2166,12 @@ class Campaign:
             "probe_idx": 1,
             "outstanding": None,
             "queue": [],
-            "target": peer,
-            "retried": True,
-            "probe_c": capacity,
+            "target": None,
+            "retried": False,
+            "probe_c": 4,
         }
         self._range_send(
-            self.range_state[server.index], peer, t0, t1, capacity, 0
+            self.range_state[server.index], peer, t0, t1, 4, 0
         )
 
     def _advertise(self, server, bucket):
@@ -5814,9 +5835,8 @@ def build_parser():
     )
     ap.add_argument(
         "--advert-window-capacity",
-        type=int,
-        default=48,
-        help="Q2f: capacity of the whole-window advert sketch",
+        default="48",
+        help="Q2f/Q2g: fixed capacity 48, or adaptive from writes since the previous advert",
     )
     ap.add_argument(
         "--scratch-promotion",

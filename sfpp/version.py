@@ -673,6 +673,14 @@ HISTORY = [
         "frame-size fields and TIER=q2f.",
         "Only cells with --advert-arm W change.",
     ),
+    (
+        "1.50.0",
+        "Q2g: --advert-window-capacity adaptive sizes W's advert from writes since the previous "
+        "advert; a receiver skips a decode when the count gap exceeds the advertised capacity, and "
+        "both skips and failures start Q2e rAad (c4 probe, count-sized re-request), not a fixed-32 "
+        "split. Adds whole_window_skips, the capacity distribution and TIER=q2g.",
+        "Only adaptive W cells change.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
