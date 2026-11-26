@@ -56,6 +56,7 @@ CONFIG = {
     "passive_bystander",
     "advert_arm",
     "advert_window_capacity",
+    "item_dedupe",
     "window_hours",
     "sketch_capacity",
     "change_adverts",

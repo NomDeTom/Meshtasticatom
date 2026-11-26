@@ -355,6 +355,7 @@ class Counters:
         "whole_window_adverts",
         "whole_window_failures",
         "whole_window_skips",
+        "duplicate_item_requests",
     )
 
     def __init__(self):
@@ -421,6 +422,7 @@ class Server:
         self.next_counter = 0
         self.write_count = 0
         self.last_advert_write_count = 0
+        self.item_request_inflight = {}
         self.retention_ms = 0.0
         self.interval_ms = opts.advert_interval_s * 1000.0
         self.next_bucket = 0
@@ -638,6 +640,7 @@ class Campaign:
             else max(4, min(48, int(raw_capacity)))
         )
         self.advert_capacities = []
+        self.item_dedupe = bool(getattr(opts, "item_dedupe", False))
         self.whole_window_pending = set()
         self.frame_sizes = []
         self.window_margin_ms = float(
@@ -1383,21 +1386,50 @@ class Campaign:
         self._range_request_items(state, target, difference)
         self._range_continue(state)
 
+    def _item_hashes_to_request(self, server, hashes):
+        if not self.item_dedupe:
+            return list(hashes)
+        now = self.mesh.now
+        for h, expiry in list(server.item_request_inflight.items()):
+            if expiry <= now:
+                server.item_request_inflight.pop(h, None)
+        out = []
+        for h in hashes:
+            if h in server.held:
+                continue
+            if h in server.item_request_inflight:
+                self.counters.duplicate_item_requests += 1
+                continue
+            out.append(h)
+        return out
+
+    def _mark_item_requested(self, server, hashes):
+        if self.item_dedupe:
+            expiry = self.mesh.now + 120_000.0
+            for h in hashes:
+                server.item_request_inflight[h] = expiry
+
     def _range_request_items(self, state, target, difference):
         if not difference:
             return
         server = self.servers[target]
+        requester = self.servers[state["node"]]
         by_bucket = {}
         index = {self._sid(h): h for h in self._range_members(server, state["t0"], state["t1"])}
+        wanted = []
         for sid in difference:
             message_hash = index.get(sid)
-            if message_hash is None or message_hash in self.servers[state["node"]].held:
+            if message_hash is None:
                 continue
+            wanted.append(message_hash)
+        wanted = self._item_hashes_to_request(requester, wanted)
+        self._mark_item_requested(requester, wanted)
+        for message_hash in wanted:
             bucket = server.bucket.get(message_hash)
-            by_bucket.setdefault(bucket, []).append(sid)
-        for bucket, ids in by_bucket.items():
             if bucket is None:
                 continue
+            by_bucket.setdefault(bucket, []).append(self._sid(message_hash))
+        for bucket, ids in by_bucket.items():
             length = SR_ENVELOPE + 4 * len(ids)
             self.counters.item_requests += 1
             self.counters.item_request_bytes += length
@@ -1602,6 +1634,7 @@ class Campaign:
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
             server.write_count += 1
+            server.item_request_inflight.pop(message_hash, None)
             server.note_direct(message_hash, self.mesh.now, bucket)
             self._mark_bucket_changed(server, bucket)
             self._trim_server(server)
@@ -3064,6 +3097,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            server.item_request_inflight.pop(message_hash, None)
             self._mark_bucket_changed(server, bucket)
             self.counters.objects_moved += 1
             sid = truncated_short_id(message_hash, self.width)
@@ -3288,6 +3322,25 @@ class Campaign:
         missing_ids = [sid for sid in peer_ids if sid not in local_ids]
         if missing_ids:
             ids = missing_ids
+            if self.item_dedupe:
+                wanted_hashes = []
+                wanted_ids = []
+                for sid in ids:
+                    pos = peer_ids.index(sid)
+                    if pos >= len(peer_hashes):
+                        continue
+                    wanted_hashes.append(peer_hashes[pos])
+                wanted_hashes = self._item_hashes_to_request(server, wanted_hashes)
+                wanted_set = set(wanted_hashes)
+                ids = [
+                    sid
+                    for sid in ids
+                    if peer_ids.index(sid) < len(peer_hashes)
+                    and peer_hashes[peer_ids.index(sid)] in wanted_set
+                ]
+                self._mark_item_requested(server, wanted_hashes)
+            if not ids:
+                return
             length = SR_ENVELOPE + 4 * len(ids) + (2 if salt else 0)
             self.counters.item_requests += 1
             self.counters.item_request_bytes += length
@@ -5837,6 +5890,11 @@ def build_parser():
         "--advert-window-capacity",
         default="48",
         help="Q2f/Q2g: fixed capacity 48, or adaptive from writes since the previous advert",
+    )
+    ap.add_argument(
+        "--item-dedupe",
+        action="store_true",
+        help="Q2h: at most one in-flight item request per hash, and splits/fallbacks skip requested/held items",
     )
     ap.add_argument(
         "--scratch-promotion",

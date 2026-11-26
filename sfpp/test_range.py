@@ -244,6 +244,47 @@ class RangeExchange(unittest.TestCase):
         finally:
             c.close()
 
+    def test_item_dedupe_allows_one_inflight_request_per_hash(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=["--item-dedupe"],
+        )
+        try:
+            server = next(iter(c.servers.values()))
+            h1, h2 = b"h1" * 8, b"h2" * 8
+            first = c._item_hashes_to_request(server, [h1, h2])
+            self.assertEqual(first, [h1, h2])
+            c._mark_item_requested(server, first)
+            self.assertEqual(c._item_hashes_to_request(server, [h1, h2]), [])
+            self.assertEqual(c.counters.duplicate_item_requests, 2)
+        finally:
+            c.close()
+
+    def test_item_dedupe_skips_held_and_requested_hashes(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            6.0,
+            1,
+            60,
+            extra=["--item-dedupe"],
+        )
+        try:
+            server = next(iter(c.servers.values()))
+            held, inflight, wanted = b"held" * 4, b"wait" * 4, b"new" * 4
+            server.held[held] = 1
+            server.item_request_inflight[inflight] = c.mesh.now + 10_000
+            self.assertEqual(
+                c._item_hashes_to_request(server, [held, inflight, wanted]),
+                [wanted],
+            )
+        finally:
+            c.close()
+
     def test_result_fields_are_present(self):
         result = bench.scenario_t2(
             arm="enum",
