@@ -2332,6 +2332,9 @@ class Mesh:
         # Called for a packet this node composed, before it reaches the air. The campaign uses it
         # to archive a server's own text, which no receive path can deliver to its originator.
         self.on_originate = None
+        # Called when a store-and-forward packet is lost on the air: fn(src, rx, kind). The Wsf
+        # arm uses it to charge the loss to the archive that sent the packet.
+        self.on_sr_loss = None
         # A flat loss floor on every reception, standing in for what the physics does not carry.
         # The knob the capacity-against-loss sweep turns. TRANSPORT.md.
         self.extra_loss = extra_loss
@@ -3377,6 +3380,7 @@ class Mesh:
                 # draw because it is a different mechanism with a different remedy: no coding rate
                 # rescues a packet the receiver never attempted.
                 self.stats["lost_to_noise_floor"] += 1
+                self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             if not self.nodes[rx].online:
                 continue
@@ -3392,6 +3396,7 @@ class Mesh:
                 # Periodic interference does not care what the link budget is.
                 self.stats["wiped_by_periodic"] += 1
                 self.stats["lost_to_phy"] += 1
+                self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             if (
                 self._deaf(rx)
@@ -3401,6 +3406,7 @@ class Mesh:
                 or (self.extra_loss and self.rng.random() < self.extra_loss)
             ):
                 self.stats["lost_to_phy"] += 1
+                self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             self.stats["receptions"] += 1
             if duct and self.rssi[tx.tx_node][rx] < self._sensitivity_at(rx, tx.start, tx.end):
@@ -3439,6 +3445,13 @@ class Mesh:
             if self.rng.random() < self.burst_loss:
                 self._deaf_until[node] = self.now + self.burst_ms
         return self.now < self._deaf_until[node]
+
+    def _note_sr_loss(self, tx_node, rx, packet):
+        """Tell the campaign that a store-and-forward packet this transmitter sent was lost."""
+        callback = self.on_sr_loss
+        kind = getattr(packet, "kind", None)
+        if callback is not None and kind and str(kind).startswith("sr:"):
+            callback(tx_node, rx, kind)
 
     def _lost_to_phy(self, rssi, length, coding_rate=None, rx=None, start=0.0, end=0.0):
         """The empirical SNR-to-PER curve. More redundancy survives a worse link.

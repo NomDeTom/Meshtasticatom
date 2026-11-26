@@ -512,6 +512,8 @@ def _result(c, scenario, arm, preset, **extra):
                 "provide_bytes",
                 "frames_sent",
                 "frames_resent",
+                "item_retries",
+                "enum_retries",
                 "objects_moved",
                 "chain_round_trips",
                 "paced_frames",
