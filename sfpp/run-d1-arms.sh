@@ -19,7 +19,7 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" ]]; then PAIRED=0; fi
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
@@ -28,6 +28,7 @@ Q2E_SEEDS=${Q2E_SEEDS:-"1 2 3 4 5"}
 Q2F_SEEDS=${Q2F_SEEDS:-"1 2 3 4 5"}
 Q2G_SEEDS=${Q2G_SEEDS:-"1 2 3 4 5"}
 Q2H_SEEDS=${Q2H_SEEDS:-"1 2 3 4 5"}
+Q2C_SEEDS=${Q2C_SEEDS:-"1 2 3 4 5"}
 # The Q2e mesh strings, shared verbatim by Q2f so the B/W arms run on the same shape.
 Q2E_BASE="--cadence production --behind 1 --hours 12 --return-after-h 1 --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
 Q2E_FULL="--topology uniform --area 10 --min-dist 1"
@@ -36,8 +37,8 @@ D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g or q2h" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h or q2c" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -428,6 +429,30 @@ d18_cells() {
     done
 }
 
+q2c_cells() {
+    local preset="$1"; local seed="$2"
+    local wdd="--advert-arm W --advert-window-capacity adaptive --item-dedupe --provide-transport broadcast"
+    local t2="$Q2E_BASE"
+    local t7="--hours 2 --bench-load --preload-buckets 8 --change-adverts --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
+    local t17="--n 20 --hours 2 --servers 4 --coordination leaderless --object-time stamped --retention-hours 48 --window-hours 24 --window-margin-s 300"
+    local configs="active:0:0 passive50:50:0 passivemost:most:0 hybrid50h1:50:1 hybrid50h4:50:4 hybridmosth1:most:1 hybridmosth4:most:4"
+    for spec in $configs; do
+        local name=${spec%%:*}; local rest=${spec#*:}; local share=${rest%%:*}; local hold=${rest##*:}
+        local flags="--passive-share $share"
+        if [[ "$hold" != "0" ]]; then flags="$flags --holdoff-adverts $hold"; fi
+        run T2 enum "$preset" "$seed" "q2c-$name-t2-full" \
+            "--n 20 $t2 $Q2E_FULL $wdd $flags"
+        run T2 enum "$preset" "$seed" "q2c-$name-t2-line" \
+            "--n 20 $t2 $Q2E_LINE $wdd $flags"
+        run T7 enum "$preset" "$seed" "q2c-$name-t7-full" \
+            "$t7 $Q2E_FULL $wdd $flags"
+        run T7 enum "$preset" "$seed" "q2c-$name-t7-line" \
+            "$t7 $Q2E_LINE $wdd $flags"
+        run T17 enum "$preset" "$seed" "q2c-$name-t17" \
+            "$t17 $Q2E_FULL $wdd $flags"
+    done
+}
+
 q2h_cells() {
     local preset="$1"; local seed="$2"
     local base="$Q2E_BASE"; local full="$Q2E_FULL"; local line="$Q2E_LINE"
@@ -706,6 +731,12 @@ run_all() {
     if [[ "$TIER" == "q2h" ]]; then
         for seed in $Q2H_SEEDS; do
             q2h_cells "SHORT_FAST" "$seed"
+        done
+        return
+    fi
+    if [[ "$TIER" == "q2c" ]]; then
+        for seed in $Q2C_SEEDS; do
+            q2c_cells "SHORT_FAST" "$seed"
         done
         return
     fi

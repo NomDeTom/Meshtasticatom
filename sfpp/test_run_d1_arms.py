@@ -233,6 +233,14 @@ class RunnerScript(unittest.TestCase):
         args = self.args_log.read_text(encoding="utf-8")
         self.assertIn("--item-dedupe", args)
 
+    def test_q2c_tier_has_the_175_cell_passive_matrix(self):
+        finished = self.run_script(TIER="q2c", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=q2c expected=175 missing=0 failed=0", finished.stdout)
+        args = self.args_log.read_text(encoding="utf-8")
+        self.assertIn("--passive-share 50", args)
+        self.assertIn("--holdoff-adverts 4", args)
+
     def test_off_only_runs_once_a_valid_result_beats_an_old_failure_and_a_missing_cell_fails(self):
         first = self._tier2_enum()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)

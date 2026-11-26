@@ -641,6 +641,9 @@ class Campaign:
         )
         self.advert_capacities = []
         self.item_dedupe = bool(getattr(opts, "item_dedupe", False))
+        self.passive_share = str(getattr(opts, "passive_share", "0"))
+        self.holdoff_adverts = int(getattr(opts, "holdoff_adverts", 0) or 0)
+        self.passive_archives = set()
         self.whole_window_pending = set()
         self.frame_sizes = []
         self.window_margin_ms = float(
@@ -912,6 +915,14 @@ class Campaign:
                 self.authority = int(authority) if authority is not None else self.designated[0]
                 self.servers_requested = len(self.designated)
                 self.servers_short = 0
+        if self.passive_share != "0" and self.servers:
+            online = sorted(self.servers)
+            count = (
+                max(0, round(len(online) * 0.5))
+                if self.passive_share == "50"
+                else max(0, len(online) - 1)
+            )
+            self.passive_archives.update(online[-count:] if count else [])
         self.mesh.on_receive = self._on_receive
         self.mesh.on_originate = self._on_originate
 
@@ -1783,7 +1794,7 @@ class Campaign:
 
     def _sr_send(self, src, kind, payload, length, dst=None):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
-        if src in self.passive_bystanders and kind in (
+        if (src in self.passive_bystanders or src in self.passive_archives) and kind in (
             "sr:range_request",
             "sr:enum_request",
             "sr:item_request",
@@ -4092,6 +4103,11 @@ class Campaign:
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._tick(s))
 
+        if self.holdoff_adverts and self.passive_archives:
+            interval_ms = self.opts.advert_interval_s * 1000.0
+            when = self.mesh.now + self.holdoff_adverts * interval_ms
+            for index in list(self.passive_archives):
+                self.mesh.at(when, lambda i=index: self.passive_archives.discard(i))
         self.mesh.run(self.duration_ms + 900_000)
         self.final_audit_failures = 0 if self.opts.baseline else self._final_audit()
         return self._report(time.time() - started)
@@ -5885,6 +5901,19 @@ def build_parser():
         default="B",
         choices=("B", "W"),
         help="Q2f: B content-bucket adverts, W one whole-window sketch advert",
+    )
+    ap.add_argument(
+        "--passive-share",
+        default="0",
+        choices=("0", "50", "most"),
+        help="Q2c: share of archives that never send range/enum/item requests",
+    )
+    ap.add_argument(
+        "--holdoff-adverts",
+        type=int,
+        default=0,
+        choices=(0, 1, 4),
+        help="Q2c: hybrid passive archives become active after H advert intervals",
     )
     ap.add_argument(
         "--advert-window-capacity",
