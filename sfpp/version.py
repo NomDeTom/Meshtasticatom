@@ -714,6 +714,16 @@ HISTORY = [
         "to finish: the Q2f-Q2j advert arms, the Wdd/Wage/Wsf cells, the uk-mesh-region light runs and the "
         "late-absence stall diagnosis.",
     ),
+    (
+        "1.53.1",
+        "--push-on-advert (with --push-budget, --push-grace-s, --push-transport): an archive that "
+        "decodes a peer's whole-window gap sends the objects the peer lacks, the receiver holds its "
+        "own pull back for the grace period and then asks only for what has not arrived, and pushers "
+        "queue by a hash rank and drop an object they overhear another push. Adds pushed_objects, "
+        "push_frames, push_cancelled, push_over_budget, push_requests_saved, duplicate_frames and "
+        "duplicate_objects to the counters.",
+        "No stored result changes: the options default off and the counters are new outputs.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

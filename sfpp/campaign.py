@@ -415,6 +415,13 @@ class Counters:
         "wage_no_overlap",
         "wage_scope_requests",
         "advert_bytes_d22",
+        "pushed_objects",
+        "push_frames",
+        "push_cancelled",
+        "push_over_budget",
+        "push_requests_saved",
+        "duplicate_frames",
+        "duplicate_objects",
     )
 
     def __init__(self):
@@ -745,6 +752,13 @@ class Campaign:
         )
         self.advert_capacities = []
         self.item_dedupe = bool(getattr(opts, "item_dedupe", False))
+        # Push on advert: a node that decodes a peer's gap sends what the peer lacks unprompted.
+        self.push_on_advert = bool(getattr(opts, "push_on_advert", False))
+        self.push_budget = int(getattr(opts, "push_budget", 0) or 0)
+        self.push_grace_ms = float(getattr(opts, "push_grace_s", 300.0)) * 1000.0
+        self.push_transport = getattr(opts, "push_transport", "dm")
+        self.push_pending = set()  # (pusher, receiver, hash) queued, not yet on the air
+        self.push_recent = {}  # (pusher, receiver, hash) -> when it was last pushed or overheard
         self.shrink_on_loss = bool(getattr(opts, "shrink_on_loss", False))
         self.shrink_step_downs = 0
         self.shrink_step_ups = 0
@@ -2245,6 +2259,8 @@ class Campaign:
             self.mesh.extra_loss and self.rng.random() < self.mesh.extra_loss
         )
         delay = self.mesh.airtime_ms(length) + self.mesh.slot_time_ms(a) * 2
+        if payload.get("push"):
+            self._overhear_unicast_push(a, b, payload, length, delay)
 
         def onward():
             if lost:
@@ -2316,6 +2332,8 @@ class Campaign:
             }[kind](cs, payload)
             return
         if kind == "sr:item_frame":
+            if payload.get("push"):
+                self._overheard_push(node.index, payload)
             self._offer_frame(node.index, payload)
             return
         if kind == "sr:request_done":
@@ -2670,9 +2688,107 @@ class Campaign:
             self._shrink_failure(server, decode=True)
             self._start_window_range(server, peer, t0, t1, capacity)
             return
-        self._range_request_items(
-            {"node": server.index, "t0": t0, "t1": t1}, peer, difference
+        self._window_gap(server, peer, payload, t0, t1, difference)
+
+    def _window_gap(self, server, peer, payload, t0, t1, difference):
+        """A whole-window gap that decoded: pull what we lack, and push what the peer lacks if asked."""
+        state = {"node": server.index, "t0": t0, "t1": t1}
+        if not self.push_on_advert:
+            self._range_request_items(state, peer, difference)
+            return
+        self._push_gap(server, peer, payload, t0, t1, difference)
+        if self.push_grace_ms <= 0:
+            self._range_request_items(state, peer, difference)
+            return
+        # Hold the pull back: the peer holds what we lack and may push it before the grace ends.
+        wanted = {
+            sid: h
+            for sid, h in self._sid_index(self.servers[peer], t0, t1).items()
+            if sid in difference
+        }
+        self.mesh.at(
+            self.mesh.now + self.push_grace_ms,
+            lambda: self._pull_after_grace(server, peer, state, wanted),
         )
+
+    def _sid_index(self, server, t0, t1):
+        return {self._sid(h): h for h in self._range_members(server, t0, t1)}
+
+    def _pull_after_grace(self, server, peer, state, wanted):
+        """Request only what has not arrived, nor started to, since the advert."""
+        now = self.mesh.now
+        slots = self.frame_slots.get(server.index, {})
+        arriving = {k for k, slot in slots.items() if slot["deadline"] > now}
+        missing = [
+            sid
+            for sid, h in wanted.items()
+            if h not in server.held and self._frame_key(h) not in arriving
+        ]
+        self.counters.push_requests_saved += len(wanted) - len(missing)
+        self._range_request_items(state, peer, missing)
+
+    def _push_rank(self, pusher, receiver, payload):
+        """A pusher's place in line, 0 to 1, from its own id, the receiver and the advert it decoded."""
+        key = f"{pusher}:{receiver}:{payload['count']}:{payload['checksum']}".encode()
+        digest = hashlib.blake2b(key, digest_size=8).digest()
+        return int.from_bytes(digest, "little") / 2.0**64
+
+    def _push_gap(self, server, peer, payload, t0, t1, difference):
+        """Queue the objects this archive holds that the decoded gap says the peer lacks."""
+        if server.index in self.listen_only or server.index in self.absent_servers:
+            return
+        mine = self._sid_index(server, t0, t1)
+        gifts = [mine[sid] for sid in difference if sid in mine and mine[sid] in server.held]
+        budget = self.push_budget or int(payload.get("c", 48))
+        gifts.sort(key=lambda h: self._object_time_ms(server, h), reverse=True)
+        if len(gifts) > budget:
+            self.counters.push_over_budget += len(gifts) - budget
+            del gifts[budget:]
+        now = self.mesh.now
+        fresh = []
+        for h in gifts:
+            key = (server.index, peer, h)
+            if key in self.push_pending:
+                continue
+            if now - self.push_recent.get(key, -math.inf) < self.window_exchange_idle_ms:
+                continue
+            self.push_pending.add(key)
+            fresh.append(h)
+        if fresh:
+            delay = self._push_rank(server.index, peer, payload) * self.push_grace_ms
+            self.mesh.at(now + delay, lambda: self._fire_push(server, peer, fresh))
+
+    def _fire_push(self, server, peer, hashes):
+        for h in hashes:
+            key = (server.index, peer, h)
+            if key not in self.push_pending:
+                continue
+            self.push_pending.discard(key)
+            if server.index in self.absent_servers:
+                continue
+            self.push_recent[key] = self.mesh.now
+            self.counters.pushed_objects += 1
+            self._send_object(
+                server, peer, h, bucket=server.bucket.get(h), push=True
+            )
+
+    def _overheard_push(self, node_index, payload):
+        """Another node is pushing this object to the same receiver: drop ours."""
+        key = (node_index, payload.get("push_to"), payload.get("hash"))
+        if payload["src"] == node_index or key not in self.push_pending:
+            return
+        self.push_pending.discard(key)
+        self.push_recent[key] = self.mesh.now
+        self.counters.push_cancelled += 1
+
+    def _overhear_unicast_push(self, a, b, payload, length, delay):
+        """Archives in earshot of one hop of an addressed push, each with its own loss draw."""
+        for n in self.mesh.neighbours[a]:
+            if n == b or (n, payload["push_to"], payload["hash"]) not in self.push_pending:
+                continue
+            if self.mesh._lost_to_phy(self.mesh.rssi[a][n], length):
+                continue
+            self.mesh.at(self.mesh.now + delay, lambda n=n: self._overheard_push(n, payload))
 
     def _recv_wage_advert(self, server, payload, peer, capacity):
         """Compare only over a window both archives can cover."""
@@ -2714,9 +2830,7 @@ class Campaign:
             self._shrink_failure(server, decode=True)
             self._start_window_range(server, peer, t0, t1, capacity)
             return
-        self._range_request_items(
-            {"node": server.index, "t0": t0, "t1": t1}, peer, difference
-        )
+        self._window_gap(server, peer, payload, t0, t1, difference)
 
     def _window_busy(self, server, peer):
         """Whether a whole-window advert from `peer` must wait, under the chosen exchange model."""
@@ -3336,7 +3450,10 @@ class Campaign:
             ),
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None):
+    def _send_frame(
+        self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta,
+        bucket=None, push=False,
+    ):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -3371,16 +3488,23 @@ class Campaign:
         }
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
+        if push:
+            payload["push"] = True
+            payload["push_to"] = peer_index
+            self.counters.push_frames += 1
         if peer_index in self.client_requests:
             self.client_metrics["reply_bytes"] += length
-        if self.opts.provide_transport == "broadcast":
+        transport = self.push_transport if push else self.opts.provide_transport
+        if transport == "broadcast":
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
             self._send_served(server, "sr:item_frame", payload, length)
             return
         self._send_served(server, "sr:item_frame", payload, length, dst=peer_index)
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None):
+    def _send_object(
+        self, server, peer_index, message_hash, only_indexes=None, bucket=None, push=False
+    ):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         obj = self.generator.objects[message_hash]
         body_max = (
@@ -3416,6 +3540,7 @@ class Campaign:
                 part,
                 meta,
                 bucket=bucket,
+                push=push,
             )
 
     def _wage_may_serve(self, server, message_hash, payload):
@@ -3513,6 +3638,8 @@ class Campaign:
         total = int(payload.get("total", 1))
         if message_hash is None or part is None or not (0 <= index < total <= FRAME_MAX):
             return
+        if message_hash in getattr(self.servers.get(node_index), "held", ()):
+            self.counters.duplicate_frames += 1
         key = self._frame_key(message_hash)
         slot = self._frame_slot(node_index, key, total)
         if slot["total"] != total:
@@ -3664,6 +3791,7 @@ class Campaign:
         if stamp is not None:
             self._apply_stamp(server, message_hash, int(stamp))
         if message_hash in server.held:
+            self.counters.duplicate_objects += 1
             return
         if self.wage:
             if int(heard_ago_s) * 1000.0 > server.window_ms:
@@ -4635,8 +4763,11 @@ class Campaign:
         def traced(tx):
             kind = getattr(tx.packet, "kind", None)
             if kind and str(kind).startswith("sr:"):
-                write({"e": "tx", "t": round(tx.start, 1), "end": round(tx.end, 1), "node": tx.tx_node,
-                       "kind": kind, "len": tx.packet.length})
+                row = {"e": "tx", "t": round(tx.start, 1), "end": round(tx.end, 1), "node": tx.tx_node,
+                       "kind": kind, "len": tx.packet.length}
+                if (getattr(tx.packet, "payload", None) or {}).get("push"):
+                    row["push"] = 1
+                write(row)
             return deliver(tx)
 
         mesh._deliver = traced
@@ -6563,6 +6694,30 @@ def build_parser():
         "--item-dedupe",
         action="store_true",
         help="Q2h: at most one in-flight item request per hash, and splits/fallbacks skip requested/held items",
+    )
+    ap.add_argument(
+        "--push-on-advert",
+        action="store_true",
+        help="an archive that decodes a peer's whole-window gap sends the objects the peer lacks, unprompted",
+    )
+    ap.add_argument(
+        "--push-budget",
+        type=int,
+        default=0,
+        help="most objects pushed per advert; 0 means the advert's sketch capacity",
+    )
+    ap.add_argument(
+        "--push-grace-s",
+        type=float,
+        default=300.0,
+        help="with --push-on-advert: how long a receiver holds back its own pull, and the span "
+        "pushers spread their sends over",
+    )
+    ap.add_argument(
+        "--push-transport",
+        default="dm",
+        choices=("dm", "broadcast"),
+        help="with --push-on-advert: pushed frames addressed to the receiver, or broadcast",
     )
     ap.add_argument(
         "--shrink-on-loss",

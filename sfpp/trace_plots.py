@@ -23,12 +23,12 @@ from matplotlib import animation  # noqa: E402
 KIND_LABEL = {
     "sr:advert": "adverts", "sr:range_request": "range requests", "sr:range_reply": "range replies",
     "sr:enum_request": "enum requests", "sr:enum_list": "enum lists", "sr:item_request": "item requests",
-    "sr:item_frame": "item frames",
+    "sr:item_frame": "item frames", "sr:push_frame": "pushed frames",
 }
 KIND_COLOUR = {
     "adverts": "#8da0cb", "range requests": "#66c2a5", "range replies": "#1b9e77",
     "enum requests": "#fc8d62", "enum lists": "#e78ac3", "item requests": "#a6d854",
-    "item frames": "#e5c494", "other": "#b3b3b3",
+    "item frames": "#e5c494", "pushed frames": "#d95f02", "other": "#b3b3b3",
 }
 
 
@@ -39,6 +39,8 @@ def load(trace_path):
         if row["e"] == "meta":
             meta = row
         elif row["e"] == "tx":
+            if row.get("push"):
+                row["kind"] = "sr:push_frame"
             tx.append(row)
         elif row["e"] == "held":
             held.append(row)

@@ -1724,6 +1724,10 @@ def main(argv=None):
                     help="whole-window exchange state; global reproduces results before sim 1.53.0")
     ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--item-dedupe", action="store_true")
+    ap.add_argument("--push-on-advert", action="store_true")
+    ap.add_argument("--push-budget", type=int, default=0)
+    ap.add_argument("--push-grace-s", type=float, default=300.0)
+    ap.add_argument("--push-transport", default="dm", choices=("dm", "broadcast"))
     ap.add_argument("--shrink-on-loss", action="store_true")
     ap.add_argument("--elapsed-windows", action="store_true")
     ap.add_argument("--wage", action="store_true")
@@ -1855,6 +1859,12 @@ def main(argv=None):
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.item_dedupe:
         extra.append("--item-dedupe")
+    if args.push_on_advert:
+        extra += ["--push-on-advert", "--push-transport", args.push_transport]
+        if args.push_budget:
+            extra += ["--push-budget", str(args.push_budget)]
+        if args.push_grace_s != 300.0:
+            extra += ["--push-grace-s", str(args.push_grace_s)]
     if args.shrink_on_loss:
         extra.append("--shrink-on-loss")
     if args.elapsed_windows:
