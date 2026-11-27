@@ -379,6 +379,7 @@ thirds of rebroadcast attempts.
 | `--tomb-margin-s`                              | empty         | how long an evicted hash stays a tombstone; empty follows `--window-margin-s`                                          |
 | `--stamp-noise-s`                              | 0             | fixed per-object, per-archive age error, drawn in +/- this many seconds                                                |
 | `--joiner-after-h`                             | off           | the last archive joins this many hours in, with `--joiner-old-h`, `--joiner-past-w-h`, `--joiner-objects`, `--joiner-window-h` |
+| `--joiner-retention-h`                         | -             | the joiner's retention, when it differs from its window (default: its window) |
 | `--passive-share`                              | 0             | Q2c: archives that never send range/enum/item requests: 0, 50 (half) or most (all but one)                             |
 | `--holdoff-adverts`                            | 0             | Q2c hybrid: passive archives become active after this many advert intervals (0, 1 or 4)                                |
 | `--client-request-selection`                   | `nearest`     | `nearest` (addressed), `broadcast` (no claim), or `claim` (deterministic backoff, one archive answers) |
