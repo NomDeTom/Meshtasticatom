@@ -1401,6 +1401,8 @@ class Campaign:
                 packet.destination == M.BROADCAST
                 or packet.destination == node.index
             ):
+                if packet.payload.get("push"):
+                    self._overheard_push(node.index, packet.payload)
                 self._offer_frame(node.index, packet.payload)
         elif packet.kind and packet.kind.startswith("chain:"):
             if node.index in self.servers:

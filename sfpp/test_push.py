@@ -3,6 +3,8 @@
 import unittest
 
 from . import bench
+from . import campaign as C
+from . import mesh as M
 
 
 NOW = 10_000_000.0
@@ -322,6 +324,28 @@ class OverhearingAnAddressedPush(unittest.TestCase):
         finally:
             c.close()
 
+
+
+class OverhearingABroadcastPush(_Base):
+    def test_a_broadcast_push_reaches_a_pusher_through_the_mesh_receive_path(self):
+        c = self._campaign("--push-on-advert", "--push-transport", "broadcast")
+        try:
+            a, b, d = self._three(c)
+            held = self._give(c, b, 1)
+            self._store(d, c.generator.objects[held[0]], 1)
+            c._recv_whole_window_advert(d, self._advert(c, a))
+            self.assertIn((d.index, a.index, held[0]), c.push_pending)
+            frame = {"src": b.index, "dst": a.index, "hash": held[0], "push": True,
+                     "push_to": a.index, "part": b"x", "index": 0, "total": 1, "meta": False}
+            packet = M.Packet(
+                c.mesh.new_packet_id(), b.index, C.STORE_FORWARD_PLUSPLUS_APP, 30,
+                hop_limit=3, kind="sr:item_frame", payload=frame, destination=M.BROADCAST,
+            )
+            c._on_receive(c.mesh.nodes[d.index], packet, -100.0, 5.0)
+            self.assertNotIn((d.index, a.index, held[0]), c.push_pending)
+            self.assertEqual(c.counters.push_cancelled, 1)
+        finally:
+            c.close()
 
 
 class Reported(unittest.TestCase):
