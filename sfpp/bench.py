@@ -1638,6 +1638,12 @@ def main(argv=None):
     ap.add_argument("--scratch-promotion", default="on", choices=("on", "off"))
     ap.add_argument("--window-size", type=int, default=32)
     ap.add_argument("--pacer-budget", default="firmware", choices=("firmware", "d11"))
+    ap.add_argument(
+        "--pacer-interval-s",
+        type=float,
+        default=None,
+        help="pass through to the campaign's per-archive served-frame interval (firmware 20 s)",
+    )
     ap.add_argument("--behind", type=int, default=0, help="T2 nodes taken off-air")
     ap.add_argument("--coordination", default="leaderless", choices=("leaderless", "authority"))
     ap.add_argument("--absent-busiest", action="store_true")
@@ -1906,6 +1912,8 @@ def main(argv=None):
         extra += ["--scratch-promotion", args.scratch_promotion]
     if args.pacer_budget != "firmware":
         extra += ["--pacer-budget", args.pacer_budget]
+    if args.pacer_interval_s is not None:
+        extra += ["--pacer-interval-s", str(args.pacer_interval_s)]
     if args.coordination != "leaderless":
         extra += ["--coordination", args.coordination]
     if args.absent_busiest:
