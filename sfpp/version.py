@@ -702,6 +702,18 @@ HISTORY = [
         "result after release.",
         "Q2c hybrid cells only.",
     ),
+    (
+        "1.53.0",
+        "Whole-window exchanges follow the firmware (sfpp-latest f9b6a86, SfppExchange.cpp): one "
+        "exchange per archive, ended 15 min after its last send, and a summary whose exchange failed "
+        "is not pulled again until it changes. The old model was one set keyed by peer and cleared "
+        "only when an exchange finished, with no timeout: a lost reply silenced that peer's adverts "
+        "for every archive for good. On the uk-mesh-region cal4c topology that stopped all repair after hour 4. "
+        "--window-exchange global reproduces the old model.",
+        "INVALIDATES every result run with --advert-arm W, where any whole-window exchange can fail "
+        "to finish: the Q2f-Q2j advert arms, the Wdd/Wage/Wsf cells, the uk-mesh-region light runs and the "
+        "late-absence stall diagnosis.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

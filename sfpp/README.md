@@ -356,6 +356,7 @@ thirds of rebroadcast attempts.
 | `--range-capacity`                             | 32            | Q2e capacity: fixed 32, or adaptive from the reply count                                                               |
 | `--passive-bystander`                          | 0             | Q2e: last N down/returning targets send no range, enum or item request; they still advertise and answer                |
 | `--advert-arm`                                 | B             | Q2f: B content-bucket adverts, W one whole-window sketch advert over W                                                 |
+| `--window-exchange`                            | per-node      | whole-window exchange state: `per-node` follows the firmware (one exchange per archive, ended 15 min after its last send, failed summaries suppressed); `global` is the model before sim 1.53.0, kept to reproduce old results |
 | `--advert-window-capacity`                     | 48            | Q2f/Q2g: W sketch capacity 48, or `adaptive` = clamp(ceil(1.5 x writes since the previous advert), 4, 48)              |
 | `--item-dedupe`                                | off           | Q2h: one in-flight item request per hash across peers; splits/fallbacks skip requested or held items                     |
 | `--shrink-on-loss`                             | off           | Q2i Wsf: step the advert cap and item-frame body through (48,168)->(32,128)->(16,96)->(8,64) on recent loss          |

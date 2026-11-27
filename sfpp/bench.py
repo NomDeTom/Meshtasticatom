@@ -670,6 +670,9 @@ def _result(c, scenario, arm, preset, **extra):
         "bystander_recovered": c.bystander_result(),
         "bystander_requests": c.counters.bystander_requests,
         "advert_arm": getattr(c, "advert_arm", "B"),
+        "window_exchange": getattr(c, "window_exchange", "global"),
+        "window_exchange_expired": getattr(c, "window_exchange_expired", 0),
+        "window_summaries_suppressed": getattr(c, "window_summaries_suppressed", 0),
         "advert_window_capacity": getattr(c, "advert_window_capacity", 48),
         "advert_window_adaptive": bool(
             getattr(c, "advert_window_capacity_adaptive", False)
@@ -1505,6 +1508,8 @@ def main(argv=None):
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
+    ap.add_argument("--window-exchange", default="per-node", choices=("per-node", "global"),
+                    help="whole-window exchange state; global reproduces results before sim 1.53.0")
     ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--item-dedupe", action="store_true")
     ap.add_argument("--shrink-on-loss", action="store_true")
@@ -1604,6 +1609,8 @@ def main(argv=None):
         extra += ["--passive-bystander", str(args.passive_bystander)]
     if args.advert_arm != "B":
         extra += ["--advert-arm", args.advert_arm]
+    if args.window_exchange != "per-node":
+        extra += ["--window-exchange", args.window_exchange]
     if str(args.advert_window_capacity) != "48":
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.item_dedupe:
