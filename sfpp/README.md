@@ -466,6 +466,10 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-interval-s` | 3600        | advert tick for arms A and C, and the AIMD floor; 1/h                                                             |
 | `--advert-max-interval-s` | 3600    | AIMD ceiling. Only read by `--trigger aimd`                                                                            |
 | `--advert-jitter-s`   | 30          | spread on bucket-close. **A bucket seals on a global counter, so every archive fires at once - seconds is too little** |
+| `--advert-suppress`   | off         | with `--advert-arm W`: an archive skips its advert after hearing this many peers state exactly the summary it holds since its last advert; a local change voids the count |
+| `--advert-backoff`    | off         | with `--advert-arm W`: with no local change since its last advert an archive doubles its interval up to this many seconds, and returns to `--advert-interval-s` at the first change |
+| `--advert-hop-limit`  | off         | hop limit, 0 to 7, for adverts only; unset keeps every packet at `--hop-limit` (3), so 3 changes nothing. The result's `advert_quieting.archive_hops` gives the archive-to-archive distances |
+| `--advert-reach`      | off         | with `--advert-arm W`: record how long after an object appears each archive first hears an advert carrying it (`advert_quieting.reach`, `reach_lacked`, `end_missing`) |
 | `--pacer-interval-s`  | 20          | one served frame per archive per this many seconds; firmware default, shared by every serving path             |
 | `--pacer-window-s`    | 600         | sliding window for `--pacer-max-frames`                                                                         |
 | `--pacer-max-frames`  | 0           | served frames per archive per window; 0 is the firmware’s uniform spacing with no count cap                     |

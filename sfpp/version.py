@@ -714,6 +714,13 @@ HISTORY = [
         "to finish: the Q2f-Q2j advert arms, the Wdd/Wage/Wsf cells, the uk-mesh-region light runs and the "
         "late-absence stall diagnosis.",
     ),
+    (
+        "1.53.1",
+        "Quieter whole-window adverts, all off by default: --advert-suppress, --advert-backoff and "
+        "--advert-hop-limit, plus --advert-reach to time how soon each archive first hears an advert "
+        "carrying an object.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

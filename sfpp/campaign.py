@@ -489,6 +489,12 @@ class Server:
         self.tombstones = {}  # message_hash -> evicted_at_ms
         self.evicted_ids = set()
         self.interval_ms = opts.advert_interval_s * 1000.0
+        # Quieter adverts: matching adverts heard and local changes since the last advert tick.
+        self.matches_heard = 0
+        self.changed_since_tick = False
+        self.last_tick_ms = 0.0
+        self.tick_epoch = 0
+        self.reach_return_ms = 0.0
         self.next_bucket = 0
         self.tip = -1
         self.bucket_generation = {}
@@ -736,6 +742,33 @@ class Campaign:
         self.range_largest_c = 0
         self.range_depth_max = 0
         self.advert_arm = getattr(opts, "advert_arm", "B")
+        self.advert_suppress = int(getattr(opts, "advert_suppress", 0) or 0)
+        self.advert_backoff_s = float(getattr(opts, "advert_backoff", 0.0) or 0.0)
+        hop = getattr(opts, "advert_hop_limit", None)
+        self.advert_hop_limit = None if hop is None else int(hop)
+        self.advert_reach = bool(getattr(opts, "advert_reach", False))
+        if self.advert_suppress < 0 or self.advert_backoff_s < 0:
+            raise ValueError("--advert-suppress and --advert-backoff are not negative")
+        if self.advert_hop_limit is not None and not 0 <= self.advert_hop_limit <= 7:
+            raise ValueError("--advert-hop-limit is 0 to 7")
+        if (self.advert_suppress or self.advert_backoff_s or self.advert_reach) and (
+            self.advert_arm != "W" or getattr(opts, "wage", False)
+        ):
+            raise ValueError(
+                "--advert-suppress, --advert-backoff and --advert-reach need --advert-arm W without --wage"
+            )
+        if self.advert_backoff_s and self.advert_backoff_s < opts.advert_interval_s:
+            raise ValueError("--advert-backoff is a cap at or above --advert-interval-s")
+        # What the quieting options did, reported only when one is on.
+        self.quiet = {
+            "suppressed": 0,
+            "doublings": 0,
+            "resets": 0,
+            "ticks": 0,
+            "interval_s_sum": 0.0,
+        }
+        self.reach_heard = {}  # archive -> objects it has heard an advert carry
+        self.reach_delays = []  # (archive, delay_s, lacked_when_heard)
         raw_capacity = str(getattr(opts, "advert_window_capacity", "48") or "48")
         self.advert_window_capacity_adaptive = raw_capacity == "adaptive"
         self.advert_window_capacity = (
@@ -1528,6 +1561,8 @@ class Campaign:
                 self._start_enum_pull(server, peer, bucket)
 
     def start_range_catchup(self, node):
+        if node in self.servers:
+            self.servers[node].reach_return_ms = self.mesh.now
         if self.range_arm == "off" or node not in self.servers:
             return
         if node in self.passive_bystanders:
@@ -2025,6 +2060,8 @@ class Campaign:
         server.sid_cache.clear()
         server.bucket_generation[bucket] = server.bucket_generation.get(bucket, 0) + 1
         server.tip = max(server.tip, bucket)
+        if self.advert_suppress or self.advert_backoff_s:
+            self._note_advert_change(server)
         self._schedule_change_advert(server, bucket)
 
     def _schedule_change_advert(self, server, bucket):
@@ -2193,7 +2230,12 @@ class Campaign:
             return
         if dst is None:
             self.mesh.originate(
-                src, STORE_FORWARD_PLUSPLUS_APP, length, kind=kind, payload=payload
+                src,
+                STORE_FORWARD_PLUSPLUS_APP,
+                length,
+                kind=kind,
+                payload=payload,
+                hop_limit=self.advert_hop_limit if kind == "sr:advert" else None,
             )
         else:
             self._unicast(src, dst, kind, payload, length)
@@ -2620,6 +2662,8 @@ class Campaign:
             "checksum": summary.checksum,
             "sketch": summary,
         }
+        if self.advert_reach:
+            payload["members"] = frozenset(self._range_members(server, t0, t1))
         if self.wage:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
@@ -2630,6 +2674,10 @@ class Campaign:
         peer = payload["src"]
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
+        if self.advert_reach:
+            self._note_advert_reach(server, payload)
+        if self.advert_suppress and not self.wage:
+            self._note_advert_heard(server, payload)
         if self._window_busy(server, peer):
             return
         if self._window_suppressed(server, payload):
@@ -4099,14 +4147,108 @@ class Campaign:
         server.next_bucket += 1
         return bucket
 
-    def _tick(self, server):
+    def _schedule_advert_tick(self, server, from_ms=None):
+        """Next whole-window advert; a stale chain (older epoch) drops out when it fires."""
+        delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
+        epoch = server.tick_epoch
+        start = self.mesh.now if from_ms is None else from_ms
+        self.mesh.at(max(self.mesh.now, start + delay), lambda: self._tick(server, epoch))
+
+    def _advert_quieted(self, server):
+        """Skip this advert: k matching adverts were heard since the last tick and nothing changed."""
+        return bool(self.advert_suppress) and server.matches_heard >= self.advert_suppress
+
+    def _close_advert_interval(self, server):
+        """Back off while nothing changed since the last tick, start over after a change."""
+        server.last_tick_ms = self.mesh.now
+        server.matches_heard = 0
+        base_ms = self.opts.advert_interval_s * 1000.0
+        if self.advert_backoff_s:
+            if server.changed_since_tick:
+                server.interval_ms = base_ms
+            else:
+                grown = min(server.interval_ms * 2.0, self.advert_backoff_s * 1000.0)
+                if grown > server.interval_ms:
+                    self.quiet["doublings"] += 1
+                server.interval_ms = grown
+        server.changed_since_tick = False
+        self.quiet["ticks"] += 1
+        self.quiet["interval_s_sum"] += server.interval_ms / 1000.0
+
+    def _note_advert_change(self, server):
+        """A local store change voids heard matches and ends a back-off at once."""
+        server.matches_heard = 0
+        server.changed_since_tick = True
+        base_ms = self.opts.advert_interval_s * 1000.0
+        if not self.advert_backoff_s or server.interval_ms <= base_ms:
+            return
+        server.interval_ms = base_ms
+        server.tick_epoch += 1
+        self.quiet["resets"] += 1
+        self._schedule_advert_tick(server, from_ms=server.last_tick_ms)
+
+    def _range_digest(self, server, t0, t1):
+        members = self._range_members(server, t0, t1)
+        checksum = 0
+        for h in members:
+            checksum ^= checksum_contribution(h)
+        return len(members), checksum
+
+    def _note_advert_heard(self, server, payload):
+        """Count a peer's whole-window advert that states exactly what this archive holds."""
+        bounds = self._window_bounds()
+        if bounds is None:
+            return
+        if self._range_digest(server, *bounds) == (payload["count"], payload["checksum"]):
+            server.matches_heard += 1
+
+    def _note_advert_reach(self, server, payload):
+        """First advert that carries each object, per archive hearing it, from the object's birth."""
+        members = payload.get("members")
+        if not members:
+            return
+        heard = self.reach_heard.setdefault(server.index, set())
+        fresh = members - heard
+        if not fresh:
+            return
+        heard |= fresh
+        now = self.mesh.now
+        for h in fresh:
+            born = max(self._object_time_ms(server, h), server.reach_return_ms)
+            self.reach_delays.append(
+                (server.index, (now - born) / 1000.0, h not in server.held)
+            )
+
+    def archive_hop_distances(self):
+        """Hops between archives over the neighbour graph, None where no path exists."""
+        out = {}
+        for src in sorted(self.servers):
+            seen = {src: 0}
+            frontier = [src]
+            while frontier:
+                nxt = []
+                for node in frontier:
+                    for peer in self.mesh.neighbours[node]:
+                        if peer not in seen:
+                            seen[peer] = seen[node] + 1
+                            nxt.append(peer)
+                frontier = nxt
+            out[src] = {dst: seen.get(dst) for dst in sorted(self.servers) if dst != src}
+        return out
+
+    def _tick(self, server, epoch=None):
         """Fixed-interval or AIMD advertising: pick a bucket and state it."""
         if self.mesh.now > self.duration_ms:
             return
         if self.advert_arm == "W":
-            self._advertise_whole_window(server)
-            delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
-            self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
+            if epoch is not None and epoch != server.tick_epoch:
+                return
+            if self._advert_quieted(server):
+                self.quiet["suppressed"] += 1
+            else:
+                self._advertise_whole_window(server)
+            self._close_advert_interval(server)
+            self._schedule_advert_tick(server)
             return
         if self.opts.bucket_mode == "window":
             before = self.counters.objects_moved
@@ -6745,6 +6887,30 @@ def build_parser():
         "--change-adverts",
         action="store_true",
         help="D18: advertise a changed bucket, floored at half an EnumInterval between sends",
+    )
+    ap.add_argument(
+        "--advert-suppress",
+        type=int,
+        default=0,
+        help="skip an advert after hearing this many peers state exactly the summary held (0 off)",
+    )
+    ap.add_argument(
+        "--advert-backoff",
+        type=float,
+        default=0.0,
+        help="with no local change since the last advert, double the interval up to this many "
+        "seconds, and restart at the first change (0 off)",
+    )
+    ap.add_argument(
+        "--advert-hop-limit",
+        type=int,
+        default=None,
+        help="hop limit for adverts only, 0 to 7; unset keeps every packet at --hop-limit",
+    )
+    ap.add_argument(
+        "--advert-reach",
+        action="store_true",
+        help="record when each archive first hears an advert carrying each object",
     )
     ap.add_argument(
         "--pacer-interval-s",

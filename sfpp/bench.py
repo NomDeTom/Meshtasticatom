@@ -329,6 +329,56 @@ def _away_window(value):
     return start, end
 
 
+def _percentile(values, share):
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(share * len(ordered)))], 1) if ordered else None
+
+
+def _reach_summary(delays):
+    values = [d for _, d, _ in delays]
+    return {
+        "pairs": len(values),
+        "p50_s": _percentile(values, 0.5),
+        "p90_s": _percentile(values, 0.9),
+        "max_s": round(max(values), 1) if values else None,
+    }
+
+
+def _advert_quieting(c):
+    """What the advert quieting options did, and how fast an advert first carries each object."""
+    quiet = c.quiet
+    ticks = quiet["ticks"]
+    out = {
+        "suppress": c.advert_suppress,
+        "backoff_s": c.advert_backoff_s,
+        "hop_limit": c.advert_hop_limit,
+        "ticks": ticks,
+        "suppressed": quiet["suppressed"],
+        "doublings": quiet["doublings"],
+        "resets": quiet["resets"],
+        "mean_interval_s": round(quiet["interval_s_sum"] / ticks, 1) if ticks else None,
+        "archive_hops": {str(a): {str(b): h for b, h in row.items()} for a, row in c.archive_hop_distances().items()},
+    }
+    if c.advert_reach:
+        union = set()
+        for server in c.servers.values():
+            union.update(server.held)
+        out["reach"] = _reach_summary(c.reach_delays)
+        out["reach_lacked"] = _reach_summary([d for d in c.reach_delays if d[2]])
+        out["reach_never_heard"] = sum(
+            len(union - c.reach_heard.get(index, set())) for index in c.servers
+        )
+        out["reach_by_archive"] = {
+            str(index): _reach_summary([d for d in c.reach_delays if d[0] == index])
+            for index in sorted(c.servers)
+        }
+        out["end_missing"] = {
+            str(index): len(union.difference(server.held))
+            for index, server in sorted(c.servers.items())
+        }
+    return out
+
+
 def _archive_channels(c):
     """Per archive: channel utilisation and how much of the run's text it heard live."""
     total = len(c.generator.text_order)
@@ -796,6 +846,13 @@ def _result(c, scenario, arm, preset, **extra):
         out["tombstones_held"] = sum(
             len(server.tombstones) for server in c.servers.values()
         )
+    if (
+        c.advert_suppress
+        or c.advert_backoff_s
+        or c.advert_hop_limit is not None
+        or c.advert_reach
+    ):
+        out["advert_quieting"] = _advert_quieting(c)
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
@@ -1754,6 +1811,10 @@ def main(argv=None):
     ap.add_argument("--area", type=float, default=0.0)
     ap.add_argument("--min-dist", type=float, default=0.0)
     ap.add_argument("--change-adverts", action="store_true")
+    ap.add_argument("--advert-suppress", type=int, default=0)
+    ap.add_argument("--advert-backoff", type=float, default=0.0)
+    ap.add_argument("--advert-hop-limit", type=int, default=None)
+    ap.add_argument("--advert-reach", action="store_true")
     ap.add_argument("--servers", type=int, default=0)
     ap.add_argument(
         "--topology",
@@ -1897,6 +1958,14 @@ def main(argv=None):
         extra += ["--min-dist", str(args.min_dist)]
     if args.change_adverts:
         extra.append("--change-adverts")
+    if args.advert_suppress:
+        extra += ["--advert-suppress", str(args.advert_suppress)]
+    if args.advert_backoff:
+        extra += ["--advert-backoff", str(args.advert_backoff)]
+    if args.advert_hop_limit is not None:
+        extra += ["--advert-hop-limit", str(args.advert_hop_limit)]
+    if args.advert_reach:
+        extra.append("--advert-reach")
     if args.servers:
         extra += ["--servers", str(args.servers)]
     if args.topology:
