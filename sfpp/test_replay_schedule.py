@@ -229,5 +229,85 @@ class ReplaySchedule(unittest.TestCase):
         self.assertEqual(early_in_window, [])
 
 
+class UniqueReplay(unittest.TestCase):
+    """A reception is not a text: the same packet heard again through a relay is a second row."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.fx = _fixture(self.root)
+        connection = sqlite3.connect(str(self.fx["siphon"]))
+        connection.execute("ALTER TABLE MeshtasticPacket ADD COLUMN mesh_packet_id INTEGER")
+        texts = connection.execute(
+            "SELECT id FROM MeshtasticPacket WHERE type = 'TEXT_MESSAGE_APP' ORDER BY id"
+        ).fetchall()
+        for index, (packet,) in enumerate(texts):
+            connection.execute(
+                "UPDATE MeshtasticPacket SET mesh_packet_id = ? WHERE id = ?", (5000 + index, packet)
+            )
+        # Hear the first two texts again 2.5 s later, through another relay.
+        self.repeats = 2
+        for index in range(self.repeats):
+            at_ms, sender, recipient, length = self.fx["events"][index]
+            connection.execute(
+                "INSERT INTO LoraPacket VALUES (?,?,?)",
+                (f"rep-{index}", at_ms + 2500, b"x" * length),
+            )
+            connection.execute(
+                "INSERT INTO MeshtasticPacket VALUES (?,?,?,?,?,?)",
+                (f"mrep-{index}", f"rep-{index}", sender, recipient, "TEXT_MESSAGE_APP", 5000 + index),
+            )
+        connection.commit()
+        connection.close()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_the_default_keeps_every_reception(self):
+        rows = R.load_text_rows(self.fx["siphon"])
+        self.assertEqual(len(rows), len(self.fx["events"]) + self.repeats)
+        self.assertTrue(all(row.packet_id is None for row in rows))
+
+    def test_first_receptions_drop_only_the_repeats(self):
+        rows = R.load_text_rows(self.fx["siphon"], with_packet_ids=True)
+        kept = R.first_receptions(rows)
+        self.assertEqual(len(kept), len(self.fx["events"]))
+        self.assertEqual(
+            sorted(row.at_ms for row in kept), sorted(event[0] for event in self.fx["events"])
+        )
+
+    def test_the_same_senders_map_to_the_same_nodes_and_the_busiest_day_has_fewer_texts(self):
+        args = (self.fx["links"], self.fx["corescope"], self.fx["siphon"])
+        standard = R.build_inputs(*args)
+        unique = R.build_inputs(*args, unique=True)
+        self.assertEqual(standard["mapping"], unique["mapping"])
+        self.assertEqual(len(standard["rows"]), len(self.fx["events"]) + self.repeats)
+        self.assertEqual(len(unique["rows"]), len(self.fx["events"]))
+        # Both repeats fall in the busiest window.
+        self.assertEqual(standard["best_count"] - unique["best_count"], self.repeats)
+
+    def test_a_named_window_reads_one_day_without_its_repeats(self):
+        args = (self.fx["links"], self.fx["corescope"], self.fx["siphon"])
+        standard = R.build_inputs(*args)
+        window = (standard["start_ms"], standard["end_ms"])
+        same_day = R.build_inputs(*args, unique=True, window=window)
+        self.assertEqual((same_day["start_ms"], same_day["end_ms"]), window)
+        self.assertEqual(standard["best_count"] - same_day["best_count"], self.repeats)
+
+    def test_the_command_writes_its_own_files_and_leaves_the_standard_ones_alone(self):
+        out = self.root / "derived"
+        R.main(
+            [
+                "--links", str(self.fx["links"]),
+                "--corescope", str(self.fx["corescope"]),
+                "--siphon", str(self.fx["siphon"]),
+                "--out-dir", str(out),
+                "--unique",
+            ]
+        )
+        names = sorted(path.name for path in out.iterdir())
+        self.assertEqual(names, ["eastcoast-mesh-replay-busiest24h-unique.csv", "eastcoast-mesh-replay-full-unique.csv"])
+
+
 if __name__ == "__main__":
     unittest.main()

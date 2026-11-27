@@ -1019,6 +1019,15 @@ class Campaign:
         # node, not just as a total, because the two delivery paths reach different nodes: the
         # flood favours the middle of a mesh and a replay favours whoever sits beside an archive.
         self.pickups_per_node = [0] * opts.nodes
+        # Output only. When each node first held each text, and how it came by it: heard on the air
+        # (live), an archive's own text (own), promoted out of scratch (promoted), received in
+        # reply to its own request (requested) or filed from a frame addressed to someone else
+        # (overheard). node -> {message_hash: (time_ms, path)}. No decision reads it.
+        self.first_held = {}
+        # Objects every archive started with, so a coverage figure can leave them out.
+        self.preload_hashes = set()
+        # One entry per archive return the scenario registered, for the session catch-up figures.
+        self.session_returns = []
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
         self.claimed_requests = set()
@@ -1946,6 +1955,14 @@ class Campaign:
         server.next_counter += 1
         return server.next_counter, bucket, bucket - 1 if bucket > 0 else None
 
+    def _note_held(self, node_index, message_hash, path, when=None):
+        """Record the first time a node held a text and by which path. Output only."""
+        rows = self.first_held.get(node_index)
+        if rows is None:
+            rows = self.first_held[node_index] = {}
+        if message_hash not in rows:
+            rows[message_hash] = (self.mesh.now if when is None else when, path)
+
     def _on_originate(self, node, packet):
         """A server's own text is archived at the origin, which no reception can reach.
 
@@ -1956,13 +1973,15 @@ class Campaign:
         self._note_collision(packet.payload)
         server = self.servers.get(node)
         if server is not None:
-            self._archive_text(server, packet.payload)
+            self._archive_text(server, packet.payload, path="own")
 
     def _on_text(self, node, packet):
         message_hash = packet.payload
         self._note_collision(message_hash)
         self.heard_text[node.index].add(message_hash)
         self.live_text[node.index].add(message_hash)
+        if node.index not in self.servers:
+            self._note_held(node.index, message_hash, "live")
         watch = self.observers.get(node.index)
         if watch is not None:
             watch["direct"].add(message_hash)
@@ -1970,7 +1989,7 @@ class Campaign:
         if server is not None:
             self._archive_text(server, message_hash)
 
-    def _archive_text(self, server, message_hash):
+    def _archive_text(self, server, message_hash, path="live"):
         if (
             not self.leaderless
             and self.arm in ("enum", "sketch", "detector")
@@ -1995,6 +2014,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._note_held(server.index, message_hash, path)
             server.write_count += 1
             if message_hash in server.evicted_ids:
                 self.counters.resurrections += 1
@@ -2140,11 +2160,12 @@ class Campaign:
             node.index, message_hash, int(packet.payload.get("heard_ago_s", 0))
         )
 
-    def _file_bystander(self, node_index, message_hash, heard_ago_s):
+    def _file_bystander(self, node_index, message_hash, heard_ago_s, path="overheard"):
         """File a complete replay at an ordinary node, and record how far its time claim is out."""
         watch = self.observers.get(node_index)
         if message_hash not in self.heard_text[node_index]:
             self.heard_text[node_index].add(message_hash)
+            self._note_held(node_index, message_hash, path)
             self.counters.bystander_pickups += 1
             self.pickups_per_node[node_index] += 1
             # How far out the replay header's account is. The claim is the archive's receive
@@ -3548,17 +3569,26 @@ class Campaign:
             self.counters.frame_hash_mismatches += 1
             return
         self.counters.frame_reassemblies += 1
+        # A frame is a reply to this node's own request when it was sent to it; any other frame is
+        # one it overheard on the way to someone else.
+        path = "requested" if payload.get("dst") == node_index else "overheard"
         if node_index in self.servers:
-            self._store_reassembled(
-                self.servers[node_index],
-                full,
-                int(meta.get("heard_ago_s", 0)),
-                bucket=slot.get("bucket"),
-                stamp=meta.get("stamp"),
-            )
+            # The path rides on the campaign so `_store_reassembled` keeps the signature its other
+            # callers use.
+            self._frame_path = path
+            try:
+                self._store_reassembled(
+                    self.servers[node_index],
+                    full,
+                    int(meta.get("heard_ago_s", 0)),
+                    bucket=slot.get("bucket"),
+                    stamp=meta.get("stamp"),
+                )
+            finally:
+                self._frame_path = "requested"
         else:
             self._file_bystander(
-                node_index, full, int(meta.get("heard_ago_s", 0))
+                node_index, full, int(meta.get("heard_ago_s", 0)), path=path
             )
 
     def _request_missing_frames(self, node_index, key):
@@ -3621,6 +3651,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._note_held(server.index, message_hash, "promoted")
             server.store.insert(self.generator.objects[message_hash], counter)
             self._mark_bucket_changed(server, bucket)
             promoted += 1
@@ -3698,6 +3729,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._note_held(server.index, message_hash, getattr(self, "_frame_path", "requested"))
             server.item_request_inflight.pop(message_hash, None)
             self._mark_bucket_changed(server, bucket)
             self.counters.objects_moved += 1

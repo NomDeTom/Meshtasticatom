@@ -35,6 +35,7 @@ class TextRow:
     sender: str
     recipient: str
     payload_len: int
+    packet_id: int = None
 
 
 def key_hash(value):
@@ -153,13 +154,20 @@ def build_mapping(sender_ids, ne_count):
     }
 
 
-def load_text_rows(siphon_path=DEFAULT_SIPHON):
+def load_text_rows(siphon_path=DEFAULT_SIPHON, with_packet_ids=False):
+    """Every text reception in the siphon, in arrival order.
+
+    A row is one reception by the siphon's radio, not one text: a text heard again through another
+    relay is a second row with the same sender and packet id. `with_packet_ids` also loads the
+    packet id so `first_receptions` can tell them apart.
+    """
     connection = sqlite3.connect(str(siphon_path))
     try:
+        packet_column = "mp.mesh_packet_id" if with_packet_ids else "NULL"
         rows = connection.execute(
-            """
+            f"""
             SELECT lp.recorded_at, mp.from_node_id, mp.to_node_id,
-                   LENGTH(lp.payload_bytes)
+                   LENGTH(lp.payload_bytes), {packet_column}
             FROM MeshtasticPacket mp
             JOIN LoraPacket lp ON lp.id = mp.original_id
             WHERE mp.type = 'TEXT_MESSAGE_APP'
@@ -167,11 +175,35 @@ def load_text_rows(siphon_path=DEFAULT_SIPHON):
             """
         )
         return [
-            TextRow(int(at_ms), str(sender), str(recipient), int(length))
-            for at_ms, sender, recipient, length in rows
+            TextRow(
+                int(at_ms),
+                str(sender),
+                str(recipient),
+                int(length),
+                None if packet_id is None else int(packet_id),
+            )
+            for at_ms, sender, recipient, length, packet_id in rows
         ]
     finally:
         connection.close()
+
+
+def first_receptions(rows):
+    """Keep the first reception of each (sender, packet id), dropping the repeats.
+
+    A repeat is the same text heard again through another relay a few seconds later. Rows with no
+    packet id are kept.
+    """
+    seen = set()
+    out = []
+    for row in rows:
+        if row.packet_id is not None:
+            key = (row.sender, row.packet_id)
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(row)
+    return out
 
 
 def broadcast_node_id(siphon_path=DEFAULT_SIPHON):
@@ -311,15 +343,29 @@ def top_mapped(rows, limit=10):
     ]
 
 
-def build_inputs(links_path=DEFAULT_LINKS, corescope_path=DEFAULT_CORESCOPE, siphon_path=DEFAULT_SIPHON):
+def build_inputs(
+    links_path=DEFAULT_LINKS,
+    corescope_path=DEFAULT_CORESCOPE,
+    siphon_path=DEFAULT_SIPHON,
+    unique=False,
+    window=None,
+):
     nodes = load_ne_nodes(links_path, corescope_path)
     ne_count = len(nodes)
     ranked_ne = rank_ne_nodes(nodes)
     counts = load_sender_counts(siphon_path)
     senders = rank_senders(counts)
     mapping = build_mapping(senders, ne_count)
-    rows = load_text_rows(siphon_path)
+    rows = load_text_rows(siphon_path, with_packet_ids=unique)
+    if unique:
+        # The sender ranking above still counts every reception, so the same senders map to the
+        # same nodes as in the standard replay and only the repeats are gone.
+        rows = first_receptions(rows)
     start_ms, end_ms, best_count = busiest_window(rows)
+    if window is not None:
+        # A window chosen by the caller, for reading one day with and without the repeats.
+        start_ms, end_ms = int(window[0]), int(window[1])
+        best_count = sum(1 for row in rows if start_ms <= row.at_ms <= end_ms)
     broadcast = broadcast_node_id(siphon_path)
     return {
         "nodes": nodes,
@@ -392,13 +438,28 @@ def main(argv=None):
     parser.add_argument("--siphon", default=str(DEFAULT_SIPHON))
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT))
     parser.add_argument("--json", help="also write the anonymised report here")
+    parser.add_argument(
+        "--unique",
+        action="store_true",
+        help="drop repeat receptions of one text (same sender and packet id), choose the busiest "
+        "24 h by distinct texts, and write eastcoast-mesh-replay-*-unique.csv beside the standard files",
+    )
+    parser.add_argument(
+        "--window",
+        help="START_MS,END_MS: replay this window instead of the busiest 24 h (for example the "
+        "standard replay's, read without its repeats)",
+    )
     args = parser.parse_args(argv)
 
-    inputs = build_inputs(args.links, args.corescope, args.siphon)
+    window = None if not args.window else tuple(int(v) for v in args.window.split(","))
+    inputs = build_inputs(
+        args.links, args.corescope, args.siphon, unique=args.unique, window=window
+    )
     report = make_report(inputs)
     out_dir = Path(args.out_dir)
-    window_path = out_dir / "eastcoast-mesh-replay-busiest24h.csv"
-    full_path = out_dir / "eastcoast-mesh-replay-full.csv"
+    suffix = "-unique" if args.unique else ""
+    window_path = out_dir / f"eastcoast-mesh-replay-busiest24h{suffix}.csv"
+    full_path = out_dir / f"eastcoast-mesh-replay-full{suffix}.csv"
     write_schedule(report["window_rows"], window_path)
     write_schedule(report["full_rows"], full_path)
     print_report(report)

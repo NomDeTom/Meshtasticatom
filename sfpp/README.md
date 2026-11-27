@@ -167,6 +167,7 @@ A run leaves three things beside each other, and needs no post-processing step t
 | `nextup.py`       | `-m sfpp.nextup`       | which part of a sweep has gone longest without a digest - what the schedules run next |
 | `bench.py`        | `-m sfpp.bench`        | T2/T6/T16/T17/T7 as simulator scenarios: three archives + one stock relay, short links, SHORT_FAST or MEDIUM_SLOW |
 | `summarise_d1.py` | `-m sfpp.summarise_d1` | a results directory as one table: M13/M14, sync airtime, pickups, D19 gates and paired 95% intervals |
+| `scorecard.py`    | `-m sfpp.scorecard`    | `stored DIR` reads results and traces already on disk and prints, per cell and with the spread over seeds, archive coverage against what any archive held, backlog, SF++ airtime by phase and the hottest nodes; also defines the `scorecard` section every bench result carries (§7.9) |
 
 **Two scripts in the tree are not part of any of this, and their numbers are not about this
 transport.** Both drive the vendored `lib/discrete_event_sim.py` - upstream's own simulator, roughly
@@ -576,6 +577,12 @@ answer arrives. The bench result carries `bystander_pickups`, `per_node_pickups`
 Every T2 result carries `m13_catchup_s_p50`/`p90` per behind node. T17 reports `m14_share` and
 `m14_when_p50_s` for the listen-only third node. Every result JSON carries `sim_version`,
 `transport_commit` and `dirty`, and `bench.py` refuses a dirty worktree unless `--allow-dirty`.
+`--first-held-out PATH` (bench only, default off; `auto` writes `<out>.firstheld.json.gz` beside
+`--out`) also writes, for every node, when it first held each scored text and by which path, as
+gzip JSON: `texts` lists the scored texts in composition order with `compose_s` and `sender`, and
+each entry of `nodes` holds the indexes into `texts`, the seconds of first holding (`t_s`) and one
+letter per text for the path: L heard on the air, O composed at that archive, P promoted from
+scratch, R received in reply to its own request, H overheard (a frame sent to another node).
 The advert rotates one bucket per `EnumInterval` over the firmware's bucket array; empty slots
 consume their turn. `--bucket-slots N` fixes the array size for calibration. `--chain-link-bytes 46` sets the
 calibration link frame, and `--chain-scratch off` forces the link walk instead of scratch. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
@@ -1092,6 +1099,17 @@ $PY -m sfpp.pairfit3 --pairs $R/pairs.npz --out $R/fit.json --fit-npz $R/fit.npz
 scipy and jax are needed for the fit only (`sfpp/requirements.txt`). The file's `radio_model` block
 carries the fit, its fold results and the gate. Name it in a result by content: TRAPS 26.
 
+**The text replay.** `--replay-texts` reads a CSV built by `python -m sfpp.replay_schedule` from a
+siphon database. A siphon row is one reception by its radio, not one text: a text heard again
+through another relay a few seconds later is a second row with the same sender and packet id, and
+the default replay sends it as a second text. In the standard replay, the busiest 24 h by
+receptions, 1,057 rows are 551 distinct texts (497 heard twice, 4 more than twice, 50 once), the
+repeats arriving a median 2.4 s after the first (p90 6.6 s). `--unique` drops the repeats, picks the
+busiest 24 h by distinct texts (857) and writes `eastcoast-mesh-replay-*-unique.csv` beside the standard
+files, which it leaves alone; the same senders map to the same nodes. `--window START_MS,END_MS`
+replays a named window instead, for example the standard replay's day without its repeats (551
+texts).
+
 ## 6. Presets change reception, not just airtime
 
 Same 60 nodes, same positions, only `--preset` changed:
@@ -1580,6 +1598,31 @@ The page stays a single self-contained file - no CDN, no fonts, no fetch - becau
 git branch and has to work as a local file. The tabs are progressive enhancement: with JavaScript off
 every panel stays visible and the page is one long document, which is also what printing and grepping
 it want.
+
+### 7.9 The `scorecard` section of a bench result
+
+Every bench result (`python -m sfpp.bench`, and so every cell of `run-d1-arms.sh`) carries a
+`scorecard` section, computed after the run from what the run recorded. It reads and changes
+nothing. The denominators differ from the campaign report's, so read this first.
+
+**Scored texts.** The texts the scenario composed, with the preloaded objects every archive starts
+with left out. `archive_channels.<n>.live_text_share` and `held_share` divide by every composed
+object including the preload; the shares below divide by the scored texts alone. A text that was
+never composed (the sender was away) is not scored. `archives` are the nodes running the protocol,
+or in a run with it off (`--baseline`) the nodes it would have run on, so an off run is scored on
+the same nodes: its archives hold only what they heard on the air.
+
+| Field | Meaning |
+| --- | --- |
+| `scored_texts` | how many texts are scored |
+| `archive_coverage` | per archive: `live_texts`/`live_share` heard on the air, `held_texts`/`held_share` in its store at the end, `own_texts` composed there, `offline_s` away; `live` and `held`: distribution over archives (n, min, p10, median, mean, p90, max, nearest rank); `ceiling`: share of scored texts held by at least one archive at the end, which no repair between archives can exceed; `in_no_archive`: the texts missing from the ceiling; `protocol_running` |
+| `ordinary_coverage` | every node that is not an archive: `held_share_all`, `held_share_online_half` (nodes away for at most half the run) and `held_share_reachable` (nodes with a link path to some archive) as distributions of held scored texts over scored texts; `nodes_holding_none`, `nodes_unreachable`, `nodes_filing_overheard`; `texts_by_path` (live, overheard, requested, summed over nodes); `overheard_lag_s` and `requested_lag_s`: seconds from some archive first holding a text to this node getting it that way; `per_node`: parallel lists `node`, `live`, `overheard`, `requested` (scored texts by path), `offline_s`, `hops_to_archive` (None when no path) |
+| `repair_lag` | for each archive and scored text it did not hear on the air or compose itself: the seconds until it held the text, counted from the text first being held by any archive. `packet`: holes of an archive that was on the air when the text was composed; `session`: holes of one that was away, counted from its return. Each group gives `pairs`, `repaired`, `unrepaired`, `p50_s`, `p90_s`, `p99_s`, `max_s` of the repaired lags, and `missing_after_1h` and `missing_after_6h`: the share of holes still missing after that long, over the holes old enough to be judged by the run's end (`_of` gives how many were). A text held at the end with no first-held record is not a hole |
+| `archive_backlog` | per archive, over samples every `step_s` (300 s) while the archive was on the air: the texts some archive holds that it does not yet; `mean`, `p90`, `max`, `end`, `samples`. Read from first-held times, so it needs no trace |
+| `session_catchup` | one entry per return of an archive the scenario registered (T2): the recoverable set is the scored texts some other archive on the air held and the returning archive did not, fixed at the return; `recoverable`, `missed` (including texts no other archive held), `held_by_end`, and `tau_50_s`, `tau_90_s`, `tau_100_s`: seconds from the return until the archive held that share of the set (None: the run ended first); `censored`. Texts arriving after the return are not in the set |
+| `node_cost` | `per_node`: parallel lists over all nodes of `tx_mean`, `tx_peak` (the last-hour TX share, sampled every 30 s), `tx_ge_gate_share`, `tx_ge_cap_share` (the share of samples at or over half the region duty cycle and at the cycle), `chutil_mean`, `chutil_p90`, `chutil_peak`, `chutil_ge_polite_share`, `chutil_ge_max_share` (channel utilisation at or over 25% and 40%), `main_tx_s` (all airtime), `sfpp_tx_s`, `duty_blocked` (sends refused by the duty cycle). The shares of samples are the share of the run a gate set at that threshold would have been closed. `summary`: the hottest node, counts of nodes over each threshold, `sfpp_share_of_airtime`, `top_sfpp_senders`; `gate`: the thresholds used |
+| `mesh_counters` | the mesh's own counters the bench result did not carry: `duty_blocked_sends`, `sends_while_offline`, `queue_drops`, collisions and the rest |
+| `channel_ledger` | airtime on the one channel the simulator models: `main_airtime_s`, `by_kind_s`, `sfpp_by_kind_s`, and per scenario phase (`phases`: names, edges, SF++ airtime by kind and in total). `catchup_airtime_s` is 0 and `catchup_modelled` false: no catch-up preset or second radio is modelled, so all airtime is main-channel airtime |
 
 ## 8. Two checks that would have caught real bugs on day one
 

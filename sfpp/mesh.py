@@ -14,6 +14,7 @@ Profile selects which release series' rules to obey - see Profile for what diffe
 Everything the SR protocol sends goes through here and is charged for.
 """
 
+import bisect
 import heapq
 import math
 import os
@@ -2307,6 +2308,15 @@ class Mesh:
         self.nodes = nodes
         self.tx_bytes_by_node = [0] * len(nodes)
         self.sr_tx_bytes_by_node = [0] * len(nodes)
+        # Output only, read by the report and never by a decision: each node's time on the air
+        # (all traffic, and SF++ traffic alone), the sends its duty cycle refused, the intervals
+        # it spent off the air, and the airtime by kind inside scenario phases.
+        self.tx_airtime_ms_by_node = [0.0] * len(nodes)
+        self.sr_tx_airtime_ms_by_node = [0.0] * len(nodes)
+        self.duty_blocked_by_node = [0] * len(nodes)
+        self.outage_log = [[] for _ in nodes]
+        self.phase_edges_ms = []
+        self.phase_airtime_ms = [{}]
         self.rng = rng
         self.hop_limit = hop_limit
         self.area = area
@@ -3095,6 +3105,7 @@ class Mesh:
             return None
         if not self._duty_allows(node):
             self.stats["duty_blocked_sends"] += 1
+            self.duty_blocked_by_node[node] += 1
             return None
         entry = QueueEntry(packet)
         if len(radio.queue) >= QUEUE_DEPTH:
@@ -3309,6 +3320,13 @@ class Mesh:
         # Channel utilisation is charged in _deliver instead, with the receivers, so every interval
         # reaches sense_busy() in end order and the union is exact.
         radio.log_tx_airtime(self.now, duration)
+        self.tx_airtime_ms_by_node[node] += duration
+        phase_key = packet.kind or packet.portnum
+        if str(packet.kind or "").startswith(("sr:", "chain:")):
+            self.sr_tx_airtime_ms_by_node[node] += duration
+        phase = bisect.bisect_right(self.phase_edges_ms, self.now)
+        by_kind = self.phase_airtime_ms[phase]
+        by_kind[phase_key] = by_kind.get(phase_key, 0.0) + duration
         packet.relay_node = radio.relay_byte
         packet.relay_index = node  # instrumentation only; see the slot comment
         tx = Transmission(packet, node, self.now, self.now + duration, radio.role)
@@ -3546,6 +3564,14 @@ class Mesh:
 
     # ---- breaking the mesh -------------------------------------------------------------
 
+    def set_phase_edges(self, edges_ms):
+        """Cut the run into phases at these times, so airtime by kind is also kept per phase.
+
+        Call before the run starts. Output only: a transmission is added to the phase it starts in.
+        """
+        self.phase_edges_ms = sorted(float(e) for e in edges_ms)
+        self.phase_airtime_ms = [{} for _ in range(len(self.phase_edges_ms) + 1)]
+
     def take_down(self, index):
         """Turn a node off. It stops transmitting and stops hearing anything.
 
@@ -3556,6 +3582,7 @@ class Mesh:
             return False
         node.online = False
         node.offline_since = self.now
+        self.outage_log[index].append([self.now, None])
         node.queue.clear()
         self.cancel(node.tx_token)
         node.tx_token = None
@@ -3576,6 +3603,8 @@ class Mesh:
         if node.offline_since is not None:
             node.offline_ms += self.now - node.offline_since
             node.offline_since = None
+        if self.outage_log[index] and self.outage_log[index][-1][1] is None:
+            self.outage_log[index][-1][1] = self.now
         self.stats["nodes_brought_up"] += 1
         return True
 
@@ -4921,6 +4950,7 @@ class Mesh:
             return None
         if not self._duty_allows(node):
             self.stats["duty_blocked_sends"] += 1
+            self.duty_blocked_by_node[node] += 1
             return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when

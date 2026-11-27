@@ -24,10 +24,13 @@ from pathlib import Path
 from . import campaign as C
 from . import mesh as M
 from . import replay_schedule as RS
+from . import scorecard as SC
 from . import traffic as T
 from .version import SIM_VERSION
 
 _GIT = None
+# Where to write every node's first-held times, set by --first-held-out. Output only.
+_FIRST_HELD_OUT = None
 
 
 def _git_state():
@@ -152,6 +155,7 @@ def _preload(c, buckets):
         c.generator.objects[obj.message_hash] = obj
         c.generator.text_order.append(obj.message_hash)
         objects.append(obj)
+    c.preload_hashes.update(obj.message_hash for obj in objects)
     mode = getattr(c.opts, "bucket_mode", "local")
     time_ms = float(getattr(c.opts, "time_bucket_s", 3600.0)) * 1000.0
     if mode == "time":
@@ -253,6 +257,7 @@ def _preload_joiner(c, server, join_ms, old_h, past_h, count, edge_h=0.0):
             objects.append((obj, band))
     for index, (obj, _band) in enumerate(objects, start=1):
         server.store.insert(obj, index)
+        c._note_held(server.index, obj.message_hash, "own", when=float(obj.rx_time))
         server.held[obj.message_hash] = index
         server.bucket[obj.message_hash] = C.bucket_of(index)
         server.insert_order.append(obj.message_hash)
@@ -600,7 +605,7 @@ def _advert_capacity_distribution(c):
     return bins
 
 
-def _result(c, scenario, arm, preset, **extra):
+def _result(c, scenario, arm, preset, phase_names=None, **extra):
     try:
         report = c.run()
     finally:
@@ -815,6 +820,9 @@ def _result(c, scenario, arm, preset, **extra):
             }
         )
     out["baseline"] = bool(getattr(c.opts, "baseline", False))
+    out["scorecard"] = SC.live_fields(c, phase_names=phase_names)
+    if _FIRST_HELD_OUT:
+        SC.write_first_held(c, _FIRST_HELD_OUT)
     return out
 
 
@@ -845,6 +853,10 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
     elif window is not None:
         raise ValueError("--away-h needs --away-archive")
     state = {"missed": None, "catchup_s": None}
+    phase_names = None
+    if target is not None:
+        c.mesh.set_phase_edges([start_ms, end_ms])
+        phase_names = ["steady", "absent", "return"]
 
     if target is not None:
         def down():
@@ -855,6 +867,7 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
             state["missed"] = [
                 h for _, h in composed if h not in c.servers[target].held
             ]
+            SC.register_return(c, target)
             c.mesh.bring_up(target)
             c.absent_servers.discard(target)
             c.start_range_catchup(target)
@@ -879,6 +892,7 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
         "T2",
         arm,
         preset,
+        phase_names=phase_names,
         n=len(rows),
         authority=target,
         writer=None,
@@ -1050,8 +1064,12 @@ def scenario_t2(
     if return_at_h is not None:
         returned = float(return_at_h) * 3600_000.0
     second_phase = second_absence_after_h is not None and second_n > 0
+    phase_edges = [60_000.0, returned] if targets else []
+    phase_names = ["steady", "absent", "return"] if targets else None
     for target in targets:
         def back(t=target):
+            if t in c.servers:
+                SC.register_return(c, t)
             c.mesh.bring_up(t)
             c.start_range_catchup(t)
             if second_phase:
@@ -1083,14 +1101,21 @@ def scenario_t2(
                 second_down + 60_000.0 + step_ms * k,
                 lambda: hashes2.append(_inject(c, writer)),
             )
+        if targets:
+            phase_edges += [second_down, second_returned]
+            phase_names = ["steady", "absent", "return", "absent2", "return2"]
         for target in targets:
             def back_again(t=target):
+                if t in c.servers:
+                    SC.register_return(c, t)
                 c.mesh.bring_up(t)
                 c.start_range_catchup(t)
                 c.start_enum_catchup(t)
                 c.start_hybrid_holdoff()
 
             c.mesh.at(second_returned, back_again)
+    if phase_edges:
+        c.mesh.set_phase_edges(phase_edges)
     joiner_state = {"reached": {}, "recovered_first_s": None}
     joined_missed = {"hashes": []}
     if join_index is not None:
@@ -1193,6 +1218,7 @@ def scenario_t2(
         "T2",
         arm,
         preset,
+        phase_names=phase_names,
         n=n,
         authority=writer,
         writer=writer,
@@ -1268,13 +1294,13 @@ def scenario_t2(
         result["joiner_recovered_first_s"] = joiner_state["recovered_first_s"]
     if second_returned is not None:
         result["second_objects_held"] = {
-            str(t): sum(1 for h in hashes2 if h and h in c.servers[t].held)
+            str(t): sum(1 for h in hashes2 if h and h in _node_text(c, t))
             for t in targets
         }
         result["second_objects_injected"] = len(hashes2)
     if hashes:
         result["catchup_objects_held"] = {
-            str(t): sum(1 for h in hashes if h and h in c.servers[t].held)
+            str(t): sum(1 for h in hashes if h and h in _node_text(c, t))
             for t in targets
         }
         result["catchup_objects_injected"] = len(hashes)
@@ -1789,6 +1815,12 @@ def main(argv=None):
         "--enum-advert-sketch", action=argparse.BooleanOptionalAction, default=True
     )
     ap.add_argument(
+        "--first-held-out",
+        default=None,
+        help="write every node's first-held times, with the path each text came by, to this "
+        "gzip JSON file; `auto` puts it beside --out",
+    )
+    ap.add_argument(
         "--allow-dirty",
         action="store_true",
         help="run from a dirty tree; the result records dirty=true so it is never quoted as frozen",
@@ -2007,6 +2039,13 @@ def main(argv=None):
             kwargs["joiner_edge_h"] = args.joiner_edge_h
     if args.no_outages and args.scenario == "T7":
         kwargs["outages"] = False
+    global _FIRST_HELD_OUT
+    if args.first_held_out == "auto":
+        if not args.out:
+            raise SystemExit("--first-held-out auto needs --out")
+        _FIRST_HELD_OUT = str(Path(args.out).with_suffix("")) + ".firstheld.json.gz"
+    else:
+        _FIRST_HELD_OUT = args.first_held_out
     # Cells build Campaign directly, so campaign.main()'s native decoder switch never ran here.
     from . import native_sketch
 
