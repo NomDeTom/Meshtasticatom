@@ -621,6 +621,10 @@ def _result(c, scenario, arm, preset, **extra):
             for k in (
                 "adverts",
                 "advert_bytes",
+                "duplicate_item_frames",
+                "buddy_triggers",
+                "buddy_push_exchanges",
+                "buddy_push_objects",
                 "enum_requests",
                 "enum_request_bytes",
                 "enum_provides",

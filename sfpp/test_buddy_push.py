@@ -185,5 +185,16 @@ class BuddyRules(unittest.TestCase):
         self.assertEqual(sizes["loss"] - sizes["nearest"], 1)
 
 
+class BuddyResult(unittest.TestCase):
+    def test_the_result_carries_the_push_and_duplicate_counters(self):
+        result = bench.scenario_t2(
+            arm="enum", preset="SHORT_FAST", n=3, seed=1, hours=0.3,
+            extra=["--advert-arm", "W", "--window-hours", "24", "--buddy-push"],
+        )
+        for key in ("duplicate_item_frames", "buddy_triggers", "buddy_push_exchanges", "buddy_push_objects"):
+            self.assertIn(key, result["sfpp"])
+        self.assertEqual(result["buddy_push"]["rule"], "nearest")
+
+
 if __name__ == "__main__":
     unittest.main()
