@@ -323,5 +323,17 @@ class OverhearingAnAddressedPush(unittest.TestCase):
             c.close()
 
 
+
+class Reported(unittest.TestCase):
+    def test_the_report_carries_the_push_and_duplicate_counters(self):
+        c = bench._campaign("enum", "SHORT_FAST", 0.2, 1, 60)
+        result = bench._result(c, "T2", "enum", "SHORT_FAST")
+        for name in (
+            "pushed_objects", "push_frames", "push_cancelled", "push_over_budget",
+            "push_requests_saved", "duplicate_frames", "duplicate_objects",
+        ):
+            self.assertIn(name, result["sfpp"])
+
+
 if __name__ == "__main__":
     unittest.main()

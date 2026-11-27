@@ -675,6 +675,13 @@ def _result(c, scenario, arm, preset, **extra):
                 "wage_no_overlap",
                 "wage_scope_requests",
                 "advert_bytes_d22",
+                "pushed_objects",
+                "push_frames",
+                "push_cancelled",
+                "push_over_budget",
+                "push_requests_saved",
+                "duplicate_frames",
+                "duplicate_objects",
             )
         },
         "coordination": c.coordination,
