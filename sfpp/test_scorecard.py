@@ -450,5 +450,102 @@ class DefaultsDoNotMoveAResult(unittest.TestCase):
             self.assertEqual(recorded[key], silent[key])
 
 
+class ControlRuns(unittest.TestCase):
+    def test_no_absence_leaves_everyone_on_the_air(self):
+        result = small(no_absence=True)
+        card = result["scorecard"]
+        self.assertEqual(result["roles"]["targets"], [])
+        self.assertIsNone(result["catchup_s"])
+        self.assertEqual(card["session_catchup"], [])
+        self.assertNotIn("phases", card["channel_ledger"])
+        self.assertEqual(card["mesh_counters"]["nodes_taken_down"], 0)
+        for row in card["archive_coverage"]["archives"].values():
+            self.assertEqual(row["offline_s"], 0.0)
+
+    def test_the_absence_is_what_the_control_does_not_spend(self):
+        away = small()["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"]
+        none = small(no_absence=True)["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"]
+        self.assertGreater(away, none)
+
+    def test_the_command_refuses_no_absence_where_it_means_nothing(self):
+        for scenario in ("T6", "T16", "T17"):
+            with self.assertRaises(SystemExit):
+                bench.main(["--scenario", scenario, "--no-absence", "--allow-dirty"])
+
+    def test_the_command_turns_no_absence_into_no_power_cycles_for_t7(self):
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "t7.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                bench.main(
+                    ["--scenario", "T7", "--arm", "enum", "--hours", "0.3", "--no-absence",
+                     "--allow-dirty", "--out", out]
+                )
+            with open(out, encoding="utf-8") as handle:
+                result = json.load(handle)
+        self.assertEqual(result["scorecard"]["mesh_counters"]["nodes_taken_down"], 0)
+        self.assertIsNone(result["m13_catchup_s_p50"])
+
+
+class ReplayControls(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+
+        from .test_bench import RealTopologyReplay
+
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.topology, cls.schedule = RealTopologyReplay()._fixture(Path(cls._tmp.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def cell(self, **kwargs):
+        common = dict(
+            arm="enum",
+            preset="NARROW_SLOW",
+            seed=1,
+            hours=0.02,
+            topology_file=str(self.topology),
+            replay_texts=str(self.schedule),
+            region="EU_N_868",
+            away_archive=0,
+            away_h="0.005,0.012",
+        )
+        common.update(kwargs)
+        return bench.scenario_t2(**common)
+
+    def test_the_off_run_takes_the_same_node_away_for_the_same_hours(self):
+        on = self.cell()
+        off = self.cell(extra=["--baseline"], roles=on["roles"])
+        a = on["scorecard"]["archive_coverage"]["archives"]
+        b = off["scorecard"]["archive_coverage"]["archives"]
+        self.assertEqual(sorted(a), sorted(b))
+        self.assertGreater(a["0"]["offline_s"], 0.0)
+        self.assertEqual(a["0"]["offline_s"], b["0"]["offline_s"])
+        self.assertFalse(off["scorecard"]["archive_coverage"]["protocol_running"])
+        self.assertEqual(off["scorecard"]["session_catchup"], [])
+        self.assertEqual(off["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"], 0.0)
+
+    def test_no_absence_ignores_the_away_window(self):
+        result = self.cell(no_absence=True)
+        self.assertIsNone(result["replay"]["away_archive"])
+        for row in result["scorecard"]["archive_coverage"]["archives"].values():
+            self.assertEqual(row["offline_s"], 0.0)
+
+    def test_a_result_names_its_inputs_by_content(self):
+        import hashlib
+
+        result = self.cell()
+        for key, path in (("topology_file", self.topology), ("replay_texts", self.schedule)):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            self.assertEqual(result["inputs"][key]["sha256"], digest)
+            self.assertEqual(result["inputs"][key]["bytes"], path.stat().st_size)
+        self.assertNotIn("inputs", small())
+
+
 if __name__ == "__main__":
     unittest.main()

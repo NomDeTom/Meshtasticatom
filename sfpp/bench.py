@@ -605,6 +605,21 @@ def _advert_capacity_distribution(c):
     return bins
 
 
+def _file_identity(path):
+    """A result names an input file by content, not only by path: size and a prefix of its sha256."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return {
+        "path": str(path),
+        "bytes": os.path.getsize(path),
+        "sha256": digest.hexdigest()[:16],
+    }
+
+
 def _result(c, scenario, arm, preset, phase_names=None, **extra):
     try:
         report = c.run()
@@ -821,6 +836,9 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         )
     out["baseline"] = bool(getattr(c.opts, "baseline", False))
     out["scorecard"] = SC.live_fields(c, phase_names=phase_names)
+    inputs = {k: _file_identity(v) for k, v in getattr(c, "input_files", {}).items() if v}
+    if inputs:
+        out["inputs"] = inputs
     if _FIRST_HELD_OUT:
         SC.write_first_held(c, _FIRST_HELD_OUT)
     return out
@@ -836,7 +854,9 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
             if message_hash is not None:
                 composed.append((float(r["t_s"]) * 1000.0, message_hash))
         c.mesh.at(float(row["t_s"]) * 1000.0, send)
-    servers = sorted(c.servers)
+    # With the protocol off the nodes it would have run on stand in for the archives, so the away
+    # node is the same one and the control sees the same absence.
+    servers = sorted(c.servers) or sorted(c.designated)
     window = _away_window(away_h)
     target = None
     start_ms = end_ms = None
@@ -865,9 +885,10 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
 
         def back():
             state["missed"] = [
-                h for _, h in composed if h not in c.servers[target].held
+                h for _, h in composed if h not in _node_text(c, target)
             ]
-            SC.register_return(c, target)
+            if target in c.servers:
+                SC.register_return(c, target)
             c.mesh.bring_up(target)
             c.absent_servers.discard(target)
             c.start_range_catchup(target)
@@ -878,7 +899,7 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
             if (
                 missed is not None
                 and state["catchup_s"] is None
-                and all(h in c.servers[target].held for h in missed)
+                and all(h in _node_text(c, target) for h in missed)
             ):
                 state["catchup_s"] = (c.mesh.now - end_ms) / 1000.0
             c.mesh.at(c.mesh.now + 1_000.0, poll)
@@ -975,8 +996,12 @@ def scenario_t2(
     second_absence_after_h=None,
     second_absence_hours=1.0,
     second_n=0,
+    no_absence=False,
 ):
-    """Nodes off-air while N texts arrive at the writer, then return (M13)."""
+    """Nodes off-air while N texts arrive at the writer, then return (M13).
+
+    `no_absence` leaves everyone on the air: the same cell as a control for what the absence costs.
+    """
     c = _campaign(
         arm,
         preset,
@@ -991,7 +1016,10 @@ def scenario_t2(
         region=region,
         topology_file=topology_file,
     )
+    c.input_files = {"topology_file": topology_file, "replay_texts": replay_texts}
     _preload(c, preload_buckets)
+    if no_absence:
+        away_archive = away_h = None
     if replay_texts:
         return _t2_replay(
             c, arm, preset, RS.read_schedule(replay_texts), away_archive, away_h
@@ -1028,6 +1056,8 @@ def scenario_t2(
         targets = [i for i in archives if i != writer][: max(1, int(behind) or 1)]
         if join_index is not None:
             targets = []
+    if no_absence:
+        targets = []
     ordinary = [
         i for i in range(len(c.mesh.nodes)) if i not in c.servers
     ]
@@ -1720,6 +1750,12 @@ def main(argv=None):
     ap.add_argument("--steep-loss-tau-s", type=float, default=2.0)
     ap.add_argument("--steep-loss-exponent", type=float, default=1.0)
     ap.add_argument("--no-outages", action="store_true")
+    ap.add_argument(
+        "--no-absence",
+        action="store_true",
+        help="T2 and T7: nobody is away, whatever else says so (T7: no power cycles). The control "
+        "for what an absence costs",
+    )
     ap.add_argument("--extra-loss", type=float, default=0.0)
     ap.add_argument("--reorder-ms", type=float, default=0.0)
     ap.add_argument("--clock-skew-ms", type=float, default=0.0)
@@ -1995,8 +2031,12 @@ def main(argv=None):
         or args.region != "EU_868"
     ) and args.scenario != "T2":
         raise SystemExit("--topology-file, --replay-texts, --away-* and --region are T2 options")
+    if args.no_absence and args.scenario not in ("T2", "T7"):
+        raise SystemExit("--no-absence is a T2 and T7 option")
     if args.scenario == "T2":
         kwargs["region"] = args.region
+        if args.no_absence:
+            kwargs["no_absence"] = True
         if args.topology_file:
             kwargs["topology_file"] = args.topology_file
         if args.replay_texts:
@@ -2037,7 +2077,7 @@ def main(argv=None):
             kwargs["joiner_retention_h"] = args.joiner_retention_h
         if args.joiner_edge_h:
             kwargs["joiner_edge_h"] = args.joiner_edge_h
-    if args.no_outages and args.scenario == "T7":
+    if (args.no_outages or args.no_absence) and args.scenario == "T7":
         kwargs["outages"] = False
     global _FIRST_HELD_OUT
     if args.first_held_out == "auto":

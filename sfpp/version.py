@@ -740,6 +740,15 @@ HISTORY = [
         "of one text (README 5.12); the standard replay is unchanged.",
         None,
     ),
+    (
+        "1.54.2",
+        "Controls for any tier. `--no-absence` (T2 and T7) leaves everyone on the air; "
+        "`CONTROLS=off,noabs` in run-d1-arms.sh adds a protocol-off cell and a no-absence cell to "
+        "any tier; `TIER=ne` runs the northeast cell with those controls. A protocol-off T2 replay "
+        "takes the node the protocol would have run on away at the same hours. A result names its "
+        "topology file and replay CSV by size and sha256 (`inputs`).",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

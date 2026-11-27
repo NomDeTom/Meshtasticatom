@@ -9,6 +9,7 @@
 #   SMOKE=1 bash run-d1-arms.sh             # one seed of every cell, on and off, clean tree
 #   VERIFY=1 TIER=1 bash run-d1-arms.sh     # expected on/off cells; missing/failed list
 #   ROOT=/path/to/snapshot OUT=... bash run-d1-arms.sh
+#   CONTROLS=off,noabs TIER=ne bash run-d1-arms.sh   # controls for any tier; see below
 # OUT defaults to d1-arms-<short sha> (or d1-arms-smoke-<sha>). It never deletes or overwrites.
 set -euo pipefail
 
@@ -19,8 +20,20 @@ SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
 PAIRED=${PAIRED:-1}
-if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" || "$TIER" == "q2i" || "$TIER" == "q2j" || "$TIER" == "q2j2" || "$TIER" == "q2l" ]]; then PAIRED=0; fi
+if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || "$TIER" == "retry" || "$TIER" == "q2d" || "$TIER" == "q2e" || "$TIER" == "q2f" || "$TIER" == "q2g" || "$TIER" == "q2h" || "$TIER" == "q2c" || "$TIER" == "q2i" || "$TIER" == "q2j" || "$TIER" == "q2j2" || "$TIER" == "q2l" || "$TIER" == "ne" ]]; then PAIRED=0; fi
+# Controls, opt in for every tier. `off` runs each cell again with SF++ off on the same nodes (what
+# PAIRED=1 always did, and the only control the first tiers had); `noabs` runs a T2 or T7 cell again
+# with nobody away, so the cost of an absence is the difference between the two. CONTROLS=off,noabs.
+# A tier may set CELL_PAIRED or CELL_NOABS (0 or 1) around one cell to override this for that cell.
+CONTROLS=${CONTROLS:-}
+WANT_NOABS=0
+case ",${CONTROLS// /,}," in *,off,*) PAIRED=1;; esac
+case ",${CONTROLS// /,}," in *,noabs,*) WANT_NOABS=1;; esac
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
+NE_SEEDS=${NE_SEEDS:-"1 2 3 4 5"}
+NE_TOPOLOGY=${NE_TOPOLOGY:-/home/user/mesh-corpus/nemesh/derived/topology-ne-narrow-slow-cal4c.json}
+NE_REPLAY=${NE_REPLAY:-/home/user/mesh-corpus/nemesh/derived/nyc-replay-busiest24h.csv}
+NE_REPLAY_UNIQUE=${NE_REPLAY_UNIQUE:-/home/user/mesh-corpus/nemesh/derived/same-day/nyc-replay-busiest24h-unique.csv}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
 Q2D_SEEDS=${Q2D_SEEDS:-"1 2 3 4 5"}
@@ -48,8 +61,8 @@ D18_PRESET=${D18_PRESET:-SHORT_FAST}
 # Measured on this shape: a short T2/T16/T7-2h cell is ~2 s, a T7 24 h cell ~22 s (enum).
 MEAN_SHORT_S=${MEAN_SHORT_S:-2}
 MEAN_LONG_S=${MEAN_LONG_S:-22}
-if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" && "$TIER" != "q2i" && "$TIER" != "q2j" && "$TIER" != "q2j2" && "$TIER" != "q2l" ]]; then
-    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h, q2c, q2i, q2j, q2j2 or q2l" >&2
+if [[ "$TIER" != "1" && "$TIER" != "2" && "$TIER" != "all" && "$TIER" != "calibration" && "$TIER" != "d18" && "$TIER" != "retention" && "$TIER" != "retry" && "$TIER" != "q2d" && "$TIER" != "q2e" && "$TIER" != "q2f" && "$TIER" != "q2g" && "$TIER" != "q2h" && "$TIER" != "q2c" && "$TIER" != "q2i" && "$TIER" != "q2j" && "$TIER" != "q2j2" && "$TIER" != "q2l" && "$TIER" != "ne" ]]; then
+    echo "TIER must be 1, 2, all, calibration, d18, retention, retry, q2d, q2e, q2f, q2g, q2h, q2c, q2i, q2j, q2j2, q2l or ne" >&2
     exit 2
 fi
 if [[ "$SMOKE" == "1" ]]; then
@@ -127,9 +140,12 @@ _check_one() {
 
 _verify_cell() {
     local name="$1"; local out="$2"; local off="$3"
+    local paired="${CELL_PAIRED-$PAIRED}" noabs="${CELL_NOABS-$WANT_NOABS}"
     _check_one "$name" "$out"
-    if [[ "$PAIRED" == "0" ]]; then return; fi
-    _check_one "$name-off" "$off"
+    if [[ "$paired" == "1" ]]; then _check_one "$name-off" "$off"; fi
+    if [[ "$noabs" == "1" && ( "$name" == T2__* || "$name" == T7__* ) ]]; then
+        _check_one "$name-noabs" "${out%.json}-noabs.json"
+    fi
 }
 
 run() {
@@ -143,6 +159,9 @@ run() {
     name=$(printf '%s__%s__%s__s%02d__%s' "$scenario" "$arm" "$preset" "$seed" "$tag")
     local out="$OUT/$name.json"
     local off="$OUT/$name-off.json"
+    local paired="${CELL_PAIRED-$PAIRED}" noabs="${CELL_NOABS-$WANT_NOABS}"
+    [[ "$scenario" == "T2" || "$scenario" == "T7" ]] || noabs=0
+    local noabs_out="$OUT/$name-noabs.json"
     if [[ "$VERIFY" == "1" ]]; then
         _verify_cell "$name" "$out" "$off"
         return 0
@@ -160,17 +179,26 @@ run() {
         fi
         return 0
     fi
-    if [[ "$PAIRED" == "1" && -s "$out" ]]; then
-        if [[ -s "$off" ]]; then
-            echo "skip $name (exists)"
-            return 0
+    if [[ -s "$out" && ( "$paired" == "1" || "$noabs" == "1" ) ]]; then
+        local missing=0
+        if [[ "$paired" == "1" && ! -s "$off" ]]; then
+            missing=1
+            echo "run  $name-off"
+            _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
+            _throttle
         fi
-        echo "run  $name-off"
-        _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
-        _throttle
+        if [[ "$noabs" == "1" && ! -s "$noabs_out" ]]; then
+            missing=1
+            echo "run  $name-noabs"
+            _noabs_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$noabs_out" "$extra" &
+            _throttle
+        fi
+        if [[ "$missing" == "0" ]]; then
+            echo "skip $name (exists)"
+        fi
         return 0
     fi
-    if [[ "$PAIRED" == "0" && -s "$out" ]]; then
+    if [[ -s "$out" ]]; then
         echo "skip $name (exists)"
         return 0
     fi
@@ -236,8 +264,13 @@ _cell() {
         echo "FAIL $name (status $status; logged to $FAILURES)"
         return 0
     fi
-    if [[ "$PAIRED" == "1" ]]; then
+    local paired="${CELL_PAIRED-$PAIRED}" noabs="${CELL_NOABS-$WANT_NOABS}"
+    [[ "$scenario" == "T2" || "$scenario" == "T7" ]] || noabs=0
+    if [[ "$paired" == "1" ]]; then
         _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra"
+    fi
+    if [[ "$noabs" == "1" ]]; then
+        _noabs_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "${out%.json}-noabs.json" "$extra"
     fi
 }
 
@@ -885,7 +918,71 @@ calibration_cells() {
         "--n 20 --hours 0.3 --calibration --spacing 15 --provide-transport dm"
 }
 
+# The same cell with nobody away: the control the cost of an absence is read against.
+_noabs_cell() {
+    local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
+    local name="$5"; local out="$6"; local noabs="$7"; local extra="$8"
+    if [[ -s "$noabs" ]]; then echo "skip $name-noabs (exists)"; return 0; fi
+    local token="$BASHPID"
+    if ! _claim "$LOCK/$name-noabs" "$noabs" "$token"; then
+        echo "skip $name-noabs (claimed)"
+        return 0
+    fi
+    local tmpdir="$OUT/.tmp/$name-noabs"
+    local unit="sfpp-$name-noabs-$token"
+    TMPDIR_CELL="$tmpdir"
+    mkdir -p "$tmpdir"
+    _install_traps "$LOCK/$name-noabs" "$token" "$tmpdir" "$unit"
+    local dirty_flag=""
+    if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
+        dirty_flag="--allow-dirty"
+    fi
+    echo "run  $name-noabs"
+    set +e
+    _run_scoped "$unit" bash -c \
+        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$noabs' $extra --no-absence $SMOKE_FLAG $dirty_flag"
+    local status=$?
+    set -e
+    _release "$LOCK/$name-noabs" "$token"
+    rm -rf "$tmpdir"
+    if [[ $status -ne 0 ]]; then
+        printf '%s\t%s-noabs\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
+            >> "$FAILURES"
+        echo "FAIL $name-noabs (status $status; logged to $FAILURES)"
+    fi
+}
+
+# The northeast mesh with the NYC text replay: the standard cell and its controls. The replay file
+# and topology are named on the command line of every cell, so a result says which it used.
+NE_BASE="--cadence production --preload-buckets 8 --change-adverts --coordination leaderless --object-time stamped --window-margin-s 300 --retention-rows 0 --advert-arm W --advert-window-capacity adaptive --item-dedupe --elapsed-windows --retention-hours 48 --window-hours 24 --hours 24 --region EU_N_868 --topology-file $NE_TOPOLOGY --replay-texts $NE_REPLAY --first-held-out auto"
+NE_AWAY="--away-archive 0 --away-h 6,12"
+ne_cells() {
+    local seed="$1"
+    # The standard cell with an archive away from 6 h to 12 h, with the SF++-off control (the nodes
+    # it would have run on only hear the air) and the no-absence control (what the day costs with
+    # nobody away).
+    CELL_PAIRED=1 CELL_NOABS=1 run T2 enum NARROW_SLOW "$seed" "ne-base" "$NE_BASE $NE_AWAY"
+    # Archive repair frames sent to everyone instead of to the node that asked: the firmware's own
+    # default for item frames.
+    CELL_PAIRED=0 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-bc" "$NE_BASE $NE_AWAY --provide-transport broadcast"
+}
+# The same day replayed without its repeat receptions of one text (README 5.12), with its own SF++-off
+# control. Only when NE_UNIQUE_SEEDS names seeds.
+ne_unique_cells() {
+    local seed="$1"
+    CELL_PAIRED=1 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-base-uniq" "$NE_BASE $NE_AWAY --replay-texts $NE_REPLAY_UNIQUE"
+}
+
 run_all() {
+    if [[ "$TIER" == "ne" ]]; then
+        for seed in $NE_SEEDS; do
+            ne_cells "$seed"
+        done
+        for seed in ${NE_UNIQUE_SEEDS-}; do
+            ne_unique_cells "$seed"
+        done
+        return
+    fi
     if [[ "$TIER" == "calibration" ]]; then
         CALIB_SEEDS=${CALIB_SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
         for seed in $CALIB_SEEDS; do
