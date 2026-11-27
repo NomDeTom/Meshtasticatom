@@ -713,6 +713,12 @@ class Campaign:
         self.joiner_window_h = float(
             getattr(opts, "joiner_window_h", 24.0) or 24.0
         )
+        raw_joiner_retention = getattr(opts, "joiner_retention_h", None)
+        self.joiner_retention_h = (
+            None
+            if raw_joiner_retention is None
+            else float(raw_joiner_retention)
+        )
         self.window_summary = getattr(opts, "window_summary", "off")
         self.hole_found_adverts = []
         self.range_arm = getattr(opts, "range_arm", "off")
@@ -1210,12 +1216,21 @@ class Campaign:
                     else self.retention_spec[position % len(self.retention_spec)]
                 )
                 server.retention_ms = hours * 3600_000.0
+            joiner_window_h = None
+            joiner_retention_h = None
             if self._joiner_index() == i:
                 hours = self.joiner_window_h
+                joiner_window_h = hours
+                joiner_retention_h = self.joiner_retention_h
+                if joiner_retention_h is not None:
+                    hours = joiner_retention_h
                 server.retention_ms = hours * 3600_000.0
             server.declared_retention_h = int(round(hours))
             if self.wage:
-                window_h = self._wage_window_hours(hours)
+                if joiner_window_h is not None and joiner_retention_h is not None:
+                    window_h = joiner_window_h
+                else:
+                    window_h = self._wage_window_hours(hours)
                 server.window_ms = window_h * 3600_000.0
                 server.declared_window_h = int(round(window_h))
             else:
@@ -6550,6 +6565,12 @@ def build_parser():
     ap.add_argument("--joiner-past-w-h", type=float, default=6.0)
     ap.add_argument("--joiner-objects", type=int, default=64)
     ap.add_argument("--joiner-window-h", type=float, default=24.0)
+    ap.add_argument(
+        "--joiner-retention-h",
+        type=float,
+        default=None,
+        help="joiner retention when it differs from its window; defaults to --joiner-window-h",
+    )
     ap.add_argument(
         "--scratch-promotion",
         default="on",
