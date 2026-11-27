@@ -1621,7 +1621,6 @@ def main(argv=None):
     ap.add_argument("--scenario", required=True, choices=sorted(SCENARIOS))
     ap.add_argument("--arm", default="chain", choices=ARMS)
     ap.add_argument("--preset", default="SHORT_FAST", choices=BENCH_PRESETS)
-    ap.add_argument("--region", default=None, help="pass through to the campaign's region")
     ap.add_argument("--n", type=int, default=5, help="T2/T6 texts")
     ap.add_argument("--k", type=int, default=5, help="T16 texts")
     ap.add_argument("--seed", type=int, default=1)
@@ -1808,8 +1807,6 @@ def main(argv=None):
         extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
     if args.extra_loss:
         extra += ["--extra-loss", str(args.extra_loss)]
-    if args.region:
-        extra += ["--region", args.region]
     if args.frame_body_max != 168:
         extra += ["--frame-body-max", str(args.frame_body_max)]
     if args.frame_ids_per_listing is not None:
