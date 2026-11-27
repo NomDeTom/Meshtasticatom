@@ -120,6 +120,28 @@ class TopologyFile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = T.write_topology(Path(tmp) / "topology.json", built)
             text = path.read_text(encoding="utf-8")
+        payload = json.loads(text)
+
+        def keys_and_numbers(value):
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    yield key
+                    yield from keys_and_numbers(child)
+            elif isinstance(value, list):
+                for child in value:
+                    yield from keys_and_numbers(child)
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                yield value
+
+        material = keys_and_numbers(payload)
+        keys = {item for item in material if isinstance(item, str)}
+        numbers = {
+            round(float(item), 6)
+            for item in material
+            if isinstance(item, (int, float)) and not isinstance(item, bool)
+        }
+        self.assertNotIn("lat", keys)
+        self.assertNotIn("lon", keys)
         for secret in SECRET_KEYS.values():
             self.assertNotIn(secret, text)
         for source in (links, core):
@@ -129,9 +151,10 @@ class TopologyFile(unittest.TestCase):
                 name = record.get("name")
                 if name:
                     self.assertNotIn(name, text)
-                lat = record.get("lat")
-                if isinstance(lat, (int, float)) and lat not in (0.0,):
-                    self.assertNotIn(str(lat), text)
+                for field in ("lat", "lon"):
+                    value = record.get(field)
+                    if isinstance(value, (int, float)) and value not in (0.0,):
+                        self.assertNotIn(round(float(value), 6), numbers)
 
     def test_svg_carries_indices_and_counts_only(self):
         built, _, _ = self._built()
@@ -198,6 +221,9 @@ class TopologyFile(unittest.TestCase):
         for row in radio["cross_validation"]:
             self.assertIn("negative_not_decodable_share", row)
             self.assertIn("held_out_negatives", row)
+            self.assertTrue(math.isfinite(row["residual_mean_db"]))
+            self.assertTrue(math.isfinite(row["decode_margin_db"]))
+        self.assertGreater(radio["noise_sigma_db"], 0.0)
 
     def test_observer_non_links_are_censored_negatives(self):
         links, core = _fixture()
@@ -404,23 +430,22 @@ class CalibratedRadioAndAttributes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = T.write_topology(Path(tmp) / "topology.json", built)
             scenario = T.load_topology(path)
-        self.assertEqual(
-            scenario.calibration["path_loss_model"], built["radio"]["selected"]
-        )
+        selected = built["radio"]["selected"]
+        expected = "fspl-excess" if selected == "two-slope" else selected
+        self.assertEqual(scenario.calibration["path_loss_model"], expected)
         conf = M.make_config(preset="NARROW_SLOW", region="EU_N_868")
         TR.apply(conf, scenario)
         from lib.phy import path_loss_model_name
 
-        self.assertEqual(
-            path_loss_model_name(conf.MODEL), built["radio"]["selected"]
-        )
-        if built["radio"]["selected"] == "fspl-excess":
-            self.assertAlmostEqual(
-                conf.FSPL_EXCESS_N, built["radio"]["params"]["n"]
-            )
-            self.assertAlmostEqual(
-                conf.FSPL_EXCESS_DB, built["radio"]["params"]["excess_db"]
-            )
+        self.assertEqual(path_loss_model_name(conf.MODEL), expected)
+        params = built["radio"]["params"]
+        if selected == "fspl-excess":
+            self.assertAlmostEqual(conf.FSPL_EXCESS_N, params["n"])
+            self.assertAlmostEqual(conf.FSPL_EXCESS_DB, params["excess_db"])
+        elif selected == "two-slope":
+            self.assertTrue(scenario.calibration["two_slope_calibrated"])
+            self.assertAlmostEqual(conf.FSPL_EXCESS_N, params["n_far"])
+            self.assertAlmostEqual(conf.FSPL_EXCESS_DB, params["excess_db"])
 
     def test_recorded_hop_share_is_reported_both_ways(self):
         built = self._built()
