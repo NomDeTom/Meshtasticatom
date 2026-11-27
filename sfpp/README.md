@@ -1065,7 +1065,7 @@ Two generators write the files `--topology-file` reads. Inputs and outputs stay 
 | Generator | Link table | Use |
 | --- | --- | --- |
 | `sfpp.topology_real` (cal1-cal3) | measured links verbatim; recorded hops and modelled pairs (P ≥ 0.5 within 40 km) drawn from a distance-only fit | earlier campaigns; its fit has n ≈ 0.7, not a physical slope (MODEL §3, "The uk-mesh-region pair fit") |
-| `sfpp.pairfit3` (cal4) | every pair decided from observation, the model filling only nodes outside the fit; no draws | runs on the uk-mesh-region geometry from 2026-11-27 |
+| `sfpp.pairfit3` (cal4c) | every pair decided from observation, the model filling only nodes outside the fit; no draws | **the rollout file** for runs on the uk-mesh-region geometry from 2026-11-27 |
 
 ```bash
 PY=.venv/bin/python; R=~/Meshtasticatom-sim-results/radio-fit
@@ -1077,7 +1077,7 @@ $PY -m sfpp.pairfit3 --pairs $R/pairs.npz --calib <site-term-only fit .npz> --sy
 $PY -m sfpp.pairfit3 --pairs $R/pairs.npz --real --out $R/fit.json
 # 4. the topology file; refuses an existing path
 $PY -m sfpp.pairfit3 --pairs $R/pairs.npz --out $R/fit.json --fit-npz $R/fit.npz \
-    --write-topology ~/mesh-corpus/uk-mesh-region/derived/topology-ne-narrow-slow-cal4.json
+    --write-topology ~/mesh-corpus/uk-mesh-region/derived/topology-ne-narrow-slow-cal4c.json
 ```
 
 scipy and jax are needed for the fit only (`sfpp/requirements.txt`). The file's `radio_model` block
