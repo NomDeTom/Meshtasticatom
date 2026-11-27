@@ -714,6 +714,17 @@ HISTORY = [
         "to finish: the Q2f-Q2j advert arms, the Wdd/Wage/Wsf cells, the NE light runs and the "
         "late-absence stall diagnosis.",
     ),
+    (
+        "1.54.0",
+        "A failed whole-window exchange no longer suppresses its summary: after the 15 min timeout "
+        "the next mismatching advert starts a new pull, as the firmware does with pull retry off "
+        "(sfpp-latest f9b6a86, SfppExchange.cpp rememberFailedPull and the window branch of the "
+        "advert handler; enumBucketSuppressed is set only for a suspected short-ID collision). "
+        "1.53.0's suppression made an archive give up for good when no new text changed the "
+        "summary. --window-exchange per-node-suppress reproduces 1.53.0.",
+        "Changes every --advert-arm W cell with window_summaries_suppressed > 0 under 1.53.0 "
+        "(Q2c 1,070, Q2i 506, Q2j v2 151, full n60 in Q2f-Q2h). Cells with none are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
