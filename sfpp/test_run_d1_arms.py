@@ -349,6 +349,89 @@ class RunnerScript(unittest.TestCase):
         self.assertNotEqual(broken.returncode, 0)
         self.assertIn("DUPLICATE-CHECK FAILED", broken.stdout)
 
+    def _logged(self):
+        """(output file name, argument string) of every bench call so far."""
+        rows = []
+        for line in self.args_log.read_text(encoding="utf-8").splitlines():
+            out, _, args = line.partition("\t")
+            rows.append((Path(out).name, args))
+        return rows
+
+    def test_controls_are_opt_in_and_reach_a_tier_that_never_had_them(self):
+        plain = self.run_script(TIER="q2h", Q2H_SEEDS="1", DUP_MIN_HOURS="999")
+        self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
+        self.assertIn("VERIFY tier=q2h expected=7 missing=0 failed=0", plain.stdout)
+        self.assertEqual(len(self._logged()), 7)
+        # Asking afterwards adds the controls to the cells already there and re-runs none of them.
+        both = self.run_script(
+            TIER="q2h", Q2H_SEEDS="1", CONTROLS="off,noabs", DUP_MIN_HOURS="999"
+        )
+        self.assertEqual(both.returncode, 0, both.stdout + both.stderr)
+        self.assertIn("VERIFY tier=q2h expected=21 missing=0 failed=0", both.stdout)
+        rows = self._logged()
+        self.assertEqual(len(rows), 21)
+        offs = [args for name, args in rows if name.endswith("-off.json")]
+        noabs = [args for name, args in rows if name.endswith("-noabs.json")]
+        self.assertEqual((len(offs), len(noabs)), (7, 7))
+        for args in offs:
+            self.assertIn("--baseline --roles-from", args)
+            self.assertNotIn("--no-absence", args)
+        for args in noabs:
+            self.assertIn("--no-absence", args)
+            self.assertNotIn("--baseline", args)
+
+    def test_a_scenario_with_no_absence_gets_no_such_control(self):
+        finished = self._tier2_enum(CONTROLS="noabs")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        names = [name for name, _ in self._logged() if name.endswith("-noabs.json")]
+        self.assertTrue(any(name.startswith("T2__") for name in names))
+        self.assertTrue(any(name.startswith("T7__") for name in names))
+        for name in names:
+            self.assertFalse(name.startswith(("T6__", "T16__", "T17__")), name)
+
+    def test_the_uk_mesh_region_tier_runs_the_standard_cell_with_its_controls(self):
+        finished = self.run_script(
+            TIER="ne",
+            UK_MESH_REGION_SEEDS="1",
+            UK_MESH_REGION_TOPOLOGY="/data/topology.json",
+            UK_MESH_REGION_REPLAY="/data/replay.csv",
+            DUP_MIN_HOURS="999",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=ne expected=4 missing=0 failed=0", finished.stdout)
+        by_name = {name: args for name, args in self._logged()}
+        base = by_name["T2__enum__NARROW_SLOW__s01__ne-base.json"]
+        for flag in (
+            "--topology-file /data/topology.json",
+            "--replay-texts /data/replay.csv",
+            "--away-archive 0 --away-h 6,12",
+            "--first-held-out auto",
+            "--region EU_N_868",
+            "--advert-arm W",
+        ):
+            self.assertIn(flag, base)
+        self.assertNotIn("--provide-transport", base)
+        self.assertIn("--baseline", by_name["T2__enum__NARROW_SLOW__s01__ne-base-off.json"])
+        self.assertIn("--no-absence", by_name["T2__enum__NARROW_SLOW__s01__ne-base-noabs.json"])
+        self.assertIn(
+            "--provide-transport broadcast", by_name["T2__enum__NARROW_SLOW__s01__ne-bc.json"]
+        )
+
+    def test_the_unique_replay_cells_are_only_there_when_asked_for(self):
+        finished = self.run_script(
+            TIER="ne",
+            UK_MESH_REGION_SEEDS="1",
+            UK_MESH_REGION_UNIQUE_SEEDS="1",
+            UK_MESH_REGION_REPLAY_UNIQUE="/data/unique.csv",
+            DUP_MIN_HOURS="999",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=ne expected=6 missing=0 failed=0", finished.stdout)
+        by_name = {name: args for name, args in self._logged()}
+        uniq = by_name["T2__enum__NARROW_SLOW__s01__ne-base-uniq.json"]
+        self.assertTrue(uniq.rindex("--replay-texts /data/unique.csv") > uniq.index("--replay-texts"))
+        self.assertIn("T2__enum__NARROW_SLOW__s01__ne-base-uniq-off.json", by_name)
+
 
 if __name__ == "__main__":
     unittest.main()

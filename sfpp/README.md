@@ -583,6 +583,24 @@ gzip JSON: `texts` lists the scored texts in composition order with `compose_s` 
 each entry of `nodes` holds the indexes into `texts`, the seconds of first holding (`t_s`) and one
 letter per text for the path: L heard on the air, O composed at that archive, P promoted from
 scratch, R received in reply to its own request, H overheard (a frame sent to another node).
+
+**Controls.** `CONTROLS=off,noabs` (default none) adds a control cell to every cell of any tier.
+`off` runs the cell again with the protocol off on the same nodes (`--baseline --roles-from`; what
+`PAIRED=1` always did; named `<cell>-off`). `noabs` runs a T2 or T7 cell again with nobody away
+(`--no-absence`; named `<cell>-noabs`), so what an absence costs is the difference between the two.
+`--no-absence` (bench only, default off) leaves everyone on the air: T2 takes no archive off the air
+and a replay ignores `--away-archive` and `--away-h`, T7 has no power cycles, and the other
+scenarios refuse it. A protocol-off replay takes the node the protocol would have run on away at the
+same hours, so the control sees the same absence.
+
+**The uk-mesh-region tier.** `TIER=ne` runs the standard uk-mesh-region cell (the cal4c topology, the busiest
+eastcoast-mesh 24 h, archive 0 away from 6 h to 12 h, the whole-window advert with adaptive capacity and item
+dedupe, as the light runs did) for `UK_MESH_REGION_SEEDS` (default `1 2 3 4 5`) with its off and no-absence
+controls, and the same cell with broadcast item frames. `UK_MESH_REGION_UNIQUE_SEEDS` (default none) adds the
+same day replayed without its repeat receptions (§5.12), with its own off control. `UK_MESH_REGION_TOPOLOGY`,
+`UK_MESH_REGION_REPLAY` and `UK_MESH_REGION_REPLAY_UNIQUE` name the files (defaults under `~/mesh-corpus/uk-mesh-region/derived/`).
+A result of a run on a topology file or a replay names each by path, size and a prefix of its
+sha256 (`inputs`, §7.9).
 The advert rotates one bucket per `EnumInterval` over the firmware's bucket array; empty slots
 consume their turn. `--bucket-slots N` fixes the array size for calibration. `--chain-link-bytes 46` sets the
 calibration link frame, and `--chain-scratch off` forces the link walk instead of scratch. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
@@ -1622,6 +1640,7 @@ the same nodes: its archives hold only what they heard on the air.
 | `session_catchup` | one entry per return of an archive the scenario registered (T2): the recoverable set is the scored texts some other archive on the air held and the returning archive did not, fixed at the return; `recoverable`, `missed` (including texts no other archive held), `held_by_end`, and `tau_50_s`, `tau_90_s`, `tau_100_s`: seconds from the return until the archive held that share of the set (None: the run ended first); `censored`. Texts arriving after the return are not in the set |
 | `node_cost` | `per_node`: parallel lists over all nodes of `tx_mean`, `tx_peak` (the last-hour TX share, sampled every 30 s), `tx_ge_gate_share`, `tx_ge_cap_share` (the share of samples at or over half the region duty cycle and at the cycle), `chutil_mean`, `chutil_p90`, `chutil_peak`, `chutil_ge_polite_share`, `chutil_ge_max_share` (channel utilisation at or over 25% and 40%), `main_tx_s` (all airtime), `sfpp_tx_s`, `duty_blocked` (sends refused by the duty cycle). The shares of samples are the share of the run a gate set at that threshold would have been closed. `summary`: the hottest node, counts of nodes over each threshold, `sfpp_share_of_airtime`, `top_sfpp_senders`; `gate`: the thresholds used |
 | `mesh_counters` | the mesh's own counters the bench result did not carry: `duty_blocked_sends`, `sends_while_offline`, `queue_drops`, collisions and the rest |
+| `inputs` (beside `scorecard`) | for a run on a topology file or a replay CSV: its `path`, `bytes` and the first 16 hex digits of its `sha256`, so a result names what it loaded by content |
 | `channel_ledger` | airtime on the one channel the simulator models: `main_airtime_s`, `by_kind_s`, `sfpp_by_kind_s`, and per scenario phase (`phases`: names, edges, SF++ airtime by kind and in total). `catchup_airtime_s` is 0 and `catchup_modelled` false: no catch-up preset or second radio is modelled, so all airtime is main-channel airtime |
 
 ## 8. Two checks that would have caught real bugs on day one

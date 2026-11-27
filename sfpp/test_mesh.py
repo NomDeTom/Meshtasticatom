@@ -3676,6 +3676,11 @@ print(",".join(failed))
                 "--allow-dirty",
                 # bench.py's, writing every node's first-held times beside the result.
                 "--first-held-out",
+                # bench.py's, leaving everyone on the air as the control for an absence.
+                "--no-absence",
+                # bench.py's, the archive a T2 replay takes off the air and for how long.
+                "--away-archive",
+                "--away-h",
                 # bench.py's, the text replay a T2 cell sends instead of synthetic texts.
                 "--replay-texts",
                 # replay_schedule.py's, building that replay without repeat receptions.
