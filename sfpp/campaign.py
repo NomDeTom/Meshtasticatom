@@ -748,6 +748,18 @@ class Campaign:
         self.passive_archives_released = set()
         self.holdoff_from_return = False
         self.whole_window_pending = set()
+        # How a whole-window exchange blocks further adverts. "per-node" (the default) follows the
+        # firmware (SfppExchange.cpp): one exchange per archive, ended 15 min after its last send, and
+        # a summary whose exchange failed is not pulled again until it changes. "global" is the
+        # model before 1.53.0, kept to reproduce old results: one set keyed by peer, cleared only
+        # when an exchange finishes, so a lost reply silenced that peer for every archive for good.
+        self.window_exchange = getattr(opts, "window_exchange", "per-node")
+        self.window_exchange_idle_ms = 15 * 60 * 1000.0
+        self.window_exchange_deadline = {}
+        self.window_exchange_trigger = {}
+        self.window_failed_summaries = {}
+        self.window_exchange_expired = 0
+        self.window_summaries_suppressed = 0
         self.frame_sizes = []
         self.window_margin_ms = float(
             getattr(opts, "window_margin_s", 300.0) or 0.0
@@ -1505,6 +1517,9 @@ class Campaign:
         return max(8, min(48, math.ceil(1.5 * abs(count_peer - own))))
 
     def _range_send(self, state, target, t0, t1, capacity, depth):
+        if self.window_exchange == "per-node" and state["node"] in self.window_exchange_deadline:
+            # Every send refreshes the idle deadline, as the firmware's exchange clock does.
+            self.window_exchange_deadline[state["node"]] = self.mesh.now + self.window_exchange_idle_ms
         from .sketchindex import BucketSummary
 
         requester = self.servers[state["node"]]
@@ -1763,8 +1778,12 @@ class Campaign:
             missing = len(union - set(requester.held))
         self.range_partial_first_values.append(missing)
         self.range_state.pop(state["node"], None)
-        for key in list(self.whole_window_pending):
-            self.whole_window_pending.discard(key)
+        if self.window_exchange == "per-node":
+            self.window_exchange_deadline.pop(state["node"], None)
+            self.window_exchange_trigger.pop(state["node"], None)
+        else:
+            for key in list(self.whole_window_pending):
+                self.whole_window_pending.discard(key)
 
     def record_bystander_return(self, node):
         server = self.servers[node]
@@ -2523,7 +2542,9 @@ class Campaign:
         peer = payload["src"]
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
-        if (peer,) in self.whole_window_pending:
+        if self._window_busy(server, peer):
+            return
+        if self._window_suppressed(server, payload):
             return
         capacity = int(payload.get("c", 48))
         if self.wage:
@@ -2609,8 +2630,41 @@ class Campaign:
             {"node": server.index, "t0": t0, "t1": t1}, peer, difference
         )
 
+    def _window_busy(self, server, peer):
+        """Whether a whole-window advert from `peer` must wait, under the chosen exchange model."""
+        if self.window_exchange != "per-node":
+            return (peer,) in self.whole_window_pending
+        deadline = self.window_exchange_deadline.get(server.index)
+        if deadline is None:
+            return False
+        if self.mesh.now < deadline:
+            return True
+        # Idle past the firmware's exchange timeout: the exchange failed. As rememberFailedPull does,
+        # the summary that started it is not pulled again until the peer's summary changes.
+        self.window_exchange_deadline.pop(server.index, None)
+        self.range_state.pop(server.index, None)
+        self.window_exchange_expired += 1
+        trigger = self.window_exchange_trigger.pop(server.index, None)
+        if trigger is not None:
+            self.window_failed_summaries.setdefault(server.index, set()).add(trigger)
+        return False
+
+    def _window_suppressed(self, server, payload):
+        """A summary whose exchange already failed is not pulled again (firmware enumBucketSuppressed)."""
+        if self.window_exchange != "per-node":
+            return False
+        key = (int(payload.get("count", 0)), payload.get("checksum"))
+        if key in self.window_failed_summaries.get(server.index, ()):
+            self.window_summaries_suppressed += 1
+            return True
+        self.window_exchange_trigger[server.index] = key
+        return False
+
     def _start_window_range(self, server, peer, t0, t1, capacity):
-        self.whole_window_pending.add((peer,))
+        if self.window_exchange == "per-node":
+            self.window_exchange_deadline[server.index] = self.mesh.now + self.window_exchange_idle_ms
+        else:
+            self.whole_window_pending.add((peer,))
         self.range_state[server.index] = {
             "node": server.index,
             "t0": t0,
@@ -4501,8 +4555,59 @@ class Campaign:
         # One at zero so the first bin has a floor to difference against.
         self.mesh.at(0.0, sample)
 
+    def _enable_trace(self, path, every_s=300.0):
+        """Opt-in event trace for pictures, off unless SFPP_TRACE_OUT names a file. One JSON per line.
+
+        Records every store-and-forward transmission on air (relays included), archives going down
+        and coming back, and every `every_s` of sim time each archive's held count and what it is
+        missing against the union of all archives. It changes nothing the run computes.
+        """
+        import json as _json
+
+        out = open(path, "w", buffering=1)
+        write = lambda row: out.write(_json.dumps(row, separators=(",", ":")) + "\n")
+        write({"e": "meta", "nodes": len(self.mesh.nodes), "archives": sorted(self.servers),
+               "duration_ms": self.duration_ms, "every_s": every_s})
+        mesh = self.mesh
+        deliver = mesh._deliver
+
+        def traced(tx):
+            kind = getattr(tx.packet, "kind", None)
+            if kind and str(kind).startswith("sr:"):
+                write({"e": "tx", "t": round(tx.start, 1), "end": round(tx.end, 1), "node": tx.tx_node,
+                       "kind": kind, "len": tx.packet.length})
+            return deliver(tx)
+
+        mesh._deliver = traced
+        take_down, bring_up = mesh.take_down, mesh.bring_up
+
+        def down(node, *a, **k):
+            write({"e": "down", "t": round(mesh.now, 1), "node": node})
+            return take_down(node, *a, **k)
+
+        def up(node, *a, **k):
+            write({"e": "up", "t": round(mesh.now, 1), "node": node})
+            return bring_up(node, *a, **k)
+
+        mesh.take_down, mesh.bring_up = down, up
+
+        def snapshot():
+            union = set()
+            for server in self.servers.values():
+                union.update(server.held)
+            write({"e": "held", "t": round(mesh.now, 1), "union": len(union),
+                   "held": {str(i): len(srv.held) for i, srv in self.servers.items()},
+                   "missing": {str(i): len(union.difference(srv.held)) for i, srv in self.servers.items()},
+                   "absent": sorted(self.absent_servers)})
+            if mesh.now + every_s * 1000.0 <= self.duration_ms:
+                mesh.at(mesh.now + every_s * 1000.0, snapshot)
+
+        mesh.at(0.0, snapshot)
+
     def run(self):
         started = time.time()
+        if os.environ.get("SFPP_TRACE_OUT"):
+            self._enable_trace(os.environ["SFPP_TRACE_OUT"])
         self.generator.bin_ms = self.bin_ms
         self.generator.schedule(self.duration_ms)
         self._schedule_traceroutes()
@@ -6361,6 +6466,13 @@ def build_parser():
         type=int,
         default=0,
         help="Q2e: last N down/returning targets never send range, enum or item requests",
+    )
+    ap.add_argument(
+        "--window-exchange",
+        default="per-node",
+        choices=("per-node", "global"),
+        help="whole-window exchange state: per-node follows the firmware (15 min idle timeout, failed "
+        "summaries suppressed); global is the model before 1.53.0",
     )
     ap.add_argument(
         "--advert-arm",
