@@ -282,6 +282,21 @@ class GraceBeforeRequest(_Base):
         finally:
             c.close()
 
+    def test_the_request_follows_the_order_of_the_decoded_gap(self):
+        c = self._campaign("--push-on-advert", "--push-grace-s", "100")
+        try:
+            a, b, _ = self._three(c)
+            held = self._give(c, b, 6)
+            t0, t1 = c._window_bounds()
+            sids = sorted((c._sid(h) for h in held), reverse=True)
+            for order in (sids, sids[::-1]):
+                self.requested.clear()
+                c._window_gap(a, b.index, {"c": 48}, t0, t1, list(order))
+                self._run_scheduled()
+                self.assertEqual(self.requested[0][2], order)
+        finally:
+            c.close()
+
     def test_with_the_flag_off_the_request_is_immediate(self):
         c = self._campaign()
         try:

@@ -2703,11 +2703,8 @@ class Campaign:
             self._range_request_items(state, peer, difference)
             return
         # Hold the pull back: the peer holds what we lack and may push it before the grace ends.
-        wanted = {
-            sid: h
-            for sid, h in self._sid_index(self.servers[peer], t0, t1).items()
-            if sid in difference
-        }
+        index = self._sid_index(self.servers[peer], t0, t1)
+        wanted = {sid: index[sid] for sid in difference if sid in index}
         self.mesh.at(
             self.mesh.now + self.push_grace_ms,
             lambda: self._pull_after_grace(server, peer, state, wanted),
