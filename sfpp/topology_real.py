@@ -2051,6 +2051,9 @@ def load_topology(path):
     elif "default_noise_dbm" in radio:
         calibration["noise_level"] = float(radio["default_noise_dbm"])
     selected = str(radio.get("selected") or "")
+    if radio.get("deterministic"):
+        # A pair-fit file decides every link itself; its fitted model is not a PHY path-loss model.
+        selected = ""
     params = radio.get("params") or {}
     if selected == "two-slope":
         # lib.phy has no two-slope dispatch; use the far-segment slope as its single-loss form.
