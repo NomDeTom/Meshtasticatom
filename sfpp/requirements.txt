@@ -25,6 +25,8 @@ matplotlib>=3.5   # the hand-run figure tools: figures.py, figures3.py, diagram.
                   # knowledge.render(). The charts a run draws for itself are SVG written by
                   # autochart.py with no dependency, so an unattended run gets them too.
 pytest>=7         # nicer test runner; unittest runs the same suite
+scipy>=1.11       # the uk-mesh-region radio fit only: sfpp.pairfit, pairfit2, pairfit3 (optimiser, normal CDF)
+jax[cpu]>=0.4     # the uk-mesh-region radio fit only: autodiff for pairfit2 and pairfit3. Its tests skip without it
 
 # The vendored tree's own tooling - its interactive simulator, protobuf plumbing and dataset
 # fetchers - needs more than this: see requirements.txt at the repository root. sfpp/ does not use

@@ -395,7 +395,7 @@ assumed without saying so.
 | Flag                      | Default | Meaning                                                                                            |
 | ------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
 | `--scenario`              | -       | `flat`, `rolling`, `ridge`, `valleys`, `coastal`, `alpine` put ground under a **generated** mesh; `batumi` is a **real** mesh over real ground and decides its own node count and roles; `map` cuts `--bbox` out of the public map |
-| `--topology-file`         | -       | an anonymised topology JSON from `sfpp.topology_real`: node indices, local metres, roles, archive flags and a directed SNR for every link. Its geometry decides the node count and its archive flags decide the archives |
+| `--topology-file`         | -       | an anonymised topology JSON from `sfpp.topology_real` or `sfpp.pairfit3` (§5.12): node indices, local metres, roles, archive flags and a directed SNR for every link. Its geometry decides the node count and its archive flags decide the archives; an unlisted pair is no link |
 | `--bbox`                  | -       | `min_lat,min_lon,max_lat,max_lon`. Required by `--scenario map`                                     |
 | `--scenario-limit`        | -       | keep at most this many nodes from a `map` fetch                                                     |
 | `--mirror`                | 1       | tile a real scenario into this many mirrored copies, ground and all. Reflected, not repeated: a translated copy lands on terrain the grid never surveyed and gets a featureless plateau. Seam-spanning pairs are outside a fitted scenario's training range |
@@ -1057,6 +1057,32 @@ only a short way along it. On a 24 km chain with 8 archives it clusters them in 
 strands 25 of 112 nodes with no archive in reach. A chain-aware placement that spreads along the
 principal axis does not exist yet, and testing sync quality on such a mesh would measure the placement
 instead.
+
+### 5.12 uk-mesh-region topology files - `--topology-file`
+
+Two generators write the files `--topology-file` reads. Inputs and outputs stay under
+`~/mesh-corpus/uk-mesh-region/` (local only, anonymised indices).
+
+| Generator | Link table | Use |
+| --- | --- | --- |
+| `sfpp.topology_real` (cal1-cal3) | measured links verbatim; recorded hops and modelled pairs (P ≥ 0.5 within 40 km) drawn from a distance-only fit | earlier campaigns; its fit has n ≈ 0.7, not a physical slope (MODEL §3, "The uk-mesh-region pair fit") |
+| `sfpp.pairfit3` (cal4c) | every pair decided from observation, the model filling only nodes outside the fit; no draws | **the rollout file** for runs on the uk-mesh-region geometry from 2026-11-27 |
+
+```bash
+PY=.venv/bin/python; R=~/Meshtasticatom-sim-results/radio-fit
+# 1. the pair table: every relaying pair, labelled, with knife-edge tables (about 20 s)
+$PY -c "import numpy as np; from sfpp import pairfit as P; np.savez_compressed('$R/pairs.npz', **P.load_pairs(P.Dem()))"
+# 2. a planted test on the real geometry: run several seeds before trusting a real fit
+$PY -m sfpp.pairfit3 --pairs $R/pairs.npz --calib <site-term-only fit .npz> --synthetic 1 --out $R/syn-s1.json
+# 3. the real fit, with node-held-out folds (about 6 min)
+$PY -m sfpp.pairfit3 --pairs $R/pairs.npz --real --out $R/fit.json
+# 4. the topology file; refuses an existing path
+$PY -m sfpp.pairfit3 --pairs $R/pairs.npz --out $R/fit.json --fit-npz $R/fit.npz \
+    --write-topology ~/mesh-corpus/uk-mesh-region/derived/topology-ne-narrow-slow-cal4c.json
+```
+
+scipy and jax are needed for the fit only (`sfpp/requirements.txt`). The file's `radio_model` block
+carries the fit, its fold results and the gate. Name it in a result by content: TRAPS 26.
 
 ## 6. Presets change reception, not just airtime
 
