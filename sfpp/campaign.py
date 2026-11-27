@@ -755,10 +755,9 @@ class Campaign:
         self.holdoff_from_return = False
         self.whole_window_pending = set()
         # How a whole-window exchange blocks further adverts. "per-node" (the default) follows the
-        # firmware (SfppExchange.cpp): one exchange per archive, ended 15 min after its last send, and
-        # a summary whose exchange failed is not pulled again until it changes. "global" is the
-        # model before 1.53.0, kept to reproduce old results: one set keyed by peer, cleared only
-        # when an exchange finishes, so a lost reply silenced that peer for every archive for good.
+        # firmware: one exchange per archive, ended 15 min after its last send; the next mismatching
+        # advert starts a new pull. "per-node-suppress" is sim 1.53.0, which also refused a failed
+        # summary until it changed. "global" is the model before 1.53.0.
         self.window_exchange = getattr(opts, "window_exchange", "per-node")
         self.window_exchange_idle_ms = 15 * 60 * 1000.0
         self.window_exchange_deadline = {}
@@ -1875,7 +1874,7 @@ class Campaign:
             missing = len(union - set(requester.held))
         self.range_partial_first_values.append(missing)
         self.range_state.pop(state["node"], None)
-        if self.window_exchange == "per-node":
+        if self.window_exchange != "global":
             self.window_exchange_deadline.pop(state["node"], None)
             self.window_exchange_trigger.pop(state["node"], None)
         else:
@@ -2720,26 +2719,26 @@ class Campaign:
 
     def _window_busy(self, server, peer):
         """Whether a whole-window advert from `peer` must wait, under the chosen exchange model."""
-        if self.window_exchange != "per-node":
+        if self.window_exchange == "global":
             return (peer,) in self.whole_window_pending
         deadline = self.window_exchange_deadline.get(server.index)
         if deadline is None:
             return False
         if self.mesh.now < deadline:
             return True
-        # Idle past the firmware's exchange timeout: the exchange failed. As rememberFailedPull does,
-        # the summary that started it is not pulled again until the peer's summary changes.
+        # Idle past the firmware's exchange timeout: the exchange failed and ends (expireEnumExchange).
         self.window_exchange_deadline.pop(server.index, None)
         self.range_state.pop(server.index, None)
         self.window_exchange_expired += 1
         trigger = self.window_exchange_trigger.pop(server.index, None)
-        if trigger is not None:
+        if trigger is not None and self.window_exchange == "per-node-suppress":
             self.window_failed_summaries.setdefault(server.index, set()).add(trigger)
         return False
 
     def _window_suppressed(self, server, payload):
-        """A summary whose exchange already failed is not pulled again (firmware enumBucketSuppressed)."""
-        if self.window_exchange != "per-node":
+        """per-node-suppress only: a summary whose exchange failed is not pulled again until it changes.
+        The firmware suppresses only a suspected short-ID collision (enumBucketSuppressed)."""
+        if self.window_exchange != "per-node-suppress":
             return False
         key = (int(payload.get("count", 0)), payload.get("checksum"))
         if key in self.window_failed_summaries.get(server.index, ()):
@@ -2749,7 +2748,7 @@ class Campaign:
         return False
 
     def _start_window_range(self, server, peer, t0, t1, capacity):
-        if self.window_exchange == "per-node":
+        if self.window_exchange != "global":
             self.window_exchange_deadline[server.index] = self.mesh.now + self.window_exchange_idle_ms
         else:
             self.whole_window_pending.add((peer,))
@@ -6531,9 +6530,10 @@ def build_parser():
     ap.add_argument(
         "--window-exchange",
         default="per-node",
-        choices=("per-node", "global"),
-        help="whole-window exchange state: per-node follows the firmware (15 min idle timeout, failed "
-        "summaries suppressed); global is the model before 1.53.0",
+        choices=("per-node", "per-node-suppress", "global"),
+        help="whole-window exchange state: per-node follows the firmware (15 min idle timeout, then the "
+        "next mismatching advert pulls again); per-node-suppress is sim 1.53.0 (a failed summary is "
+        "refused until it changes); global is the model before 1.53.0",
     )
     ap.add_argument(
         "--advert-arm",

@@ -1720,8 +1720,9 @@ def main(argv=None):
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
-    ap.add_argument("--window-exchange", default="per-node", choices=("per-node", "global"),
-                    help="whole-window exchange state; global reproduces results before sim 1.53.0")
+    ap.add_argument("--window-exchange", default="per-node", choices=("per-node", "per-node-suppress", "global"),
+                    help="whole-window exchange state; per-node-suppress reproduces sim 1.53.0, "
+                    "global results before it")
     ap.add_argument("--advert-window-capacity", default="48")
     ap.add_argument("--item-dedupe", action="store_true")
     ap.add_argument("--shrink-on-loss", action="store_true")
