@@ -767,6 +767,33 @@ class Campaign:
         self.window_exchange_expired = 0
         self.window_summaries_suppressed = 0
         self.frame_sizes = []
+        # Fixed frame-size levers. The defaults reproduce the shipped sizes exactly: a 168-byte item
+        # body, the firmware's 40-ID listing frame, and an item request with no split.
+        self.frame_body_max = int(getattr(opts, "frame_body_max", FRAME_BODY_MAX))
+        self.frame_ids_per_listing = getattr(opts, "frame_ids_per_listing", None)
+        self.frame_ids_per_request = getattr(opts, "frame_ids_per_request", None)
+        self.length_loss_model = getattr(opts, "length_loss_model", "sim")
+        self.steep_loss_tau_s = float(
+            getattr(opts, "steep_loss_tau_s", 2.0) or 0.0
+        )
+        self.steep_loss_exponent = float(
+            getattr(opts, "steep_loss_exponent", 1.0) or 0.0
+        )
+        # A deterministic text-length stream from a replay CSV. None keeps the 60-byte injected
+        # text every existing T2/T6/T7/T17 arm was measured with.
+        self.text_lengths = None
+        self.text_length_rng = None
+        lengths_path = getattr(opts, "text_lengths_csv", None)
+        if lengths_path:
+            import csv
+
+            with open(lengths_path, newline="", encoding="utf-8") as handle:
+                self.text_lengths = [
+                    int(row["payload_len"]) for row in csv.DictReader(handle)
+                ]
+            if not self.text_lengths:
+                raise ValueError(f"{lengths_path} has no payload_len rows")
+            self.text_length_rng = random.Random(int(seed) ^ 0x514C4C54)
         self.window_margin_ms = float(
             getattr(opts, "window_margin_s", 300.0) or 0.0
         ) * 1000.0
@@ -926,6 +953,9 @@ class Campaign:
             region_name=self.region,
         )
         self.mesh.on_sr_loss = self._on_sr_loss
+        self.mesh.length_loss_model = self.length_loss_model
+        self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
+        self.mesh.steep_loss_exponent = self.steep_loss_exponent
         self.root_hash = bytes(range(16))
         # Salted short IDs: None is the firmware; per-advert draws a fresh 16-bit salt and charges
         # the field. A deliberate ground collision maps two objects to one unsalted ID.
@@ -1479,6 +1509,24 @@ class Campaign:
                 lambda i=index: self.passive_archives_released.add(i),
             )
 
+    def start_enum_catchup(self, node):
+        """A returning archive asks every online peer for a listing of each bucket.
+
+        Only the second-absence scenario calls this: it is the enum arm's equivalent of the range
+        arm's return probe, so a repair that arrives after the change advert has already gone out
+        is still exercised.
+        """
+        if self.arm not in ("enum", "detector"):
+            return
+        server = self.servers.get(node)
+        if server is None:
+            return
+        for peer in sorted(self.servers):
+            if peer == node or peer in self.absent_servers:
+                continue
+            for bucket in sorted(self.servers[peer].buckets()):
+                self._start_enum_pull(server, peer, bucket)
+
     def start_range_catchup(self, node):
         if self.range_arm == "off" or node not in self.servers:
             return
@@ -1645,6 +1693,48 @@ class Campaign:
         self._range_request_items(state, target, difference)
         self._range_continue(state)
 
+    def next_text_length(self):
+        """One text length from the replay corpus, or the historical 60-byte injection."""
+        if not self.text_lengths:
+            return 60
+        return self.text_length_rng.choice(self.text_lengths)
+
+    def _id_chunks(self, ids):
+        cap = self.frame_ids_per_request
+        if not cap:
+            return [list(ids)]
+        values = list(ids)
+        return [values[start : start + cap] for start in range(0, len(values), cap)]
+
+    def _send_item_request(
+        self, server, peer, bucket, ids, salt=None, extra=None, count=True
+    ):
+        """Put one or more ITEM_REQUEST frames on the air, at most the lever's IDs each.
+
+        With no fixed lever this is the historical single frame, so every existing arm keeps its
+        wire sizes and counters exactly.
+        """
+        chunks = self._id_chunks(ids)
+        for chunk in chunks:
+            length = SR_ENVELOPE + 4 * len(chunk) + (2 if salt else 0)
+            payload = {
+                "src": server.index,
+                "dst": peer,
+                "bucket": bucket,
+                "ids": chunk,
+            }
+            if salt:
+                payload["salt"] = salt
+            if extra:
+                payload.update(extra)
+            if count:
+                self.counters.item_requests += 1
+                self.counters.item_request_bytes += length
+            self._sr_send(
+                server.index, "sr:item_request", payload, length, dst=peer
+            )
+        return chunks
+
     def _item_hashes_to_request(self, server, hashes):
         now = self.mesh.now
         if self.item_dedupe:
@@ -1699,24 +1789,16 @@ class Campaign:
                 continue
             by_bucket.setdefault(bucket, []).append(self._sid(message_hash))
         for bucket, ids in by_bucket.items():
-            length = SR_ENVELOPE + 4 * len(ids)
-            request = {
-                "src": state["node"],
-                "dst": target,
-                "bucket": bucket,
-                "ids": ids,
-            }
+            request_extra = {}
             if self.wage:
-                request["t0"] = int(state["t0"] // 1000.0)
-                request["t1"] = int(state["t1"] // 1000.0)
-            self.counters.item_requests += 1
-            self.counters.item_request_bytes += length
-            self._sr_send(
-                state["node"],
-                "sr:item_request",
-                request,
-                length,
-                dst=target,
+                request_extra["t0"] = int(state["t0"] // 1000.0)
+                request_extra["t1"] = int(state["t1"] // 1000.0)
+            self._send_item_request(
+                requester,
+                target,
+                bucket,
+                ids,
+                extra=request_extra,
             )
 
     def _range_fail(self, state, outstanding, mode):
@@ -2350,22 +2432,13 @@ class Campaign:
             else:
                 wanted.append(sid)
         if wanted:
-            length = SR_ENVELOPE + 4 * len(wanted) + (2 if salt else 0)
-            self.counters.item_requests += 1
-            self.counters.item_request_bytes += length
-            self._sr_send(
-                server.index,
-                "sr:item_request",
-                {
-                    "src": server.index,
-                    "dst": payload["src"],
-                    "bucket": 0,
-                    "window": True,
-                    "ids": wanted,
-                    "salt": salt,
-                },
-                length,
-                dst=payload["src"],
+            self._send_item_request(
+                server,
+                payload["src"],
+                0,
+                wanted,
+                salt=salt,
+                extra={"window": True},
             )
         if difference and moved == 0 and not wanted:
             self.counters.misdecodes += 1
@@ -3190,21 +3263,8 @@ class Campaign:
             self.counters.wrong_decodes_met += 1
             self._escalate(server, peer_index, bucket, salt)
             return
-        length = SR_ENVELOPE + 4 * len(wanted) + (2 if salt else 0)
-        self.counters.item_requests += 1
-        self.counters.item_request_bytes += length
-        self._sr_send(
-            server.index,
-            "sr:item_request",
-            {
-                "src": server.index,
-                "dst": peer_index,
-                "bucket": bucket,
-                "ids": wanted,
-                "salt": salt,
-            },
-            length,
-            dst=peer_index,
+        self._send_item_request(
+            server, peer_index, bucket, wanted, salt=salt
         )
         server.enum_pending_items[(peer_index, bucket)] = {
             "ids": set(wanted),
@@ -3324,8 +3384,9 @@ class Campaign:
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         obj = self.generator.objects[message_hash]
         body_max = (
-            self._shrink_body_max(server) if self.shrink_on_loss else FRAME_BODY_MAX
+            self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
         )
+        body_max = min(body_max, self.frame_body_max)
         frames = self._split_object(obj, body_max)
         if frames is None:
             self.counters.frames_oversize += 1
@@ -3663,13 +3724,14 @@ class Campaign:
         self.counters.item_retries += 1
         self._shrink_failure(server)
         ids = sorted(state["ids"])
-        length = SR_ENVELOPE + 4 * len(ids)
-        self._sr_send(
-            server.index,
-            "sr:item_request",
-            {"src": server.index, "dst": peer, "bucket": bucket, "ids": ids},
-            length,
-            dst=peer,
+        # The retry was historically one frame and was not charged as a new request; a fixed
+        # lever makes each retry frame visible in the request counters.
+        self._send_item_request(
+            server,
+            peer,
+            bucket,
+            ids,
+            count=self.frame_ids_per_request is not None,
         )
         self.mesh.at(
             self.mesh.now + ENUM_RETRY_MS,
@@ -3789,12 +3851,18 @@ class Campaign:
         self.counters.decode_failures += 1
         self._start_enum_pull(server, peer_index, bucket, salt)
 
+    def _listing_chunk_size(self):
+        per_frame = max(1, min(40, (MAX_PAYLOAD - SR_ENVELOPE) // 4))
+        if self.frame_ids_per_listing:
+            per_frame = max(1, min(self.frame_ids_per_listing, per_frame))
+        return per_frame
+
     def _recv_enum_request(self, server, payload):
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
         members = sorted(server.members(bucket))
         ids = [self._sid(h, salt) for h in members]
-        per_frame = max(1, min(40, (MAX_PAYLOAD - SR_ENVELOPE) // 4))
+        per_frame = self._listing_chunk_size()
         for start in range(0, max(1, len(ids)), per_frame):
             chunk = ids[start : start + per_frame]
             stamp_bytes = 8 * len(chunk) if self.object_time == "stamped" else 0
@@ -3883,9 +3951,6 @@ class Campaign:
                 self._mark_item_requested(server, wanted_hashes)
             if not ids:
                 return
-            length = SR_ENVELOPE + 4 * len(ids) + (2 if salt else 0)
-            self.counters.item_requests += 1
-            self.counters.item_request_bytes += length
             now = self.mesh.now
             for sid in ids:
                 position = peer_ids.index(sid)
@@ -3904,18 +3969,8 @@ class Campaign:
                 else:
                     self.counters.chase_requests_gt24 += 1
                     self.counters.chase_bytes_gt24 += 4
-            self._sr_send(
-                server.index,
-                "sr:item_request",
-                {
-                    "src": server.index,
-                    "dst": peer,
-                    "bucket": bucket,
-                    "ids": ids,
-                    "salt": salt,
-                },
-                length,
-                dst=peer,
+            self._send_item_request(
+                server, peer, bucket, ids, salt=salt
             )
             server.enum_pending_items[(peer, bucket)] = {
                 "ids": set(ids),
@@ -3935,16 +3990,7 @@ class Campaign:
         # shared short ID. The authority's by-short-ID lookup returns all of them (change 5).
         server.probing[(peer, bucket)] = self.mesh.now + ENUM_PROBE_IDLE_MS
         self.counters.collision_probes += 1
-        length = SR_ENVELOPE + 4 * len(shared)
-        self.counters.item_requests += 1
-        self.counters.item_request_bytes += length
-        self._sr_send(
-            server.index,
-            "sr:item_request",
-            {"src": server.index, "dst": peer, "bucket": bucket, "ids": shared},
-            length,
-            dst=peer,
-        )
+        self._send_item_request(server, peer, bucket, shared)
 
     def _verify(self, server, payload, bucket):
         """The gate. A checksum that closes must mean the two sets really were identical."""
@@ -6522,6 +6568,51 @@ def build_parser():
         "--shrink-on-loss",
         action="store_true",
         help="Q2i Wsf: lower the advert cap and item-frame body while an archive's recent failure rate is high",
+    )
+    ap.add_argument(
+        "--frame-body-max",
+        type=int,
+        default=FRAME_BODY_MAX,
+        choices=(168, 128, 96, 64),
+        help="fixed item-frame body cap; the shipped size is 168 B",
+    )
+    ap.add_argument(
+        "--frame-ids-per-listing",
+        type=int,
+        default=None,
+        choices=(40, 20, 10),
+        help="short IDs per ENUM_PROVIDE listing frame; unset keeps the firmware's 40",
+    )
+    ap.add_argument(
+        "--frame-ids-per-request",
+        type=int,
+        default=None,
+        choices=(40, 20, 10),
+        help="short IDs per ITEM_REQUEST frame; unset keeps one unsplit request",
+    )
+    ap.add_argument(
+        "--length-loss-model",
+        default="sim",
+        choices=("sim", "none", "steep"),
+        help="sim keeps _lost_to_phy's length term, none removes it, steep adds a crystal "
+        "drift loss that grows with airtime",
+    )
+    ap.add_argument(
+        "--steep-loss-tau-s",
+        type=float,
+        default=2.0,
+        help="steep: drift coherence time in seconds, survival exp(-(airtime/tau)^gamma)",
+    )
+    ap.add_argument(
+        "--steep-loss-exponent",
+        type=float,
+        default=1.0,
+        help="steep: exponent on the airtime ratio; 1 is exponential in airtime",
+    )
+    ap.add_argument(
+        "--text-lengths-csv",
+        default=None,
+        help="draw injected text lengths from this CSV's payload_len column, deterministically",
     )
     ap.add_argument(
         "--elapsed-windows",
