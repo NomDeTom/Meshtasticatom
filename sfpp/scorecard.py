@@ -1,0 +1,1020 @@
+"""What a run says about coverage, repair and cost.
+
+Two readers share one set of definitions. `live_fields(campaign)` reads a finished campaign and
+returns the `scorecard` section a bench result carries. `python -m sfpp.scorecard stored DIR`
+reads results already on disk (and the event trace beside them, when there is one) and prints the
+same figures for cells that predate that section.
+
+Everything here is output only. It reads what the run recorded and never feeds a decision a node
+makes. A figure that needs something the run did not record is None, never a guess.
+
+Vocabulary. The scored texts are the texts the scenario composed, preloaded objects left out. A
+node holds a text when it is in the archive's store (an archive) or heard by the node (any other
+node). Archives are the nodes running the protocol, or in a run with it switched off the nodes it
+would have run on. A node's path to a text is how it first came by it: `live` (heard on the air),
+`own` (composed at that archive), `promoted` (moved out of scratch), `requested` (a frame sent to
+that node in reply to its request) or `overheard` (a frame sent to someone else).
+"""
+
+import argparse
+import bisect
+import glob
+import json
+import math
+import os
+import statistics
+import sys
+
+from .sketchindex import BUCKET_OBJECTS
+
+# What the firmware's send gate compares against for SF++ traffic: channel utilisation under 25%
+# for adverts and exchange starts and under 40% for any send, and the last hour's TX under half
+# the region duty cycle.
+GATE_POLITE_CHANNEL_PERCENT = 25.0
+GATE_CHANNEL_PERCENT = 40.0
+GATE_DUTY_SHARE = 0.5
+
+PATHS = ("live", "own", "promoted", "requested", "overheard")
+HEARD_ON_AIR = ("live", "own", "promoted")
+
+
+def percentile(values, q):
+    """Nearest rank, `v[int(q * (n - 1))]`: the rule the campaign report's distributions use."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    return ordered[min(len(ordered) - 1, int(q * (len(ordered) - 1)))]
+
+
+def dist(values, places=4):
+    """Min, p10, median, mean, p90, max of a list, or None when it is empty."""
+    values = [v for v in values if v is not None]
+    if not values:
+        return None
+    ordered = sorted(values)
+    return {
+        "n": len(ordered),
+        "min": round(ordered[0], places),
+        "p10": round(percentile(ordered, 0.10), places),
+        "median": round(statistics.median(ordered), places),
+        "mean": round(statistics.mean(ordered), places),
+        "p90": round(percentile(ordered, 0.90), places),
+        "max": round(ordered[-1], places),
+    }
+
+
+def spread(values):
+    """Mean, standard deviation, coefficient of variation, min and max over seeds."""
+    clean = [v for v in values if v is not None]
+    if not clean:
+        return None
+    mean = statistics.mean(clean)
+    sd = statistics.stdev(clean) if len(clean) > 1 else 0.0
+    return {
+        "n": len(clean),
+        "mean": mean,
+        "sd": sd,
+        "cv": (sd / mean) if mean else None,
+        "min": min(clean),
+        "max": max(clean),
+    }
+
+
+def _share(count, total, places=4):
+    return round(count / total, places) if total else None
+
+
+# ---- a plain-data view of a finished run ---------------------------------------------------------
+
+
+def view_from_campaign(c):
+    """Everything the figures need, copied out of a finished campaign into plain data."""
+    objects = c.generator.objects
+    preload = c.preload_hashes
+    scored = [h for h in dict.fromkeys(c.generator.text_order) if h not in preload]
+    nodes = len(c.mesh.nodes)
+    archives = sorted(c.servers) or sorted(c.designated)
+    archive_set = set(archives)
+    if c.servers:
+        final_held = {a: set(c.servers[a].held) for a in archives}
+    else:
+        final_held = {a: set(c.heard_text[a]) for a in archives}
+    ordinary = [i for i in range(nodes) if i not in archive_set]
+    return {
+        "scored": scored,
+        "compose_ms": {h: float(objects[h].rx_time) for h in scored},
+        "sender": {h: objects[h].sender for h in scored},
+        "nodes": nodes,
+        "archives": archives,
+        "ordinary": ordinary,
+        "running": bool(c.servers),
+        "first_held": c.first_held,
+        "final_held": final_held,
+        "live": {a: set(c.live_text[a]) for a in archives},
+        "heard": {i: set(c.heard_text[i]) for i in ordinary},
+        "outages": [
+            [(down, up) for down, up in log] for log in c.mesh.outage_log
+        ],
+        "duration_ms": float(c.duration_ms),
+        "end_ms": float(c.mesh.now),
+        "returns": list(c.session_returns),
+        "hops_to_archive": c.mesh.hops_from(archives) if archives else {},
+    }
+
+
+def _offline_at(outages, when_ms):
+    for down, up in outages:
+        if down <= when_ms and (up is None or when_ms < up):
+            return True
+    return False
+
+
+def _outage_end_at(outages, when_ms):
+    """False when the node was on the air at that time, else when the outage ended (None: never)."""
+    for down, up in outages:
+        if down <= when_ms and (up is None or when_ms < up):
+            return up
+    return False
+
+
+def _offline_ms(outages, end_ms):
+    total = 0.0
+    for down, up in outages:
+        stop = end_ms if up is None else min(up, end_ms)
+        if stop > down:
+            total += stop - down
+    return total
+
+
+# ---- coverage ------------------------------------------------------------------------------------
+
+
+def archive_coverage(view):
+    """Per archive, what it heard on the air and what it holds at the end, over the scored texts.
+
+    The denominator is the scored texts alone: the preloaded objects every archive starts with
+    are not counted. The ceiling is the share of scored texts held by at least one archive at the
+    end, which no repair between archives can exceed.
+    """
+    scored = view["scored"]
+    if not scored or not view["archives"]:
+        return None
+    scored_set = set(scored)
+    total = len(scored)
+    per = {}
+    union = set()
+    held_shares, live_shares = [], []
+    for a in view["archives"]:
+        held = view["final_held"][a] & scored_set
+        live = view["live"][a] & scored_set
+        union |= held
+        own = sum(
+            1
+            for h, (_, path) in view["first_held"].get(a, {}).items()
+            if path == "own" and h in scored_set
+        )
+        per[str(a)] = {
+            "live_texts": len(live),
+            "held_texts": len(held),
+            "own_texts": own,
+            "live_share": _share(len(live), total),
+            "held_share": _share(len(held), total),
+            "offline_s": round(
+                _offline_ms(view["outages"][a], view["duration_ms"]) / 1000.0, 1
+            ),
+        }
+        held_shares.append(len(held) / total)
+        live_shares.append(len(live) / total)
+    return {
+        "texts": total,
+        "protocol_running": view["running"],
+        "archives": per,
+        "live": dist(live_shares),
+        "held": dist(held_shares),
+        "ceiling": _share(len(union), total),
+        "in_no_archive": total - len(union),
+    }
+
+
+def ordinary_coverage(view):
+    """Per node that is not an archive, how many scored texts it holds and by which path.
+
+    Reported over every ordinary node, over those online for at least half the run (a node that
+    was away most of the run could not have heard much) and over those with a link path to some
+    archive (a node the topology leaves isolated hears nothing whatever the protocol does), with
+    the per-node vectors so a reader can cut them by distance to an archive or any other way.
+    """
+    scored = view["scored"]
+    if not scored or not view["ordinary"]:
+        return None
+    scored_set = set(scored)
+    total = len(scored)
+    duration = view["duration_ms"]
+    nodes = view["ordinary"]
+    live, overheard, requested, offline, hops = [], [], [], [], []
+    share_all, share_online, share_reachable = [], [], []
+    lags_by_path = {"overheard": [], "requested": []}
+    first_any = _first_any(view)
+    for node in nodes:
+        rows = view["first_held"].get(node, {})
+        counts = {"live": 0, "overheard": 0, "requested": 0}
+        for h, (t, path) in rows.items():
+            if h not in scored_set:
+                continue
+            counts[path if path in counts else "live"] += 1
+            if path in lags_by_path and h in first_any:
+                lags_by_path[path].append((t - first_any[h]) / 1000.0)
+        held = len(view["heard"][node] & scored_set)
+        off = _offline_ms(view["outages"][node], duration)
+        live.append(counts["live"])
+        overheard.append(counts["overheard"])
+        requested.append(counts["requested"])
+        offline.append(round(off / 1000.0, 1))
+        hops.append(view["hops_to_archive"].get(node))
+        share = held / total
+        share_all.append(share)
+        if off <= duration / 2.0:
+            share_online.append(share)
+        if hops[-1] is not None:
+            share_reachable.append(share)
+    return {
+        "texts": total,
+        "nodes": len(nodes),
+        "held_share_all": dist(share_all),
+        "held_share_online_half": dist(share_online),
+        "held_share_reachable": dist(share_reachable),
+        "nodes_unreachable": sum(1 for h in hops if h is None),
+        "nodes_holding_none": sum(1 for s in share_all if s == 0),
+        "nodes_filing_overheard": sum(1 for n in overheard if n > 0),
+        "texts_by_path": {
+            "live": sum(live),
+            "overheard": sum(overheard),
+            "requested": sum(requested),
+        },
+        "overheard_lag_s": dist(lags_by_path["overheard"], 1),
+        "requested_lag_s": dist(lags_by_path["requested"], 1),
+        "per_node": {
+            "node": nodes,
+            "live": live,
+            "overheard": overheard,
+            "requested": requested,
+            "offline_s": offline,
+            "hops_to_archive": hops,
+        },
+    }
+
+
+def _first_any(view):
+    """The first time any archive held each scored text."""
+    out = {}
+    rows = view["first_held"]
+    for a in view["archives"]:
+        for h, (t, _) in rows.get(a, {}).items():
+            if h in out:
+                if t < out[h]:
+                    out[h] = t
+            else:
+                out[h] = t
+    return out
+
+
+# ---- repair --------------------------------------------------------------------------------------
+
+
+def _lag_group(lags, unrepaired_pairs, pairs, end_ms):
+    """Summary of one group of (archive, text) holes. `pairs` lists (first_any_ms, lag_ms or None)."""
+    out = {
+        "pairs": len(pairs),
+        "repaired": len(lags),
+        "unrepaired": unrepaired_pairs,
+        "p50_s": None,
+        "p90_s": None,
+        "p99_s": None,
+        "max_s": None,
+    }
+    if lags:
+        seconds = sorted(v / 1000.0 for v in lags)
+        out["p50_s"] = round(percentile(seconds, 0.50), 1)
+        out["p90_s"] = round(percentile(seconds, 0.90), 1)
+        out["p99_s"] = round(percentile(seconds, 0.99), 1)
+        out["max_s"] = round(seconds[-1], 1)
+    for label, horizon_ms in (("missing_after_1h", 3600_000.0), ("missing_after_6h", 6 * 3600_000.0)):
+        judged = [p for p in pairs if p[0] + horizon_ms <= end_ms]
+        late = [p for p in judged if p[1] is None or p[1] > horizon_ms]
+        out[label] = _share(len(late), len(judged))
+        out[label + "_of"] = len(judged)
+    return out
+
+
+def repair_lag(view):
+    """How long an archive that did not hear a text on the air waited to hold it.
+
+    For each archive and scored text the archive did not hear live or compose itself, the lag is
+    the time from the text first being held by any archive to this archive holding it. A hole is
+    a packet hole when the archive was on the air when the text was composed, and a session hole
+    when it was away; a session hole is timed from the archive's return. Archives that never got
+    the text count as unrepaired; the shares still missing after one and six hours judge only
+    holes old enough to be judged by the run's end.
+    """
+    archives = view["archives"]
+    scored = view["scored"]
+    if not scored or not archives:
+        return None
+    first_any = _first_any(view)
+    end_ms = view["duration_ms"]
+    lag_lists = {"packet": [], "session": []}
+    unrepaired = {"packet": 0, "session": 0}
+    pair_lists = {"packet": [], "session": []}
+    for a in archives:
+        rows = view["first_held"].get(a, {})
+        held = view["final_held"][a]
+        for h in scored:
+            if h not in first_any:
+                continue
+            row = rows.get(h)
+            if row is not None and row[1] in HEARD_ON_AIR:
+                continue
+            away_until = _outage_end_at(view["outages"][a], view["compose_ms"][h])
+            kind = "packet" if away_until is False else "session"
+            if row is None and h in held:
+                continue  # held without a record: not a hole whose lag can be read
+            # A packet hole waits from the text first being held by any archive. A session hole
+            # waits from the archive coming back, since the time it was away is not repair time.
+            start = first_any[h]
+            if kind == "session":
+                if away_until is None:
+                    continue  # still away at the end of the run: not judged
+                start = max(start, away_until)
+            if row is None:
+                unrepaired[kind] += 1
+                pair_lists[kind].append((start, None))
+            else:
+                lag = row[0] - start
+                lag_lists[kind].append(lag)
+                pair_lists[kind].append((start, lag))
+    return {
+        kind: _lag_group(lag_lists[kind], unrepaired[kind], pair_lists[kind], end_ms)
+        for kind in ("packet", "session")
+    }
+
+
+def archive_backlog(view, step_ms=300_000.0):
+    """Each archive's backlog over the run: the texts some archive holds that it does not yet.
+
+    Sampled every `step_ms`, leaving out the times the archive was away. Read from the times each
+    archive first held each text, so it needs no trace.
+    """
+    archives = view["archives"]
+    scored = view["scored"]
+    if not scored or not archives:
+        return None
+    first_any = _first_any(view)
+    any_times = sorted(first_any.values())
+    duration = view["duration_ms"]
+    grid = []
+    t = step_ms
+    while t <= duration:
+        grid.append(t)
+        t += step_ms
+    scored_set = set(scored)
+    out = {}
+    for a in archives:
+        times = sorted(
+            t for h, (t, _) in view["first_held"].get(a, {}).items() if h in scored_set
+        )
+        series = []
+        for when in grid:
+            if _offline_at(view["outages"][a], when):
+                continue
+            series.append(bisect.bisect_right(any_times, when) - bisect.bisect_right(times, when))
+        if not series:
+            out[str(a)] = None
+            continue
+        out[str(a)] = {
+            "mean": round(statistics.mean(series), 2),
+            "p90": percentile(series, 0.90),
+            "max": max(series),
+            "end": series[-1],
+            "samples": len(series),
+        }
+    return {"step_s": step_ms / 1000.0, "archives": out}
+
+
+# ---- sessions ------------------------------------------------------------------------------------
+
+
+def session_catchup(view):
+    """For each registered return of an archive, how fast it caught up on what it could get.
+
+    The recoverable set is fixed at the return: the scored texts some other archive on the air held
+    and the returning archive did not. `tau_50`, `tau_90` and `tau_100` are the seconds from the
+    return until the archive held half, 90% and all of that set; None means the run ended first.
+    Texts that arrive after the return do not enter the set.
+    """
+    out = []
+    for item in view["returns"]:
+        archive = item["archive"]
+        t_return = item["t_return_ms"]
+        recoverable = item["recoverable"]
+        rows = view["first_held"].get(archive, {})
+        waits = sorted(
+            rows[h][0] - t_return
+            for h in recoverable
+            if h in rows and rows[h][0] >= t_return
+        )
+        size = len(recoverable)
+        entry = {
+            "archive": archive,
+            "t_return_s": round(t_return / 1000.0, 1),
+            "recoverable": size,
+            "missed": item.get("missed"),
+            "held_by_end": len(waits),
+        }
+        for label, share in (("tau_50_s", 0.5), ("tau_90_s", 0.9), ("tau_100_s", 1.0)):
+            need = math.ceil(share * size - 1e-9)
+            if size == 0:
+                entry[label] = None
+            elif len(waits) >= need:
+                entry[label] = round(waits[need - 1] / 1000.0, 1)
+            else:
+                entry[label] = None
+        entry["censored"] = size > 0 and entry["tau_100_s"] is None
+        out.append(entry)
+    return out
+
+
+def register_return(c, archive):
+    """Note that an archive is about to return, and what it can and cannot recover.
+
+    Call just before the archive comes back on the air. Reads sets and changes nothing.
+    """
+    scored = [h for h in dict.fromkeys(c.generator.text_order) if h not in c.preload_hashes]
+    held = c.servers[archive].held
+    others = set()
+    for index, server in c.servers.items():
+        if index != archive and index not in c.absent_servers:
+            others.update(server.held)
+    missed = [h for h in scored if h not in held]
+    recoverable = [h for h in missed if h in others]
+    c.session_returns.append(
+        {
+            "archive": archive,
+            "t_return_ms": float(c.mesh.now),
+            "missed": len(missed),
+            "recoverable": recoverable,
+        }
+    )
+
+
+# ---- cost ----------------------------------------------------------------------------------------
+
+
+def node_cost(view, samples):
+    """Per node peak and mean TX share of the last hour, channel utilisation, and the gate.
+
+    `samples` carries the per-node 30 s samples the run took (`chutil`, `tx`), the airtime per
+    node (`tx_ms`, `sfpp_tx_ms`), refused sends (`duty_blocked`) and the region's duty cycle. The
+    shares of samples at or over a threshold are the share of the run a gate set at that threshold
+    would have been closed.
+    """
+    nodes = view["nodes"]
+    chutil = samples["chutil"]
+    tx = samples["tx"]
+    duty = samples.get("duty_cycle_percent")
+    gate_tx = None if duty is None or duty >= 100.0 else duty * GATE_DUTY_SHARE
+    per = {
+        key: []
+        for key in (
+            "tx_mean",
+            "tx_peak",
+            "tx_ge_gate_share",
+            "tx_ge_cap_share",
+            "chutil_mean",
+            "chutil_p90",
+            "chutil_peak",
+            "chutil_ge_polite_share",
+            "chutil_ge_max_share",
+        )
+    }
+    for node in range(nodes):
+        t_series = tx[node] if node < len(tx) else []
+        c_series = chutil[node] if node < len(chutil) else []
+        per["tx_mean"].append(round(statistics.mean(t_series), 3) if t_series else None)
+        per["tx_peak"].append(round(max(t_series), 3) if t_series else None)
+        per["tx_ge_gate_share"].append(
+            _share(sum(1 for v in t_series if v >= gate_tx), len(t_series))
+            if t_series and gate_tx is not None
+            else None
+        )
+        per["tx_ge_cap_share"].append(
+            _share(sum(1 for v in t_series if v >= duty), len(t_series))
+            if t_series and duty is not None
+            else None
+        )
+        per["chutil_mean"].append(round(statistics.mean(c_series), 3) if c_series else None)
+        per["chutil_p90"].append(
+            round(percentile(c_series, 0.90), 3) if c_series else None
+        )
+        per["chutil_peak"].append(round(max(c_series), 3) if c_series else None)
+        per["chutil_ge_polite_share"].append(
+            _share(sum(1 for v in c_series if v >= GATE_POLITE_CHANNEL_PERCENT), len(c_series))
+            if c_series
+            else None
+        )
+        per["chutil_ge_max_share"].append(
+            _share(sum(1 for v in c_series if v >= GATE_CHANNEL_PERCENT), len(c_series))
+            if c_series
+            else None
+        )
+    per["main_tx_s"] = [round(v / 1000.0, 1) for v in samples["tx_ms"]]
+    per["sfpp_tx_s"] = [round(v / 1000.0, 1) for v in samples["sfpp_tx_ms"]]
+    per["duty_blocked"] = list(samples["duty_blocked"])
+
+    def over(values, limit):
+        return sum(1 for v in values if v is not None and limit is not None and v >= limit)
+
+    archive_set = set(view["archives"])
+    tx_peaks = per["tx_peak"]
+    hottest = max(range(nodes), key=lambda n: (tx_peaks[n] or 0.0, -n)) if nodes else None
+    total_s = sum(per["main_tx_s"])
+    sfpp_s = sum(per["sfpp_tx_s"])
+    top = sorted(range(nodes), key=lambda n: (-per["sfpp_tx_s"][n], n))[:5]
+    summary = {
+        "tx_peak_max": None if hottest is None else tx_peaks[hottest],
+        "tx_peak_max_node": hottest,
+        "nodes_tx_peak_ge_gate": over(tx_peaks, gate_tx),
+        "nodes_tx_peak_ge_cap": over(tx_peaks, duty),
+        "chutil_p90_max": max((v for v in per["chutil_p90"] if v is not None), default=None),
+        "chutil_peak_max": max((v for v in per["chutil_peak"] if v is not None), default=None),
+        "nodes_chutil_p90_ge_polite": over(per["chutil_p90"], GATE_POLITE_CHANNEL_PERCENT),
+        "nodes_chutil_p90_ge_max": over(per["chutil_p90"], GATE_CHANNEL_PERCENT),
+        "duty_blocked_total": sum(per["duty_blocked"]),
+        "sfpp_share_of_airtime": _share(sfpp_s, total_s),
+        "top_sfpp_senders": [
+            {
+                "node": n,
+                "sfpp_tx_s": per["sfpp_tx_s"][n],
+                "sfpp_share": _share(per["sfpp_tx_s"][n], per["main_tx_s"][n]),
+                "archive": n in archive_set,
+                "tx_peak": tx_peaks[n],
+            }
+            for n in top
+        ],
+    }
+    return {
+        "samples_every_s": samples.get("every_s", 30.0),
+        "gate": {
+            "polite_channel_percent": GATE_POLITE_CHANNEL_PERCENT,
+            "channel_percent": GATE_CHANNEL_PERCENT,
+            "tx_percent": gate_tx,
+            "duty_cycle_percent": duty,
+        },
+        "summary": summary,
+        "per_node": per,
+    }
+
+
+def channel_ledger(view, samples, kinds, phases):
+    """Airtime on the one channel the simulator models, by kind and by scenario phase.
+
+    The catch-up fields are fixed at zero: a catch-up preset and a second radio are not modelled,
+    so every second of airtime is main-channel airtime. `phases` carries the scenario's phase edges
+    and the airtime by kind inside each.
+    """
+    total_ms = sum(samples["tx_ms"])
+    sfpp_ms = sum(samples["sfpp_tx_ms"])
+
+    def seconds(by_kind):
+        return {
+            str(kind): round(ms / 1000.0, 1)
+            for kind, ms in sorted(by_kind.items(), key=lambda kv: str(kv[0]))
+        }
+
+    sfpp_kinds = {k: v for k, v in kinds.items() if str(k).startswith(("sr:", "chain:"))}
+    out = {
+        "catchup_modelled": False,
+        "main_airtime_s": round(total_ms / 1000.0, 1),
+        "catchup_airtime_s": 0.0,
+        "sfpp_main_airtime_s": round(sfpp_ms / 1000.0, 1),
+        "by_kind_s": seconds(kinds),
+        "sfpp_by_kind_s": seconds(sfpp_kinds),
+    }
+    edges = phases["edges_ms"]
+    if edges:
+        names = phases["names"]
+        out["phases"] = {
+            "names": names,
+            "edges_s": [round(e / 1000.0, 1) for e in edges],
+            "sfpp_by_kind_s": [
+                seconds({k: v for k, v in by_kind.items() if str(k).startswith(("sr:", "chain:"))})
+                for by_kind in phases["airtime_ms"]
+            ],
+            "sfpp_s": [
+                round(
+                    sum(v for k, v in by_kind.items() if str(k).startswith(("sr:", "chain:")))
+                    / 1000.0,
+                    1,
+                )
+                for by_kind in phases["airtime_ms"]
+            ],
+        }
+    return out
+
+
+# ---- the section a bench result carries ----------------------------------------------------------
+
+MESH_COUNTER_KEYS = (
+    "transmissions",
+    "airtime_ms",
+    "bytes_on_air",
+    "duty_blocked_sends",
+    "sends_while_offline",
+    "queue_drops",
+    "dropped_to_backoff_cap",
+    "lost_to_collision",
+    "lost_to_phy",
+    "lost_to_half_duplex",
+    "nodes_taken_down",
+    "nodes_brought_up",
+)
+
+
+def samples_from_campaign(c):
+    mesh = c.mesh
+    return {
+        "chutil": c._util_samples,
+        "tx": c._tx_util_samples,
+        "tx_ms": mesh.tx_airtime_ms_by_node,
+        "sfpp_tx_ms": mesh.sr_tx_airtime_ms_by_node,
+        "duty_blocked": mesh.duty_blocked_by_node,
+        "duty_cycle_percent": mesh.duty_cycle_percent,
+        "every_s": 30.0,
+    }
+
+
+def live_fields(c, phase_names=None):
+    """The `scorecard` section of a finished campaign. Reads state; changes nothing."""
+    view = view_from_campaign(c)
+    samples = samples_from_campaign(c)
+    kinds = dict(c.mesh.airtime_by_kind)
+    phases = {
+        "edges_ms": list(c.mesh.phase_edges_ms),
+        "names": phase_names or [],
+        "airtime_ms": c.mesh.phase_airtime_ms,
+    }
+    stats = c.mesh.stats
+    return {
+        "scored_texts": len(view["scored"]),
+        "archives": view["archives"],
+        "archive_coverage": archive_coverage(view),
+        "ordinary_coverage": ordinary_coverage(view),
+        "repair_lag": repair_lag(view),
+        "archive_backlog": archive_backlog(view),
+        "session_catchup": session_catchup(view),
+        "node_cost": node_cost(view, samples),
+        "mesh_counters": {k: stats[k] for k in MESH_COUNTER_KEYS if k in stats},
+        "channel_ledger": channel_ledger(view, samples, kinds, phases),
+    }
+
+
+PATH_CODE = {"live": "L", "own": "O", "promoted": "P", "requested": "R", "overheard": "H"}
+
+
+def write_first_held(c, path):
+    """Write every node's first-held times to a gzip JSON file, for cuts the section cannot hold.
+
+    `texts` lists the scored texts in the order they were composed, with when and where; each node
+    lists the indexes of the texts it held, the seconds it first held them and a letter for the
+    path: L live, O own, P promoted, R requested, H overheard.
+    """
+    import gzip
+
+    view = view_from_campaign(c)
+    index = {h: i for i, h in enumerate(view["scored"])}
+    nodes = {}
+    for node, rows in sorted(c.first_held.items()):
+        picked = sorted(
+            ((index[h], t, p) for h, (t, p) in rows.items() if h in index),
+            key=lambda row: (row[1], row[0]),
+        )
+        if picked:
+            nodes[str(node)] = {
+                "text": [row[0] for row in picked],
+                "t_s": [round(row[1] / 1000.0, 1) for row in picked],
+                "path": "".join(PATH_CODE[row[2]] for row in picked),
+            }
+    payload = {
+        "texts": [
+            {"compose_s": round(view["compose_ms"][h] / 1000.0, 1), "sender": view["sender"][h]}
+            for h in view["scored"]
+        ],
+        "archives": view["archives"],
+        "nodes": nodes,
+    }
+    with gzip.open(path, "wt", encoding="utf-8") as handle:
+        json.dump(payload, handle, separators=(",", ":"))
+
+
+# ---- reading results already on disk -------------------------------------------------------------
+
+
+def read_trace(path):
+    """The trace as a list of records, or None when there is no trace."""
+    if path is None or not os.path.exists(path):
+        return None
+    rows = []
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    return rows
+
+
+def find_trace(result_path):
+    """The trace beside a result file, under either name the studies used."""
+    stem = result_path[: -len(".json")] if result_path.endswith(".json") else result_path
+    for candidate in (stem + ".ndjson", stem + ".trace.ndjson"):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def preload_objects(result):
+    """Objects every archive held before the first text: the preloaded buckets."""
+    return int(result.get("preload_buckets") or 0) * BUCKET_OBJECTS
+
+
+def stored_archive_coverage(result, trace=None):
+    """The archive figures for a result with no `scorecard` section, from `replay` and the trace.
+
+    `archive_channels` divides by every composed object including the preloaded ones; this
+    divides by the replayed texts alone. The ceiling needs the trace's last `held` sample.
+    """
+    replay = result.get("replay") or {}
+    texts = replay.get("texts")
+    channels = result.get("archive_channels") or {}
+    if not texts or not channels:
+        return None
+    preload = preload_objects(result)
+    live_by = replay.get("live_text_by_archive") or {}
+    per = {}
+    for archive, row in channels.items():
+        held = (row.get("held_texts") or 0) - preload
+        per[archive] = {"live": (live_by.get(archive) or {}).get("share"), "held": held / texts}
+    held_shares = [row["held"] for row in per.values()]
+    live_shares = [row["live"] for row in per.values() if row["live"] is not None]
+    ceiling = None
+    if trace:
+        samples = [row for row in trace if row.get("e") == "held"]
+        if samples:
+            ceiling = (samples[-1]["union"] - preload) / texts
+    return {
+        "texts": texts,
+        "archives": per,
+        "live_mean": statistics.mean(live_shares) if live_shares else None,
+        "live_min": min(live_shares) if live_shares else None,
+        "held_mean": statistics.mean(held_shares),
+        "held_min": min(held_shares),
+        "ceiling": ceiling,
+        "in_no_archive": None if ceiling is None else round(texts * (1.0 - ceiling)),
+    }
+
+
+def stored_archive_backlog(trace):
+    """Each archive's backlog over the run from the trace's `held` samples, away samples left out."""
+    if not trace:
+        return None
+    series = {}
+    for row in trace:
+        if row.get("e") != "held":
+            continue
+        away = {str(i) for i in row.get("absent", [])}
+        for archive, missing in row["missing"].items():
+            if archive in away:
+                continue
+            series.setdefault(archive, []).append(missing)
+    return {
+        archive: {
+            "mean": statistics.mean(values),
+            "p90": percentile(values, 0.9),
+            "max": max(values),
+            "samples": len(values),
+        }
+        for archive, values in series.items()
+    }
+
+
+def stored_airtime_by_phase(result, trace):
+    """SF++ airtime, relays included, before, during and after the absence, from the trace."""
+    if not trace:
+        return None
+    away = (result.get("replay") or {}).get("away_h")
+    hours = result.get("hours")
+    if hours is None:
+        meta = [row for row in trace if row.get("e") == "meta"]
+        hours = meta[0]["duration_ms"] / 3600_000.0 if meta else None
+    if hours is None:
+        return None
+    if away:
+        edges = [0.0, away[0] * 3600_000.0, away[1] * 3600_000.0, float(hours) * 3600_000.0]
+        names = ["steady", "absent", "return"]
+    else:
+        edges = [0.0, float(hours) * 3600_000.0]
+        names = ["steady"]
+    seconds = [0.0] * len(names)
+    for row in trace:
+        if row.get("e") != "tx":
+            continue
+        for index in range(len(names)):
+            if edges[index] <= row["t"] < edges[index + 1]:
+                seconds[index] += (row["end"] - row["t"]) / 1000.0
+                break
+    out = {}
+    for index, name in enumerate(names):
+        length_h = (edges[index + 1] - edges[index]) / 3600_000.0
+        out[name] = {
+            "airtime_s": seconds[index],
+            "hours": length_h,
+            "airtime_s_per_hour": seconds[index] / length_h if length_h else None,
+        }
+    out["total_s"] = sum(seconds)
+    return out
+
+
+def stored_node_cost(result):
+    """The hottest nodes against the duty cycle and the gate, from what an older result carries."""
+    last_hour = {
+        int(node): value
+        for node, value in (result.get("follower_airtime_percent") or {}).items()
+    }
+    tx_bytes = result.get("node_tx_bytes") or []
+    sr_bytes = result.get("node_sr_tx_bytes") or []
+    archives = [int(a) for a in (result.get("roles") or {}).get("archives", [])]
+    channels = result.get("archive_channels") or {}
+    tx_means = {
+        a: row["air_util_tx_percent"]
+        for a, row in channels.items()
+        if row.get("air_util_tx_percent") is not None
+    }
+    chutil = [
+        row["channel_util_percent"]
+        for row in channels.values()
+        if row.get("channel_util_percent") is not None
+    ]
+    out = {
+        "last_hour_tx_max": max(last_hour.values()) if last_hour else None,
+        "last_hour_tx_max_node": max(last_hour, key=last_hour.get) if last_hour else None,
+        "archive_tx_mean_max": max(tx_means.values()) if tx_means else None,
+        "archive_tx_mean_max_node": max(tx_means, key=tx_means.get) if tx_means else None,
+        "archive_chutil_mean": statistics.mean(chutil) if chutil else None,
+        "busiest_node_chutil_p90": (result.get("d19") or {}).get("busiest_node_channel_util_p90"),
+    }
+    if tx_bytes and sr_bytes and len(tx_bytes) == len(sr_bytes):
+        total = sum(tx_bytes)
+        out["sfpp_share_of_bytes"] = (sum(sr_bytes) / total) if total else None
+        shares = {n: sr_bytes[n] / tx_bytes[n] for n in range(len(tx_bytes)) if tx_bytes[n]}
+        top = sorted(shares, key=lambda n: (-sr_bytes[n], n))[:5]
+        out["top_sfpp_senders"] = [
+            {
+                "node": n,
+                "sfpp_share": shares[n],
+                "archive": n in archives,
+                "last_hour_tx": last_hour.get(n),
+            }
+            for n in top
+        ]
+    return out
+
+
+def analyse_cell(result, trace=None):
+    """Every figure this module can read from one stored cell."""
+    return {
+        "cell": result.get("cell"),
+        "seed": result.get("seed"),
+        "sim_version": result.get("sim_version"),
+        "scorecard": result.get("scorecard"),
+        "coverage": stored_archive_coverage(result, trace),
+        "backlog": stored_archive_backlog(trace),
+        "phases": stored_airtime_by_phase(result, trace),
+        "cost": stored_node_cost(result),
+    }
+
+
+def headline(analysis):
+    """The scalars of one cell that are compared across seeds."""
+    coverage = analysis.get("coverage") or {}
+    backlog = analysis.get("backlog") or {}
+    phases = analysis.get("phases") or {}
+    cost = analysis.get("cost") or {}
+    worst = max(backlog.values(), key=lambda row: row["mean"]) if backlog else None
+    steady = (phases.get("steady") or {}).get("airtime_s_per_hour")
+    return {
+        "archive_held_mean": coverage.get("held_mean"),
+        "archive_held_min": coverage.get("held_min"),
+        "archive_live_mean": coverage.get("live_mean"),
+        "capture_ceiling": coverage.get("ceiling"),
+        "texts_in_no_archive": coverage.get("in_no_archive"),
+        "worst_backlog_mean": None if worst is None else worst["mean"],
+        "worst_backlog_max": (
+            None if not backlog else max(row["max"] for row in backlog.values())
+        ),
+        "sfpp_airtime_s_total": phases.get("total_s"),
+        "sfpp_airtime_s_per_hour_steady": steady,
+        "last_hour_tx_max": cost.get("last_hour_tx_max"),
+        "archive_tx_mean_max": cost.get("archive_tx_mean_max"),
+        "busiest_node_chutil_p90": cost.get("busiest_node_chutil_p90"),
+        "sfpp_share_of_bytes": cost.get("sfpp_share_of_bytes"),
+    }
+
+
+def group_name(path):
+    """A cell's name with its seed removed, so seeds of one cell group together."""
+    name = os.path.basename(path)[: -len(".json")]
+    parts = name.split("__")
+    kept = [p for p in parts if not (p.startswith("s") and p[1:].isdigit())]
+    name = "__".join(kept)
+    tokens = name.split("-")
+    cleaned = [t for t in tokens if not (t.startswith("s") and t[1:].isdigit() and len(t) <= 4)]
+    return "-".join(cleaned)
+
+
+def stored_directory(directory):
+    """Analyse every result in a directory and group the seeds of each cell."""
+    groups = {}
+    for path in sorted(glob.glob(os.path.join(directory, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                result = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(result, dict) or "sim_version" not in result:
+            continue
+        if result.get("baseline") is True:
+            continue
+        trace = read_trace(find_trace(path))
+        analysis = analyse_cell(result, trace)
+        groups.setdefault(group_name(path), []).append(
+            {"path": path, "analysis": analysis, "headline": headline(analysis)}
+        )
+    return groups
+
+
+def summarise_groups(groups):
+    """Per cell group: each headline scalar's spread over seeds."""
+    out = {}
+    for name, cells in groups.items():
+        keys = sorted({key for cell in cells for key in cell["headline"]})
+        out[name] = {
+            "seeds": len(cells),
+            **{key: spread([cell["headline"].get(key) for cell in cells]) for key in keys},
+        }
+    return out
+
+
+def _fmt(value, places=3):
+    if value is None:
+        return "-"
+    if isinstance(value, float):
+        return f"{value:.{places}f}"
+    return str(value)
+
+
+def print_groups(summary, out=sys.stdout):
+    for name, rows in sorted(summary.items()):
+        print(f"## {name}  ({rows['seeds']} seeds)", file=out)
+        print("| figure | mean | sd | cv | min | max |", file=out)
+        print("| --- | ---: | ---: | ---: | ---: | ---: |", file=out)
+        for key, row in rows.items():
+            if key == "seeds" or row is None:
+                continue
+            print(
+                f"| {key} | {_fmt(row['mean'])} | {_fmt(row['sd'])} | {_fmt(row['cv'], 2)} "
+                f"| {_fmt(row['min'])} | {_fmt(row['max'])} |",
+                file=out,
+            )
+        print(file=out)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    stored = sub.add_parser("stored", help="read stored results and traces")
+    stored.add_argument("directories", nargs="+")
+    stored.add_argument("--json", help="also write every cell's analysis here")
+    args = parser.parse_args(argv)
+    everything = {}
+    for directory in args.directories:
+        groups = stored_directory(directory)
+        everything[directory] = {
+            name: [cell["analysis"] for cell in cells] for name, cells in groups.items()
+        }
+        print(f"# {directory}")
+        print_groups(summarise_groups(groups))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as handle:
+            json.dump(everything, handle, indent=1, sort_keys=True)
+
+
+if __name__ == "__main__":
+    main()

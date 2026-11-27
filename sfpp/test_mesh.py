@@ -3674,6 +3674,13 @@ print(",".join(failed))
                 "--require",
                 # bench.py's, refusing a dirty campaign tree.
                 "--allow-dirty",
+                # bench.py's, writing every node's first-held times beside the result.
+                "--first-held-out",
+                # bench.py's, the text replay a T2 cell sends instead of synthetic texts.
+                "--replay-texts",
+                # replay_schedule.py's, building that replay without repeat receptions.
+                "--unique",
+                "--window",
                 # native_sketch.py's, scaling its per-capacity case counts - see §9.3.
                 "--scale",
             }

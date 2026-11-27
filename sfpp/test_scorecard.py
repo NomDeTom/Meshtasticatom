@@ -1,0 +1,454 @@
+"""The coverage, repair and cost figures, each checked against a case worked out by hand."""
+
+import gzip
+import json
+import os
+import tempfile
+import unittest
+
+from . import bench
+from . import scorecard as SC
+
+
+def view(**overrides):
+    base = {
+        "scored": [],
+        "compose_ms": {},
+        "sender": {},
+        "nodes": 0,
+        "archives": [],
+        "ordinary": [],
+        "running": True,
+        "first_held": {},
+        "final_held": {},
+        "live": {},
+        "heard": {},
+        "outages": [],
+        "duration_ms": 36_000_000.0,
+        "end_ms": 36_900_000.0,
+        "returns": [],
+        "hops_to_archive": {},
+    }
+    base.update(overrides)
+    return base
+
+
+def s(seconds):
+    return seconds * 1000.0
+
+
+class Distributions(unittest.TestCase):
+    def test_percentile_is_nearest_rank_on_n_minus_one(self):
+        values = list(range(1, 11))
+        self.assertEqual(SC.percentile(values, 0.10), 1)
+        self.assertEqual(SC.percentile(values, 0.90), 9)
+        self.assertEqual(SC.percentile(values, 0.50), 5)
+        self.assertIsNone(SC.percentile([], 0.5))
+
+    def test_dist_matches_the_campaign_report_rule(self):
+        out = SC.dist([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+        self.assertEqual(
+            (out["min"], out["p10"], out["median"], out["mean"], out["p90"], out["max"]),
+            (1, 1, 5.5, 5.5, 9, 10),
+        )
+        self.assertIsNone(SC.dist([None]))
+
+    def test_spread_over_seeds(self):
+        out = SC.spread([2.0, 4.0, None])
+        self.assertEqual((out["n"], out["mean"], out["min"], out["max"]), (2, 3.0, 2.0, 4.0))
+        self.assertAlmostEqual(out["sd"], 2 ** 0.5)
+
+
+class ArchiveCoverage(unittest.TestCase):
+    def test_denominator_is_the_scored_texts_and_the_ceiling_is_the_union(self):
+        # Four scored texts; archive 0 holds a, b, c; archive 1 holds a, b and a preloaded p.
+        v = view(
+            scored=["a", "b", "c", "d"],
+            archives=[0, 1],
+            final_held={0: {"a", "b", "c"}, 1: {"a", "b", "p"}},
+            live={0: {"a", "b"}, 1: {"a"}},
+            first_held={0: {"c": (5.0, "requested")}, 1: {}},
+            outages=[[], [(s(100), s(400))]],
+        )
+        out = SC.archive_coverage(v)
+        self.assertEqual(out["texts"], 4)
+        self.assertEqual(out["archives"]["0"]["held_texts"], 3)
+        self.assertEqual(out["archives"]["0"]["held_share"], 0.75)
+        self.assertEqual(out["archives"]["1"]["held_texts"], 2)
+        self.assertEqual(out["archives"]["1"]["held_share"], 0.5)
+        self.assertEqual(out["archives"]["0"]["live_share"], 0.5)
+        self.assertEqual(out["archives"]["1"]["live_share"], 0.25)
+        self.assertEqual(out["archives"]["1"]["offline_s"], 300.0)
+        self.assertEqual(out["ceiling"], 0.75)
+        self.assertEqual(out["in_no_archive"], 1)
+        self.assertEqual(out["held"]["min"], 0.5)
+
+    def test_nothing_scored_is_not_a_zero(self):
+        self.assertIsNone(SC.archive_coverage(view(archives=[0], final_held={0: set()}, live={0: set()})))
+
+
+class OrdinaryCoverage(unittest.TestCase):
+    def test_paths_and_online_cut(self):
+        # Three scored texts. Node 2 heard a live and b by overhearing; node 3 was away for 80% of
+        # the run and heard nothing; node 4 got c by asking, 30 s after archive 0 first held it.
+        v = view(
+            scored=["a", "b", "c"],
+            nodes=5,
+            archives=[0, 1],
+            ordinary=[2, 3, 4],
+            first_held={
+                0: {"a": (s(10), "live"), "b": (s(20), "live"), "c": (s(30), "live")},
+                2: {"a": (s(11), "live"), "b": (s(50), "overheard")},
+                4: {"c": (s(60), "requested")},
+            },
+            heard={2: {"a", "b"}, 3: set(), 4: {"c"}},
+            outages=[[], [], [], [(0.0, s(28_800))], []],
+            hops_to_archive={2: 1, 3: 2},
+        )
+        out = SC.ordinary_coverage(v)
+        self.assertEqual(out["nodes"], 3)
+        self.assertEqual(out["per_node"]["live"], [1, 0, 0])
+        self.assertEqual(out["per_node"]["overheard"], [1, 0, 0])
+        self.assertEqual(out["per_node"]["requested"], [0, 0, 1])
+        self.assertEqual(out["per_node"]["offline_s"], [0.0, 28_800.0, 0.0])
+        self.assertEqual(out["per_node"]["hops_to_archive"], [1, 2, None])
+        self.assertEqual(out["nodes_holding_none"], 1)
+        self.assertEqual(out["nodes_filing_overheard"], 1)
+        self.assertEqual(out["texts_by_path"], {"live": 1, "overheard": 1, "requested": 1})
+        # Over all three: shares 2/3, 0, 1/3. Online for at least half the run: nodes 2 and 4 only.
+        self.assertEqual(out["held_share_all"]["n"], 3)
+        self.assertEqual(out["held_share_all"]["min"], 0.0)
+        self.assertEqual(out["held_share_online_half"]["n"], 2)
+        self.assertEqual(out["held_share_online_half"]["min"], round(1 / 3, 4))
+        # Nodes 2 and 3 have a path to an archive; node 4 has none in this view.
+        self.assertEqual(out["nodes_unreachable"], 1)
+        self.assertEqual(out["held_share_reachable"]["n"], 2)
+        self.assertEqual(out["held_share_reachable"]["min"], 0.0)
+        # Overheard b reached node 2 30 s after archive 0 held it; requested c reached node 4 30 s on.
+        self.assertEqual(out["overheard_lag_s"]["median"], 30.0)
+        self.assertEqual(out["requested_lag_s"]["median"], 30.0)
+
+
+class RepairLag(unittest.TestCase):
+    def build(self):
+        # Archives 0, 1, 2; texts a, b, c composed at 0 s, 50 s and 200 s. Archive 2 is away from
+        # 100 s to 500 s. Times below are seconds.
+        return view(
+            scored=["a", "b", "c"],
+            compose_ms={"a": s(0), "b": s(50), "c": s(200)},
+            archives=[0, 1, 2],
+            final_held={0: {"a", "b", "c"}, 1: {"a", "b", "c"}, 2: {"a", "c"}},
+            outages=[[], [], [(s(100), s(500))]],
+            first_held={
+                0: {"a": (s(10), "live"), "b": (s(700), "requested"), "c": (s(200), "live")},
+                1: {"a": (s(70), "requested"), "b": (s(100), "live"), "c": (s(260), "overheard")},
+                2: {"a": (s(40), "overheard"), "c": (s(800), "requested")},
+            },
+        )
+
+    def test_packet_and_session_holes(self):
+        out = SC.repair_lag(self.build())
+        packet, session = out["packet"], out["session"]
+        # Packet holes: a at archive 1 (lag 60 s) and archive 2 (30 s); b at archive 0 (600 s) and
+        # archive 2 (never); c at archive 1 (60 s). Archive 2 was away when c was composed.
+        self.assertEqual(packet["pairs"], 5)
+        self.assertEqual(packet["repaired"], 4)
+        self.assertEqual(packet["unrepaired"], 1)
+        self.assertEqual(packet["p50_s"], 60.0)
+        self.assertEqual(packet["p90_s"], 60.0)
+        self.assertEqual(packet["max_s"], 600.0)
+        # Only the never-repaired pair is still missing after an hour or six, of five judged.
+        self.assertEqual(packet["missing_after_1h"], 0.2)
+        self.assertEqual(packet["missing_after_6h"], 0.2)
+        self.assertEqual(packet["missing_after_1h_of"], 5)
+        # Session hole: c at archive 2, composed during its absence. It is timed from the return
+        # at 500 s, not from c first being held at 200 s: 800 - 500 = 300 s.
+        self.assertEqual(session["pairs"], 1)
+        self.assertEqual(session["p50_s"], 300.0)
+        self.assertEqual(session["unrepaired"], 0)
+
+    def test_old_holes_only_are_judged_after_the_horizon(self):
+        v = self.build()
+        v["duration_ms"] = s(3000)
+        out = SC.repair_lag(v)["packet"]
+        # Nothing is old enough to be judged after an hour when the run is 50 minutes long.
+        self.assertEqual(out["missing_after_1h_of"], 0)
+        self.assertIsNone(out["missing_after_1h"])
+
+    def test_a_row_held_without_a_record_is_not_a_hole(self):
+        v = self.build()
+        v["final_held"][2].add("b")  # held, but the run recorded no first-held time for it
+        out = SC.repair_lag(v)["packet"]
+        self.assertEqual(out["unrepaired"], 0)
+
+    def test_a_session_hole_of_an_archive_still_away_is_not_judged(self):
+        v = self.build()
+        v["outages"][2] = [(s(100), None)]
+        out = SC.repair_lag(v)["session"]
+        self.assertEqual(out["pairs"], 0)
+
+
+class ArchiveBacklog(unittest.TestCase):
+    def build(self):
+        return view(
+            scored=["a", "b", "c"],
+            archives=[0, 1],
+            duration_ms=s(900),
+            first_held={
+                0: {"a": (s(100), "live"), "b": (s(200), "live"), "c": (s(300), "live")},
+                1: {"a": (s(100), "live"), "b": (s(350), "requested"), "c": (s(650), "requested")},
+            },
+            outages=[[], []],
+        )
+
+    def test_backlog_is_what_some_archive_holds_that_this_one_does_not(self):
+        out = SC.archive_backlog(self.build())["archives"]
+        # Samples at 300, 600 and 900 s. Archive 1 lacks b and c at 300, c at 600, nothing at 900.
+        self.assertEqual(out["1"]["mean"], 1.0)
+        self.assertEqual(out["1"]["max"], 2)
+        self.assertEqual(out["1"]["end"], 0)
+        self.assertEqual(out["1"]["p90"], 1)
+        self.assertEqual(out["1"]["samples"], 3)
+        self.assertEqual(out["0"]["max"], 0)
+
+    def test_samples_while_the_archive_is_away_are_left_out(self):
+        v = self.build()
+        v["outages"][1] = [(s(250), s(400))]
+        out = SC.archive_backlog(v)["archives"]["1"]
+        self.assertEqual(out["samples"], 2)
+        self.assertEqual(out["mean"], 0.5)
+
+
+class SessionCatchup(unittest.TestCase):
+    def test_taus_over_the_recoverable_set(self):
+        v = view(
+            first_held={
+                5: {
+                    "a": (s(1100), "requested"),
+                    "b": (s(1200), "requested"),
+                    "c": (s(1500), "requested"),
+                    "old": (s(40), "live"),
+                }
+            },
+            returns=[
+                {
+                    "archive": 5,
+                    "t_return_ms": s(1000),
+                    "missed": 6,
+                    "recoverable": ["a", "b", "c", "d"],
+                }
+            ],
+        )
+        out = SC.session_catchup(v)[0]
+        self.assertEqual(out["recoverable"], 4)
+        self.assertEqual(out["missed"], 6)
+        self.assertEqual(out["held_by_end"], 3)
+        self.assertEqual(out["tau_50_s"], 200.0)  # the second of four
+        self.assertIsNone(out["tau_90_s"])  # needs all four
+        self.assertIsNone(out["tau_100_s"])
+        self.assertTrue(out["censored"])
+
+    def test_a_complete_catch_up_and_an_empty_set(self):
+        v = view(
+            first_held={7: {"a": (s(130), "requested"), "b": (s(110), "overheard")}},
+            returns=[
+                {"archive": 7, "t_return_ms": s(100), "missed": 2, "recoverable": ["a", "b"]},
+                {"archive": 7, "t_return_ms": s(100), "missed": 0, "recoverable": []},
+            ],
+        )
+        first, empty = SC.session_catchup(v)
+        self.assertEqual((first["tau_50_s"], first["tau_90_s"], first["tau_100_s"]), (10.0, 30.0, 30.0))
+        self.assertFalse(first["censored"])
+        self.assertEqual(empty["recoverable"], 0)
+        self.assertIsNone(empty["tau_100_s"])
+        self.assertFalse(empty["censored"])
+
+
+class NodeCost(unittest.TestCase):
+    def test_peaks_means_and_the_share_of_the_run_over_each_threshold(self):
+        v = view(nodes=2, archives=[0])
+        samples = {
+            "chutil": [[10.0, 30.0, 50.0], [5.0, 5.0, 5.0]],
+            "tx": [[1.0, 6.0, 12.0], [0.5, 0.5, 0.5]],
+            "tx_ms": [2000.0, 1000.0],
+            "sfpp_tx_ms": [500.0, 0.0],
+            "duty_blocked": [3, 0],
+            "duty_cycle_percent": 10.0,
+        }
+        out = SC.node_cost(v, samples)
+        per = out["per_node"]
+        self.assertEqual(out["gate"]["tx_percent"], 5.0)
+        self.assertEqual(per["tx_peak"], [12.0, 0.5])
+        self.assertEqual(per["tx_mean"], [6.333, 0.5])
+        self.assertEqual(per["tx_ge_gate_share"], [0.6667, 0.0])
+        self.assertEqual(per["tx_ge_cap_share"], [0.3333, 0.0])
+        self.assertEqual(per["chutil_p90"], [30.0, 5.0])
+        self.assertEqual(per["chutil_peak"], [50.0, 5.0])
+        self.assertEqual(per["chutil_ge_polite_share"], [0.6667, 0.0])
+        self.assertEqual(per["chutil_ge_max_share"], [0.3333, 0.0])
+        self.assertEqual(per["main_tx_s"], [2.0, 1.0])
+        self.assertEqual(per["sfpp_tx_s"], [0.5, 0.0])
+        summary = out["summary"]
+        self.assertEqual(summary["tx_peak_max_node"], 0)
+        self.assertEqual(summary["nodes_tx_peak_ge_gate"], 1)
+        self.assertEqual(summary["nodes_tx_peak_ge_cap"], 1)
+        self.assertEqual(summary["nodes_chutil_p90_ge_polite"], 1)
+        self.assertEqual(summary["nodes_chutil_p90_ge_max"], 0)
+        self.assertEqual(summary["duty_blocked_total"], 3)
+        self.assertEqual(summary["sfpp_share_of_airtime"], round(0.5 / 3.0, 4))
+        self.assertEqual(summary["top_sfpp_senders"][0]["node"], 0)
+        self.assertTrue(summary["top_sfpp_senders"][0]["archive"])
+
+    def test_no_gate_where_the_region_has_no_duty_cycle(self):
+        v = view(nodes=1)
+        samples = {
+            "chutil": [[1.0]],
+            "tx": [[9.0]],
+            "tx_ms": [1000.0],
+            "sfpp_tx_ms": [0.0],
+            "duty_blocked": [0],
+            "duty_cycle_percent": None,
+        }
+        out = SC.node_cost(v, samples)
+        self.assertIsNone(out["gate"]["tx_percent"])
+        self.assertIsNone(out["per_node"]["tx_ge_gate_share"][0])
+
+
+class ChannelLedger(unittest.TestCase):
+    def test_everything_is_main_channel_and_phases_split_by_kind(self):
+        samples = {"tx_ms": [4000.0, 1000.0], "sfpp_tx_ms": [1500.0, 0.0]}
+        kinds = {"text": 2000.0, "sr:advert": 1000.0, "sr:item_frame": 500.0, "position": 1500.0}
+        phases = {
+            "edges_ms": [60_000.0],
+            "names": ["steady", "absent"],
+            "airtime_ms": [{"sr:advert": 400.0, "text": 100.0}, {"sr:item_frame": 500.0, "sr:advert": 600.0}],
+        }
+        out = SC.channel_ledger(view(), samples, kinds, phases)
+        self.assertFalse(out["catchup_modelled"])
+        self.assertEqual(out["main_airtime_s"], 5.0)
+        self.assertEqual(out["catchup_airtime_s"], 0.0)
+        self.assertEqual(out["sfpp_main_airtime_s"], 1.5)
+        self.assertEqual(out["sfpp_by_kind_s"], {"sr:advert": 1.0, "sr:item_frame": 0.5})
+        self.assertEqual(out["phases"]["sfpp_s"], [0.4, 1.1])
+        self.assertEqual(out["phases"]["edges_s"], [60.0])
+
+
+def small(**kwargs):
+    common = dict(arm="enum", preset="SHORT_FAST", n=5, seed=2, hours=2, behind=1, preload_buckets=2)
+    common.update(kwargs)
+    return bench.scenario_t2(**common)
+
+
+class OnARealRun(unittest.TestCase):
+    """The section a bench result carries, against the numbers the same result already holds."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.result = small()
+        cls.card = cls.result["scorecard"]
+
+    def test_the_scored_texts_are_the_injected_ones_and_not_the_preload(self):
+        self.assertEqual(self.card["scored_texts"], 5)
+        cover = self.card["archive_coverage"]
+        self.assertEqual(cover["texts"], 5)
+        for row in cover["archives"].values():
+            self.assertLessEqual(row["held_texts"], 5)
+
+    def test_every_archive_ends_holding_every_text_it_could_get(self):
+        cover = self.card["archive_coverage"]
+        self.assertEqual(cover["ceiling"], 1.0)
+        self.assertEqual(cover["held"]["min"], 1.0)
+
+    def test_the_session_catch_up_agrees_with_the_polled_one_to_within_the_poll(self):
+        sessions = self.card["session_catchup"]
+        self.assertEqual(len(sessions), 1)
+        row = sessions[0]
+        self.assertEqual(row["recoverable"], 5)
+        self.assertFalse(row["censored"])
+        self.assertLessEqual(abs(row["tau_100_s"] - self.result["catchup_s"]), 1.0)
+        self.assertLessEqual(row["tau_50_s"], row["tau_90_s"])
+        self.assertLessEqual(row["tau_90_s"], row["tau_100_s"])
+
+    def test_the_away_archive_has_session_holes_and_the_others_have_none(self):
+        lag = self.card["repair_lag"]
+        self.assertEqual(lag["session"]["pairs"], 5)
+        self.assertEqual(lag["session"]["unrepaired"], 0)
+
+    def test_ordinary_nodes_hold_what_they_heard_and_paths_add_up(self):
+        ordinary = self.card["ordinary_coverage"]
+        paths = ordinary["texts_by_path"]
+        total = sum(paths.values())
+        shares = ordinary["held_share_all"]
+        self.assertAlmostEqual(shares["mean"] * ordinary["nodes"] * ordinary["texts"], total, places=1)
+        self.assertEqual(paths["requested"], 0)
+
+    def test_the_airtime_split_adds_up_to_the_run_total(self):
+        ledger = self.card["channel_ledger"]
+        self.assertAlmostEqual(
+            sum(ledger["by_kind_s"].values()), ledger["main_airtime_s"], delta=0.1 * len(ledger["by_kind_s"])
+        )
+        phases = ledger["phases"]
+        self.assertEqual(phases["names"], ["steady", "absent", "return"])
+        self.assertAlmostEqual(sum(phases["sfpp_s"]), ledger["sfpp_main_airtime_s"], delta=0.5)
+
+    def test_per_node_vectors_cover_every_node(self):
+        cost = self.card["node_cost"]
+        nodes = len(cost["per_node"]["tx_peak"])
+        self.assertEqual(nodes, self.result["nodes"])
+        self.assertEqual(len(cost["per_node"]["main_tx_s"]), nodes)
+        self.assertEqual(self.card["mesh_counters"]["duty_blocked_sends"], cost["summary"]["duty_blocked_total"])
+
+    def test_the_first_held_file_lists_the_same_holdings(self):
+        previous = bench._FIRST_HELD_OUT
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "held.json.gz")
+            bench._FIRST_HELD_OUT = path
+            try:
+                result = small()
+            finally:
+                bench._FIRST_HELD_OUT = previous
+            with gzip.open(path, "rt", encoding="utf-8") as handle:
+                data = json.load(handle)
+        self.assertEqual(len(data["texts"]), result["scorecard"]["scored_texts"])
+        archive = str(result["roles"]["writer"])
+        self.assertEqual(data["nodes"][archive]["path"], "O" * 5)
+        for rows in data["nodes"].values():
+            self.assertEqual(len(rows["text"]), len(rows["t_s"]))
+            self.assertEqual(len(rows["text"]), len(rows["path"]))
+
+
+class WithTheProtocolOff(unittest.TestCase):
+    def test_the_sited_nodes_are_scored_as_archives_that_only_hear_the_air(self):
+        on = small()
+        off = small(extra=["--baseline"], roles=on["roles"])
+        cover = off["scorecard"]["archive_coverage"]
+        self.assertFalse(cover["protocol_running"])
+        self.assertEqual(sorted(int(a) for a in cover["archives"]), sorted(on["roles"]["archives"]))
+        for row in cover["archives"].values():
+            self.assertEqual(row["held_texts"], row["live_texts"] + row["own_texts"] * 0)
+        self.assertEqual(off["scorecard"]["session_catchup"], [])
+        self.assertEqual(off["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"], 0.0)
+
+
+class DefaultsDoNotMoveAResult(unittest.TestCase):
+    def test_the_same_run_gives_the_same_section(self):
+        a = small(seed=4)
+        b = small(seed=4)
+        self.assertEqual(a["scorecard"], b["scorecard"])
+
+    def test_recording_does_not_change_what_a_run_computes(self):
+        from unittest import mock
+
+        from . import campaign
+
+        recorded = small(seed=4)
+        with mock.patch.object(campaign.Campaign, "_note_held", lambda *a, **k: None), mock.patch.object(
+            SC, "register_return", lambda *a, **k: None
+        ):
+            silent = small(seed=4)
+        for key in ("catchup_s", "sr_bytes", "sfpp", "bystander_pickups", "d19", "archive_channels"):
+            self.assertEqual(recorded[key], silent[key])
+
+
+if __name__ == "__main__":
+    unittest.main()

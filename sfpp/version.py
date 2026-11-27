@@ -725,6 +725,21 @@ HISTORY = [
         "Changes every --advert-arm W cell with window_summaries_suppressed > 0 under 1.53.0 "
         "(Q2c 1,070, Q2i 506, Q2j v2 151, full n60 in Q2f-Q2h). Cells with none are unchanged.",
     ),
+    (
+        "1.54.1",
+        "Bench results carry a `scorecard` section (README 7.9). Archive coverage over the scored "
+        "texts alone, with the share any archive holds; ordinary-node coverage by the path each "
+        "text came by; the lag until an archive holds a text it did not hear, for packet holes and "
+        "for holes made by an absence; each archive's backlog over the run; session catch-up over "
+        "the set recoverable at the return; per-node peak TX share of the last hour, channel "
+        "utilisation and the share of the run over the gate thresholds; refused sends; airtime by "
+        "kind and by scenario phase. The mesh keeps per-node airtime, outage intervals and refused "
+        "sends, and the campaign when each node first held each text. `--first-held-out` writes "
+        "those times. A protocol-off T2 result no longer fails composing its objects-held fields. "
+        "`python -m sfpp.replay_schedule --unique` builds the NYC replay without repeat receptions "
+        "of one text (README 5.12); the standard replay is unchanged.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
