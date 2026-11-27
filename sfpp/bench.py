@@ -723,6 +723,7 @@ def _result(c, scenario, arm, preset, **extra):
         "whole_window_failures": c.counters.whole_window_failures,
         "whole_window_skips": c.counters.whole_window_skips,
         "item_dedupe": bool(getattr(c, "item_dedupe", False)),
+        "buddy_push": c.buddy_report() if getattr(c, "buddy_push", False) else None,
         "duplicate_item_requests": c.counters.duplicate_item_requests,
         "passive_share": getattr(c, "passive_share", "0"),
         "holdoff_adverts": getattr(c, "holdoff_adverts", 0),
@@ -859,6 +860,7 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
             c.absent_servers.discard(target)
             c.start_range_catchup(target)
             c.start_hybrid_holdoff()
+            c.buddy_note_return(target)
 
         def poll():
             missed = state["missed"]
@@ -1720,6 +1722,10 @@ def main(argv=None):
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
+    ap.add_argument("--buddy-push", action="store_true")
+    ap.add_argument("--buddy-rule", default="nearest", choices=("nearest", "loss"))
+    ap.add_argument("--buddy-silence-s", type=float, default=None)
+    ap.add_argument("--push-budget", type=int, default=48)
     ap.add_argument("--window-exchange", default="per-node", choices=("per-node", "global"),
                     help="whole-window exchange state; global reproduces results before sim 1.53.0")
     ap.add_argument("--advert-window-capacity", default="48")
@@ -1851,6 +1857,10 @@ def main(argv=None):
         extra += ["--advert-arm", args.advert_arm]
     if args.window_exchange != "per-node":
         extra += ["--window-exchange", args.window_exchange]
+    if args.buddy_push:
+        extra += ["--buddy-push", "--buddy-rule", args.buddy_rule, "--push-budget", str(args.push_budget)]
+        if args.buddy_silence_s is not None:
+            extra += ["--buddy-silence-s", str(args.buddy_silence_s)]
     if str(args.advert_window_capacity) != "48":
         extra += ["--advert-window-capacity", str(args.advert_window_capacity)]
     if args.item_dedupe:

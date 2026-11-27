@@ -72,6 +72,11 @@ FRAME_ENVELOPE_REST = 17
 # Whole-set reconciliation by declared age: the scope packs retention, window and row count into
 # four bytes, replacing the one-byte version, and the carried age becomes a two-byte minifloat.
 WAGE_SCOPE_EXTRA_BYTES = 3
+# Buddy pairs: advert sequence byte (loss rule only), loss estimate decay, samples before it counts.
+ADVERT_SEQ_BYTES = 1
+BUDDY_LOSS_ALPHA = 0.1
+BUDDY_MIN_SAMPLES = 6
+BUDDY_REFRESH_MS = 3600_000.0
 AGE_MINIFLOAT_BYTES = 2
 
 
@@ -415,6 +420,10 @@ class Counters:
         "wage_no_overlap",
         "wage_scope_requests",
         "advert_bytes_d22",
+        "duplicate_item_frames",
+        "buddy_triggers",
+        "buddy_push_exchanges",
+        "buddy_push_objects",
     )
 
     def __init__(self):
@@ -766,6 +775,22 @@ class Campaign:
         self.window_failed_summaries = {}
         self.window_exchange_expired = 0
         self.window_summaries_suppressed = 0
+        self.buddy_push = bool(getattr(opts, "buddy_push", False))
+        self.buddy_rule = getattr(opts, "buddy_rule", "nearest")
+        silence_s = getattr(opts, "buddy_silence_s", None)
+        self.buddy_silence_ms = 1000.0 * (
+            2.0 * opts.advert_interval_s if silence_s is None else float(silence_s)
+        )
+        self.push_budget = int(getattr(opts, "push_budget", 48))
+        self.buddy_table = {}
+        self.buddy_table_at = None
+        self.buddy_changes = 0
+        self.buddy_heard = {}
+        self.buddy_silent = set()
+        self.buddy_loss = {}
+        self.advert_seq = {}
+        self.buddy_pushed_at = {}
+        self.buddy_returns = {}
         self.frame_sizes = []
         # Fixed frame-size levers. The defaults reproduce the shipped sizes exactly: a 168-byte item
         # body, the firmware's 40-ID listing frame, and an item request with no split.
@@ -1668,7 +1693,7 @@ class Campaign:
             self.servers[state["node"]], outstanding["t0"], outstanding["t1"], outstanding["c"]
         )
         outstanding["remote_count"] = peer_count
-        if outstanding["probe"] and peer_count <= own_summary.count:
+        if outstanding["probe"] and not state.get("push") and peer_count <= own_summary.count:
             self._range_probe_next(state)
             return
         if peer_summary is None:
@@ -1691,6 +1716,11 @@ class Campaign:
         state["target"] = target
         self.range_targets.append(target)
         self._range_request_items(state, target, difference)
+        if state.get("push"):
+            self._buddy_push(
+                self.servers[state["node"]], target, difference,
+                outstanding["t0"], outstanding["t1"], state,
+            )
         self._range_continue(state)
 
     def next_text_length(self):
@@ -2609,9 +2639,15 @@ class Campaign:
         self.counters.advert_bytes += length
         self.counters.advert_bytes_d22 += d22
         self.counters.whole_window_adverts += 1
+        seq = None
+        if self.buddy_push and self.buddy_rule == "loss":
+            seq = self.advert_seq[server.index] = self.advert_seq.get(server.index, 0) + 1
+            length += ADVERT_SEQ_BYTES
+            self.counters.advert_bytes += ADVERT_SEQ_BYTES
         payload = {
             "src": server.index,
             "dst": None,
+            "seq": seq,
             "whole_window": True,
             "t0": int(t0 // 1000.0),
             "t1": int(t1 // 1000.0),
@@ -2628,6 +2664,8 @@ class Campaign:
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
+        if self.buddy_push:
+            self._buddy_note_advert(server, payload)
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
         if self._window_busy(server, peer):
@@ -2644,21 +2682,25 @@ class Campaign:
         t0, t1 = bounds
         local = self._range_summary(server, t0, t1, capacity)
         if local.count == payload["count"] and local.checksum == payload["checksum"]:
+            self.buddy_silent.discard((server.index, peer))
             return
+        push = self.buddy_push and self._buddy_wants_push(server, peer)
         if abs(int(payload["count"]) - local.count) > capacity:
             self.counters.whole_window_skips += 1
-            self._start_window_range(server, peer, t0, t1, capacity)
+            self._start_window_range(
+                server, peer, t0, t1, capacity, push=push and int(payload["count"]) < local.count
+            )
             return
         peer_summary = payload.get("sketch")
         if peer_summary is None:
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._start_window_range(server, peer, t0, t1, capacity)
+            self._start_window_range(server, peer, t0, t1, capacity, push=push)
             return
         if getattr(peer_summary, "collisions", 0):
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._start_window_range(server, peer, t0, t1, capacity)
+            self._start_window_range(server, peer, t0, t1, capacity, push=push)
             return
         difference = (
             peer_summary.sketch().decode()
@@ -2668,11 +2710,152 @@ class Campaign:
         if difference is None:
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._start_window_range(server, peer, t0, t1, capacity)
+            self._start_window_range(server, peer, t0, t1, capacity, push=push)
             return
         self._range_request_items(
             {"node": server.index, "t0": t0, "t1": t1}, peer, difference
         )
+        if push:
+            self.counters.buddy_triggers += 1
+            self._buddy_push(server, peer, difference, t0, t1)
+
+    def _buddy_hops(self, a, b):
+        path = self._path(a, b)
+        return None if path is None else len(path) - 1
+
+    def _buddy_pair_key(self, a, b):
+        hops = self._buddy_hops(a, b)
+        near = (1 << 20 if hops is None else hops, -min(self.mesh.rssi[a][b], self.mesh.rssi[b][a]))
+        if self.buddy_rule != "loss":
+            return near
+        rows = [self.buddy_loss.get(pair) for pair in ((a, b), (b, a))]
+        loss = [r[0] if r and r[1] >= BUDDY_MIN_SAMPLES else 1.0 for r in rows]
+        return (round(sum(loss) / 2.0, 3),) + near
+
+    def _buddy_assign(self):
+        """One buddy per archive: best pairs matched mutually first, then leftovers pick their best peer."""
+        archives = sorted(self.servers)
+        pairs = sorted(
+            (self._buddy_pair_key(a, b), a, b)
+            for a in archives
+            for b in archives
+            if a < b and self._buddy_hops(a, b) is not None
+        )
+        table = {}
+        for _, a, b in pairs:
+            if a not in table and b not in table:
+                table[a], table[b] = b, a
+        for a in archives:
+            if a in table:
+                continue
+            options = [
+                (self._buddy_pair_key(a, b), b)
+                for b in archives
+                if b != a and self._buddy_hops(a, b) is not None
+            ]
+            if options:
+                table[a] = min(options)[1]
+        return table
+
+    def _buddy_of(self, node):
+        now = self.mesh.now
+        stale = self.buddy_table_at is None or (
+            self.buddy_rule == "loss" and now - self.buddy_table_at >= BUDDY_REFRESH_MS
+        )
+        if stale:
+            table = self._buddy_assign()
+            if self.buddy_table_at is not None:
+                self.buddy_changes += sum(1 for k, v in table.items() if self.buddy_table.get(k) != v)
+            self.buddy_table, self.buddy_table_at = table, now
+        return self.buddy_table.get(node)
+
+    def buddy_note_return(self, node):
+        """Bench hook: an archive came back, so the buddy's view of it can be scored."""
+        if not self.buddy_push:
+            return
+        buddy = self._buddy_of(node)
+        self.buddy_returns[node] = {
+            "archive": node,
+            "t_s": self.mesh.now / 1000.0,
+            "buddy": buddy,
+            "hops": None if buddy is None else self._buddy_hops(node, buddy),
+            "buddy_heard_s": None,
+            "first_push_s": None,
+            "pushed": 0,
+        }
+
+    def _buddy_note_advert(self, server, payload):
+        peer, now = payload["src"], self.mesh.now
+        key = (server.index, peer)
+        last = self.buddy_heard.get(key)
+        self.buddy_heard[key] = now
+        if last is not None and now - last > self.buddy_silence_ms:
+            self.buddy_silent.add(key)
+        record = self.buddy_returns.get(peer)
+        if (
+            record is not None
+            and record["buddy"] == server.index
+            and record["buddy_heard_s"] is None
+            and now / 1000.0 >= record["t_s"]
+        ):
+            record["buddy_heard_s"] = now / 1000.0 - record["t_s"]
+        seq = payload.get("seq")
+        if seq is None:
+            return
+        row = self.buddy_loss.setdefault(key, [0.0, 0, seq - 1])
+        for lost in [1.0] * min(20, max(0, seq - row[2] - 1)) + [0.0]:
+            row[0] += BUDDY_LOSS_ALPHA * (lost - row[0])
+            row[1] += 1
+        row[2] = seq
+
+    def _buddy_wants_push(self, server, peer):
+        return (server.index, peer) in self.buddy_silent and self._buddy_of(peer) == server.index
+
+    def _buddy_push(self, server, peer, difference, t0, t1, state=None):
+        """Send the peer what the decoded difference says it lacks, oldest first, up to the budget."""
+        left = self.push_budget - (state["pushed"] if state else 0)
+        index = {self._sid(h): h for h in self._range_members(server, t0, t1)}
+        target = self.servers[peer]
+        now = self.mesh.now
+        fresh = sorted(
+            (
+                h
+                for h in (index.get(sid) for sid in difference)
+                if h is not None
+                and not target.holds(h)
+                and now - self.buddy_pushed_at.get((peer, h), -1e18) >= self.window_exchange_idle_ms
+            ),
+            key=lambda h: self._object_time_ms(server, h),
+        )
+        if not fresh:
+            self.buddy_silent.discard((server.index, peer))
+            return
+        for message_hash in fresh[: max(0, left)]:
+            self.buddy_pushed_at[(peer, message_hash)] = now
+            self._send_object(server, peer, message_hash, bucket=server.bucket.get(message_hash))
+            self.counters.buddy_push_objects += 1
+            if state is not None:
+                state["pushed"] += 1
+            record = self.buddy_returns.get(peer)
+            if record is not None and record["buddy"] == server.index:
+                record["pushed"] += 1
+                if record["first_push_s"] is None:
+                    record["first_push_s"] = now / 1000.0 - record["t_s"]
+
+    def buddy_report(self):
+        returns = list(self.buddy_returns.values())
+        return {
+            "rule": self.buddy_rule,
+            "silence_s": self.buddy_silence_ms / 1000.0,
+            "budget": self.push_budget,
+            "table": {
+                str(a): {"buddy": b, "hops": self._buddy_hops(a, b)}
+                for a, b in sorted(self.buddy_table.items())
+            },
+            "changes": self.buddy_changes,
+            "returns": returns,
+            "returns_out_of_range": sum(1 for r in returns if r["buddy_heard_s"] is None),
+        }
 
     def _recv_wage_advert(self, server, payload, peer, capacity):
         """Compare only over a window both archives can cover."""
@@ -2748,7 +2931,7 @@ class Campaign:
         self.window_exchange_trigger[server.index] = key
         return False
 
-    def _start_window_range(self, server, peer, t0, t1, capacity):
+    def _start_window_range(self, server, peer, t0, t1, capacity, push=False):
         if self.window_exchange == "per-node":
             self.window_exchange_deadline[server.index] = self.mesh.now + self.window_exchange_idle_ms
         else:
@@ -2764,7 +2947,12 @@ class Campaign:
             "target": None,
             "retried": False,
             "probe_c": 4,
+            "push": push,
+            "pushed": 0,
         }
+        if push:
+            self.counters.buddy_triggers += 1
+            self.counters.buddy_push_exchanges += 1
         self._range_send(
             self.range_state[server.index], peer, t0, t1, 4, 0
         )
@@ -3513,6 +3701,8 @@ class Campaign:
         total = int(payload.get("total", 1))
         if message_hash is None or part is None or not (0 <= index < total <= FRAME_MAX):
             return
+        if message_hash in getattr(self.servers.get(node_index), "held", ()):
+            self.counters.duplicate_item_frames += 1
         key = self._frame_key(message_hash)
         slot = self._frame_slot(node_index, key, total)
         if slot["total"] != total:
@@ -6534,6 +6724,29 @@ def build_parser():
         choices=("per-node", "global"),
         help="whole-window exchange state: per-node follows the firmware (15 min idle timeout, failed "
         "summaries suppressed); global is the model before 1.53.0",
+    )
+    ap.add_argument(
+        "--buddy-push",
+        action="store_true",
+        help="whole-window adverts: after an archive has been silent, only its buddy pushes the objects it lacks",
+    )
+    ap.add_argument(
+        "--buddy-rule",
+        default="nearest",
+        choices=("nearest", "loss"),
+        help="buddy choice: nearest by hops then link SNR, or loss by measured advert loss",
+    )
+    ap.add_argument(
+        "--buddy-silence-s",
+        type=float,
+        default=None,
+        help="silence that makes an advert a return (default two advert intervals)",
+    )
+    ap.add_argument(
+        "--push-budget",
+        type=int,
+        default=48,
+        help="most objects a buddy pushes per exchange",
     )
     ap.add_argument(
         "--advert-arm",

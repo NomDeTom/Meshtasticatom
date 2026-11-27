@@ -714,6 +714,13 @@ HISTORY = [
         "to finish: the Q2f-Q2j advert arms, the Wdd/Wage/Wsf cells, the uk-mesh-region light runs and the "
         "late-absence stall diagnosis.",
     ),
+    (
+        "1.53.1",
+        "Buddy push after an absence (--buddy-push, --buddy-rule, --buddy-silence-s, --push-budget), "
+        "off by default, and a duplicate_item_frames counter (frames reaching an archive that already "
+        "holds the object).",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
