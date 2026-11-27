@@ -14,10 +14,13 @@ range that an observer never measured and no hop touched is evidence of a link b
 Only observer pairs give those non-links; a silent repeater pair may simply have had no traffic.
 Five candidates are compared by five-fold held-out validation: free space plus an excess slope and
 level, a two-slope breakpoint, a two-ray model on real site heights, and the simulator's
-3GPP-suburban and Hata-rural models. Each candidate's margin is tuned on training hops and
-non-links, then held-out hops and non-links are scored alongside the link RMS. The winner is the
-lowest-RMS candidate whose link residuals are unbiased and whose hops and non-links are both at
-least 80% right.
+3GPP-suburban and Hata-rural models. A sixth candidate adds a terrain-obstruction term, built from
+the SRTM elevation profile along each path (first-Fresnel-zone clearance and ITU single knife-edge
+diffraction), with the antenna height above ground fitted over a candidate list. Each candidate's
+margin is tuned on training hops and non-links, then held-out hops and non-links are scored
+alongside the link RMS. The winner is the lowest-RMS candidate whose link residuals are unbiased
+and whose hops and non-links are both at least 80% right. The terrain candidate is only kept if it
+raises held-out hop decodability or the non-link share without a worse link RMS or mean residual.
 """
 
 import argparse
@@ -69,8 +72,20 @@ SNR_SALT = 0x2545F491
 DEFAULT_LINKS = Path("/home/user/mesh-corpus/uk-mesh-region/network-links-uk-mesh-region.json")
 DEFAULT_CORESCOPE = Path("/home/user/mesh-corpus/uk-mesh-region/corescope-nodes-20261126.json")
 DEFAULT_SEGMENTS = Path("/home/user/mesh-corpus/uk-mesh-region/multihop-paths-uk-mesh-region.json")
-DEFAULT_OUT = Path("/home/user/mesh-corpus/uk-mesh-region/derived/topology-ne-narrow-slow-cal2.json")
-DEFAULT_SVG = Path("/home/user/mesh-corpus/uk-mesh-region/derived/ne-topology-cal2.svg")
+DEFAULT_TERRAIN_DIR = Path("/home/user/mesh-corpus/uk-mesh-region/terrain")
+DEFAULT_OUT = Path("/home/user/mesh-corpus/uk-mesh-region/derived/topology-ne-narrow-slow-cal3.json")
+DEFAULT_SVG = Path("/home/user/mesh-corpus/uk-mesh-region/derived/ne-topology-cal3.svg")
+# Terrain obstruction: the elevation profile along each path, sampled at this many points, with
+# a first-Fresnel-zone clearance and the ITU single knife-edge approximation at the worst sample.
+# The antenna height above ground is the physical knob the fit is allowed to move; the candidate
+# list is the (coarse) search space, since a path's obstruction is not smooth in that height.
+TERRAIN_MODEL = "fspl-excess+terrain"
+TERRAIN_PROFILE_SAMPLES = 32
+TERRAIN_ANTENNA_HEIGHTS_M = (2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0)
+TERRAIN_DEFAULT_ANTENNA_HEIGHT_M = 5.0
+TERRAIN_MAX_LOSS_DB = 35.0
+TERRAIN_EFFECTIVE_EARTH_RADIUS_MULTIPLIER = 4.0 / 3.0
+TERRAIN_FRESNEL_CLEARANCE = 0.6
 
 
 
@@ -569,7 +584,7 @@ def _baseline_loss(distance_m, model_id):
 
 def _model_loss(name, params, distance_m, heights):
     distance_m = max(float(distance_m), 1e-3)
-    if name == "fspl-excess":
+    if name in ("fspl-excess", TERRAIN_MODEL):
         return (
             _free_space(1000.0)
             + 10.0 * float(params["n"]) * math.log10(distance_m / 1000.0)
@@ -607,7 +622,13 @@ def _model_loss(name, params, distance_m, heights):
 
 def _predict_mean(name, params, sample):
     loss = _model_loss(name, params, sample["distance_m"], sample["heights"])
-    return PTX_DBM + 2.0 * ANTENNA_GAIN_DBI - loss - sample["noise_dbm"]
+    mean = PTX_DBM + 2.0 * ANTENNA_GAIN_DBI - loss - sample["noise_dbm"]
+    if name == TERRAIN_MODEL:
+        mean -= _terrain_loss(
+            sample,
+            params.get("antenna_height_m", TERRAIN_DEFAULT_ANTENNA_HEIGHT_M),
+        )
+    return mean
 
 
 def _decode_probability(name, params, sample, floor_db=FLOOR_DB):
@@ -668,8 +689,9 @@ def _radio_nll(name, params, samples):
     total = 0.0
     for sample in samples:
         mu = _predict_mean(name, fitted, sample)
-        if sample["snr_db"] >= SNR_CAP_DB:
-            z = (SNR_CAP_DB - mu) / sigma
+        cap = float(sample.get("snr_cap_db", SNR_CAP_DB))
+        if sample["snr_db"] >= cap:
+            z = (cap - mu) / sigma
             total -= _log_phi(z)
         else:
             z = (sample["snr_db"] - mu) / sigma
@@ -682,7 +704,11 @@ def _fit_model(name, samples):
 
     The free level is shifted after the fit so the residual mean is exactly zero; sigma is then
     the residual RMS. Baselines keep their own absolute level and only estimate their spread.
+    The terrain candidate also chooses its antenna height, then fits the same form on the
+    terrain-adjusted SNRs.
     """
+    if name == TERRAIN_MODEL:
+        return _fit_terrain_model(samples)
     if name in ("3gpp-suburban", "hata-rural"):
         residuals = [
             sample["snr_db"] - _predict_mean(name, {}, sample) for sample in samples
@@ -791,14 +817,18 @@ def _cross_validate(samples, hops, negatives=(), folds=CV_FOLDS,
     link_folds = _fold_indices(samples, folds)
     hop_folds = _fold_indices(hops, folds)
     negative_folds = _fold_indices(list(negatives), folds)
+    models = ["fspl-excess", "two-slope", "two-ray", "3gpp-suburban", "hata-rural"]
+    if any(sample.get("terrain_loss_by_height") for sample in samples):
+        models.append(TERRAIN_MODEL)
     rows = []
-    for name in ("fspl-excess", "two-slope", "two-ray", "3gpp-suburban", "hata-rural"):
+    for name in models:
         errors = []
         decodable = 0
         hop_total = 0
         not_decodable = 0
         negative_total = 0
         margins = []
+        heights = []
         for fold in range(folds):
             held_links = set(link_folds[fold])
             held_hops = set(hop_folds[fold])
@@ -820,6 +850,8 @@ def _cross_validate(samples, hops, negatives=(), folds=CV_FOLDS,
                 name, params, train_hops, train_negatives, floor_db
             )
             margins.append(threshold - floor_db)
+            if "antenna_height_m" in params:
+                heights.append(float(params["antenna_height_m"]))
             for index in link_folds[fold]:
                 sample = samples[index]
                 errors.append(sample["snr_db"] - _predict_mean(name, params, sample))
@@ -855,9 +887,35 @@ def _cross_validate(samples, hops, negatives=(), folds=CV_FOLDS,
                 "held_out_links": len(errors),
                 "held_out_hops": hop_total,
                 "held_out_negatives": negative_total,
+                **(
+                    {"antenna_height_m": round(statistics.mean(heights), 4)}
+                    if heights
+                    else {}
+                ),
             }
         )
     return rows
+
+
+def _terrain_improves(terrain_row, base_row):
+    """Whether the terrain model earns its place against the best terrain-free candidate.
+
+    It must move at least one of the two decode measures up, and neither the link RMS nor the
+    size of the mean residual down.
+    """
+    if base_row is None:
+        return False
+    improved = (
+        terrain_row["hop_decodable_share"] > base_row["hop_decodable_share"] + 1e-12
+        or (terrain_row.get("negative_not_decodable_share") or 0.0)
+        > (base_row.get("negative_not_decodable_share") or 0.0) + 1e-12
+    )
+    not_worse = (
+        terrain_row["rms_db"] <= base_row["rms_db"] + 1e-9
+        and abs(terrain_row["residual_mean_db"])
+        <= abs(base_row["residual_mean_db"]) + 1e-9
+    )
+    return improved and not_worse
 
 
 def _hop_receiver_noise(node_a, node_b):
@@ -870,8 +928,189 @@ def _hop_receiver_noise(node_a, node_b):
     return max(values) if values else DEFAULT_NOISE_DBM
 
 
+# ---- terrain obstruction ------------------------------------------------------------------
+
+
+class TerrainTiles:
+    """SRTM HGT tiles keyed by their one-degree name, read from a local directory.
+
+    The calibration only needs elevation on demand, so the tiles are loaded as they are asked
+    for rather than rasterised into a grid. Nothing here knows a node's identity.
+    """
+
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self._tiles = {}
+
+    def _tile_for(self, lat, lon):
+        from lib.srtm import SrtmTile, srtm_tile_name
+
+        name = srtm_tile_name(float(lat), float(lon))
+        tile = self._tiles.get(name)
+        if tile is None:
+            path = self.directory / f"{name}.hgt"
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"missing SRTM tile {name} at {path}; see the terrain README"
+                )
+            tile = SrtmTile.from_hgt(path, name)
+            self._tiles[name] = tile
+        return tile
+
+    @property
+    def tile_names(self):
+        return sorted(self._tiles)
+
+    def elevation_at(self, lat, lon):
+        return self._tile_for(lat, lon).elevation_at(float(lat), float(lon))
+
+
+def knife_edge_loss_db(v):
+    """ITU-R single knife-edge diffraction loss, shared with the simulator's terrain model."""
+    from lib.terrain import knife_edge_loss_db as itu_knife_edge
+
+    return itu_knife_edge(v)
+
+
+def _ground_height(elevation_at, lat, lon):
+    value = elevation_at(lat, lon)
+    return 0.0 if value is None else float(value)
+
+
+def terrain_path_loss(
+    elevation_at,
+    lat_a,
+    lon_a,
+    lat_b,
+    lon_b,
+    height_a_m,
+    height_b_m,
+    freq_hz=FREQ_HZ,
+    profile_samples=TERRAIN_PROFILE_SAMPLES,
+):
+    """Terrain obstruction loss along one path from its elevation profile.
+
+    The antenna line runs between each end's ground elevation plus its antenna height; the first
+    Fresnel radius and the 4/3-earth bulge decide clearance at each interior sample, and the worst
+    knife-edge loss is returned. A clear path costs nothing and a blocked one is capped.
+    """
+    distance = _haversine_m(lat_a, lon_a, lat_b, lon_b)
+    if distance <= 0.0 or profile_samples < 2:
+        return 0.0
+    wavelength = 299792458.0 / float(freq_hz)
+    ground_a = _ground_height(elevation_at, lat_a, lon_a)
+    ground_b = _ground_height(elevation_at, lat_b, lon_b)
+    tx_altitude = ground_a + float(height_a_m)
+    rx_altitude = ground_b + float(height_b_m)
+    effective_earth_radius = EARTH_RADIUS_M * TERRAIN_EFFECTIVE_EARTH_RADIUS_MULTIPLIER
+    curvature = distance * distance / (2.0 * effective_earth_radius)
+
+    worst = 0.0
+    for i in range(1, profile_samples):
+        fraction = i / profile_samples
+        lat = lat_a + (lat_b - lat_a) * fraction
+        lon = lon_a + (lon_b - lon_a) * fraction
+        ground = _ground_height(elevation_at, lat, lon)
+        line_height = tx_altitude + (rx_altitude - tx_altitude) * fraction
+        d1 = distance * fraction
+        d2 = distance - d1
+        fresnel_radius = math.sqrt(wavelength * d1 * d2 / distance)
+        bulge = curvature * fraction * (1.0 - fraction)
+        clearance = line_height - (ground + bulge)
+        if clearance >= TERRAIN_FRESNEL_CLEARANCE * fresnel_radius:
+            continue
+        v = -clearance * math.sqrt(2.0 * distance / (wavelength * d1 * d2))
+        worst = max(worst, knife_edge_loss_db(v))
+    return min(worst, TERRAIN_MAX_LOSS_DB)
+
+
+def _terrain_losses(sample, terrain, heights):
+    """The obstruction loss for one sample at every candidate antenna height."""
+    if terrain is None:
+        return {}
+    (lat_a, lon_a), (lat_b, lon_b) = sample["endpoints"]
+    return {
+        float(height): terrain_path_loss(
+            terrain.elevation_at, lat_a, lon_a, lat_b, lon_b, height, height
+        )
+        for height in heights
+    }
+
+
+def _attach_terrain(samples, terrain, heights=TERRAIN_ANTENNA_HEIGHTS_M):
+    """Give each sample its obstruction table, so a fold can price any candidate height."""
+    if terrain is None:
+        return
+    for sample in samples:
+        sample["terrain_loss_by_height"] = _terrain_losses(sample, terrain, heights)
+
+
+def _terrain_loss(sample, height_m):
+    table = sample.get("terrain_loss_by_height") or {}
+    if not table:
+        return 0.0
+    if height_m in table:
+        return table[height_m]
+    nearest = min(table, key=lambda key: abs(key - float(height_m)))
+    return table[nearest]
+
+
+def _with_terrain(samples, height_m):
+    """Samples with the obstruction loss folded into their measured SNR.
+
+    Fitting the free-space-plus-excess part on these is the same regression as the no-terrain
+    candidate, with the terrain term held at `height_m`; a path that is already capped keeps its
+    lower-bound reading, shifted by the loss.
+    """
+    adjusted = []
+    for sample in samples:
+        loss = _terrain_loss(sample, height_m)
+        copy = dict(sample)
+        copy["snr_db"] = float(sample["snr_db"]) + loss
+        if float(sample["snr_db"]) >= SNR_CAP_DB:
+            copy["snr_cap_db"] = SNR_CAP_DB + loss
+        adjusted.append(copy)
+    return adjusted
+
+
+def _fitted_nll(name, fitted, samples):
+    """The Gaussian (with a left-censored cap) negative log-likelihood of a fitted model."""
+    sigma = float(fitted.get("sigma_db", 0.0))
+    if sigma <= 0.0:
+        return 1e300
+    log_sigma = math.log(sigma)
+    total = 0.0
+    for sample in samples:
+        mu = _predict_mean(name, fitted, sample)
+        cap = float(sample.get("snr_cap_db", SNR_CAP_DB))
+        if sample["snr_db"] >= cap:
+            total -= _log_phi((cap - mu) / sigma)
+        else:
+            z = (sample["snr_db"] - mu) / sigma
+            total += 0.5 * z * z + log_sigma + _LOG_SQRT_2PI
+    return total
+
+
+def _fit_terrain_model(samples):
+    """Fit the antenna height and the free-space-plus-excess part on the measured links.
+
+    The height is chosen by likelihood over the candidate list, then n, excess and sigma are
+    fitted on the terrain-adjusted SNRs so the residual mean is zero at that height.
+    """
+    best = None
+    for height in TERRAIN_ANTENNA_HEIGHTS_M:
+        adjusted = _with_terrain(samples, height)
+        params = _fit_model("fspl-excess", adjusted)
+        nll = _fitted_nll("fspl-excess", params, adjusted)
+        if best is None or nll < best[0]:
+            fitted = dict(params)
+            fitted["antenna_height_m"] = float(height)
+            best = (nll, fitted)
+    return best[1]
+
+
 def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTION_DB,
-                   radius_m=RADIUS_M, segments=None):
+                   radius_m=RADIUS_M, segments=None, terrain=None):
     nodes_by_key = _collect_nodes(links, core)
     raw_segments = (
         segments.get("segments", []) if isinstance(segments, dict) else (segments or [])
@@ -935,6 +1174,7 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
             "snr_db": float(snr_db),
             "noise_dbm": float(noise),
             "heights": (a.get("elevation_m"), b.get("elevation_m")),
+            "endpoints": ((a["lat"], a["lon"]), (b["lat"], b["lon"])),
             "label": f"{i}:{j}",
         }
 
@@ -1001,17 +1241,24 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
             negative["other_index"] = ni
             negative_samples.append(negative)
 
+    _attach_terrain(link_samples, terrain)
+    _attach_terrain(recorded_hop_samples, terrain)
+    _attach_terrain(negative_samples, terrain)
     cross_validation = _cross_validate(
         link_samples, recorded_hop_samples, negative_samples, floor_db=floor_db
     )
+    non_terrain_rows = [
+        row for row in cross_validation if row["model"] != TERRAIN_MODEL
+    ]
     eligible = [
-        row for row in cross_validation
+        row for row in non_terrain_rows
         if abs(row["residual_mean_db"]) <= MAX_MEAN_RESIDUAL_DB
         and row["hop_decodable_share"] >= MIN_DECODABLE_SHARE
         and (row["negative_not_decodable_share"] or 0.0) >= MIN_DECODABLE_SHARE
     ]
     if eligible:
-        selected = min(eligible, key=lambda row: row["rms_db"])["model"]
+        base_row = min(eligible, key=lambda row: row["rms_db"])
+        selected = base_row["model"]
         selected_by = (
             "lowest held-out RMS among candidates with an unbiased link residual and both "
             f"hops and non-links at least {MIN_DECODABLE_SHARE:.0%} right"
@@ -1021,10 +1268,21 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
             negative = row["negative_not_decodable_share"] or 0.0
             return (min(row["hop_decodable_share"], negative), -row["rms_db"])
 
-        selected = max(cross_validation, key=_balance)["model"]
+        base_row = max(non_terrain_rows, key=_balance)
+        selected = base_row["model"]
         selected_by = (
             "best held-out balance of hops against non-links; no candidate cleared the "
             f"{MIN_DECODABLE_SHARE:.0%} gate on both"
+        )
+    terrain_row = next(
+        (row for row in cross_validation if row["model"] == TERRAIN_MODEL), None
+    )
+    terrain_kept = terrain_row is not None and _terrain_improves(terrain_row, base_row)
+    if terrain_kept:
+        selected = TERRAIN_MODEL
+        selected_by += (
+            "; terrain kept because it improves held-out hop decodability or the non-link "
+            "share without a worse link RMS or mean residual"
         )
     params = _fit_model(selected, link_samples)
     threshold, _, _ = _tune_decode_margin(
@@ -1125,11 +1383,22 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
     directed = dict(measured_directed)
     modelled_pairs = set()
     pair_probability = {}
+
+    def pair_sample(i, j):
+        item = sample(i, j)
+        if terrain is not None and selected == TERRAIN_MODEL:
+            item["terrain_loss_by_height"] = _terrain_losses(
+                item,
+                terrain,
+                [params.get("antenna_height_m", TERRAIN_DEFAULT_ANTENNA_HEIGHT_M)],
+            )
+        return item
+
     for pair in sorted(recorded_pairs, key=lambda p: sorted(p)):
         if pair in measured_pair_snr:
             continue
         i, j = sorted(pair)
-        mean = _predict_mean(selected, params, sample(i, j))
+        mean = _predict_mean(selected, params, pair_sample(i, j))
         snr = _conditional_snr(i, j, mean, sigma, floor_db)
         directed[(i, j)] = snr
         directed[(j, i)] = snr
@@ -1142,7 +1411,7 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
             distance = _distance_m(ordered[i], ordered[j])
             if distance > radius_m:
                 continue
-            item = sample(i, j)
+            item = pair_sample(i, j)
             probability = _decode_probability(selected, params, item, threshold)
             pair_probability[pair] = probability
             if probability < MODELLED_LINK_PROBABILITY:
@@ -1162,6 +1431,42 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         "recorded_links": len(recorded_pairs),
         "nodes_added": sum(1 for key in index_of if key.startswith("hop:")),
     }
+    terrain_report = None
+    if terrain is not None:
+        if selected == TERRAIN_MODEL:
+            height = float(params.get("antenna_height_m", TERRAIN_DEFAULT_ANTENNA_HEIGHT_M))
+        else:
+            height = float(
+                (terrain_row or {}).get(
+                    "antenna_height_m", TERRAIN_DEFAULT_ANTENNA_HEIGHT_M
+                )
+            )
+        hop_losses = [_terrain_loss(item, height) for item in recorded_hop_samples]
+        link_losses = [_terrain_loss(item, height) for item in link_samples]
+        terrain_report = {
+            "applied": selected == TERRAIN_MODEL,
+            "kept": terrain_kept,
+            "antenna_height_m": round(height, 4),
+            "applied_antenna_height_m": (
+                round(float(params["antenna_height_m"]), 4)
+                if selected == TERRAIN_MODEL and "antenna_height_m" in params
+                else None
+            ),
+            "tiles": list(getattr(terrain, "tile_names", []) or []),
+            "profile_samples": TERRAIN_PROFILE_SAMPLES,
+            "measured_link_loss_mean_db": round(
+                statistics.mean(link_losses), 4
+            ) if link_losses else 0.0,
+            "measured_link_loss_max_db": round(max(link_losses), 4)
+            if link_losses
+            else 0.0,
+            "recorded_hop_loss_mean_db": round(
+                statistics.mean(hop_losses), 4
+            ) if hop_losses else 0.0,
+            "recorded_hop_loss_max_db": round(max(hop_losses), 4)
+            if hop_losses
+            else 0.0,
+        }
     return {
         "ordered": ordered,
         "archives": archives,
@@ -1176,6 +1481,7 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         "existence": None,
         "existence_report": None,
         "hop_report": hop_report,
+        "terrain": terrain_report,
         "directed": directed,
         "radio": radio_report,
         "report": {
@@ -1207,6 +1513,7 @@ def write_topology(path, built, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         "radius_m": float(radius_m),
         "coding_correction_db": float(correction_db),
         "radio_model": built["radio"],
+        "terrain": built.get("terrain"),
         "hop_evidence": built.get("hop_report"),
         "link_counts": {
             "measured": len(measured),
@@ -1532,7 +1839,14 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     row_rms = selected_row["rms_db"]
     row_mean = selected_row["residual_mean_db"]
     params = radio["params"]
-    if radio["selected"] == "fspl-excess":
+    if radio["selected"] == TERRAIN_MODEL:
+        model_text = (
+            f"free space + excess + terrain: n {params['n']:.2f}, "
+            f"excess {params['excess_db']:.1f} dB, "
+            f"antenna {params['antenna_height_m']:.0f} m above ground, "
+            f"sigma {params['sigma_db']:.1f} dB"
+        )
+    elif radio["selected"] == "fspl-excess":
         model_text = (
             f"free space + excess: n {params['n']:.2f}, "
             f"excess {params['excess_db']:.1f} dB, sigma {params['sigma_db']:.1f} dB"
@@ -1744,6 +2058,15 @@ def load_topology(path):
         calibration["two_slope_calibrated"] = True
         if "n_far" in params:
             calibration["fspl_excess_n"] = float(params["n_far"])
+    elif selected == TERRAIN_MODEL:
+        # The run's PHY takes the free-space-plus-excess part; the terrain term is a separate
+        # obstruction model the caller applies, and the height it was fitted at travels with it.
+        calibration["path_loss_model"] = "fspl-excess"
+        calibration["terrain_antenna_height_m"] = float(
+            params.get("antenna_height_m", TERRAIN_DEFAULT_ANTENNA_HEIGHT_M)
+        )
+        if "n" in params:
+            calibration["fspl_excess_n"] = float(params["n"])
     elif selected:
         calibration["path_loss_model"] = selected
         if "n" in params:
@@ -1845,6 +2168,17 @@ def _format_report(built, correction_db):
             f"{negative_text}   {row['decode_margin_db']:+5.2f}"
             f"{marker}"
         )
+    terrain = built.get("terrain")
+    if terrain:
+        lines.append(
+            "  terrain obstruction: "
+            f"{'kept' if terrain['kept'] else 'rejected'}, "
+            f"antenna {terrain['antenna_height_m']:.0f} m above ground, "
+            f"loss on measured links mean {terrain['measured_link_loss_mean_db']:.1f} dB "
+            f"max {terrain['measured_link_loss_max_db']:.1f} dB, "
+            f"on recorded hops mean {terrain['recorded_hop_loss_mean_db']:.1f} dB "
+            f"max {terrain['recorded_hop_loss_max_db']:.1f} dB"
+        )
     lines.append(
         f"  coding correction: -{correction_db:.1f} dB "
         "(MeshCore CR4/8 -> NARROW_SLOW CR4/6)"
@@ -1882,6 +2216,11 @@ def main(argv=None):
         "--coding-correction-db", type=float, default=CODING_CORRECTION_DB
     )
     parser.add_argument("--radius-km", type=float, default=RADIUS_M / 1000.0)
+    parser.add_argument(
+        "--terrain-dir",
+        default=None,
+        help="directory of SRTM .hgt tiles covering the uk-mesh-region box; enables the terrain term",
+    )
     args = parser.parse_args(argv)
 
     links = json.loads(Path(args.links).read_text(encoding="utf-8"))
@@ -1892,6 +2231,7 @@ def main(argv=None):
         if segments_path.exists()
         else {"segments": []}
     )
+    terrain = TerrainTiles(args.terrain_dir) if args.terrain_dir else None
     built = build_topology(
         links,
         core,
@@ -1899,6 +2239,7 @@ def main(argv=None):
         correction_db=args.coding_correction_db,
         radius_m=args.radius_km * 1000.0,
         segments=segments,
+        terrain=terrain,
     )
     path = write_topology(
         args.out,

@@ -461,5 +461,119 @@ class CalibratedRadioAndAttributes(unittest.TestCase):
         )
 
 
+class TerrainTerm(unittest.TestCase):
+    """The obstruction term: a clear path is free, a ridge costs, and height is the knob."""
+
+    def test_flat_ground_costs_nothing(self):
+        def flat(lat, lon):
+            return 120.0
+
+        # A short path with antennas well outside the first Fresnel zone: nothing obstructs it.
+        loss = T.terrain_path_loss(flat, 54.5, -1.5, 54.5, -1.485, 10.0, 10.0)
+        self.assertEqual(loss, 0.0)
+
+    def test_a_ridge_between_the_ends_costs_more_than_grazing_it(self):
+        def ridge(lat, lon):
+            return 700.0 if abs(lon + 1.45) < 0.002 else 0.0
+
+        blocked = T.terrain_path_loss(ridge, 54.5, -1.5, 54.5, -1.4, 2.0, 2.0)
+        clear = T.terrain_path_loss(ridge, 54.5, -1.5, 54.5, -1.4, 900.0, 900.0)
+        self.assertGreater(blocked, 6.0)
+        self.assertLess(clear, blocked)
+        self.assertLessEqual(blocked, T.TERRAIN_MAX_LOSS_DB)
+
+    def test_the_term_is_a_loss_not_a_gain(self):
+        def ridge(lat, lon):
+            return 900.0 if abs(lon + 1.45) < 0.002 else 0.0
+
+        self.assertGreaterEqual(
+            T.terrain_path_loss(ridge, 54.5, -1.5, 54.5, -1.4, 3.0, 3.0), 0.0
+        )
+
+    def test_fit_chooses_a_height_from_the_candidate_list(self):
+        samples = [
+            {
+                "distance_m": 8000.0,
+                "snr_db": -3.0,
+                "noise_dbm": -109.0,
+                "heights": (None, None),
+                "endpoints": ((54.5, -1.5), (54.5, -1.4)),
+                "label": "0:1",
+            },
+            {
+                "distance_m": 15000.0,
+                "snr_db": -8.0,
+                "noise_dbm": -109.0,
+                "heights": (None, None),
+                "endpoints": ((54.4, -1.5), (54.6, -1.4)),
+                "label": "1:2",
+            },
+        ]
+        T._attach_terrain(samples, _RidgeTerrain())
+        fitted = T._fit_terrain_model(samples)
+        self.assertIn(fitted["antenna_height_m"], T.TERRAIN_ANTENNA_HEIGHTS_M)
+        self.assertGreater(fitted["sigma_db"], 0.0)
+        for sample in samples:
+            self.assertIn(float(fitted["antenna_height_m"]), sample["terrain_loss_by_height"])
+
+    def test_terrain_prediction_subtracts_the_obstruction(self):
+        sample = {
+            "distance_m": 10000.0,
+            "snr_db": 0.0,
+            "noise_dbm": -109.0,
+            "heights": (None, None),
+            "terrain_loss_by_height": {5.0: 9.0},
+            "label": "0:1",
+        }
+        params = {"n": 0.7, "excess_db": 40.0, "sigma_db": 5.0, "antenna_height_m": 5.0}
+        plain = T._predict_mean("fspl-excess", params, sample)
+        terrain = T._predict_mean(T.TERRAIN_MODEL, params, sample)
+        self.assertAlmostEqual(plain - terrain, 9.0)
+
+    def test_the_gate_keeps_terrain_only_when_it_helps_without_costing_rms(self):
+        base = {
+            "model": "fspl-excess",
+            "rms_db": 5.8,
+            "residual_mean_db": 0.0,
+            "hop_decodable_share": 0.83,
+            "negative_not_decodable_share": 0.83,
+        }
+        better = dict(
+            base,
+            model=T.TERRAIN_MODEL,
+            hop_decodable_share=0.90,
+            negative_not_decodable_share=0.86,
+        )
+        worse_rms = dict(better, rms_db=6.4)
+        no_gain = dict(base, model=T.TERRAIN_MODEL)
+        self.assertTrue(T._terrain_improves(better, base))
+        self.assertFalse(T._terrain_improves(worse_rms, base))
+        self.assertFalse(T._terrain_improves(no_gain, base))
+
+    def test_build_topology_reports_terrain_alongside_the_plain_fit(self):
+        links, core, segments = _hop_fixture()
+        built = T.build_topology(
+            links, core, segments=segments, terrain=_RidgeTerrain()
+        )
+        models = [row["model"] for row in built["radio"]["cross_validation"]]
+        self.assertIn(T.TERRAIN_MODEL, models)
+        self.assertIn("fspl-excess", models)
+        self.assertIsNotNone(built["terrain"])
+        self.assertIn("antenna_height_m", built["terrain"])
+        self.assertIn("recorded_hop_loss_mean_db", built["terrain"])
+        # The fixture terrain is a ridge: its obstruction table is a real, non-zero loss for the
+        # measured links, so the terrain row is not a duplicate of the plain one.
+        self.assertGreater(built["terrain"]["measured_link_loss_max_db"], 0.0)
+
+
+class _RidgeTerrain:
+    """A deterministic synthetic ridge for tests; no elevation file is read."""
+
+    tile_names = ["synthetic"]
+
+    def elevation_at(self, lat, lon):
+        return 600.0 if abs(lon + 1.45) < 0.02 else 0.0
+
+
 if __name__ == "__main__":
     unittest.main()
