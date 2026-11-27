@@ -1,8 +1,8 @@
-# Twenty-five ways this simulator produced a confident wrong number
+# Twenty-seven ways this simulator produced a confident wrong number
 
 Companion to [README.md](README.md), which is the operating manual, and to
 [MECHANICS.md](MECHANICS.md), which is how the thing works. This is the other half: not how to run
-it, but how it has lied. All twenty-five are fixed. They are written down because the
+it, but how it has lied. All twenty-seven are fixed. They are written down because the
 **shapes** recur, and because someone extending this tree can assert against them rather than
 rediscover them one at a time.
 
@@ -489,6 +489,40 @@ messages delayed by a mean of 120 s. Reach reads 0.844 with the correct behaviou
 > **Enforced**: `tests/test_tx_gate.py` and `tests/test_offered_load.py`; the results carry
 > `channelUtilDeferred` and the mean deferral, with `channelUtilDropped` reserved for messages whose
 > channel never cleared before the run ended.
+
+### 26. A topology file was rewritten under a running campaign
+
+Found 2026-11-26, in the NE-mesh light runs.
+
+The campaign ran from 19:38 to 21:45. `topology-ne-narrow-slow.json` was regenerated at 21:42 with
+39 more nodes (127 → 166). Five of the twelve cells loaded the new file and seven the old one, under
+one label. The two topologies don't give the same answer: on the new one, a stalled cell catches up.
+Nothing in a result named the file's contents, only its path. `len(node_sr_tx_bytes)` gave the
+node count away.
+
+> **Assert** that a result names the topology it loaded, by content, not by path.
+> **Enforced, partly**: `pairfit3.write_cal4` refuses an existing path, so a fit writes a new file
+> rather than replacing one. **Not enforced**: results do not yet record the file's hash; read
+> `len(node_sr_tx_bytes)` until they do.
+
+### 27. Per-node terms fitted with the globals pulled the globals low
+
+Found 2026-11-27, fitting the NE radio model over every pair.
+
+Fitting about 290 per-node terms (gain, site loss) jointly with the global terms let the node terms
+soak up noise and terrain. On planted data the spread σ came back 29-48% low and the knife-edge
+scale κ 30-50% low. A real fit read κ = 0.75, "knife-edge too harsh". Integrating the node terms out
+(Laplace) and searching heights gives κ = 1.19 on the same data: about right.
+
+Two shapes compounded it:
+- a height-dependent clutter term at each end is constant across a node's pairs, so it duplicated the node term and turned height into a free level offset;
+- fixing every height at the role default instead moved the height effect into κ (−27%).
+
+> **Assert** that a fit recovers planted values on the real geometry and sparsity, over several
+> seeds, before reading any real number from it. The general shape: a model with a free term per
+> unit biases its shared terms towards whatever the per-unit terms can't absorb.
+> **Enforced**: `pairfit3` refuses a real run unless told `--real`, and
+> `sfpp.test_pairfit.PlantedRecovery` refits a small planted network.
 
 ## The shapes worth recognising
 

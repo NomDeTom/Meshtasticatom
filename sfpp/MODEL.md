@@ -244,6 +244,87 @@ A reflection also fixes the tile boundary, so adjacent tiles would each contribu
 Duplicates break `ClutterGrid.is_regular`, and an irregular grid scans every sample on every lookup
 - minutes per build rather than seconds (TRAPS 8). Dropping the repeated column loses nothing.
 
+### The NE pair fit
+
+`sfpp.pairfit3` fits the NE-mesh radio model over **every pair of relaying nodes**, not only the
+pairs that were heard, and writes a deterministic topology file for `--topology-file`.
+
+**Inputs.** The pair table (`sfpp.pairfit.load_pairs`) has 146 relaying nodes and 10,584 pairs:
+
+| Label | Count | Source | Likelihood term |
+| --- | ---: | --- | --- |
+| measured | 47 | observer links, median SNR | normal density; censored above `SNR_CAP_DB` |
+| recorded | 564 | multi-hop path segments, count ≥ `MIN_HOP_COUNT`, any length | P(SNR > floor) |
+| silent | 9,973 | every other pair | P(SNR < floor) + ε · P(SNR > floor) |
+
+Companions don't relay, so their silence says nothing, and they are left out. A node is in the
+table if it relayed in the snapshot or appears in any proven pair.
+
+**Model.** For a pair *ij*:
+
+    μ = level + 2·3 dBi + u_i + u_j − FSPL(d) − κ·L_knife(h_i, h_j) − slope·log₁₀(d/10 km) − noise
+
+| Term | What it is |
+| --- | --- |
+| `u_i` | one term per node: antenna gain, cable and site loss together, prior N(0, τ²) |
+| `L_knife` | ITU single knife-edge loss at the worst point of the 1″ SRTM profile, sampled every 60 m, tabulated for each pair at 8 antenna heights per end |
+| `h_i` | antenna height per node, from {2, 4, 7, 10, 15, 22, 32, 45} m, prior on log height around 10 m |
+| ε | chance an audible pair is never recorded, logistic in log distance |
+| `slope` | residual distance slope; free, so a missing mechanism shows here rather than in the other terms |
+
+The floor is fixed at −10 dB in the coding-corrected space of the existing files. A free floor
+trades off against the level.
+
+**Fitting.** The globals (level, σ, ε and its slope, κ, τ, slope) maximise the Laplace-approximated
+marginal likelihood: for each candidate the node terms are solved by damped Newton and integrated
+out. Heights are chosen per node by coordinate search between global fits, until none change.
+Gradients come from jax.
+
+**What pairings can identify.** Planted tests plant parameters on the real geometry and sparsity,
+then refit (`--synthetic SEED --calib`):
+
+| Fit | σ bias, SD | κ bias, SD | Height recovery |
+| --- | --- | --- | --- |
+| joint MAP over node terms (`pairfit2`), 2 seeds | −29% to −48% | −30% to −50% | - |
+| Laplace, true heights given | −3%, 0.55 dB | −4%, 0.11 | - |
+| Laplace, height search | −6%, 0.63 dB | −9%, 0.13 | r 0.6-0.7 at ≥ 10 proven pairs |
+| Laplace, role height for all | −7%, 0.72 dB | −27%, 0.11 | - |
+
+- Per-node antenna gain can't be separated from site loss by pairings. The error is larger than a 2-11 dBi planted spread. So there is one node term, and no per-node beam pattern.
+- Height-dependent clutter at each end is constant across a node's pairs. It duplicates the node term and turns height into a free offset, so it isn't modelled.
+- Heights are identifiable only through which paths clear terrain.
+
+**Results** (`fit11-real.json`, 2026-11-27):
+
+| Quantity | Value |
+| --- | --- |
+| κ | 1.19 (folds 0.93-1.35): ITU knife-edge about right |
+| σ | 6.3 dB |
+| τ | 5.3 dB |
+| ε | 0.044 / 0.016 / 0.007 at 2 / 10 / 40 km (MeshCore floods, so silence is strong evidence) |
+| slope | −14.2 dB/decade: long links easier than terrain and free space allow |
+| held-out AUC / Brier | 0.942 / 0.038 (distance-only 0.77 / 0.048) |
+
+The slope is the open question: no per-node term, height or terrain scale removes it. Held-out
+nodes get u = 0, so observers (well above average) are under-predicted: held-out SNR residual +8 dB.
+
+**The topology file.** `--write-topology` gives every pair one definite SNR, with no draws:
+
+| Pair | SNR written |
+| --- | --- |
+| measured | its median |
+| recorded | E[SNR given SNR > floor] |
+| silent | no link, unless P(audible given silent) ≥ 0.5, then as recorded |
+| a node outside the fit | the model mean (u = 0; companions −3 dB at 2 m), a link if ≥ floor |
+
+Unlisted pairs are no link, because `fixed_links` is the whole graph. Observed pairs therefore
+reproduce observation exactly, and the model only fills the 20 nodes outside the fit and the margin
+of recorded hops. The file records the fit, its folds and the gate result in `radio_model`. The
+writer refuses an existing path (TRAPS 26).
+
+`topology-ne-narrow-slow-cal4.json` holds 680 links (47 measured, 564 recorded, 10 silent-but-audible,
+59 model-filled). 151 of 166 nodes and all 10 archives are connected; 11 repeaters are isolated.
+
 ## 4. Offered load
 
 ### The congestion throttle
