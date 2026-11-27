@@ -305,8 +305,23 @@ then refit (`--synthetic SEED --calib`):
 | slope | −14.2 dB/decade: long links easier than terrain and free space allow |
 | held-out AUC / Brier | 0.942 / 0.038 (distance-only 0.77 / 0.048) |
 
-The slope is the open question: no per-node term, height or terrain scale removes it. Held-out
-nodes get u = 0, so observers (well above average) are under-predicted: held-out SNR residual +8 dB.
+The slope is the open question: no per-node term, height or terrain scale removes it.
+
+**Observer prior and predictive scoring** (`fit18-real-obs-predictive.json`):
+- Observers' node terms centre on a fitted offset: **+7.8 dB** (folds 6.5-8.5). A held-out observer gets that offset, other held-out nodes get 0.
+- Held-out pairs are scored with spread √(σ² + k·τ²), k being the number of unseen ends: an unseen node's term is unknown, not 0.
+- Measured SNR is compared with E[SNR | decodes], because a measured link exists only because it decoded.
+
+The fit then predicts unseen nodes well:
+
+| Held-out check | Gate | Result |
+| --- | --- | --- |
+| calibration, every bin ≥ 20 pairs | within ±0.1 | worst gap 0.094 |
+| Brier | ≤ 0.038 | 0.036 |
+| SNR residual against E[SNR given decodes] | within ±2 dB | −1.2 dB (rms 6.7) |
+| AUC | - | 0.947 |
+
+Scored the first way (spread σ only, residual against the mean), calibration's worst gap was 0.165 and the residual +3.6 dB. The corrections were made after seeing those numbers. The planted test with observers at +6 dB recovers 6.3 ± 0.3.
 
 **The topology file.** `--write-topology` gives every pair one definite SNR, with no draws:
 
@@ -322,8 +337,16 @@ reproduce observation exactly, and the model only fills the 20 nodes outside the
 of recorded hops. The file records the fit, its folds and the gate result in `radio_model`. The
 writer refuses an existing path (TRAPS 26).
 
-`topology-ne-narrow-slow-cal4.json` holds 680 links (47 measured, 564 recorded, 10 silent-but-audible,
-59 model-filled). 151 of 166 nodes and all 10 archives are connected; 11 repeaters are isolated.
+**`topology-ne-narrow-slow-cal4c.json` is the rollout file** (sha256 `ed79eee838859321…`):
+- 673 links: 47 measured, 564 recorded, 11 silent-but-audible, 51 model-filled.
+- 150 of 166 nodes and all 10 archives are connected; 12 are isolated.
+- Each link records its kind and model mean.
+
+cal4 (no observer prior) and cal4b (cal4 with link kinds) are its predecessors. Limits to carry with it:
+- the −14.6 dB/decade slope is absorbed, not modelled, so don't extrapolate past the observed distances;
+- heights are rough (r about 0.6).
+
+`sfpp.topology_svg` draws any of these files.
 
 ## 4. Offered load
 
