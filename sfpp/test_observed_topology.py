@@ -243,5 +243,155 @@ class Loadable(_Fixture):
         self.assertEqual(scenario.archives, [0])
 
 
+class RawBuild(unittest.TestCase):
+    """A raw build keeps the observer records' own SNR and filters the segments itself."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        names = ("a", "b", "c", "d", "e")
+        self.keys = [f"{index:02x}" + "0" * 62 for index in range(len(names))]
+        nodes = []
+        for index, name in enumerate(names):
+            lat, lon = _latlon(name)
+            nodes.append(
+                {
+                    "public_key": self.keys[index],
+                    "lat": lat,
+                    "lon": lon,
+                    "role": "REPEATER",
+                    "relay_count_24h": 1,
+                    "advert_count": 1,
+                }
+            )
+        links = {
+            "observers": [nodes[0]],
+            "lastHopNodes": nodes[1:],
+            "links": [
+                self.raw_link("a", 0, 1, -3.0, -4.0, -2.0, 10),
+                self.raw_link("a", 0, 2, -12.0, -13.0, -10.0, 20),
+                self.raw_link("c", 2, 0, 2.0, 1.0, 3.0, 5),
+            ],
+        }
+        segments = {
+            "segments": [
+                {"positions": [_latlon("b"), _latlon("d")], "count": 7},
+                {"positions": [_latlon("c"), _latlon("e")], "count": 3},
+                {"positions": [_latlon("a"), _latlon("a")], "count": 9},
+            ]
+        }
+        self.links = root / "links.json"
+        self.segments = root / "segments.json"
+        self.corescope = root / "corescope.json"
+        self.links.write_text(json.dumps(links), encoding="utf-8")
+        self.segments.write_text(json.dumps(segments), encoding="utf-8")
+        self.corescope.write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def raw_link(self, observer, a, b, snr, low, high, count):
+        a_lat, a_lon = _latlon(observer)
+        b_lat, b_lon = _latlon(("a", "b", "c", "d", "e")[b])
+        return {
+            "node_a_id": self.keys[a],
+            "node_b_id": self.keys[b],
+            "a_lat": a_lat,
+            "a_lon": a_lon,
+            "b_lat": b_lat,
+            "b_lon": b_lon,
+            "snr": snr,
+            "min_snr": low,
+            "max_snr": high,
+            "sample_count": count,
+        }
+
+    def build(self, **kwargs):
+        return O.build_observed_raw(
+            self.links,
+            self.segments,
+            self.corescope,
+            preset="NARROW_SLOW",
+            region="EU_N_868",
+            **kwargs,
+        )
+
+    def test_measured_links_keep_the_raw_record_and_its_direction(self):
+        payload = self.build()
+        links = {(link["a"], link["b"]): link for link in payload["links"]}
+        # The fixture's keys sort in index order, so raw indices are the output indices.
+        self.assertEqual(links[(0, 1)]["snr"], -4.0)
+        self.assertEqual(links[(1, 0)]["snr"], -4.0)
+        self.assertEqual(links[(0, 1)]["direction"], "one-sided")
+        self.assertEqual(links[(0, 1)]["snr_source"], "raw")
+        self.assertEqual(links[(2, 0)]["snr"], -13.0)
+        self.assertEqual(links[(0, 2)]["snr"], 1.0)
+        self.assertEqual(links[(0, 2)]["direction"], "both")
+        self.assertEqual(links[(0, 2)]["samples"], 5)
+
+    def test_recorded_segments_are_filtered_and_defaulted(self):
+        payload = self.build()
+        links = {(link["a"], link["b"]): link for link in payload["links"]}
+        recorded = links[(1, 3)]
+        self.assertEqual(recorded["kind"], "recorded")
+        self.assertEqual(recorded["snr"], 0.0)
+        self.assertEqual(recorded["snr_source"], "default")
+        self.assertEqual(recorded["segment_count"], 7)
+        self.assertEqual(links[(3, 1)]["snr"], 0.0)
+        cross = payload["observed"]["cross_check"]
+        self.assertEqual(cross["raw_segments"], 3)
+        self.assertEqual(cross["segments_below_min_count"], 1)
+        self.assertEqual(cross["segments_self"], 1)
+        self.assertEqual(cross["recorded_pairs"], 1)
+        self.assertEqual(cross["recorded_segments"], 7)
+
+    def test_the_default_snr_is_a_flag_and_is_recorded(self):
+        payload = self.build(recorded_snr_db=-5.0)
+        links = {(link["a"], link["b"]): link for link in payload["links"]}
+        self.assertEqual(links[(1, 3)]["snr"], -5.0)
+        self.assertEqual(payload["observed"]["recorded_snr_db"], -5.0)
+
+    def test_only_nodes_in_a_kept_pair_survive(self):
+        payload = self.build()
+        self.assertEqual(payload["node_count"], 4)
+        self.assertEqual(payload["observed"]["node_count_before"], 5)
+        self.assertEqual(payload["observed"]["omitted_nodes"], [4])
+        self.assertEqual(payload["observed"]["omitted_roles"], {"REPEATER": 1})
+        self.assertEqual(payload["observed"]["components"], [4])
+        self.assertEqual(payload["observed"]["pairs"], {
+            "measured": 2,
+            "recorded": 1,
+            "total": 3,
+        })
+
+    def test_the_raw_build_is_deterministic_and_writes_once(self):
+        first = json.dumps(self.build(), sort_keys=True)
+        second = json.dumps(self.build(), sort_keys=True)
+        self.assertEqual(first, second)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "topology.json"
+            O.write_observed(self.build(), out)
+            with self.assertRaises(FileExistsError):
+                O.write_observed(self.build(), out)
+
+    def test_the_command_writes_a_new_file_from_raw_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "v2.json"
+            O.main(
+                [
+                    "--from-raw",
+                    "--links", str(self.links),
+                    "--segments", str(self.segments),
+                    "--corescope", str(self.corescope),
+                    "--out", str(out),
+                    "--recorded-snr-db", "-2.5",
+                    "--summary",
+                ]
+            )
+            payload = json.loads(out.read_text())
+        self.assertEqual(payload["observed"]["builder"], "raw")
+        self.assertEqual(payload["observed"]["recorded_snr_db"], -2.5)
+
+
 if __name__ == "__main__":
     unittest.main()
