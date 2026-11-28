@@ -260,6 +260,13 @@ def ordinary_coverage(view):
             "requested": requested,
             "offline_s": offline,
             "hops_to_archive": hops,
+            "node_texts": {
+                "unit": "node-texts",
+                "live": sum(live),
+                "overheard": sum(overheard),
+                "requested": sum(requested),
+                "nodes_filing_overheard": sum(1 for n in overheard if n > 0),
+            },
         },
     }
 
@@ -574,15 +581,136 @@ def node_cost(view, samples):
     }
 
 
-def channel_ledger(view, samples, kinds, phases):
-    """Airtime on the one channel the simulator models, by kind and by scenario phase.
+def transmission_counting(view, records):
+    """Each SF++ transmission once, never per receiver, and SF++ copies per distinct text.
 
-    The catch-up fields are fixed at zero: a catch-up preset and a second radio are not modelled,
-    so every second of airtime is main-channel airtime. `phases` carries the scenario's phase edges
-    and the airtime by kind inside each.
+    A text frame is `useful` when at least one node filed a new text from that very transmission,
+    `redundant` when none did, and `relay` when the mesh forwarded a copy of someone else's frame
+    (the relay bucket takes precedence, so the three do not overlap). Frames that carry no text
+    (adverts, requests, listings) are counted as `no_text` and named by kind. Copies are counted
+    only for item frames, which carry one text whole: a coded frame recovers several at once, so a
+    per-text copy count is not defined for it.
     """
-    total_ms = sum(samples["tx_ms"])
-    sfpp_ms = sum(samples["sfpp_tx_ms"])
+    scored = set(view["scored"])
+    ordered = sorted(records.values(), key=lambda r: (r["t"], r["uid"]))
+    order = {rec["uid"]: i for i, rec in enumerate(ordered)}
+    counts = {"useful": 0, "redundant": 0, "relay": 0, "no_text": 0}
+    by_kind = {}
+    carrying = {}
+    delivered = {}
+    total_airtime = 0.0
+    for rec in ordered:
+        air = max(0.0, rec["end"] - rec["t"]) / 1000.0
+        total_airtime += air
+        row = by_kind.setdefault(
+            rec["kind"],
+            {"frames": 0, "airtime_s": 0.0, "useful": 0, "redundant": 0, "relay": 0, "no_text": 0},
+        )
+        row["frames"] += 1
+        row["airtime_s"] += air
+        text_frame = rec["kind"] in ("sr:item_frame", "sr:coded")
+        if not text_frame:
+            bucket = "no_text"
+        elif rec["relay"]:
+            bucket = "relay"
+        elif rec["new"]:
+            bucket = "useful"
+        else:
+            bucket = "redundant"
+        counts[bucket] += 1
+        row[bucket] += 1
+        if rec["kind"] == "sr:item_frame" and rec["texts"]:
+            for h in dict.fromkeys(rec["texts"]):
+                if h in scored:
+                    carrying.setdefault(h, []).append(rec["uid"])
+                    delivered.setdefault(h, None)
+        for _node, h, _path in rec["new"]:
+            if h in scored and delivered.get(h) is None:
+                delivered[h] = rec["uid"]
+    copies, never = [], []
+    for h in view["scored"]:
+        uids = carrying.get(h)
+        if not uids:
+            continue
+        first = delivered.get(h)
+        if first is None:
+            never.append(len(uids))
+            continue
+        copies.append(sum(1 for uid in uids if order[uid] > order[first]))
+    copies_dist = dist(copies, 2) or {
+        "n": 0,
+        "min": None,
+        "p10": None,
+        "median": None,
+        "mean": None,
+        "p90": None,
+        "max": None,
+    }
+    copies_dist["total"] = sum(copies)
+    copies_dist["per_text"] = copies
+    return {
+        "total": len(ordered),
+        "text_frames": len(ordered) - counts["no_text"],
+        **counts,
+        "by_kind": {
+            kind: {
+                **row,
+                "airtime_s": round(row["airtime_s"], 1),
+            }
+            for kind, row in sorted(by_kind.items())
+        },
+        "airtime_s": round(total_airtime, 1),
+        "texts_carried": len(carrying),
+        "texts_delivered": sum(1 for h, uid in delivered.items() if uid is not None),
+        "copies_after_first": copies_dist,
+        "never_delivered_texts": len(never),
+        "never_delivered_transmissions": sum(never),
+    }
+
+
+def overhearing_bonus(view):
+    """M14, in distinct texts: what ordinary nodes got from SF++ frames they did not ask for.
+
+    A text counts once when at least one ordinary node lacking it filed it from a requested or an
+    overheard SF++ frame; `nodes_per_text` is the distribution of how many such nodes each text
+    reached. Lags run from the original send to the filing. Reported as an upper bound until the
+    share of ordinary nodes that file overheard frames is modelled.
+    """
+    scored = set(view["scored"])
+    ordinary = set(view["ordinary"])
+    nodes_by_text = {}
+    text_paths = {"overheard": set(), "requested": set()}
+    lags = {"overheard": [], "requested": []}
+    for node in ordinary:
+        for h, (t, path) in view["first_held"].get(node, {}).items():
+            if h not in scored or path not in text_paths:
+                continue
+            nodes_by_text.setdefault(h, set()).add(node)
+            text_paths[path].add(h)
+            lags[path].append((t - view["compose_ms"][h]) / 1000.0)
+    reached = [len(nodes) for nodes in nodes_by_text.values()]
+    return {
+        "unit": "distinct-texts",
+        "upper_bound": True,
+        "texts_reached": len(nodes_by_text),
+        "texts_reached_overheard": len(text_paths["overheard"]),
+        "texts_reached_requested": len(text_paths["requested"]),
+        "nodes_per_text": dist(reached, 2),
+        "lag_s": dist(lags["overheard"] + lags["requested"], 1),
+        "overheard_lag_s": dist(lags["overheard"], 1),
+        "requested_lag_s": dist(lags["requested"], 1),
+    }
+
+
+def airtime_by_node(view, samples, kinds, phases, preset):
+    """M21: per node, SF++ airtime by channel and by preset, one bucket each today.
+
+    The simulator models one channel and one preset, so both splits equal the per-node SF++ airtime.
+    The by-kind and phase figures stay beside them for M3. The old main/catch-up ledger is gone:
+    no catch-up preset or second radio is modelled.
+    """
+    sfpp_s = [round(v / 1000.0, 1) for v in samples["sfpp_tx_ms"]]
+    all_s = [round(v / 1000.0, 1) for v in samples["tx_ms"]]
 
     def seconds(by_kind):
         return {
@@ -592,10 +720,16 @@ def channel_ledger(view, samples, kinds, phases):
 
     sfpp_kinds = {k: v for k, v in kinds.items() if str(k).startswith(("sr:", "chain:"))}
     out = {
-        "catchup_modelled": False,
-        "main_airtime_s": round(total_ms / 1000.0, 1),
-        "catchup_airtime_s": 0.0,
-        "sfpp_main_airtime_s": round(sfpp_ms / 1000.0, 1),
+        "channels": ["0"],
+        "presets": [preset] if preset else [],
+        "one_bucket": True,
+        "per_node": {
+            "node": list(range(len(sfpp_s))),
+            "sfpp_s": sfpp_s,
+            "all_s": all_s,
+            "sfpp_by_channel_s": {"0": list(sfpp_s)},
+            "sfpp_by_preset_s": {preset: list(sfpp_s)} if preset else {},
+        },
         "by_kind_s": seconds(kinds),
         "sfpp_by_kind_s": seconds(sfpp_kinds),
     }
@@ -663,17 +797,20 @@ def live_fields(c, phase_names=None):
         "airtime_ms": c.mesh.phase_airtime_ms,
     }
     stats = c.mesh.stats
+    preset = getattr(c.opts, "preset", None)
     return {
         "scored_texts": len(view["scored"]),
         "archives": view["archives"],
         "archive_coverage": archive_coverage(view),
         "ordinary_coverage": ordinary_coverage(view),
+        "overhearing_bonus": overhearing_bonus(view),
         "repair_lag": repair_lag(view),
         "archive_backlog": archive_backlog(view),
         "session_catchup": session_catchup(view),
         "node_cost": node_cost(view, samples),
+        "transmissions": transmission_counting(view, c.sr_transmissions),
         "mesh_counters": {k: stats[k] for k in MESH_COUNTER_KEYS if k in stats},
-        "channel_ledger": channel_ledger(view, samples, kinds, phases),
+        "airtime": airtime_by_node(view, samples, kinds, phases, preset),
     }
 
 
@@ -907,6 +1044,9 @@ def headline(analysis):
     backlog = analysis.get("backlog") or {}
     phases = analysis.get("phases") or {}
     cost = analysis.get("cost") or {}
+    card = analysis.get("scorecard") or {}
+    bonus = card.get("overhearing_bonus") or {}
+    transfers = card.get("transmissions") or {}
     worst = max(backlog.values(), key=lambda row: row["mean"]) if backlog else None
     steady = (phases.get("steady") or {}).get("airtime_s_per_hour")
     return {
@@ -921,6 +1061,16 @@ def headline(analysis):
         ),
         "sfpp_airtime_s_total": phases.get("total_s"),
         "sfpp_airtime_s_per_hour_steady": steady,
+        "sfpp_text_frames": transfers.get("text_frames"),
+        "sfpp_useful_frames": transfers.get("useful"),
+        "sfpp_redundant_frames": transfers.get("redundant"),
+        "sfpp_relay_frames": transfers.get("relay"),
+        "sfpp_copies_after_first_mean": (
+            transfers.get("copies_after_first") or {}
+        ).get("mean"),
+        "overhear_texts_reached": bonus.get("texts_reached"),
+        "overhear_nodes_per_text_mean": (bonus.get("nodes_per_text") or {}).get("mean"),
+        "overhear_lag_p50_s": (bonus.get("lag_s") or {}).get("median"),
         "last_hour_tx_max": cost.get("last_hour_tx_max"),
         "archive_tx_mean_max": cost.get("archive_tx_mean_max"),
         "busiest_node_chutil_p90": cost.get("busiest_node_chutil_p90"),

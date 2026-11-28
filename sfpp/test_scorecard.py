@@ -314,8 +314,8 @@ class NodeCost(unittest.TestCase):
         self.assertIsNone(out["per_node"]["tx_ge_gate_share"][0])
 
 
-class ChannelLedger(unittest.TestCase):
-    def test_everything_is_main_channel_and_phases_split_by_kind(self):
+class AirtimeByNode(unittest.TestCase):
+    def test_one_channel_and_one_preset_hold_the_same_per_node_seconds(self):
         samples = {"tx_ms": [4000.0, 1000.0], "sfpp_tx_ms": [1500.0, 0.0]}
         kinds = {"text": 2000.0, "sr:advert": 1000.0, "sr:item_frame": 500.0, "position": 1500.0}
         phases = {
@@ -323,14 +323,115 @@ class ChannelLedger(unittest.TestCase):
             "names": ["steady", "absent"],
             "airtime_ms": [{"sr:advert": 400.0, "text": 100.0}, {"sr:item_frame": 500.0, "sr:advert": 600.0}],
         }
-        out = SC.channel_ledger(view(), samples, kinds, phases)
-        self.assertFalse(out["catchup_modelled"])
-        self.assertEqual(out["main_airtime_s"], 5.0)
-        self.assertEqual(out["catchup_airtime_s"], 0.0)
-        self.assertEqual(out["sfpp_main_airtime_s"], 1.5)
+        out = SC.airtime_by_node(view(), samples, kinds, phases, "SHORT_FAST")
+        self.assertEqual(out["channels"], ["0"])
+        self.assertEqual(out["presets"], ["SHORT_FAST"])
+        self.assertTrue(out["one_bucket"])
+        self.assertEqual(out["per_node"]["all_s"], [4.0, 1.0])
+        self.assertEqual(out["per_node"]["sfpp_s"], [1.5, 0.0])
+        self.assertEqual(out["per_node"]["sfpp_by_channel_s"]["0"], [1.5, 0.0])
+        self.assertEqual(out["per_node"]["sfpp_by_preset_s"]["SHORT_FAST"], [1.5, 0.0])
         self.assertEqual(out["sfpp_by_kind_s"], {"sr:advert": 1.0, "sr:item_frame": 0.5})
         self.assertEqual(out["phases"]["sfpp_s"], [0.4, 1.1])
         self.assertEqual(out["phases"]["edges_s"], [60.0])
+
+
+def tx(uid, kind="sr:item_frame", t=0.0, end=1000.0, relay=False, texts=(), new=()):
+    return {
+        "uid": uid,
+        "kind": kind,
+        "src": 0,
+        "t": t,
+        "end": end,
+        "relay": relay,
+        "texts": tuple(texts),
+        "new": list(new),
+    }
+
+
+class TransmissionCounting(unittest.TestCase):
+    def records(self, *rows):
+        return {row["uid"]: row for row in rows}
+
+    def test_useful_redundant_relay_and_no_text_are_each_counted_once(self):
+        records = self.records(
+            tx(1, t=0, end=1000, texts=["a"], new=[(2, "a", "overheard")]),
+            tx(2, t=1000, end=2000, texts=["a"]),
+            tx(3, t=2000, end=3000, relay=True, texts=["a"], new=[(3, "a", "overheard")]),
+            tx(4, kind="sr:advert", t=3000, end=4000),
+        )
+        out = SC.transmission_counting(view(scored=["a"]), records)
+        self.assertEqual(out["total"], 4)
+        self.assertEqual(out["text_frames"], 3)
+        self.assertEqual((out["useful"], out["redundant"], out["relay"], out["no_text"]), (1, 1, 1, 1))
+        self.assertEqual(out["by_kind"]["sr:advert"]["frames"], 1)
+        self.assertEqual(out["by_kind"]["sr:item_frame"]["airtime_s"], 3.0)
+        self.assertEqual(out["airtime_s"], 4.0)
+
+    def test_copies_are_counted_after_the_first_transmission_that_delivered_the_text(self):
+        # Frame 1 gets there first; 2 and 3 follow; 4 is carried before the first delivery and is
+        # therefore not a copy after it.
+        records = self.records(
+            tx(1, t=0, end=1000, texts=["a"], new=[(2, "a", "overheard")]),
+            tx(2, t=1000, end=2000, texts=["a"]),
+            tx(3, t=2000, end=3000, relay=True, texts=["a"]),
+            tx(4, t=2000, end=3000, texts=["b"]),
+            tx(5, t=3000, end=4000, texts=["b"], new=[(2, "b", "requested")]),
+        )
+        out = SC.transmission_counting(view(scored=["a", "b", "c"]), records)
+        self.assertEqual(out["texts_carried"], 2)
+        self.assertEqual(out["texts_delivered"], 2)
+        self.assertEqual(out["copies_after_first"]["per_text"], [2, 0])
+        self.assertEqual(out["copies_after_first"]["total"], 2)
+        self.assertEqual(out["never_delivered_texts"], 0)
+
+    def test_a_text_never_delivered_counts_its_transmissions_but_no_copies(self):
+        records = self.records(tx(1, texts=["a"]), tx(2, texts=["a"]))
+        out = SC.transmission_counting(view(scored=["a"]), records)
+        self.assertEqual(out["texts_carried"], 1)
+        self.assertEqual(out["texts_delivered"], 0)
+        self.assertEqual(out["never_delivered_texts"], 1)
+        self.assertEqual(out["never_delivered_transmissions"], 2)
+        self.assertIsNone(out["copies_after_first"]["mean"])
+
+    def test_a_coded_frame_is_a_text_frame_without_a_per_text_copy_count(self):
+        records = self.records(
+            tx(1, kind="sr:coded", texts=["a", "b"], new=[(2, "a", "overheard")]),
+        )
+        out = SC.transmission_counting(view(scored=["a", "b"]), records)
+        self.assertEqual(out["useful"], 1)
+        self.assertEqual(out["texts_carried"], 0)
+        self.assertEqual(out["texts_delivered"], 1)
+
+
+class OverhearingBonus(unittest.TestCase):
+    def test_distinct_texts_nodes_reached_and_lag_from_the_original_send(self):
+        v = view(
+            scored=["a", "b", "c", "d"],
+            nodes=6,
+            archives=[0, 1],
+            ordinary=[2, 3, 4],
+            compose_ms={"a": s(10), "b": s(20), "c": s(30), "d": s(40)},
+            first_held={
+                2: {"a": (s(15), "overheard"), "b": (s(25), "requested")},
+                3: {"a": (s(20), "requested")},
+                4: {"c": (s(40), "requested")},
+            },
+        )
+        out = SC.overhearing_bonus(v)
+        self.assertEqual(out["unit"], "distinct-texts")
+        self.assertTrue(out["upper_bound"])
+        self.assertEqual(out["texts_reached"], 3)
+        self.assertEqual(out["texts_reached_overheard"], 1)
+        self.assertEqual(out["texts_reached_requested"], 3)
+        # a reached 2 nodes, b 1, c 1; d reached none.
+        self.assertEqual(out["nodes_per_text"]["n"], 3)
+        self.assertEqual(out["nodes_per_text"]["mean"], 1.33)
+        self.assertEqual(out["nodes_per_text"]["max"], 2)
+        # Lags: a 5 s and 10 s, b 5 s, c 10 s.
+        self.assertEqual(out["lag_s"]["median"], 7.5)
+        self.assertEqual(out["overheard_lag_s"]["median"], 5.0)
+        self.assertEqual(out["requested_lag_s"]["median"], 10.0)
 
 
 def small(**kwargs):
@@ -383,13 +484,19 @@ class OnARealRun(unittest.TestCase):
         self.assertEqual(paths["requested"], 0)
 
     def test_the_airtime_split_adds_up_to_the_run_total(self):
-        ledger = self.card["channel_ledger"]
+        ledger = self.card["airtime"]
         self.assertAlmostEqual(
-            sum(ledger["by_kind_s"].values()), ledger["main_airtime_s"], delta=0.1 * len(ledger["by_kind_s"])
+            sum(ledger["by_kind_s"].values()), sum(ledger["per_node"]["all_s"]),
+            delta=0.1 * len(ledger["by_kind_s"]),
         )
         phases = ledger["phases"]
         self.assertEqual(phases["names"], ["steady", "absent", "return"])
-        self.assertAlmostEqual(sum(phases["sfpp_s"]), ledger["sfpp_main_airtime_s"], delta=0.5)
+        self.assertAlmostEqual(
+            sum(phases["sfpp_s"]), sum(ledger["per_node"]["sfpp_s"]), delta=0.5
+        )
+        nodes = len(ledger["per_node"]["node"])
+        self.assertEqual(len(ledger["per_node"]["sfpp_by_channel_s"]["0"]), nodes)
+        self.assertEqual(len(ledger["per_node"]["sfpp_by_preset_s"][self.result["preset"]]), nodes)
 
     def test_per_node_vectors_cover_every_node(self):
         cost = self.card["node_cost"]
@@ -397,6 +504,35 @@ class OnARealRun(unittest.TestCase):
         self.assertEqual(nodes, self.result["nodes"])
         self.assertEqual(len(cost["per_node"]["main_tx_s"]), nodes)
         self.assertEqual(self.card["mesh_counters"]["duty_blocked_sends"], cost["summary"]["duty_blocked_total"])
+
+    def test_each_transmission_is_counted_once_and_the_text_frames_add_up(self):
+        transfers = self.card["transmissions"]
+        self.assertEqual(
+            transfers["useful"] + transfers["redundant"] + transfers["relay"] + transfers["no_text"],
+            transfers["total"],
+        )
+        self.assertEqual(transfers["text_frames"], transfers["total"] - transfers["no_text"])
+        kind_total = sum(row["frames"] for row in transfers["by_kind"].values())
+        self.assertEqual(kind_total, transfers["total"])
+        self.assertLessEqual(transfers["copies_after_first"]["n"], transfers["texts_delivered"])
+
+    def test_the_overhearing_bonus_is_in_distinct_texts_not_node_texts(self):
+        bonus = self.card["overhearing_bonus"]
+        ordinary = self.card["ordinary_coverage"]
+        self.assertEqual(bonus["unit"], "distinct-texts")
+        self.assertLessEqual(bonus["texts_reached"], self.card["scored_texts"])
+        self.assertLessEqual(bonus["texts_reached"], ordinary["texts_by_path"]["overheard"] + ordinary["texts_by_path"]["requested"])
+        if bonus["lag_s"]:
+            self.assertGreaterEqual(bonus["lag_s"]["min"], 0.0)
+        node_texts = ordinary["per_node"]["node_texts"]
+        self.assertEqual(node_texts["unit"], "node-texts")
+        self.assertEqual(node_texts["overheard"], ordinary["texts_by_path"]["overheard"])
+
+    def test_the_paired_off_run_spends_no_sfpp_airtime_and_files_nothing_overheard(self):
+        on = small()
+        off = small(extra=["--baseline"], roles=on["roles"])
+        self.assertEqual(off["scorecard"]["transmissions"]["total"], 0)
+        self.assertEqual(off["scorecard"]["overhearing_bonus"]["texts_reached"], 0)
 
     def test_the_first_held_file_lists_the_same_holdings(self):
         previous = bench._FIRST_HELD_OUT
@@ -427,7 +563,7 @@ class WithTheProtocolOff(unittest.TestCase):
         for row in cover["archives"].values():
             self.assertEqual(row["held_texts"], row["live_texts"] + row["own_texts"] * 0)
         self.assertEqual(off["scorecard"]["session_catchup"], [])
-        self.assertEqual(off["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"], 0.0)
+        self.assertEqual(sum(off["scorecard"]["airtime"]["per_node"]["sfpp_s"]), 0.0)
 
 
 class DefaultsDoNotMoveAResult(unittest.TestCase):
@@ -457,14 +593,14 @@ class ControlRuns(unittest.TestCase):
         self.assertEqual(result["roles"]["targets"], [])
         self.assertIsNone(result["catchup_s"])
         self.assertEqual(card["session_catchup"], [])
-        self.assertNotIn("phases", card["channel_ledger"])
+        self.assertNotIn("phases", card["airtime"])
         self.assertEqual(card["mesh_counters"]["nodes_taken_down"], 0)
         for row in card["archive_coverage"]["archives"].values():
             self.assertEqual(row["offline_s"], 0.0)
 
     def test_the_absence_is_what_the_control_does_not_spend(self):
-        away = small()["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"]
-        none = small(no_absence=True)["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"]
+        away = sum(small()["scorecard"]["airtime"]["per_node"]["sfpp_s"])
+        none = sum(small(no_absence=True)["scorecard"]["airtime"]["per_node"]["sfpp_s"])
         self.assertGreater(away, none)
 
     def test_the_command_refuses_no_absence_where_it_means_nothing(self):
@@ -528,7 +664,7 @@ class ReplayControls(unittest.TestCase):
         self.assertEqual(a["0"]["offline_s"], b["0"]["offline_s"])
         self.assertFalse(off["scorecard"]["archive_coverage"]["protocol_running"])
         self.assertEqual(off["scorecard"]["session_catchup"], [])
-        self.assertEqual(off["scorecard"]["channel_ledger"]["sfpp_main_airtime_s"], 0.0)
+        self.assertEqual(sum(off["scorecard"]["airtime"]["per_node"]["sfpp_s"]), 0.0)
 
     def test_no_absence_ignores_the_away_window(self):
         result = self.cell(no_absence=True)

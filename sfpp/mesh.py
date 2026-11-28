@@ -1667,14 +1667,15 @@ class Node:
 class Transmission:
     """A packet occupying the channel. Reception is decided when it ends."""
 
-    __slots__ = ("packet", "tx_node", "start", "end", "sender_role")
+    __slots__ = ("packet", "tx_node", "start", "end", "sender_role", "uid")
 
-    def __init__(self, packet, tx_node, start, end, sender_role):
+    def __init__(self, packet, tx_node, start, end, sender_role, uid=None):
         self.packet = packet
         self.tx_node = tx_node
         self.start = start
         self.end = end
         self.sender_role = sender_role
+        self.uid = uid
 
 
 def place_nodes(count, area, rng, min_dist=300.0):
@@ -2518,6 +2519,11 @@ class Mesh:
         self.on_receive = (
             None  # callback(node, packet, rssi, snr) for the campaign's app layer
         )
+        # Output-only hooks: `on_transmit(transmission)` at every start of a send, and the
+        # transmission being delivered while reception callbacks run. Nothing decides from them.
+        self.on_transmit = None
+        self.current_tx = None
+        self.next_tx_uid = 0
         # Per-node samples of every adaptive quantity, filled by start_adaptive_trace().
         self.adaptive_trace = []
         self._build_links()
@@ -3329,8 +3335,13 @@ class Mesh:
         by_kind[phase_key] = by_kind.get(phase_key, 0.0) + duration
         packet.relay_node = radio.relay_byte
         packet.relay_index = node  # instrumentation only; see the slot comment
-        tx = Transmission(packet, node, self.now, self.now + duration, radio.role)
+        self.next_tx_uid += 1
+        tx = Transmission(
+            packet, node, self.now, self.now + duration, radio.role, self.next_tx_uid
+        )
         self.transmissions.append(tx)
+        if self.on_transmit is not None:
+            self.on_transmit(tx)
         self.stats["transmissions"] += 1
         # A relay copy is the one carrying the RSSI it was heard at. Counted here rather than when
         # it was queued, so `rebroadcasts` stays what it always was: relays that reached the air.
@@ -3465,7 +3476,12 @@ class Mesh:
                 # This pair is not a link at rest. Everything the mesh learns from this reception -
                 # the NodeDB entry, the relay byte, a next_hop - outlives the duct that carried it.
                 self.stats["ducted_receptions"] += 1
-            self._receive(rx, packet, rssi)
+            previous_tx = self.current_tx
+            self.current_tx = tx
+            try:
+                self._receive(rx, packet, rssi)
+            finally:
+                self.current_tx = previous_tx
 
     def _survives_capture(self, tx, rx, rssi, interferers, cad_floor, lift=0.0):
         # Lifted too, being on the air at the same instant: leaving them out would deliver distant

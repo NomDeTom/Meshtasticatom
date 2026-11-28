@@ -1024,6 +1024,9 @@ class Campaign:
         # reply to its own request (requested) or filed from a frame addressed to someone else
         # (overheard). node -> {message_hash: (time_ms, path)}. No decision reads it.
         self.first_held = {}
+        # Output only. One record per SF++ transmission, so duplicate work is counted once per
+        # send rather than once per receiver. `new` fills from `_note_held` during reception.
+        self.sr_transmissions = {}
         # Objects every archive started with, so a coverage figure can leave them out.
         self.preload_hashes = set()
         # One entry per archive return the scenario registered, for the session catch-up figures.
@@ -1106,6 +1109,7 @@ class Campaign:
             self.passive_archives.update(online[-count:] if count else [])
         self.mesh.on_receive = self._on_receive
         self.mesh.on_originate = self._on_originate
+        self.mesh.on_transmit = self._on_sr_transmit
 
     # ---- setup ------------------------------------------------------------------------
 
@@ -1366,6 +1370,33 @@ class Campaign:
                 self.dm_delivered.setdefault(
                     packet.id, (hops, self.mesh.now - sent[2])
                 )
+
+    def _on_sr_transmit(self, tx):
+        """Record one SF++ transmission, before reception decides what it delivered.
+
+        Output only. Item frames name one text; coded frames name the members they could recover.
+        A relaying copy keeps the original's `rx_rssi`, which is how the mesh tells it apart.
+        """
+        kind = tx.packet.kind
+        if not kind or not str(kind).startswith(("sr:", "chain:")):
+            return
+        texts = ()
+        payload = tx.packet.payload
+        if isinstance(payload, dict):
+            if kind == "sr:item_frame" and payload.get("hash"):
+                texts = (payload["hash"],)
+            elif kind == "sr:coded" and payload.get("members"):
+                texts = tuple(payload["members"])
+        self.sr_transmissions[tx.uid] = {
+            "uid": tx.uid,
+            "kind": kind,
+            "src": tx.tx_node,
+            "t": tx.start,
+            "end": tx.end,
+            "relay": bool(tx.packet.rx_rssi),
+            "texts": texts,
+            "new": [],
+        }
 
     def _on_receive(self, node, packet, rssi, snr):
         self._note_class_reception(node, packet)
@@ -1962,6 +1993,11 @@ class Campaign:
             rows = self.first_held[node_index] = {}
         if message_hash not in rows:
             rows[message_hash] = (self.mesh.now if when is None else when, path)
+            tx = getattr(self.mesh, "current_tx", None)
+            if tx is not None and path in ("requested", "overheard"):
+                record = self.sr_transmissions.get(tx.uid)
+                if record is not None:
+                    record["new"].append((node_index, message_hash, path))
 
     def _on_originate(self, node, packet):
         """A server's own text is archived at the origin, which no reception can reach.

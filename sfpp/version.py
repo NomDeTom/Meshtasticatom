@@ -749,6 +749,16 @@ HISTORY = [
         "topology file and replay CSV by size and sha256 (`inputs`).",
         None,
     ),
+    (
+        "1.54.3",
+        "The scorecard counts work once per SF++ transmission: useful, redundant, relay, or no text "
+        "(adverts, requests, listings), with on-air copies per distinct text after the first that "
+        "delivered it. The overhearing bonus is reported in distinct texts (nodes reached per text "
+        "and the lag from the original send), and node-text sums stay in the per-node detail. "
+        "Airtime is per node by channel and by preset (one bucket each today) and replaces the "
+        "main/catch-up ledger; the by-kind and phase split stays (README 7.9).",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
