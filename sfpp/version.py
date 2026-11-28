@@ -889,6 +889,18 @@ HISTORY = [
         "campaign manifest or another metadata file beside the results is skipped, so it can no "
         "longer be pooled as an unstamped cell. Output only; no measurement moves.",
         None,
+    ),
+    (
+        "1.56.7",
+        "1.56.5",
+        "The firmware's hole ledger can schedule repair with `--hole-ledger`, off by default. "
+        "`sfpp/hole_ledger.py` transcribes `SfppHoleLedger.{h,cpp}` at `0f7d47855`: one entry per "
+        "missing short ID with sources and per-source attempts and strikes, the oldest due hole "
+        "first from the source asked least, one in flight, doubling backoff from 30 s to a 2 h "
+        "cap with no attempt limit, drop only past the window, quarantine when every source is "
+        "struck, one revival, and a listing hole (short ID 0) for an undecodable mismatch. The "
+        "whole-window advert handlers only note holes; a 10 s tick is the only sender. Off "
+        "reproduces today's pull scheduling.",
         None,
     ),
 ]
