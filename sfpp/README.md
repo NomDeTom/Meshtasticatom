@@ -485,6 +485,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
 | `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
+| `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
@@ -627,6 +628,17 @@ node running the filing logic. `--serve-once broadcast-once` keeps the first add
 the first different requester inside the cooldown gets one broadcast serve of the object to
 everyone instead, after which the cooldown blocks every requester. A result with the arm on carries
 `serve_once`, and every result counts `serve_once_skipped` and `serve_once_broadcasts`.
+
+**The hole ledger.** `--hole-ledger` (off by default) hands repair scheduling to a transcription of
+the firmware's `SfppHoleLedger.{h,cpp}`. An advert or listing only notes holes (one entry per
+missing short ID, with its sources) or adds a source; it never sends and never resets a backoff. A
+10 s tick asks the ledger for the oldest due hole, chooses the source asked least, and sends one
+request for it; the hole stays in flight until an object fills it or its progress deadline passes,
+when the delay doubles from 30 s to a 2 h cap with no attempt limit. A hole is dropped only when its
+object ages past the archive's window. When every source is struck the hole is quarantined, counts
+as matched in the summary comparison, and a new source revives it once. An undecodable mismatch is
+a listing hole with short ID 0 under the same rules. The result carries `hole_ledger` with each
+archive's hole and quarantine counts. The whole-window exchange is the modelled path.
 
 The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.
