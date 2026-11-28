@@ -19,18 +19,22 @@ import json
 import os
 import random
 import subprocess
+import sys
 from pathlib import Path
 
 from . import campaign as C
 from . import mesh as M
 from . import replay_schedule as RS
 from . import scorecard as SC
+from . import stamp as ST
 from . import traffic as T
 from .version import SIM_VERSION
 
 _GIT = None
 # Where to write every node's first-held times, set by --first-held-out. Output only.
 _FIRST_HELD_OUT = None
+# The stamp this process started with, set by main(); None for a scenario called directly.
+_STAMP_START = None
 
 
 def _git_state():
@@ -848,6 +852,25 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
     out["dirty"] = dirty
+    global _STAMP_START
+    stamp_start = _STAMP_START or ST.compute()
+    stamp_end = ST.compute()
+    manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")
+    mismatch = (
+        ST.manifest_mismatch(manifest, stamp_end) if manifest else None
+    )
+    stamp_moved = stamp_start["stamp"] != stamp_end["stamp"]
+    out["stamp"] = stamp_start
+    out["stamp_start"] = stamp_start
+    out["stamp_end"] = stamp_end
+    out["stamp_ok"] = not stamp_moved and mismatch is None
+    out["invalid"] = not out["stamp_ok"]
+    if stamp_moved:
+        out["invalid_reason"] = (
+            "the code stamp changed between the start and the end of the run"
+        )
+    elif mismatch:
+        out["invalid_reason"] = f"the campaign manifest stamp differs: {mismatch}"
     out["d19"] = report.get("d19")
     if scenario in ("T2", "T16") and out["d19"]:
         # T2/T16 are catch-up shapes, not a D19 population: their ordinary nodes include the
@@ -1912,12 +1935,27 @@ def main(argv=None):
         action="store_true",
         help="run from a dirty tree; the result records dirty=true so it is never quoted as frozen",
     )
+    ap.add_argument(
+        "--allow-python-decoder",
+        action="store_true",
+        help="fall back to the Python sketch decoder when the native one cannot be built or "
+        "loaded; without it that failure stops the run",
+    )
     args = ap.parse_args(argv)
     commit, dirty = _git_state()
     if dirty and not args.allow_dirty:
         raise SystemExit(
             "bench.py refuses a dirty tree: commit or use a frozen worktree, or pass --allow-dirty"
         )
+    global _STAMP_START
+    _STAMP_START = ST.compute()
+    manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")
+    if manifest:
+        mismatch = ST.manifest_mismatch(manifest, _STAMP_START)
+        if mismatch:
+            raise SystemExit(
+                f"the campaign manifest stamp does not match this tree: {mismatch}"
+            )
     extra = []
     if args.short_id_salt != "none":
         extra += ["--short-id-salt", args.short_id_salt]
@@ -2146,7 +2184,7 @@ def main(argv=None):
     # Cells build Campaign directly, so campaign.main()'s native decoder switch never ran here.
     from . import native_sketch
 
-    decoder = native_sketch.activate()
+    decoder = native_sketch.activate(allow_fallback=args.allow_python_decoder)
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )
@@ -2164,6 +2202,12 @@ def main(argv=None):
             handle.write(text)
         os.replace(tmp, args.out)
     print(text)
+    if result.get("invalid"):
+        print(
+            f"invalid run: {result.get('invalid_reason', 'code stamp mismatch')}",
+            file=sys.stderr,
+        )
+        raise SystemExit(75)
 
 
 if __name__ == "__main__":

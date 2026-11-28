@@ -77,7 +77,17 @@ class NativeDecoder(unittest.TestCase):
         ):
             with unittest.mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("SFPP_NATIVE_SKETCH", None)
-                said = native_sketch.activate()
+                with self.assertRaises(SystemExit) as caught:
+                    native_sketch.activate()
+        self.assertIn("g++ not found", str(caught.exception))
+        self.assertIn("--allow-python-decoder", str(caught.exception))
+
+        with unittest.mock.patch.object(
+            native_sketch, "start", side_effect=RuntimeError("g++ not found")
+        ):
+            with unittest.mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("SFPP_NATIVE_SKETCH", None)
+                said = native_sketch.activate(allow_fallback=True)
         self.assertTrue(said.startswith("python (no native decoder:"), said)
         self.assertIn("g++ not found", said)
 
