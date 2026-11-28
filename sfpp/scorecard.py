@@ -1461,10 +1461,25 @@ def load_results(directory):
     return items
 
 
+def check_stamps(items):
+    """Refuse to pool results from more than one code stamp, naming the mismatches."""
+    from . import stamp as ST
+
+    rows = ST.stamp_mismatches(items)
+    if not rows:
+        return
+    rendered = "\n".join(f"  {path or '-'}: {stamp or 'no stamp'}" for path, stamp in rows)
+    raise SystemExit(
+        "refusing to pool results with different code stamps:\n" + rendered
+    )
+
+
 def paired_groups(directory):
     """On arms pooled across seeds, each paired with its own off and no-absence controls."""
     controls, noabs, ons = {}, {}, []
-    for item in load_results(directory):
+    items = load_results(directory)
+    check_stamps(items)
+    for item in items:
         result = item["result"]
         if item["kind"] == "off":
             controls.setdefault(world_key(result), item)

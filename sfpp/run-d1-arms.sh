@@ -16,6 +16,11 @@ set -euo pipefail
 ROOT=${ROOT:-/home/user/Meshtasticatom-wt/sim-current-reality}
 PY=${PY:-/home/user/Meshtasticatom/.venv/bin/python}
 SHORT_SHA=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+if [[ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null || true)" && "${ALLOW_DIRTY:-0}" != "1" ]]; then
+    echo "runner refuses a dirty tree: commit, use a frozen worktree, or set ALLOW_DIRTY=1" >&2
+    exit 1
+fi
+ALLOW_PYTHON_DECODER=${ALLOW_PYTHON_DECODER:-0}
 SMOKE=${SMOKE:-0}
 PARALLEL=${PARALLEL:-1}
 TIER=${TIER:-all}
@@ -100,6 +105,22 @@ EST_SHORT=0
 EST_LONG=0
 
 mkdir -p "$OUT" "$LOCK"
+MANIFEST="$OUT/manifest.json"
+export SFPP_CAMPAIGN_MANIFEST="$MANIFEST"
+if [[ -e "$MANIFEST" ]]; then
+    if ! (cd "$ROOT" && "$PY" -m sfpp.stamp --root "$ROOT" --check "$MANIFEST" >/dev/null); then
+        echo "refusing to continue: the tree's code stamp differs from $MANIFEST" >&2
+        exit 1
+    fi
+else
+    (cd "$ROOT" && "$PY" -m sfpp.stamp --root "$ROOT" --write "$MANIFEST" >/dev/null)
+fi
+if [[ "$ALLOW_PYTHON_DECODER" != "1" ]]; then
+    if ! (cd "$ROOT" && "$PY" -m sfpp.native_sketch --build); then
+        echo "the native decoder did not build; set ALLOW_PYTHON_DECODER=1 to run the slow one" >&2
+        exit 1
+    fi
+fi
 
 CELL_TIMEOUT_S=${CELL_TIMEOUT_S:-7200}
 VERIFY=${VERIFY:-0}
@@ -108,6 +129,9 @@ VERIFY_MISSING=0
 VERIFY_FAILED=0
 
 _claim() {
+    if [[ -e "$OUT/.stamp-mismatch" ]]; then
+        return 1
+    fi
     "$PY" -m sfpp.runner claim --lock "$1" --out "$2" --token "$3" --timeout "$CELL_TIMEOUT_S"
 }
 
@@ -265,14 +289,23 @@ _cell() {
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
+    local decoder_flag=""
+    if [[ "$ALLOW_PYTHON_DECODER" == "1" ]]; then
+        decoder_flag="--allow-python-decoder"
+    fi
     local status=0
     set +e
     _run_scoped "$unit" bash -c \
-        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $extra $SMOKE_FLAG $dirty_flag"
+        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$out' $extra $SMOKE_FLAG $dirty_flag $decoder_flag"
     status=$?
     set -e
     _release "$LOCK/$name" "$token"
     rm -rf "$tmpdir"
+    if [[ $status -eq 75 ]]; then
+        echo "invalid run: code stamp changed during $name; stopping the campaign" >&2
+        touch "$OUT/.stamp-mismatch"
+        exit 75
+    fi
     if [[ $status -ne 0 ]]; then
         printf '%s\t%s\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
             >> "$FAILURES"
@@ -307,10 +340,14 @@ _off_cell() {
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
+    local decoder_flag=""
+    if [[ "$ALLOW_PYTHON_DECODER" == "1" ]]; then
+        decoder_flag="--allow-python-decoder"
+    fi
     echo "run  $world-off"
     set +e
     _run_scoped "$unit" bash -c \
-        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
+        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag $decoder_flag"
     local status=$?
     set -e
     _release "$LOCK/$world-off" "$token"
@@ -952,10 +989,14 @@ _noabs_cell() {
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
+    local decoder_flag=""
+    if [[ "$ALLOW_PYTHON_DECODER" == "1" ]]; then
+        decoder_flag="--allow-python-decoder"
+    fi
     echo "run  $name-noabs"
     set +e
     _run_scoped "$unit" bash -c \
-        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$noabs' $extra --no-absence $SMOKE_FLAG $dirty_flag"
+        "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$noabs' $extra --no-absence $SMOKE_FLAG $dirty_flag $decoder_flag"
     local status=$?
     set -e
     _release "$LOCK/$name-noabs" "$token"
@@ -1196,6 +1237,10 @@ fi
 echo "done: $RAN results in $OUT"
 if [[ $FAILED -gt 0 ]]; then
     echo "failures: $FAILED (see $FAILURES)"
+fi
+if [[ -e "$OUT/.stamp-mismatch" ]]; then
+    echo "stopped: a cell's code stamp changed during the run" >&2
+    exit 75
 fi
 if [[ "$SMOKE" == "1" ]]; then
     echo "SMOKE ran=$RAN failed=$FAILED"

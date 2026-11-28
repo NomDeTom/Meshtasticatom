@@ -13,6 +13,7 @@ through is a suite that gets skipped.
 """
 
 import unittest
+from pathlib import Path
 
 from . import native_sketch, pinsketch
 
@@ -77,9 +78,54 @@ class NativeDecoder(unittest.TestCase):
         ):
             with unittest.mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("SFPP_NATIVE_SKETCH", None)
-                said = native_sketch.activate()
+                with self.assertRaises(SystemExit) as caught:
+                    native_sketch.activate()
+        self.assertIn("g++ not found", str(caught.exception))
+        self.assertIn("--allow-python-decoder", str(caught.exception))
+
+        with unittest.mock.patch.object(
+            native_sketch, "start", side_effect=RuntimeError("g++ not found")
+        ):
+            with unittest.mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("SFPP_NATIVE_SKETCH", None)
+                said = native_sketch.activate(allow_fallback=True)
         self.assertTrue(said.startswith("python (no native decoder:"), said)
         self.assertIn("g++ not found", said)
+
+    def test_the_oracle_is_built_to_a_temporary_file_and_renamed(self):
+        """A run must never exec a half-written oracle, so the build lands by rename."""
+        import os
+        import tempfile
+        from unittest import mock
+
+        from . import check_oracle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "oracle"
+            out.write_bytes(b"old")
+            with mock.patch.object(check_oracle, "HERE", str(Path(__file__).resolve().parent)):
+                check_oracle.build_oracle(None, output=str(out))
+            self.assertTrue(os.access(out, os.X_OK))
+            self.assertGreater(out.stat().st_size, len(b"old"))
+            self.assertEqual(
+                [path.name for path in Path(tmp).iterdir() if path.name.startswith(".oracle-")],
+                [],
+            )
+
+    def test_an_existing_oracle_is_not_rebuilt(self):
+        import tempfile
+        from unittest import mock
+
+        from . import check_oracle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "oracle"
+            out.write_bytes(b"binary")
+            out.chmod(0o755)
+            with mock.patch.object(check_oracle, "ORACLE", str(out)), mock.patch.object(
+                check_oracle, "build_oracle", side_effect=AssertionError("rebuilt")
+            ):
+                self.assertEqual(check_oracle.ensure_oracle(None), str(out))
 
     def test_the_decoder_used_cannot_move_a_number(self):
         """fingerprint() drops `decoder`, so the two paths hash identically.

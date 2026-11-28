@@ -481,6 +481,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
+| `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
@@ -612,6 +613,14 @@ gzip JSON: `texts` lists the scored texts in composition order with `compose_s` 
 each entry of `nodes` holds the indexes into `texts`, the seconds of first holding (`t_s`) and one
 letter per text for the path: L heard on the air, O composed at that archive, P promoted from
 scratch, R received in reply to its own request, H overheard (a frame sent to another node).
+
+**The campaign stamp.** The runner computes a stamp (the commit plus a sha256 over every
+`sfpp/*.py` and the built `sfpp/oracle`) and writes it to `OUT/manifest.json` before the first cell.
+Each cell recomputes the stamp at its start and its end and records `stamp_start`, `stamp_end`,
+`stamp_ok` and `invalid`; a change between the two, or a difference from the manifest, makes the
+result invalid and stops the campaign. The runner also refuses to start on a dirty tree unless
+`ALLOW_DIRTY=1`. `python -m sfpp.scorecard paired` refuses to pool results whose stamps differ and
+names the mismatches.
 
 **Controls.** `CONTROLS=off,noabs` (default none) adds a control cell to every cell of any tier.
 `off` runs the cell again with the protocol off on the same nodes (`--baseline --roles-from`; what
@@ -1861,10 +1870,13 @@ The C++ is not free either, and the gap widens with capacity - 12x at capacity 2
 decode. `BASE` runs capacity 32, and a 150-node 12-hour cell measured **2.45x end to end on a
 runner**, fingerprint-identical.
 
-**On by default, falling back to the transcription where no compiler or source is reachable.** That
-is defensible only because the two are the same decoder rather than believed to be:
-`test_native_sketch` diffs them on every suite run, and §9.2 holds the transcription itself to the
-firmware. A fallback therefore costs speed and nothing else.
+**On by default, and a failure is fatal unless `--allow-python-decoder` is given.** The two are the
+same decoder rather than believed to be: `test_native_sketch` diffs them on every suite run, and
+§9.2 holds the transcription itself to the firmware, so a fallback costs speed and nothing else.
+But a build or exec failure now stops the run, because a silent fallback is how a broken build
+becomes runs that only get slower. The runner builds the oracle once before the first cell with
+`python -m sfpp.native_sketch --build`; the binary is compiled to a temporary file and renamed into
+place, so a cell that starts while another is building can never exec a half-written decoder.
 
 **Neither path is silent about which it took.** The run prints it and `decoder` goes into the
 report, because a tree that quietly lost its compiler would otherwise show it only as runs that got

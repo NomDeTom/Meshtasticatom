@@ -36,13 +36,13 @@ _python_decode = None
 
 
 def _binary():
-    """The compiled oracle, built if it is not already there."""
+    """The compiled oracle, built atomically if it is not already there."""
     root = check_oracle.firmware_root()
     if root is None and not os.path.isfile(
         os.path.join(check_oracle.VENDORED, "PinSketch.cpp")
     ):
         raise RuntimeError("no PinSketch source to compile: neither firmware nor vendored")
-    return check_oracle.build_oracle(root)
+    return check_oracle.ensure_oracle(root)
 
 
 def start():
@@ -122,17 +122,14 @@ def disable():
         _python_decode = None
 
 
-def activate():
+def activate(allow_fallback=False):
     """Use the C++ decoder if this tree can build one. Returns the sentence a run should print.
 
     On by default, because the decoders are the same decoder: 628 differential cases and whole-run
     fingerprints say so, and `test_native_sketch` keeps saying so. Falling back therefore costs
-    speed and nothing else, which is what makes falling back acceptable here at all - it was not
-    acceptable while the two were merely believed to agree.
-
-    Never silent, though. A tree that quietly lost its compiler would show it only as runs that got
-    slower, which is the shape of thing this repository has been caught by before, so the reason is
-    printed and `decoder` goes into the report.
+    speed and nothing else - but a fallback that is silent is how a broken build becomes runs that
+    only get slower. So a build or exec failure is fatal unless `allow_fallback` is set (the
+    `--allow-python-decoder` flag); the reason is printed and `decoder` goes into the report.
 
     SFPP_NATIVE_SKETCH=0 forces the transcription - the only way to run it once a compiler exists,
     and what the paired job uses for its Python arm.
@@ -143,11 +140,14 @@ def activate():
     try:
         start()
     # SystemExit as well as Exception, and deliberately: check_oracle.build_oracle reports a failed
-    # compile with sys.exit, which does not inherit from Exception. Catching only Exception meant a
-    # tree without a compiler exited here instead of falling back - the one outcome this whole
-    # function exists to prevent, and invisible until a machine without g++ ran it.
+    # compile with sys.exit, which does not inherit from Exception.
     except (Exception, SystemExit) as exc:
         first = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
+        if not allow_fallback:
+            raise SystemExit(
+                f"no native decoder: {first}. Build it with `python -m sfpp.native_sketch "
+                "--build`, or pass --allow-python-decoder to run the slow transcription."
+            )
         return f"python (no native decoder: {first})"
     enable()
     return "native"
@@ -209,6 +209,10 @@ def verify(scale=1.0, seed=20260826, plan=PLAN, report=print):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if "--build" in argv:
+        path = _binary()
+        print(f"native decoder: {path}")
+        return 0
     scale = 1.0
     if "--scale" in argv:
         i = argv.index("--scale")

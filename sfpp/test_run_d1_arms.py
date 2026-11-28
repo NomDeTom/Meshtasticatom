@@ -133,6 +133,27 @@ class RunnerScript(unittest.TestCase):
     def _d18(self):
         return self.run_script(TIER="d18", D18_SEEDS="1", DUP_MIN_HOURS="999")
 
+    def _init_dirty_repo(self):
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=T", "-c", "user.email=t@e",
+             "commit", "--allow-empty", "-qm", "base"],
+            check=True,
+        )
+        (self.root / "dirty.txt").write_text("x")
+
+    def test_the_runner_refuses_a_dirty_tree(self):
+        self._init_dirty_repo()
+        finished = self.run_script(TIER="d18", D18_SEEDS="1", DUP_MIN_HOURS="999", ALLOW_DIRTY="")
+        self.assertEqual(finished.returncode, 1)
+        self.assertIn("refuses a dirty tree", finished.stderr)
+
+    def test_a_manifest_stamp_mismatch_stops_the_campaign(self):
+        (self.out / "manifest.json").write_text(json.dumps({"stamp": "other-tree"}))
+        finished = self.run_script(TIER="d18", D18_SEEDS="1", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 1)
+        self.assertIn("code stamp differs", finished.stderr)
+
     def _tier2_enum(self, **extra):
         base = dict(
             TIER="2",

@@ -97,23 +97,47 @@ def source_dir(root):
     return os.path.join(root, FIRMWARE_SOURCE) if root else VENDORED
 
 
-def build_oracle(root):
-    """Compile the vector generator against PinSketch.cpp."""
+def build_oracle(root, output=None):
+    """Compile the vector generator against PinSketch.cpp, atomically.
+
+    The binary is written to a temporary file in the same directory and renamed into place, so a
+    run that starts while another is building can never exec a half-written oracle. Concurrent
+    builders race only on the final rename, and both binaries are identical.
+    """
+    import tempfile
+
     native = source_dir(root)
+    dest = output or ORACLE
+    directory = os.path.dirname(os.path.abspath(dest))
+    handle, temporary = tempfile.mkstemp(prefix=".oracle-", dir=directory)
+    os.close(handle)
     cmd = [
         "g++",
         "-O2",
         "-I",
         native,
         "-o",
-        ORACLE,
+        temporary,
         os.path.join(HERE, "oracle.cpp"),
         os.path.join(native, "PinSketch.cpp"),
     ]
     built = subprocess.run(cmd, capture_output=True, text=True)
     if built.returncode:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
         sys.exit(f"oracle did not compile:\n{built.stderr}")
-    return ORACLE
+    os.chmod(temporary, 0o755)
+    os.replace(temporary, dest)
+    return dest
+
+
+def ensure_oracle(root):
+    """The compiled oracle, building it atomically only when it is not there."""
+    if os.path.isfile(ORACLE) and os.access(ORACLE, os.X_OK):
+        return ORACLE
+    return build_oracle(root)
 
 
 class Oracle:
