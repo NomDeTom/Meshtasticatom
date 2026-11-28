@@ -280,6 +280,26 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         self.assertIn("hole_ledger", result)
         self.assertTrue(result["hole_ledger"])
 
+    def test_an_overheard_listing_delays_its_holes_one_exchange_timeout(self):
+        c, _ = self._world(objects=1)
+        try:
+            t0, t1 = c._window_bounds()
+            c._ledger_note_difference(
+                c.servers[OBSERVER],
+                PEER,
+                {123},
+                t0,
+                t1,
+                delay_ms=c.window_exchange_idle_ms,
+            )
+            hole = c.hole_ledgers[OBSERVER].find(c.root_hash, 123)
+            self.assertIsNotNone(hole)
+            self.assertEqual(
+                hole.next_retry_ms, c.mesh.now + c.window_exchange_idle_ms
+            )
+        finally:
+            c.close()
+
     def test_a_quarantined_difference_adds_nothing(self):
         c, made = self._world(objects=1)
         try:
