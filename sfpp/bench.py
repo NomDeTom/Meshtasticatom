@@ -865,6 +865,8 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
             "mode": c.serve_once,
             "cooldown_s": c.serve_cooldown_ms / 1000.0,
         }
+    if getattr(c, "hole_ledger", False):
+        out["hole_ledger"] = c._ledger_report()
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
