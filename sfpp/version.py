@@ -811,6 +811,16 @@ HISTORY = [
         "INVALIDATES the M1 split, M12, M14, M16, M17 and M18 rows of earlier scorecards; the "
         "standard and damaged baseline rows must be recomputed under this version.",
     ),
+    (
+        "1.55.1",
+        "The relay-cost campaign arms, off by default. `--reply-hop-limit fixed|request-plus-1|"
+        "request-plus-2` sizes a broadcast item-frame reply from the request's hops taken; "
+        "`--advert-hop-limit fixed|peer-table` sizes a broadcast advert from the farthest known "
+        "peer archive plus one, learned per archive from heard adverts (hops, advert-sequence "
+        "loss and last heard) and expired by `--peer-expiry-s`. The peer table reuses the "
+        "buddy-push loss rule. A result carries `relay_hops` when either arm is on.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
