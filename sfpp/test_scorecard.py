@@ -29,6 +29,11 @@ def view(**overrides):
         "end_ms": 36_900_000.0,
         "returns": [],
         "hops_to_archive": {},
+        "archive_reach": {},
+        "preload": set(),
+        "preload_initial": {},
+        "preload_repairable": {},
+        "preload_dropped": {},
     }
     base.update(overrides)
     return base
@@ -286,6 +291,78 @@ class ArchiveBacklog(unittest.TestCase):
         self.assertEqual(out["max"], 1)
         self.assertAlmostEqual(out["mean"], 2 / 3, places=2)
         self.assertEqual(out["end"], 1)
+
+
+class HistoryRepair(unittest.TestCase):
+    """The damaged warm start is measured on the preload alone, never as scored repair."""
+
+    def build(self):
+        return view(
+            scored=["a"],
+            compose_ms={"a": s(40)},
+            archives=[0, 1],
+            duration_ms=s(7200),
+            archive_reach={0: {0, 1}, 1: {0, 1}},
+            preload={"p1", "p2", "p3"},
+            preload_initial={0: {"p1"}, 1: {"p2", "p3"}},
+            preload_repairable={
+                0: {"p1", "p2", "p3"},
+                1: {"p1", "p2", "p3"},
+            },
+            first_held={
+                0: {"p2": (s(100), "requested"), "a": (s(50), "live")},
+                1: {"p1": (s(50), "requested"), "a": (s(60), "requested")},
+            },
+            final_held={0: {"p1", "p2"}, 1: {"p1", "p2", "p3"}},
+            outages=[[], []],
+        )
+
+    def test_preload_held_over_the_repairable_set_per_archive_and_over_time(self):
+        out = SC.history_repair(self.build())
+        self.assertEqual(out["objects"], 3)
+        self.assertEqual(out["step_s"], 3600.0)
+        first = out["archives"]["0"]
+        self.assertEqual(first["repairable"], 3)
+        self.assertEqual(first["initial_held"], 1)
+        self.assertEqual(first["dropped"], 2)
+        self.assertEqual(first["held_end"], 2)
+        self.assertEqual(first["share_end"], round(2 / 3, 4))
+        self.assertEqual(
+            [(row["t_s"], row["held"]) for row in first["series"]],
+            [(0.0, 1), (3600.0, 2), (7200.0, 2)],
+        )
+        second = out["archives"]["1"]
+        self.assertEqual(second["dropped"], 1)
+        self.assertEqual(second["share_end"], 1.0)
+        self.assertEqual(
+            [(row["t_s"], row["held"]) for row in second["series"]],
+            [(0.0, 2), (3600.0, 3), (7200.0, 3)],
+        )
+        self.assertEqual(out["share_end"]["min"], round(2 / 3, 4))
+        self.assertEqual(out["share_end"]["max"], 1.0)
+
+    def test_the_history_is_preload_only_while_scored_repair_stays_in_repair_lag(self):
+        v = self.build()
+        history = SC.history_repair(v)
+        for row in history["archives"].values():
+            self.assertEqual(row["repairable"], 3)
+        # The scored text a is not in the preload block, but archive 1's request for it is a hole
+        # in the scored repair lag: 10 s after archive 0 first held a live.
+        self.assertNotIn("a", v["preload"])
+        lag = SC.repair_lag(v)
+        self.assertEqual(lag["packet"]["pairs"], 1)
+        self.assertEqual(lag["packet"]["p50_s"], 10.0)
+
+    def test_the_backlog_stays_scored_only_beside_the_damaged_history(self):
+        v = self.build()
+        history = SC.history_repair(v)
+        self.assertGreater(sum(row["dropped"] for row in history["archives"].values()), 0)
+        backlog = SC.archive_backlog(v)["archives"]
+        self.assertEqual(backlog["0"]["max"], 0)
+        self.assertEqual(backlog["1"]["max"], 0)
+
+    def test_no_preload_means_no_history_block(self):
+        self.assertIsNone(SC.history_repair(view(scored=["a"], archives=[0])))
 
 
 class SessionCatchup(unittest.TestCase):

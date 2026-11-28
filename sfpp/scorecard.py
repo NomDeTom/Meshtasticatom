@@ -130,6 +130,17 @@ def view_from_campaign(c):
         "end_ms": float(c.mesh.now),
         "returns": list(c.session_returns),
         "hops_to_archive": c.mesh.hops_from(archives) if archives else {},
+        "archive_reach": {
+            a: set(c.mesh.hops_from([a])) for a in archives
+        } if archives else {},
+        "preload": set(c.preload_hashes),
+        "preload_initial": {
+            a: set(row) for a, row in getattr(c, "preload_initial_held", {}).items()
+        },
+        "preload_repairable": {
+            a: set(row) for a, row in getattr(c, "preload_repairable", {}).items()
+        },
+        "preload_dropped": dict(getattr(c, "preload_dropped", {})),
     }
 
 
@@ -448,6 +459,80 @@ def archive_backlog(view, step_ms=300_000.0):
             "samples": len(series),
         }
     return {"step_s": step_ms / 1000.0, "archives": out}
+
+
+def history_repair(view, step_ms=3_600_000.0):
+    """The damaged warm start repaired on its own: preload held over the repairable set, by time.
+
+    The preloaded objects are not scored texts, so this block is the only place their repair is
+    measured. Each archive's repairable set was fixed when the run started: the objects it held
+    plus the objects any archive reachable from it held, so every hole in it has a reachable peer
+    holding what is missing. `series` reports the held count and share at the start, every
+    `step_s` thereafter, and at the run's end. The end figure also reads the store directly, so a
+    repaired object the first-held record missed cannot read as still missing.
+    """
+    preload = set(view.get("preload") or ())
+    archives = view["archives"]
+    initial = view.get("preload_initial") or {}
+    repairable_sets = view.get("preload_repairable") or {}
+    if not preload or not archives or not initial:
+        return None
+    duration = view["duration_ms"]
+    grid = [0.0]
+    t = step_ms
+    while t < duration:
+        grid.append(t)
+        t += step_ms
+    if duration > grid[-1]:
+        grid.append(duration)
+    per = {}
+    end_shares = []
+    for a in archives:
+        repairable = repairable_sets.get(a) or set(initial.get(a) or ())
+        if not repairable:
+            per[str(a)] = None
+            continue
+        own = set(initial.get(a) or ())
+        dropped = repairable - own
+        rows = view["first_held"].get(a, {})
+        repaired_at = {
+            h: rows[h][0]
+            for h in dropped
+            if h in rows
+        }
+        held_end = set(view["final_held"].get(a) or ()) & repairable
+        series = []
+        for when in grid:
+            if when >= duration:
+                held = held_end
+            else:
+                held = own | {
+                    h for h, at in repaired_at.items() if at <= when
+                }
+                held &= repairable
+            series.append(
+                {
+                    "t_s": round(when / 1000.0, 1),
+                    "held": len(held),
+                    "share": _share(len(held), len(repairable)),
+                }
+            )
+        share_end = _share(len(held_end), len(repairable))
+        per[str(a)] = {
+            "repairable": len(repairable),
+            "initial_held": len(own),
+            "dropped": len(dropped),
+            "held_end": len(held_end),
+            "share_end": share_end,
+            "series": series,
+        }
+        end_shares.append(share_end)
+    return {
+        "objects": len(preload),
+        "step_s": step_ms / 1000.0,
+        "archives": per,
+        "share_end": dist(end_shares),
+    }
 
 
 # ---- sessions ------------------------------------------------------------------------------------
@@ -987,6 +1072,7 @@ def live_fields(c, phase_names=None):
         "overhearing_bonus": overhearing_bonus(view),
         "repair_lag": repair_lag(view),
         "archive_backlog": archive_backlog(view),
+        "history_repair": history_repair(view),
         "session_catchup": session_catchup(view),
         "node_cost": node_cost(view, samples),
         "gate_activity": gate_activity(c),
