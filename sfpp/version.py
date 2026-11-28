@@ -822,6 +822,15 @@ HISTORY = [
         "and defaults are unchanged.",
         None,
     ),
+    (
+        "1.55.2",
+        "`--snr-jitter` adds one Gaussian SNR offset per packet per directed link, drawn from a "
+        "stream seeded by the run and the two node indices. Off by default, so nothing moves "
+        "unless asked. A topology link with at least three observations uses its own spread "
+        "((max - min) / 4); a recorded hop or a sparse link uses `--snr-jitter-default-sd` "
+        "(default 1.5 dB). The link streams are separate from the mesh's shared RNG.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
