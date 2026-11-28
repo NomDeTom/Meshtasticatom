@@ -2549,24 +2549,26 @@ class Campaign:
         }
         if self.opts.advert_transport == "dm":
             for peer in [i for i in self.servers if i != server.index]:
-                if self._sr_send(
+                sent = self._sr_send(
                     server.index,
                     "sr:advert",
                     dict(payload, dst=peer),
                     length,
                     dst=peer,
                     **self._gate_kw(polite=True),
-                ):
+                )
+                if sent or not self.util_gate:
                     self.counters.adverts += 1
                     self.counters.advert_bytes += length
             return
-        if self._sr_send(
+        sent = self._sr_send(
             server.index,
             "sr:advert",
             payload,
             length,
             **self._gate_kw(polite=True),
-        ):
+        )
+        if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
 
@@ -2798,13 +2800,14 @@ class Campaign:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
             payload["N"] = len(server.held)
-        if not self._sr_send(
+        sent = self._sr_send(
             server.index,
             "sr:advert",
             payload,
             length,
             **self._gate_kw(polite=True),
-        ):
+        )
+        if self.util_gate and not sent:
             return
         self.counters.adverts += 1
         self.counters.advert_bytes += length
@@ -3045,7 +3048,7 @@ class Campaign:
                     dst=peer,
                     **self._gate_kw(polite=True),
                 )
-                if sent:
+                if sent or not self.util_gate:
                     self.counters.adverts += 1
                     self.counters.advert_bytes += length
             return
@@ -3077,7 +3080,7 @@ class Campaign:
             length,
             **self._gate_kw(polite=True),
         )
-        if sent:
+        if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
 
@@ -3328,11 +3331,6 @@ class Campaign:
         self._queue_failed_pull(server, peer, bucket)
 
     def _queue_failed_pull(self, server, peer, bucket):
-        if not self._tx_allowed(server.index, "sr:enum_request"):
-            self._gate_retry(
-                lambda: self._queue_failed_pull(server, peer, bucket)
-            )
-            return
         now = self.mesh.now
         state = server.failed_pulls.get((peer, bucket))
         if state is None:
@@ -3345,20 +3343,27 @@ class Campaign:
                 server.on_demand_bucket = None
             return
         delay = min(300_000.0, 30_000.0 * (2 ** state["attempts"]))
+        # startPendingPull is polite at the send: a refused start is deferred, not charged as
+        # an attempt.
+        sent = self._sr_send(
+            server.index,
+            "sr:enum_request",
+            {"src": server.index, "dst": peer, "bucket": bucket},
+            SR_ENVELOPE,
+            dst=peer,
+            **self._gate_kw(polite=True),
+        )
+        if self.util_gate and not sent:
+            self._gate_retry(
+                lambda: self._queue_failed_pull(server, peer, bucket)
+            )
+            return
         state["attempts"] += 1
         state["next_ms"] = now + delay
         server.failed_pulls[(peer, bucket)] = state
         server.pending_exchanges[(peer, bucket)] = now + delay
         self.counters.enum_retries += 1
         self._shrink_failure(server)
-        self._sr_send(
-            server.index,
-            "sr:enum_request",
-            {"src": server.index, "dst": peer, "bucket": bucket},
-            SR_ENVELOPE,
-            dst=peer,
-            **self._gate_kw(check=False),
-        )
         self.mesh.at(
             state["next_ms"],
             lambda: self._retry_enum_pull(server, peer, bucket),
