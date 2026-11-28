@@ -5152,6 +5152,7 @@ class Campaign:
             "live_text_p10": round(sorted(live)[int(0.1 * (len(live) - 1))], 4)
             if scored and live
             else None,
+            "live_text_mean": round(statistics.mean(live), 4) if scored and live else None,
             "busiest_node_channel_util_p90": round(busy_p90, 3),
         }
 

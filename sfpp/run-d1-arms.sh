@@ -26,6 +26,10 @@ if [[ "$TIER" == "calibration" || "$TIER" == "d18" || "$TIER" == "retention" || 
 # with nobody away, so the cost of an absence is the difference between the two. CONTROLS=off,noabs.
 # A tier may set CELL_PAIRED or CELL_NOABS (0 or 1) around one cell to override this for that cell.
 CONTROLS=${CONTROLS:-}
+# The off control is shared by every arm of one seed and world. A tier may set CONTROL_KEY around
+# its cells to name that world itself; otherwise the scenario, preset, seed, tag and the
+# non-transport options name it, so dm and broadcast arms of one cell share one control.
+CONTROL_KEY=${CONTROL_KEY:-}
 WANT_NOABS=0
 case ",${CONTROLS// /,}," in *,off,*) PAIRED=1;; esac
 case ",${CONTROLS// /,}," in *,noabs,*) WANT_NOABS=1;; esac
@@ -138,11 +142,20 @@ _check_one() {
     fi
 }
 
+_control_name() {
+    local scenario="$1"; local preset="$2"; local seed="$3"; local tag="$4"; local extra="$5"
+    if [[ -n "${CONTROL_KEY:-}" ]]; then printf '%s' "$CONTROL_KEY"; return; fi
+    local sanitized extra_hash
+    sanitized=$(printf '%s' "$extra" | sed -E 's/--provide-transport([ =][^ ]+)?//g')
+    extra_hash=$(printf '%s' "$sanitized" | sha1sum | cut -c1-8)
+    printf '%s__%s__s%02d__%s__%s' "$scenario" "$preset" "$seed" "$tag" "$extra_hash"
+}
+
 _verify_cell() {
-    local name="$1"; local out="$2"; local off="$3"
+    local name="$1"; local out="$2"; local world="$3"; local off="$4"
     local paired="${CELL_PAIRED-$PAIRED}" noabs="${CELL_NOABS-$WANT_NOABS}"
     _check_one "$name" "$out"
-    if [[ "$paired" == "1" ]]; then _check_one "$name-off" "$off"; fi
+    if [[ "$paired" == "1" ]]; then _check_one "$world-off" "$off"; fi
     if [[ "$noabs" == "1" && ( "$name" == T2__* || "$name" == T7__* ) ]]; then
         _check_one "$name-noabs" "${out%.json}-noabs.json"
     fi
@@ -158,12 +171,14 @@ run() {
     local name
     name=$(printf '%s__%s__%s__s%02d__%s' "$scenario" "$arm" "$preset" "$seed" "$tag")
     local out="$OUT/$name.json"
-    local off="$OUT/$name-off.json"
+    local world
+    world=$(_control_name "$scenario" "$preset" "$seed" "$tag" "$extra")
+    local off="$OUT/$world-off.json"
     local paired="${CELL_PAIRED-$PAIRED}" noabs="${CELL_NOABS-$WANT_NOABS}"
     [[ "$scenario" == "T2" || "$scenario" == "T7" ]] || noabs=0
     local noabs_out="$OUT/$name-noabs.json"
     if [[ "$VERIFY" == "1" ]]; then
-        _verify_cell "$name" "$out" "$off"
+        _verify_cell "$name" "$out" "$world" "$off"
         return 0
     fi
     if [[ "$COUNT_ONLY" == "1" ]]; then
@@ -183,8 +198,8 @@ run() {
         local missing=0
         if [[ "$paired" == "1" && ! -s "$off" ]]; then
             missing=1
-            echo "run  $name-off"
-            _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
+            echo "run  $world-off"
+            _off_cell "$scenario" "$arm" "$preset" "$seed" "$world" "$out" "$off" "$extra" &
             _throttle
         fi
         if [[ "$noabs" == "1" && ! -s "$noabs_out" ]]; then
@@ -203,7 +218,7 @@ run() {
         return 0
     fi
     echo "run  $name"
-    _cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra" &
+    _cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$world" "$extra" &
     _throttle
 }
 
@@ -235,7 +250,7 @@ _run_scoped() {
 
 _cell() {
     local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
-    local name="$5"; local out="$6"; local off="$7"; local extra="$8"
+    local name="$5"; local out="$6"; local off="$7"; local world="$8"; local extra="$9"
     local token="$BASHPID"
     if ! _claim "$LOCK/$name" "$out" "$token"; then
         echo "skip $name (claimed)"
@@ -267,7 +282,7 @@ _cell() {
     local paired="${CELL_PAIRED-$PAIRED}" noabs="${CELL_NOABS-$WANT_NOABS}"
     [[ "$scenario" == "T2" || "$scenario" == "T7" ]] || noabs=0
     if [[ "$paired" == "1" ]]; then
-        _off_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "$off" "$extra"
+        _off_cell "$scenario" "$arm" "$preset" "$seed" "$world" "$out" "$off" "$extra"
     fi
     if [[ "$noabs" == "1" ]]; then
         _noabs_cell "$scenario" "$arm" "$preset" "$seed" "$name" "$out" "${out%.json}-noabs.json" "$extra"
@@ -276,34 +291,34 @@ _cell() {
 
 _off_cell() {
     local scenario="$1"; local arm="$2"; local preset="$3"; local seed="$4"
-    local name="$5"; local out="$6"; local off="$7"; local extra="$8"
-    if [[ -s "$off" ]]; then echo "skip $name-off (exists)"; return 0; fi
+    local world="$5"; local out="$6"; local off="$7"; local extra="$8"
+    if [[ -s "$off" ]]; then echo "skip $world-off (exists)"; return 0; fi
     local token="$BASHPID"
-    if ! _claim "$LOCK/$name-off" "$off" "$token"; then
-        echo "skip $name-off (claimed)"
+    if ! _claim "$LOCK/$world-off" "$off" "$token"; then
+        echo "skip $world-off (claimed)"
         return 0
     fi
-    local tmpdir="$OUT/.tmp/$name-off"
-    local unit="sfpp-$name-off-$token"
+    local tmpdir="$OUT/.tmp/$world-off"
+    local unit="sfpp-$world-off-$token"
     TMPDIR_CELL="$tmpdir"
     mkdir -p "$tmpdir"
-    _install_traps "$LOCK/$name-off" "$token" "$tmpdir" "$unit"
+    _install_traps "$LOCK/$world-off" "$token" "$tmpdir" "$unit"
     local dirty_flag=""
     if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
         dirty_flag="--allow-dirty"
     fi
-    echo "run  $name-off"
+    echo "run  $world-off"
     set +e
     _run_scoped "$unit" bash -c \
         "cd '$ROOT' && exec timeout -k 30 '$CELL_TIMEOUT_S' '$PY' -m sfpp.bench --scenario '$scenario' --arm '$arm' --preset '$preset' --seed $seed --out '$off' $extra --baseline --roles-from '$out' $SMOKE_FLAG $dirty_flag"
     local status=$?
     set -e
-    _release "$LOCK/$name-off" "$token"
+    _release "$LOCK/$world-off" "$token"
     rm -rf "$tmpdir"
     if [[ $status -ne 0 ]]; then
-        printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$status" \
+        printf '%s\t%s-off\tstatus=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$world" "$status" \
             >> "$FAILURES"
-        echo "FAIL $name-off (status $status; logged to $FAILURES)"
+        echo "FAIL $world-off (status $status; logged to $FAILURES)"
     fi
 }
 
@@ -958,6 +973,8 @@ UK_MESH_REGION_BASE="--cadence production --preload-buckets 8 --change-adverts -
 UK_MESH_REGION_AWAY="--away-archive 0 --away-h 6,12"
 ne_cells() {
     local seed="$1"
+    # One off control for every arm of this seed and day, shared by ne-base and ne-bc.
+    local CONTROL_KEY="ne-$(printf '%s|%s|%s' "$UK_MESH_REGION_TOPOLOGY" "$UK_MESH_REGION_REPLAY" "$UK_MESH_REGION_AWAY" | sha1sum | cut -c1-8)-s$seed"
     # The standard cell with an archive away from 6 h to 12 h, with the SF++-off control (the nodes
     # it would have run on only hear the air) and the no-absence control (what the day costs with
     # nobody away).
@@ -970,6 +987,7 @@ ne_cells() {
 # control. Only when UK_MESH_REGION_UNIQUE_SEEDS names seeds.
 ne_unique_cells() {
     local seed="$1"
+    local CONTROL_KEY="ne-uniq-$(printf '%s|%s|%s' "$UK_MESH_REGION_TOPOLOGY" "$UK_MESH_REGION_REPLAY_UNIQUE" "$UK_MESH_REGION_AWAY" | sha1sum | cut -c1-8)-s$seed"
     CELL_PAIRED=1 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-base-uniq" "$UK_MESH_REGION_BASE $UK_MESH_REGION_AWAY --replay-texts $UK_MESH_REGION_REPLAY_UNIQUE"
 }
 

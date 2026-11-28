@@ -505,6 +505,24 @@ class OnARealRun(unittest.TestCase):
         self.assertEqual(len(cost["per_node"]["main_tx_s"]), nodes)
         self.assertEqual(self.card["mesh_counters"]["duty_blocked_sends"], cost["summary"]["duty_blocked_total"])
 
+    def test_per_node_detail_carries_held_counts_and_the_run_length(self):
+        ordinary = self.card["ordinary_coverage"]
+        self.assertEqual(len(ordinary["per_node"]["held"]), ordinary["nodes"])
+        self.assertEqual(len(ordinary["per_node"]["offline_s"]), ordinary["nodes"])
+        self.assertGreater(ordinary["duration_s"], 0.0)
+        for index, node in enumerate(ordinary["per_node"]["node"]):
+            total = (
+                ordinary["per_node"]["live"][index]
+                + ordinary["per_node"]["overheard"][index]
+                + ordinary["per_node"]["requested"][index]
+            )
+            self.assertEqual(ordinary["per_node"]["held"][index], total)
+
+    def test_no_absence_is_recorded_and_d19_carries_the_live_mean(self):
+        self.assertFalse(self.result.get("no_absence"))
+        self.assertTrue(small(no_absence=True).get("no_absence"))
+        self.assertIsNotNone(self.result["d19"].get("live_text_mean"))
+
     def test_each_transmission_is_counted_once_and_the_text_frames_add_up(self):
         transfers = self.card["transmissions"]
         self.assertEqual(
@@ -681,6 +699,180 @@ class ReplayControls(unittest.TestCase):
             self.assertEqual(result["inputs"][key]["sha256"], digest)
             self.assertEqual(result["inputs"][key]["bytes"], path.stat().st_size)
         self.assertNotIn("inputs", small())
+
+
+class PairedStatistics(unittest.TestCase):
+    def test_the_interval_is_a_two_sided_t_interval_over_the_values(self):
+        out = SC._interval([1, 2, 3])
+        self.assertEqual((out["n"], out["mean"], out["sd"]), (3, 2.0, 1.0))
+        self.assertAlmostEqual(out["lo"], 2.0 - 4.303 / 3 ** 0.5, places=4)
+        self.assertAlmostEqual(out["hi"], 2.0 + 4.303 / 3 ** 0.5, places=4)
+        self.assertIsNone(SC._interval([]))
+        self.assertEqual(SC._interval([5])["mean"], 5.0)
+        self.assertIsNone(SC._interval([5])["lo"])
+
+    def test_m1_is_the_per_node_share_on_minus_off_online_half_the_run(self):
+        on = {
+            "scorecard": {
+                "ordinary_coverage": {
+                    "texts": 10,
+                    "duration_s": 100.0,
+                    "per_node": {
+                        "node": [1, 2, 3, 4, 5, 6],
+                        "held": [8, 8, 8, 8, 8, 10],
+                        "offline_s": [0, 0, 0, 0, 0, 60],
+                    },
+                }
+            }
+        }
+        off = {
+            "scorecard": {
+                "ordinary_coverage": {
+                    "texts": 10,
+                    "duration_s": 100.0,
+                    "per_node": {
+                        "node": [1, 2, 3, 4, 5, 6],
+                        "held": [10, 9, 8, 7, 6, 0],
+                        "offline_s": [0, 0, 0, 0, 0, 0],
+                    },
+                }
+            }
+        }
+        out = SC._m1_seed(on, off)
+        # Node 6 is offline for 60 s of 100, so it is left out; the five diffs are -0.2..0.2.
+        self.assertEqual(out["nodes"], 5)
+        self.assertEqual(out["mean"], 0.0)
+        self.assertEqual((out["p10"], out["p50"], out["p90"]), (-0.2, 0.0, 0.1))
+        self.assertEqual(out["share_no_gain"], 0.6)
+        self.assertEqual((out["min"], out["max"]), (-0.2, 0.2))
+
+    def test_the_off_control_is_shared_across_arms_and_the_no_absence_is_per_arm(self):
+        rows = {
+            "on-dm.json": fake_result(transport="dm", held=[8, 8, 8, 8, 8, 10]),
+            "on-bc.json": fake_result(transport="broadcast", held=[9, 9, 9, 9, 9, 10]),
+            "control-off.json": fake_result(baseline=True, held=[10, 9, 8, 7, 6, 0]),
+            "on-dm-noabs.json": fake_result(
+                transport="dm", no_absence=True, sfpp=[5.0, 5.0]
+            ),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, result in rows.items():
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    json.dump(result, handle)
+            groups = SC.paired_groups(tmp)
+        self.assertEqual(len(groups), 2)
+        offs = [group["off"]["path"] for group in groups.values()]
+        self.assertEqual(len(set(offs)), 1)
+        for (_world, _arm, transport), group in groups.items():
+            self.assertEqual(group["off"]["path"], offs[0])
+            if transport == "dm":
+                self.assertIsNotNone(group["noabs"])
+            else:
+                self.assertIsNone(group["noabs"])
+
+    def test_the_paired_summary_reports_m1_m3_and_m4_with_a_worst_seed(self):
+        on = fake_result(transport="dm", held=[8, 8, 8, 8, 8, 10], sfpp=[10.0, 10.0])
+        off = fake_result(baseline=True, held=[10, 9, 8, 7, 6, 0])
+        noabs = fake_result(no_absence=True, transport="dm", sfpp=[5.0, 5.0])
+        key = (SC.world_key(on), "enum", "dm")
+        summary = SC.paired_summary(
+            {key: {"on": [{"result": on, "path": "on.json"}], "off": {"result": off, "path": "off.json"}, "noabs": {"result": noabs, "path": "noabs.json"}}}
+        )
+        row = next(iter(summary.values()))
+        self.assertEqual(row["m1"]["mean"]["mean"], 0.0)
+        self.assertEqual(row["m1"]["mean"]["worst_seed"], {"seed": 1, "value": 0.0})
+        self.assertEqual(row["m3_session"]["value"]["mean"], 10.0)
+        self.assertEqual(row["m3_session"]["value"]["worst_seed"], {"seed": 1, "value": 10.0})
+        self.assertEqual(row["m4_collateral"]["live_text_p10"]["value"]["mean"], 0.1)
+        self.assertEqual(row["m4_collateral"]["live_text_mean"]["value"]["mean"], 0.05)
+        self.assertEqual(
+            row["m4_collateral"]["busiest_node_channel_util_p90"]["value"]["mean"], 5.0
+        )
+
+
+def fake_result(
+    seed=1,
+    transport="dm",
+    baseline=False,
+    no_absence=False,
+    held=(8, 8, 8, 8, 8, 10),
+    sfpp=(10.0, 10.0),
+):
+    """A result just rich enough for the paired reader, with a known hand-computed answer."""
+    return {
+        "sim_version": "test",
+        "scenario": "T2",
+        "preset": "NARROW_SLOW",
+        "seed": seed,
+        "region": "EU_N_868",
+        "hours": 24.0,
+        "n": 10,
+        "behind": 0 if no_absence else 1,
+        "preload_buckets": 8,
+        "baseline": baseline,
+        "no_absence": no_absence,
+        "arm": "enum",
+        "provide_transport": transport,
+        "inputs": {
+            "topology_file": {"path": "/data/topology.json", "sha256": "abc", "bytes": 1},
+            "replay_texts": {"path": "/data/replay.csv", "sha256": "def", "bytes": 1},
+        },
+        "replay": {
+            "away_archive": None if no_absence else 0,
+            "away_h": None if no_absence else [6, 12],
+        },
+        "roles": {
+            "archives": [0],
+            "targets": [] if no_absence else [0],
+            "absent": [] if no_absence else [0],
+        },
+        "scorecard": {
+            "ordinary_coverage": {
+                "texts": 10,
+                "duration_s": 100.0,
+                "per_node": {
+                    "node": [1, 2, 3, 4, 5, 6],
+                    "held": list(held),
+                    "offline_s": [0, 0, 0, 0, 0, 60],
+                },
+            },
+            "airtime": {"per_node": {"sfpp_s": list(sfpp)}},
+        },
+        "d19": {
+            "live_text_p10": 0.8 if not baseline else 0.7,
+            "live_text_mean": 0.9 if not baseline else 0.85,
+            "busiest_node_channel_util_p90": 30.0 if not baseline else 25.0,
+        },
+    }
+
+
+class PairedOnARealRun(unittest.TestCase):
+    def test_an_on_and_off_pair_land_in_one_world_and_report_m1_and_m4(self):
+        on = small()
+        off = small(extra=["--baseline"], roles=on["roles"])
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, result in (("on.json", on), ("off.json", off)):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    json.dump(result, handle)
+            groups = SC.paired_groups(tmp)
+            summary = SC.paired_summary(groups)
+            import contextlib
+            import io
+
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                SC.main(["paired", tmp])
+        self.assertIn("M1 per-node coverage", captured.getvalue())
+        self.assertIn("M4 live_text_p10", captured.getvalue())
+        self.assertEqual(len(groups), 1)
+        group = next(iter(groups.values()))
+        self.assertIsNotNone(group["off"])
+        self.assertIsNone(group["noabs"])
+        row = next(iter(summary.values()))
+        self.assertTrue(row["m1"]["per_seed"])
+        self.assertIsNone(row["m3_session"]["value"].get("mean"))
+        self.assertIn("live_text_p10", row["m4_collateral"])
+        self.assertIsNotNone(row["m4_collateral"]["live_text_p10"]["value"].get("mean"))
 
 
 if __name__ == "__main__":

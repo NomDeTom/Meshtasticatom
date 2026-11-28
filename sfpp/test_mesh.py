@@ -3678,6 +3678,8 @@ print(",".join(failed))
                 "--first-held-out",
                 # bench.py's, leaving everyone on the air as the control for an absence.
                 "--no-absence",
+                # scorecard.py's, also writing the stored analysis or the paired summary.
+                "--json",
                 # bench.py's, the archive a T2 replay takes off the air and for how long.
                 "--away-archive",
                 "--away-h",

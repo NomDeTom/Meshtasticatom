@@ -211,7 +211,7 @@ def ordinary_coverage(view):
     total = len(scored)
     duration = view["duration_ms"]
     nodes = view["ordinary"]
-    live, overheard, requested, offline, hops = [], [], [], [], []
+    live, overheard, requested, offline, hops, held_counts = [], [], [], [], [], []
     share_all, share_online, share_reachable = [], [], []
     lags_by_path = {"overheard": [], "requested": []}
     first_any = _first_any(view)
@@ -229,6 +229,7 @@ def ordinary_coverage(view):
         live.append(counts["live"])
         overheard.append(counts["overheard"])
         requested.append(counts["requested"])
+        held_counts.append(held)
         offline.append(round(off / 1000.0, 1))
         hops.append(view["hops_to_archive"].get(node))
         share = held / total
@@ -240,6 +241,7 @@ def ordinary_coverage(view):
     return {
         "texts": total,
         "nodes": len(nodes),
+        "duration_s": round(duration / 1000.0, 1),
         "held_share_all": dist(share_all),
         "held_share_online_half": dist(share_online),
         "held_share_reachable": dist(share_reachable),
@@ -258,6 +260,7 @@ def ordinary_coverage(view):
             "live": live,
             "overheard": overheard,
             "requested": requested,
+            "held": held_counts,
             "offline_s": offline,
             "hops_to_archive": hops,
             "node_texts": {
@@ -1146,13 +1149,365 @@ def print_groups(summary, out=sys.stdout):
         print(file=out)
 
 
+# ---- paired differences against the controls -----------------------------------------------------
+
+# Two-sided 95% t critical values, enough for ten seeds and a little beyond.
+_T95 = {
+    1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306,
+    9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131,
+    16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086, 21: 2.080, 22: 2.074,
+    23: 2.069, 24: 2.064, 25: 2.060, 26: 2.056, 27: 2.052, 28: 2.048, 29: 2.045,
+    30: 2.042,
+}
+
+
+def _t95(df):
+    return _T95.get(int(df), 1.96)
+
+
+def _interval(values, places=4):
+    """Mean of the per-seed values with a two-sided 95% t-interval."""
+    clean = [v for v in values if isinstance(v, (int, float))]
+    if not clean:
+        return None
+    mean = statistics.mean(clean)
+    if len(clean) == 1:
+        return {"n": 1, "mean": round(mean, places), "sd": None, "lo": None, "hi": None}
+    sd = statistics.stdev(clean)
+    half = _t95(len(clean) - 1) * sd / math.sqrt(len(clean))
+    return {
+        "n": len(clean),
+        "mean": round(mean, places),
+        "sd": round(sd, places),
+        "lo": round(mean - half, places),
+        "hi": round(mean + half, places),
+    }
+
+
+def _identity_fields(result):
+    """What makes a world, before any absence: a shared control must agree on all of it."""
+    inputs = result.get("inputs") or {}
+
+    def ident(name):
+        row = inputs.get(name) or {}
+        return (row.get("path"), row.get("sha256"), row.get("bytes"))
+
+    roles = result.get("roles") or {}
+    return (
+        result.get("scenario"),
+        result.get("preset"),
+        result.get("seed"),
+        result.get("region"),
+        result.get("hours"),
+        result.get("preload_buckets"),
+        result.get("n"),
+        ident("topology_file"),
+        ident("replay_texts"),
+        tuple(roles.get("archives") or []),
+    )
+
+
+def world_key(result):
+    """A run's world and absence. The off control shares all of it with the arm it controls."""
+    replay = result.get("replay") or {}
+    roles = result.get("roles") or {}
+    return _identity_fields(result) + (
+        replay.get("away_archive"),
+        tuple(replay.get("away_h") or ()),
+        tuple(roles.get("absent") or []),
+        tuple(roles.get("targets") or []),
+        result.get("behind"),
+    )
+
+
+def noabs_key(result):
+    """A world without its absence: the no-absence control is the same world with everyone up."""
+    return _identity_fields(result)
+
+
+def _is_noabs(path, result):
+    return bool(result.get("no_absence")) or os.path.basename(path).endswith("-noabs.json")
+
+
+def load_results(directory):
+    """Every valid result in a directory, tagged on, off or no-absence."""
+    items = []
+    for path in sorted(glob.glob(os.path.join(directory, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                result = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(result, dict) or "sim_version" not in result:
+            continue
+        if result.get("baseline") is True:
+            kind = "off"
+        elif _is_noabs(path, result):
+            kind = "noabs"
+        else:
+            kind = "on"
+        items.append({"path": path, "result": result, "kind": kind})
+    return items
+
+
+def paired_groups(directory):
+    """On arms grouped with the shared off control and their own no-absence control."""
+    controls, noabs, ons = {}, {}, []
+    for item in load_results(directory):
+        result = item["result"]
+        if item["kind"] == "off":
+            controls.setdefault(world_key(result), item)
+        elif item["kind"] == "noabs":
+            noabs.setdefault(noabs_key(result), []).append(item)
+        else:
+            ons.append(item)
+    groups = {}
+    for item in ons:
+        result = item["result"]
+        key = (world_key(result), result.get("arm"), result.get("provide_transport", "dm"))
+        group = groups.setdefault(
+            key, {"on": [], "off": controls.get(world_key(result)), "noabs": None}
+        )
+        group["on"].append(item)
+    for (key, arm, transport), group in groups.items():
+        candidates = noabs.get(noabs_key(group["on"][0]["result"]), [])
+        exact = [
+            row
+            for row in candidates
+            if row["result"].get("arm") == arm
+            and row["result"].get("provide_transport", "dm") == transport
+        ]
+        group["noabs"] = exact[0] if exact else None
+    return groups
+
+
+def _node_coverage(result):
+    card = (result.get("scorecard") or {}).get("ordinary_coverage") or {}
+    per = card.get("per_node") or {}
+    nodes = per.get("node") or []
+    held = per.get("held")
+    if held is None:
+        live = per.get("live") or []
+        overheard = per.get("overheard") or []
+        requested = per.get("requested") or []
+        held = [
+            (live[i] if i < len(live) else 0)
+            + (overheard[i] if i < len(overheard) else 0)
+            + (requested[i] if i < len(requested) else 0)
+            for i in range(len(nodes))
+        ]
+    offline = per.get("offline_s") or [0.0] * len(nodes)
+    return (
+        {node: (held[i], offline[i] if i < len(offline) else 0.0) for i, node in enumerate(nodes)},
+        card.get("texts"),
+        card.get("duration_s"),
+    )
+
+
+def _m1_seed(on, off):
+    """One seed's per-node share of scored texts on minus off, online at least half the run."""
+    on_nodes, on_texts, on_duration = _node_coverage(on)
+    off_nodes, off_texts, off_duration = _node_coverage(off)
+    if not on_nodes or not off_nodes or not on_texts or not off_texts:
+        return None
+    duration = max(on_duration or 0.0, off_duration or 0.0)
+    diffs = []
+    for node in sorted(set(on_nodes) & set(off_nodes)):
+        held_on, offline_on = on_nodes[node]
+        held_off, offline_off = off_nodes[node]
+        if duration and (offline_on > duration / 2.0 or offline_off > duration / 2.0):
+            continue
+        diffs.append(held_on / on_texts - held_off / off_texts)
+    if not diffs:
+        return None
+    return {
+        "nodes": len(diffs),
+        "mean": round(statistics.mean(diffs), 4),
+        "p10": round(percentile(diffs, 0.10), 4),
+        "p50": round(statistics.median(diffs), 4),
+        "p90": round(percentile(diffs, 0.90), 4),
+        "share_no_gain": _share(sum(1 for d in diffs if d <= 0), len(diffs)),
+        "min": round(min(diffs), 4),
+        "max": round(max(diffs), 4),
+    }
+
+
+def _sfpp_total(result):
+    air = (result.get("scorecard") or {}).get("airtime") or {}
+    per = air.get("per_node") or {}
+    values = per.get("sfpp_s")
+    if values is not None:
+        return round(sum(values), 1)
+    ms = result.get("sr_airtime_ms")
+    if ms is None:
+        ms = (result.get("sfpp") or {}).get("sr_airtime_ms")
+    return None if ms is None else round(ms / 1000.0, 1)
+
+
+def _live_shares(result):
+    """Per ordinary node online at least half the run, its share of scored texts heard live."""
+    card = (result.get("scorecard") or {}).get("ordinary_coverage") or {}
+    per = card.get("per_node") or {}
+    nodes = per.get("node") or []
+    live = per.get("live")
+    texts = card.get("texts")
+    if live is None or not texts:
+        return None
+    duration = card.get("duration_s") or 0.0
+    offline = per.get("offline_s") or [0.0] * len(nodes)
+    shares = []
+    for index in range(len(nodes)):
+        if duration and index < len(offline) and offline[index] > duration / 2.0:
+            continue
+        shares.append(live[index] / texts)
+    return shares
+
+
+def _collateral_seed(on, off):
+    """M4: live reception p10 and mean, and the busiest node's utilisation p90, on minus off."""
+    out = {}
+    on_live, off_live = _live_shares(on), _live_shares(off)
+    if on_live and off_live:
+        out["live_text_p10"] = round(
+            percentile(on_live, 0.10) - percentile(off_live, 0.10), 4
+        )
+        out["live_text_mean"] = round(
+            statistics.mean(on_live) - statistics.mean(off_live), 4
+        )
+    else:
+        on_d19 = on.get("d19") or {}
+        off_d19 = off.get("d19") or {}
+        for label in ("live_text_p10", "live_text_mean"):
+            a, b = on_d19.get(label), off_d19.get(label)
+            if a is not None and b is not None:
+                out[label] = round(a - b, 4)
+    on_d19 = on.get("d19") or {}
+    off_d19 = off.get("d19") or {}
+    a, b = (
+        on_d19.get("busiest_node_channel_util_p90"),
+        off_d19.get("busiest_node_channel_util_p90"),
+    )
+    if a is not None and b is not None:
+        out["busiest_node_channel_util_p90"] = round(a - b, 4)
+    return out
+
+
+def _across(per_seed, key, worst):
+    rows = [row for row in per_seed if row.get(key) is not None]
+    out = dict(_interval([row[key] for row in rows]) or {})
+    chosen = None
+    if rows:
+        pick = min if worst == "min" else max
+        row = pick(rows, key=lambda r: r[key])
+        chosen = {"seed": row.get("seed"), "value": row[key]}
+    out["worst_seed"] = chosen
+    return out
+
+
+def paired_summary(groups):
+    """The paired differences of each on arm against its controls, over seeds."""
+    summary = {}
+    for (_world, arm, transport), group in groups.items():
+        first = group["on"][0]["result"]
+        label = (
+            f"{first.get('scenario')} {first.get('preset')} {arm} {transport} "
+            f"s{first.get('seed')}"
+        )
+        off = group["off"]["result"] if group["off"] else None
+        noabs = group["noabs"]["result"] if group["noabs"] else None
+        m1, collateral = [], {"live_text_p10": [], "live_text_mean": [], "busiest_node_channel_util_p90": []}
+        for item in group["on"]:
+            on = item["result"]
+            seed = on.get("seed")
+            if off is not None:
+                row = _m1_seed(on, off)
+                if row is not None:
+                    m1.append({"seed": seed, **row})
+                col = _collateral_seed(on, off)
+                if col:
+                    collateral["live_text_p10"].append({"seed": seed, "value": col.get("live_text_p10")})
+                    collateral["live_text_mean"].append({"seed": seed, "value": col.get("live_text_mean")})
+                    collateral["busiest_node_channel_util_p90"].append(
+                        {"seed": seed, "value": col.get("busiest_node_channel_util_p90")}
+                    )
+        session = []
+        if noabs is not None:
+            for item in group["on"]:
+                on = item["result"]
+                a, b = _sfpp_total(on), _sfpp_total(noabs)
+                if a is not None and b is not None:
+                    session.append({"seed": on.get("seed"), "value": round(a - b, 1)})
+        summary[label] = {
+            "arm": arm,
+            "transport": transport,
+            "seed": first.get("seed"),
+            "off": None if off is None else os.path.basename(group["off"]["path"]),
+            "noabs": None if noabs is None else os.path.basename(group["noabs"]["path"]),
+            "m1": {
+                "per_seed": m1,
+                "mean": _across(m1, "mean", "min"),
+            },
+            "m3_session": {
+                "per_seed": session,
+                "value": _across(session, "value", "max"),
+            },
+            "m4_collateral": {
+                label: {
+                    "per_seed": rows,
+                    "value": _across(rows, "value", "max" if label == "busiest_node_channel_util_p90" else "min"),
+                }
+                for label, rows in collateral.items()
+            },
+        }
+    return summary
+
+
+def print_paired(summary, out=sys.stdout):
+    for name, rows in sorted(summary.items()):
+        print(f"## {name}", file=out)
+        print(f"off: {rows['off'] or '-'}   no-absence: {rows['noabs'] or '-'}", file=out)
+        print("| metric | mean | 95% lo | 95% hi | worst seed | worst |", file=out)
+        print("| --- | ---: | ---: | ---: | --- | ---: |", file=out)
+        _row(out, "M1 per-node coverage", rows["m1"]["mean"])
+        _row(out, "M3 session airtime s", rows["m3_session"]["value"])
+        for label, block in rows["m4_collateral"].items():
+            _row(out, f"M4 {label}", block["value"])
+        print(file=out)
+
+
+def _row(out, label, block):
+    block = block or {}
+    worst = block.get("worst_seed") or {}
+    seed = worst.get("seed")
+    print(
+        f"| {label} | {_fmt(block.get('mean'))} | {_fmt(block.get('lo'))} "
+        f"| {_fmt(block.get('hi'))} | {seed if seed is not None else '-'} "
+        f"| {_fmt(worst.get('value'))} |",
+        file=out,
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     stored = sub.add_parser("stored", help="read stored results and traces")
     stored.add_argument("directories", nargs="+")
     stored.add_argument("--json", help="also write every cell's analysis here")
+    paired = sub.add_parser("paired", help="paired differences of each arm against its controls")
+    paired.add_argument("directories", nargs="+")
+    paired.add_argument("--json", help="also write the paired summary here")
     args = parser.parse_args(argv)
+    if args.command == "paired":
+        everything = {}
+        for directory in args.directories:
+            print(f"# {directory}")
+            summary = paired_summary(paired_groups(directory))
+            print_paired(summary, out=sys.stdout)
+            everything[directory] = summary
+        if args.json:
+            with open(args.json, "w", encoding="utf-8") as handle:
+                json.dump(everything, handle, indent=1, sort_keys=True)
+        return
     everything = {}
     for directory in args.directories:
         groups = stored_directory(directory)
@@ -1160,7 +1515,7 @@ def main(argv=None):
             name: [cell["analysis"] for cell in cells] for name, cells in groups.items()
         }
         print(f"# {directory}")
-        print_groups(summarise_groups(groups))
+        print_groups(summarise_groups(groups), out=sys.stdout)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as handle:
             json.dump(everything, handle, indent=1, sort_keys=True)

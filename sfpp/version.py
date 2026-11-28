@@ -759,6 +759,16 @@ HISTORY = [
         "main/catch-up ledger; the by-kind and phase split stays (README 7.9).",
         None,
     ),
+    (
+        "1.54.4",
+        "The SF++-off control is shared by every arm of one seed and world in run-d1-arms.sh "
+        "(`CONTROL_KEY` names a world; otherwise scenario, preset, seed, tag and the non-transport "
+        "options do). `python -m sfpp.scorecard paired DIR` reports M1 per node, M3 session airtime "
+        "and M4 collateral against the shared off and no-absence controls, with a 95% t-interval "
+        "over seeds and the worst seed. Results record `no_absence`, D19 records `live_text_mean`, "
+        "and ordinary coverage carries each node's held count and the run length.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

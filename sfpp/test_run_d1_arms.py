@@ -298,7 +298,7 @@ class RunnerScript(unittest.TestCase):
         self.assertFalse(
             any(name.startswith("T2__coded") and "-pb" in name for name in names)
         )
-        offs = sorted(self.out.glob("*__enum__*off.json"))
+        offs = sorted(self.out.glob("*-off.json"))
         self.assertTrue(offs)
         moved = offs[0]
         backup = moved.with_suffix(".moved")
@@ -310,7 +310,11 @@ class RunnerScript(unittest.TestCase):
         self.assertTrue(moved.exists())
         self.assertEqual(self._bench_calls(moved), before + 1)
 
-        cell = moved.name[: -len("-off.json")]
+        cell = next(
+            path.stem
+            for path in sorted(self.out.glob("*__enum__*.json"))
+            if not path.name.endswith(("-off.json", "-noabs.json"))
+        )
         with open(self.out / "failures.log", "a", encoding="utf-8") as handle:
             handle.write(f"2026-11-24T00:00:00Z\t{cell}\tstatus=1\n")
         verified = self._tier2_enum(VERIFY="1")
@@ -411,7 +415,9 @@ class RunnerScript(unittest.TestCase):
         ):
             self.assertIn(flag, base)
         self.assertNotIn("--provide-transport", base)
-        self.assertIn("--baseline", by_name["T2__enum__NARROW_SLOW__s01__ne-base-off.json"])
+        offs = [name for name in by_name if name.endswith("-off.json")]
+        self.assertEqual(len(offs), 1, "one off control is shared by both arms")
+        self.assertIn("--baseline", by_name[offs[0]])
         self.assertIn("--no-absence", by_name["T2__enum__NARROW_SLOW__s01__ne-base-noabs.json"])
         self.assertIn(
             "--provide-transport broadcast", by_name["T2__enum__NARROW_SLOW__s01__ne-bc.json"]
@@ -430,7 +436,8 @@ class RunnerScript(unittest.TestCase):
         by_name = {name: args for name, args in self._logged()}
         uniq = by_name["T2__enum__NARROW_SLOW__s01__ne-base-uniq.json"]
         self.assertTrue(uniq.rindex("--replay-texts /data/unique.csv") > uniq.index("--replay-texts"))
-        self.assertIn("T2__enum__NARROW_SLOW__s01__ne-base-uniq-off.json", by_name)
+        uniq_offs = [name for name, args in self._logged() if name.endswith("-off.json") and "--replay-texts /data/unique.csv" in args]
+        self.assertEqual(len(uniq_offs), 1)
 
 
 if __name__ == "__main__":
