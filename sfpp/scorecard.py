@@ -24,14 +24,15 @@ import os
 import statistics
 import sys
 
+from . import utilgate as UG
 from .sketchindex import BUCKET_OBJECTS
 
 # What the firmware's send gate compares against for SF++ traffic: channel utilisation under 25%
 # for adverts and exchange starts and under 40% for any send, and the last hour's TX under half
 # the region duty cycle.
-GATE_POLITE_CHANNEL_PERCENT = 25.0
-GATE_CHANNEL_PERCENT = 40.0
-GATE_DUTY_SHARE = 0.5
+GATE_POLITE_CHANNEL_PERCENT = UG.POLITE_CHANNEL_PERCENT
+GATE_CHANNEL_PERCENT = UG.CHANNEL_PERCENT
+GATE_DUTY_SHARE = UG.DUTY_SHARE
 
 PATHS = ("live", "own", "promoted", "requested", "overheard")
 HEARD_ON_AIR = ("live", "own", "promoted")
@@ -81,6 +82,11 @@ def spread(values):
 
 def _share(count, total, places=4):
     return round(count / total, places) if total else None
+
+
+def _share_or_none(values, reduce):
+    """Apply a reducer to a possibly empty list of shares, rounded, or None."""
+    return round(reduce(values), 4) if values else None
 
 
 # ---- a plain-data view of a finished run ---------------------------------------------------------
@@ -538,11 +544,15 @@ def node_cost(view, samples):
             "chutil_peak",
             "chutil_ge_polite_share",
             "chutil_ge_max_share",
+            "polite_closed_share",
+            "send_closed_share",
         )
     }
+    duty_nodes = samples.get("duty_by_node") or [duty] * nodes
     for node in range(nodes):
         t_series = tx[node] if node < len(tx) else []
         c_series = chutil[node] if node < len(chutil) else []
+        duty_node = duty_nodes[node] if node < len(duty_nodes) else duty
         per["tx_mean"].append(round(statistics.mean(t_series), 3) if t_series else None)
         per["tx_peak"].append(round(max(t_series), 3) if t_series else None)
         per["tx_ge_gate_share"].append(
@@ -570,6 +580,12 @@ def node_cost(view, samples):
             if c_series
             else None
         )
+        per["polite_closed_share"].append(
+            UG.closed_share(c_series, t_series, True, duty_node)
+        )
+        per["send_closed_share"].append(
+            UG.closed_share(c_series, t_series, False, duty_node)
+        )
     per["main_tx_s"] = [round(v / 1000.0, 1) for v in samples["tx_ms"]]
     per["sfpp_tx_s"] = [round(v / 1000.0, 1) for v in samples["sfpp_tx_ms"]]
     per["duty_blocked"] = list(samples["duty_blocked"])
@@ -593,6 +609,18 @@ def node_cost(view, samples):
         "nodes_chutil_p90_ge_polite": over(per["chutil_p90"], GATE_POLITE_CHANNEL_PERCENT),
         "nodes_chutil_p90_ge_max": over(per["chutil_p90"], GATE_CHANNEL_PERCENT),
         "duty_blocked_total": sum(per["duty_blocked"]),
+        "polite_closed_mean": _share_or_none(
+            [v for v in per["polite_closed_share"] if v is not None], statistics.mean
+        ),
+        "send_closed_mean": _share_or_none(
+            [v for v in per["send_closed_share"] if v is not None], statistics.mean
+        ),
+        "polite_closed_max": _share_or_none(
+            [v for v in per["polite_closed_share"] if v is not None], max
+        ),
+        "send_closed_max": _share_or_none(
+            [v for v in per["send_closed_share"] if v is not None], max
+        ),
         "sfpp_share_of_airtime": _share(sfpp_s, total_s),
         "top_sfpp_senders": [
             {
@@ -876,8 +904,51 @@ def samples_from_campaign(c):
         "sfpp_tx_ms": mesh.sr_tx_airtime_ms_by_node,
         "duty_blocked": mesh.duty_blocked_by_node,
         "duty_cycle_percent": mesh.duty_cycle_percent,
+        "duty_by_node": [
+            UG.effective_duty_percent(mesh, node)
+            for node in range(len(mesh.nodes))
+        ],
         "hourly_load": dict(getattr(mesh, "hourly_load", {})),
         "every_s": 30.0,
+    }
+
+
+def gate_activity(c):
+    """M19: refusals by traffic kind and node, and how often each node's gate was closed.
+
+    The refusal counts are what the gate actually did in this run; the closed shares in
+    `node_cost` are sampled from the same two airtime rings the gate reads.
+    """
+    refusals = getattr(c, "gate_refusals", {}) or {}
+    by_kind = {}
+    by_reason = {}
+    by_node = {}
+    for node in sorted(refusals):
+        kinds = refusals[node]
+        node_kinds = {}
+        node_reasons = {}
+        for kind, reasons in sorted(kinds.items()):
+            count = sum(reasons.values())
+            node_kinds[kind] = count
+            by_kind[kind] = by_kind.get(kind, 0) + count
+            for reason, n in reasons.items():
+                node_reasons[reason] = node_reasons.get(reason, 0) + n
+                by_reason[reason] = by_reason.get(reason, 0) + n
+        by_node[str(node)] = {
+            "total": sum(node_kinds.values()),
+            "by_kind": node_kinds,
+            "by_reason": node_reasons,
+        }
+    return {
+        "enabled": bool(getattr(c, "util_gate", False)),
+        "refusals_total": sum(by_kind.values()),
+        "refusals_by_kind": by_kind,
+        "refusals_by_reason": by_reason,
+        "refusals_by_node": by_node,
+        "drain_retries": int(getattr(c, "gate_retries", 0)),
+        "polite_channel_percent": GATE_POLITE_CHANNEL_PERCENT,
+        "channel_percent": GATE_CHANNEL_PERCENT,
+        "duty_share": GATE_DUTY_SHARE,
     }
 
 
@@ -903,6 +974,7 @@ def live_fields(c, phase_names=None):
         "archive_backlog": archive_backlog(view),
         "session_catchup": session_catchup(view),
         "node_cost": node_cost(view, samples),
+        "gate_activity": gate_activity(c),
         "transmissions": transmission_counting(
             view,
             c.sr_transmissions,
@@ -1147,6 +1219,9 @@ def headline(analysis):
     card = analysis.get("scorecard") or {}
     bonus = card.get("overhearing_bonus") or {}
     transfers = card.get("transmissions") or {}
+    gate = card.get("gate_activity") or {}
+    node_cost = card.get("node_cost") or {}
+    gate_summary = node_cost.get("summary") or {}
     worst = max(backlog.values(), key=lambda row: row["mean"]) if backlog else None
     steady = (phases.get("steady") or {}).get("airtime_s_per_hour")
     return {
@@ -1175,6 +1250,10 @@ def headline(analysis):
         "archive_tx_mean_max": cost.get("archive_tx_mean_max"),
         "busiest_node_chutil_p90": cost.get("busiest_node_chutil_p90"),
         "sfpp_share_of_bytes": cost.get("sfpp_share_of_bytes"),
+        "gate_enabled": gate.get("enabled"),
+        "gate_refusals_total": gate.get("refusals_total"),
+        "gate_polite_closed_mean": gate_summary.get("polite_closed_mean"),
+        "gate_send_closed_mean": gate_summary.get("send_closed_mean"),
     }
 
 

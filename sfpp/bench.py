@@ -752,6 +752,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "bystander_recovered": c.bystander_result(),
         "bystander_requests": c.counters.bystander_requests,
         "advert_arm": getattr(c, "advert_arm", "B"),
+        "util_gate": bool(getattr(c, "util_gate", False)),
         "window_exchange": getattr(c, "window_exchange", "global"),
         "window_exchange_expired": getattr(c, "window_exchange_expired", 0),
         "window_summaries_suppressed": getattr(c, "window_summaries_suppressed", 0),
@@ -1893,6 +1894,11 @@ def main(argv=None):
     )
     ap.add_argument("--region", default="EU_868")
     ap.add_argument(
+        "--util-gate",
+        action="store_true",
+        help="apply the firmware's SF++ utilisation gate (25%% polite, 40%% send, half duty)",
+    )
+    ap.add_argument(
         "--enum-advert-sketch", action=argparse.BooleanOptionalAction, default=True
     )
     ap.add_argument(
@@ -2051,6 +2057,8 @@ def main(argv=None):
         extra += ["--busy-adverts", args.busy_adverts]
     if args.no_d19_baseline:
         extra.append("--no-d19-baseline")
+    if args.util_gate:
+        extra.append("--util-gate")
     if args.baseline:
         extra.append("--baseline")
     roles = None
