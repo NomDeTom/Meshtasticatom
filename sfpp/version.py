@@ -855,6 +855,18 @@ HISTORY = [
         "M13/M16/M17 and repair-cost rows, move. Undamaged cells are unchanged.",
     ),
     (
+        "1.55.5",
+        "`python -m sfpp.observed_topology --from-raw` builds the observed-link world from the raw "
+        "observer links and multi-hop segments instead of trusting cal4c's per-pair labels. The "
+        "measured links keep each observer record's own SNR (less the coding correction) with its "
+        "direction; the recorded links are the position-matched segments that pass "
+        "`topology_real`'s count floor and long-hop rule, with their counts. A recorded pair no "
+        "observer measured takes `--recorded-snr-db` (default 0.0) and is marked "
+        "`snr_source: \"default\"`. The file records its raw sources, the component structure and "
+        "the filter counts. Existing files and the default builder are unchanged.",
+        None,
+    ),
+    (
         "1.56.0",
         "The firmware's SF++ utilisation gate can be modelled with --util-gate, off by default. "
         "Adverts and exchange starts need channel utilisation under 25% and the last hour's TX "
