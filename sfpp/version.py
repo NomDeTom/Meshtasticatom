@@ -811,6 +811,17 @@ HISTORY = [
         "INVALIDATES the M1 split, M12, M14, M16, M17 and M18 rows of earlier scorecards; the "
         "standard and damaged baseline rows must be recomputed under this version.",
     ),
+    (
+        "1.55.1",
+        "`python -m sfpp.observed_topology` writes the observed-link uk-mesh-region world: only the "
+        "cal4c pairs carrying a measured observer link or a recorded hop, cross-checked against "
+        "the raw link and multi-hop files, with nodes that have no observed link left out and "
+        "indices renumbered. A pair reported from both ends keeps each direction's own SNR; a "
+        "one-sided measurement keeps the pair-fit value both ways with its observed spread. The "
+        "file is written once to a new name and records its sources by content. Existing worlds "
+        "and defaults are unchanged.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
