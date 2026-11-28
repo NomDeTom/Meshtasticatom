@@ -17,7 +17,6 @@ that node in reply to its request) or `overheard` (a frame sent to someone else)
 """
 
 import argparse
-import bisect
 import glob
 import json
 import math
@@ -100,6 +99,11 @@ def view_from_campaign(c):
     else:
         final_held = {a: set(c.heard_text[a]) for a in archives}
     ordinary = [i for i in range(nodes) if i not in archive_set]
+    filing = (
+        set(c.overhear_nodes())
+        if hasattr(c, "overhear_nodes")
+        else set(ordinary)
+    )
     return {
         "scored": scored,
         "compose_ms": {h: float(objects[h].rx_time) for h in scored},
@@ -107,6 +111,7 @@ def view_from_campaign(c):
         "nodes": nodes,
         "archives": archives,
         "ordinary": ordinary,
+        "overhear_nodes": filing,
         "running": bool(c.servers),
         "first_held": c.first_held,
         "final_held": final_held,
@@ -202,7 +207,8 @@ def ordinary_coverage(view):
     Reported over every ordinary node, over those online for at least half the run (a node that
     was away most of the run could not have heard much) and over those with a link path to some
     archive (a node the topology leaves isolated hears nothing whatever the protocol does), with
-    the per-node vectors so a reader can cut them by distance to an archive or any other way.
+    the online-half cut split again by whether the node runs the overhearing logic. The per-node
+    vectors let a reader cut them by distance to an archive or any other way.
     """
     scored = view["scored"]
     if not scored or not view["ordinary"]:
@@ -211,8 +217,14 @@ def ordinary_coverage(view):
     total = len(scored)
     duration = view["duration_ms"]
     nodes = view["ordinary"]
+    filing = (
+        set(view["overhear_nodes"])
+        if view.get("overhear_nodes") is not None
+        else set(nodes)
+    )
     live, overheard, requested, offline, hops, held_counts = [], [], [], [], [], []
     share_all, share_online, share_reachable = [], [], []
+    filing_online, not_filing_online = [], []
     lags_by_path = {"overheard": [], "requested": []}
     first_any = _first_any(view)
     for node in nodes:
@@ -234,8 +246,10 @@ def ordinary_coverage(view):
         hops.append(view["hops_to_archive"].get(node))
         share = held / total
         share_all.append(share)
-        if off <= duration / 2.0:
+        online = off <= duration / 2.0
+        if online:
             share_online.append(share)
+            (filing_online if node in filing else not_filing_online).append(share)
         if hops[-1] is not None:
             share_reachable.append(share)
     return {
@@ -244,9 +258,12 @@ def ordinary_coverage(view):
         "duration_s": round(duration / 1000.0, 1),
         "held_share_all": dist(share_all),
         "held_share_online_half": dist(share_online),
+        "held_share_online_half_filing": dist(filing_online),
+        "held_share_online_half_not_filing": dist(not_filing_online),
         "held_share_reachable": dist(share_reachable),
         "nodes_unreachable": sum(1 for h in hops if h is None),
         "nodes_holding_none": sum(1 for s in share_all if s == 0),
+        "nodes_running_overhear_logic": sum(1 for node in nodes if node in filing),
         "nodes_filing_overheard": sum(1 for n in overheard if n > 0),
         "texts_by_path": {
             "live": sum(live),
@@ -263,6 +280,7 @@ def ordinary_coverage(view):
             "held": held_counts,
             "offline_s": offline,
             "hops_to_archive": hops,
+            "files_overheard": [node in filing for node in nodes],
             "node_texts": {
                 "unit": "node-texts",
                 "live": sum(live),
@@ -276,10 +294,13 @@ def ordinary_coverage(view):
 
 def _first_any(view):
     """The first time any archive held each scored text."""
+    scored = set(view["scored"])
     out = {}
     rows = view["first_held"]
     for a in view["archives"]:
         for h, (t, _) in rows.get(a, {}).items():
+            if h not in scored:
+                continue
             if h in out:
                 if t < out[h]:
                     out[h] = t
@@ -322,9 +343,9 @@ def repair_lag(view):
     For each archive and scored text the archive did not hear live or compose itself, the lag is
     the time from the text first being held by any archive to this archive holding it. A hole is
     a packet hole when the archive was on the air when the text was composed, and a session hole
-    when it was away; a session hole is timed from the archive's return. Archives that never got
-    the text count as unrepaired; the shares still missing after one and six hours judge only
-    holes old enough to be judged by the run's end.
+    when it was away; both are timed from the first time any archive held the text, as the metric
+    defines it. Archives that never got the text count as unrepaired; the shares still missing
+    after one and six hours judge only holes old enough to be judged by the run's end.
     """
     archives = view["archives"]
     scored = view["scored"]
@@ -348,13 +369,12 @@ def repair_lag(view):
             kind = "packet" if away_until is False else "session"
             if row is None and h in held:
                 continue  # held without a record: not a hole whose lag can be read
-            # A packet hole waits from the text first being held by any archive. A session hole
-            # waits from the archive coming back, since the time it was away is not repair time.
+            if kind == "session" and away_until is None:
+                continue  # still away at the end of the run: not judged
+            # Both kinds wait from the text first being held by any archive. The metric does not carve
+            # the outage out of a session hole's lag; M13 is the catch-up timing that starts at
+            # the return.
             start = first_any[h]
-            if kind == "session":
-                if away_until is None:
-                    continue  # still away at the end of the run: not judged
-                start = max(start, away_until)
             if row is None:
                 unrepaired[kind] += 1
                 pair_lists[kind].append((start, None))
@@ -369,17 +389,16 @@ def repair_lag(view):
 
 
 def archive_backlog(view, step_ms=300_000.0):
-    """Each archive's backlog over the run: the texts some archive holds that it does not yet.
+    """Each archive's backlog over the run: the scored texts an online archive holds that it does not.
 
-    Sampled every `step_ms`, leaving out the times the archive was away. Read from the times each
-    archive first held each text, so it needs no trace.
+    Sampled every `step_ms`, leaving out the times the archive was away and counting only the
+    archives online at that sample, as the metric defines the union. Read from the times each
+    archive first held each scored text, so it needs no trace and no preloaded object.
     """
     archives = view["archives"]
     scored = view["scored"]
     if not scored or not archives:
         return None
-    first_any = _first_any(view)
-    any_times = sorted(first_any.values())
     duration = view["duration_ms"]
     grid = []
     t = step_ms
@@ -387,16 +406,31 @@ def archive_backlog(view, step_ms=300_000.0):
         grid.append(t)
         t += step_ms
     scored_set = set(scored)
+    held_times = {
+        a: sorted(
+            (t, h)
+            for h, (t, _) in view["first_held"].get(a, {}).items()
+            if h in scored_set
+        )
+        for a in archives
+    }
     out = {}
     for a in archives:
-        times = sorted(
-            t for h, (t, _) in view["first_held"].get(a, {}).items() if h in scored_set
-        )
         series = []
         for when in grid:
             if _offline_at(view["outages"][a], when):
                 continue
-            series.append(bisect.bisect_right(any_times, when) - bisect.bisect_right(times, when))
+            online = [
+                b for b in archives if not _offline_at(view["outages"][b], when)
+            ]
+            target = set()
+            for b in online:
+                for held_at, h in held_times[b]:
+                    if held_at > when:
+                        break
+                    target.add(h)
+            own = {h for held_at, h in held_times[a] if held_at <= when}
+            series.append(len(target - own))
         if not series:
             out[str(a)] = None
             continue
@@ -584,14 +618,16 @@ def node_cost(view, samples):
     }
 
 
-def transmission_counting(view, records):
+def transmission_counting(view, records, duplicate_serves=0):
     """Each SF++ transmission once, never per receiver, and SF++ copies per distinct text.
 
-    A text frame is `useful` when at least one node filed a new text from that very transmission,
-    `redundant` when none did, and `relay` when the mesh forwarded a copy of someone else's frame
-    (the relay bucket takes precedence, so the three do not overlap). Frames that carry no text
-    (adverts, requests, listings) are counted as `no_text` and named by kind. Copies are counted
-    only for item frames, which carry one text whole: a coded frame recovers several at once, so a
+    A text frame is `useful` when at least one node filed a new scored text from that very
+    transmission, `redundant` when none did, and `relay` when the mesh forwarded a copy of someone
+    else's frame (the relay bucket takes precedence, so the three do not overlap). A frame that
+    only recovered a preloaded object is not useful work on the scored texts and is counted in
+    `preload_useful_frames` beside the redundant bucket. Frames that carry no text (adverts,
+    requests, listings) are counted as `no_text` and named by kind. Copies are counted only for
+    item frames, which carry one text whole: a coded frame recovers several at once, so a
     per-text copy count is not defined for it.
     """
     scored = set(view["scored"])
@@ -601,6 +637,7 @@ def transmission_counting(view, records):
     by_kind = {}
     carrying = {}
     delivered = {}
+    preload_useful = 0
     total_airtime = 0.0
     for rec in ordered:
         air = max(0.0, rec["end"] - rec["t"]) / 1000.0
@@ -616,10 +653,12 @@ def transmission_counting(view, records):
             bucket = "no_text"
         elif rec["relay"]:
             bucket = "relay"
-        elif rec["new"]:
+        elif any(h in scored for _node, h, _path in rec["new"]):
             bucket = "useful"
         else:
             bucket = "redundant"
+            if rec["new"]:
+                preload_useful += 1
         counts[bucket] += 1
         row[bucket] += 1
         if rec["kind"] == "sr:item_frame" and rec["texts"]:
@@ -654,6 +693,8 @@ def transmission_counting(view, records):
     return {
         "total": len(ordered),
         "text_frames": len(ordered) - counts["no_text"],
+        "preload_useful_frames": preload_useful,
+        "duplicate_serves": int(duplicate_serves or 0),
         **counts,
         "by_kind": {
             kind: {
@@ -674,34 +715,38 @@ def transmission_counting(view, records):
 def overhearing_bonus(view):
     """M14, in distinct texts: what ordinary nodes got from SF++ frames they did not ask for.
 
-    A text counts once when at least one ordinary node lacking it filed it from a requested or an
-    overheard SF++ frame; `nodes_per_text` is the distribution of how many such nodes each text
-    reached. Lags run from the original send to the filing. Reported as an upper bound until the
-    share of ordinary nodes that file overheard frames is modelled.
+    A text counts once when at least one ordinary node lacking it filed it from an overheard SF++
+    frame; `nodes_per_text` is the distribution of how many such nodes each text reached. Lags run
+    from the original send to the filing. Requested texts are M1's R1/R2 path, not M14, and are
+    reported only as a count beside the metric. Reported as an upper bound until the share of
+    ordinary nodes that file overheard frames is modelled.
     """
     scored = set(view["scored"])
     ordinary = set(view["ordinary"])
     nodes_by_text = {}
-    text_paths = {"overheard": set(), "requested": set()}
-    lags = {"overheard": [], "requested": []}
+    requested = set()
+    lags = []
     for node in ordinary:
         for h, (t, path) in view["first_held"].get(node, {}).items():
-            if h not in scored or path not in text_paths:
+            if h not in scored:
+                continue
+            if path == "requested":
+                requested.add(h)
+                continue
+            if path != "overheard":
                 continue
             nodes_by_text.setdefault(h, set()).add(node)
-            text_paths[path].add(h)
-            lags[path].append((t - view["compose_ms"][h]) / 1000.0)
+            lags.append((t - view["compose_ms"][h]) / 1000.0)
     reached = [len(nodes) for nodes in nodes_by_text.values()]
     return {
         "unit": "distinct-texts",
         "upper_bound": True,
         "texts_reached": len(nodes_by_text),
-        "texts_reached_overheard": len(text_paths["overheard"]),
-        "texts_reached_requested": len(text_paths["requested"]),
+        "texts_reached_overheard": len(nodes_by_text),
+        "texts_reached_requested": len(requested),
         "nodes_per_text": dist(reached, 2),
-        "lag_s": dist(lags["overheard"] + lags["requested"], 1),
-        "overheard_lag_s": dist(lags["overheard"], 1),
-        "requested_lag_s": dist(lags["requested"], 1),
+        "lag_s": dist(lags, 1),
+        "overheard_lag_s": dist(lags, 1),
     }
 
 
@@ -776,6 +821,52 @@ MESH_COUNTER_KEYS = (
 )
 
 
+def sfpp_load_share(hourly):
+    """M18: SF++ airtime and bytes over all of them, over the run and in the busiest hour.
+
+    Hours are the simulator's own clock-hour buckets, so the last one may be partial. The busiest
+    hour is the one with the most airtime of any traffic, which is the load the gate and the duty
+    cap actually see.
+    """
+    rows = []
+    for hour in sorted(hourly or {}):
+        value = hourly[hour]
+        air = value.get("airtime_ms", 0.0) / 1000.0
+        sfpp_air = value.get("sfpp_airtime_ms", 0.0) / 1000.0
+        total_bytes = value.get("bytes", 0)
+        sfpp_bytes = value.get("sfpp_bytes", 0)
+        rows.append(
+            {
+                "start_h": hour,
+                "airtime_s": round(air, 1),
+                "sfpp_airtime_s": round(sfpp_air, 1),
+                "airtime_share": _share(sfpp_air, air),
+                "bytes": total_bytes,
+                "sfpp_bytes": sfpp_bytes,
+                "bytes_share": _share(sfpp_bytes, total_bytes),
+            }
+        )
+    if not rows:
+        return None
+    total_air = sum(row["airtime_s"] for row in rows)
+    total_sfpp_air = sum(row["sfpp_airtime_s"] for row in rows)
+    total_bytes = sum(row["bytes"] for row in rows)
+    total_sfpp_bytes = sum(row["sfpp_bytes"] for row in rows)
+    busiest = max(rows, key=lambda row: (row["airtime_s"], -row["start_h"]))
+    return {
+        "run": {
+            "airtime_s": round(total_air, 1),
+            "sfpp_airtime_s": round(total_sfpp_air, 1),
+            "airtime_share": _share(total_sfpp_air, total_air),
+            "bytes": total_bytes,
+            "sfpp_bytes": total_sfpp_bytes,
+            "bytes_share": _share(total_sfpp_bytes, total_bytes),
+        },
+        "busiest_hour": busiest,
+        "hours": rows,
+    }
+
+
 def samples_from_campaign(c):
     mesh = c.mesh
     return {
@@ -785,6 +876,7 @@ def samples_from_campaign(c):
         "sfpp_tx_ms": mesh.sr_tx_airtime_ms_by_node,
         "duty_blocked": mesh.duty_blocked_by_node,
         "duty_cycle_percent": mesh.duty_cycle_percent,
+        "hourly_load": dict(getattr(mesh, "hourly_load", {})),
         "every_s": 30.0,
     }
 
@@ -811,9 +903,14 @@ def live_fields(c, phase_names=None):
         "archive_backlog": archive_backlog(view),
         "session_catchup": session_catchup(view),
         "node_cost": node_cost(view, samples),
-        "transmissions": transmission_counting(view, c.sr_transmissions),
+        "transmissions": transmission_counting(
+            view,
+            c.sr_transmissions,
+            duplicate_serves=getattr(c.counters, "duplicate_serves", 0),
+        ),
         "mesh_counters": {k: stats[k] for k in MESH_COUNTER_KEYS if k in stats},
         "airtime": airtime_by_node(view, samples, kinds, phases, preset),
+        "sfpp_share": sfpp_load_share(samples.get("hourly_load")),
     }
 
 
@@ -1225,6 +1322,16 @@ def noabs_key(result):
     return _identity_fields(result)
 
 
+def group_identity(result):
+    """The world fields a pooled arm groups on: everything in `_identity_fields` but the seed.
+
+    Seeds of one cell pool; controls are still selected by the seed-bearing `world_key` and
+    `noabs_key`, so each on arm is paired with the control run on its own seed.
+    """
+    fields = _identity_fields(result)
+    return fields[:2] + fields[3:]
+
+
 def _is_noabs(path, result):
     return bool(result.get("no_absence")) or os.path.basename(path).endswith("-noabs.json")
 
@@ -1251,7 +1358,7 @@ def load_results(directory):
 
 
 def paired_groups(directory):
-    """On arms grouped with the shared off control and their own no-absence control."""
+    """On arms pooled across seeds, each paired with its own off and no-absence controls."""
     controls, noabs, ons = {}, {}, []
     for item in load_results(directory):
         result = item["result"]
@@ -1264,20 +1371,25 @@ def paired_groups(directory):
     groups = {}
     for item in ons:
         result = item["result"]
-        key = (world_key(result), result.get("arm"), result.get("provide_transport", "dm"))
-        group = groups.setdefault(
-            key, {"on": [], "off": controls.get(world_key(result)), "noabs": None}
+        key = (
+            group_identity(result),
+            result.get("arm"),
+            result.get("provide_transport", "dm"),
         )
+        group = groups.setdefault(key, {"on": [], "offs": {}, "noabs": {}})
         group["on"].append(item)
+        group["offs"][result.get("seed")] = controls.get(world_key(result))
     for (key, arm, transport), group in groups.items():
-        candidates = noabs.get(noabs_key(group["on"][0]["result"]), [])
-        exact = [
-            row
-            for row in candidates
-            if row["result"].get("arm") == arm
-            and row["result"].get("provide_transport", "dm") == transport
-        ]
-        group["noabs"] = exact[0] if exact else None
+        for item in group["on"]:
+            result = item["result"]
+            candidates = noabs.get(noabs_key(result), [])
+            exact = [
+                row
+                for row in candidates
+                if row["result"].get("arm") == arm
+                and row["result"].get("provide_transport", "dm") == transport
+            ]
+            group["noabs"][result.get("seed")] = exact[0] if exact else None
     return groups
 
 
@@ -1405,44 +1517,59 @@ def _across(per_seed, key, worst):
 
 
 def paired_summary(groups):
-    """The paired differences of each on arm against its controls, over seeds."""
+    """The paired differences of each on arm against its controls, pooled over seeds."""
     summary = {}
     for (_world, arm, transport), group in groups.items():
         first = group["on"][0]["result"]
-        label = (
-            f"{first.get('scenario')} {first.get('preset')} {arm} {transport} "
-            f"s{first.get('seed')}"
-        )
-        off = group["off"]["result"] if group["off"] else None
-        noabs = group["noabs"]["result"] if group["noabs"] else None
-        m1, collateral = [], {"live_text_p10": [], "live_text_mean": [], "busiest_node_channel_util_p90": []}
+        label = f"{first.get('scenario')} {first.get('preset')} {arm} {transport}"
+        offs = group.get("offs") or {}
+        noabs_by_seed = group.get("noabs") or {}
+        m1, collateral = [], {
+            "live_text_p10": [],
+            "live_text_mean": [],
+            "busiest_node_channel_util_p90": [],
+        }
+        session = []
         for item in group["on"]:
             on = item["result"]
             seed = on.get("seed")
+            off_item = offs.get(seed)
+            off = off_item["result"] if off_item else None
             if off is not None:
                 row = _m1_seed(on, off)
                 if row is not None:
                     m1.append({"seed": seed, **row})
                 col = _collateral_seed(on, off)
                 if col:
-                    collateral["live_text_p10"].append({"seed": seed, "value": col.get("live_text_p10")})
-                    collateral["live_text_mean"].append({"seed": seed, "value": col.get("live_text_mean")})
+                    collateral["live_text_p10"].append(
+                        {"seed": seed, "value": col.get("live_text_p10")}
+                    )
+                    collateral["live_text_mean"].append(
+                        {"seed": seed, "value": col.get("live_text_mean")}
+                    )
                     collateral["busiest_node_channel_util_p90"].append(
                         {"seed": seed, "value": col.get("busiest_node_channel_util_p90")}
                     )
-        session = []
-        if noabs is not None:
-            for item in group["on"]:
-                on = item["result"]
+            noabs_item = noabs_by_seed.get(seed)
+            noabs = noabs_item["result"] if noabs_item else None
+            if noabs is not None:
                 a, b = _sfpp_total(on), _sfpp_total(noabs)
                 if a is not None and b is not None:
-                    session.append({"seed": on.get("seed"), "value": round(a - b, 1)})
+                    session.append({"seed": seed, "value": round(a - b, 1)})
+        off_names = sorted(
+            os.path.basename(row["path"]) for row in offs.values() if row is not None
+        )
+        noabs_names = sorted(
+            os.path.basename(row["path"])
+            for row in noabs_by_seed.values()
+            if row is not None
+        )
         summary[label] = {
             "arm": arm,
             "transport": transport,
-            "seed": first.get("seed"),
-            "off": None if off is None else os.path.basename(group["off"]["path"]),
-            "noabs": None if noabs is None else os.path.basename(group["noabs"]["path"]),
+            "seeds": len(group["on"]),
+            "off": off_names,
+            "noabs": noabs_names,
             "m1": {
                 "per_seed": m1,
                 "mean": _across(m1, "mean", "min"),
@@ -1452,11 +1579,15 @@ def paired_summary(groups):
                 "value": _across(session, "value", "max"),
             },
             "m4_collateral": {
-                label: {
+                metric: {
                     "per_seed": rows,
-                    "value": _across(rows, "value", "max" if label == "busiest_node_channel_util_p90" else "min"),
+                    "value": _across(
+                        rows,
+                        "value",
+                        "max" if metric == "busiest_node_channel_util_p90" else "min",
+                    ),
                 }
-                for label, rows in collateral.items()
+                for metric, rows in collateral.items()
             },
         }
     return summary
@@ -1464,8 +1595,10 @@ def paired_summary(groups):
 
 def print_paired(summary, out=sys.stdout):
     for name, rows in sorted(summary.items()):
-        print(f"## {name}", file=out)
-        print(f"off: {rows['off'] or '-'}   no-absence: {rows['noabs'] or '-'}", file=out)
+        print(f"## {name}  ({rows.get('seeds', 1)} seeds)", file=out)
+        off = ", ".join(rows.get("off") or []) or "-"
+        noabs = ", ".join(rows.get("noabs") or []) or "-"
+        print(f"off: {off}   no-absence: {noabs}", file=out)
         print("| metric | mean | 95% lo | 95% hi | worst seed | worst |", file=out)
         print("| --- | ---: | ---: | ---: | --- | ---: |", file=out)
         _row(out, "M1 per-node coverage", rows["m1"]["mean"])

@@ -765,6 +765,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "whole_window_skips": c.counters.whole_window_skips,
         "item_dedupe": bool(getattr(c, "item_dedupe", False)),
         "duplicate_item_requests": c.counters.duplicate_item_requests,
+        "duplicate_serves": c.counters.duplicate_serves,
         "passive_share": getattr(c, "passive_share", "0"),
         "holdoff_adverts": getattr(c, "holdoff_adverts", 0),
         "passive_archives": sorted(getattr(c, "passive_archives", set())),
