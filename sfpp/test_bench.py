@@ -249,6 +249,71 @@ class DamagedBaseline(unittest.TestCase):
             self.assertEqual(len(server.held), 32)
         self.assertEqual(getattr(c.opts, "preload_drop", 0.0), 0.0)
 
+    def test_every_dropped_object_is_held_by_another_reachable_archive(self):
+        c = self.build(0.5)
+        initial = c.preload_initial_held
+        reach = {a: set(c.mesh.hops_from([a])) for a in c.servers}
+        for a, server in c.servers.items():
+            dropped = c.preload_hashes - initial[a]
+            self.assertEqual(len(dropped), c.preload_dropped[a])
+            self.assertEqual(initial[a], set(server.held))
+            for message_hash in dropped:
+                keepers = [
+                    b
+                    for b in c.servers
+                    if b != a
+                    and b in reach[a]
+                    and message_hash in initial[b]
+                ]
+                self.assertTrue(keepers, (a, message_hash))
+
+    def test_an_archive_with_no_reachable_peer_drops_nothing(self):
+        nodes = [
+            {
+                "index": index,
+                "x": float(index) * 1000.0,
+                "y": 0.0,
+                "role": "REPEATER",
+                "archive": index in (0, 3),
+            }
+            for index in range(6)
+        ]
+        links = []
+        for a, b in ((0, 1), (1, 2), (3, 4), (4, 5)):
+            for src, dst in ((a, b), (b, a)):
+                links.append({"a": src, "b": dst, "snr": 20.0})
+        with tempfile.TemporaryDirectory() as tmp:
+            topology = Path(tmp) / "two-components.json"
+            topology.write_text(json.dumps({"nodes": nodes, "links": links}))
+            c = bench._campaign(
+                "enum", "SHORT_FAST", 2, 7, 60,
+                extra=["--preload-drop", "0.5"],
+                topology_file=str(topology),
+            )
+        self.addCleanup(c.close)
+        bench._preload(c, 1)
+        self.assertEqual(sorted(c.servers), [0, 3])
+        for index in c.servers:
+            self.assertEqual(c.preload_dropped[index], 0)
+            self.assertEqual(
+                c.preload_repairable[index], c.preload_initial_held[index]
+            )
+            self.assertEqual(len(c.preload_initial_held[index]), 32)
+
+    def test_a_damaged_start_carries_its_history_repair_block(self):
+        result = bench.scenario_t2(
+            arm="enum", preset="SHORT_FAST", n=3, seed=7, hours=2, behind=1,
+            preload_buckets=1, extra=["--preload-drop", "0.5"],
+        )
+        block = result["scorecard"]["history_repair"]
+        self.assertEqual(block["objects"], 32)
+        self.assertTrue(block["archives"])
+        for row in block["archives"].values():
+            self.assertLessEqual(row["held_end"], row["repairable"])
+            self.assertEqual(row["repairable"] - row["initial_held"], row["dropped"])
+            self.assertEqual(row["series"][0]["held"], row["initial_held"])
+            self.assertEqual(row["series"][-1]["t_s"], 7_200.0)
+
     def test_the_drop_is_seeded_and_recorded_in_a_result(self):
         a = self.build(0.5, seed=7)
         b = self.build(0.5, seed=7)
