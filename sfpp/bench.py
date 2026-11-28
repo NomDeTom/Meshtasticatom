@@ -146,8 +146,11 @@ def _campaign(
 def _preload(c, buckets):
     """Seed every archive with the same populated store, so rotation sees a real bucket count.
 
-    `--preload-drop` gives each archive a different, holed warm start: a seeded share of the
-    shared objects is removed from that archive's store only, so the archives must repair them.
+    `--preload-drop` gives each archive a different, holed warm start. A hole is only made where
+    another archive reachable from it keeps the object: each object has a keeper archive in its
+    archive component, no archive drops an object it is the keeper of, and an archive that cannot
+    reach the keeper keeps the object too. Every dropped object is therefore repairable by
+    construction, and an archive with no reachable peer drops nothing.
     """
     if not buckets:
         return
@@ -173,8 +176,44 @@ def _preload(c, buckets):
             obj.stamp_ms = obj.rx_time
     drop = min(1.0, max(0.0, float(getattr(c.opts, "preload_drop", 0.0))))
     c.preload_dropped = {}
+    c.preload_initial_held = {}
+    c.preload_repairable = {}
     if drop and c.chain is not None:
         raise SystemExit("--preload-drop is not supported for the chain arm")
+    servers = sorted(c.servers)
+    reach = {index: set(c.mesh.hops_from([index])) for index in servers}
+    # An object's keeper is chosen by rotation inside the archive's undirected component, so the
+    # holes spread over every archive rather than leaving one archive to keep the whole history.
+    parent = {index: index for index in servers}
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for position, a in enumerate(servers):
+        for b in servers[position + 1:]:
+            if b in reach[a] or a in reach[b]:
+                ra, rb = find(a), find(b)
+                if ra != rb:
+                    parent[rb] = ra
+    component = {}
+    for index in servers:
+        component.setdefault(find(index), []).append(index)
+    keeper_of = []
+    for index in range(len(objects)):
+        # Every archive group rotates through its members; the archive must be able to reach its
+        # own keeper, which the per-archive allowed set below checks.
+        keeper_by_group = {
+            root: members[index % len(members)]
+            for root, members in component.items()
+        }
+        keeper_of.append(keeper_by_group)
+
+    def keeper_for(index, archive):
+        return keeper_of[index][find(archive)]
+
     for server in c.servers.values():
         for index, obj in enumerate(objects):
             counter = index + 1
@@ -191,10 +230,18 @@ def _preload(c, buckets):
             server.bucket[obj.message_hash] = bucket
             server.insert_order.append(obj.message_hash)
         if drop:
-            count = min(len(objects), round(drop * len(objects)))
+            # The keeper keeps the object, and an archive that cannot reach the keeper keeps it
+            # too, so every hole has a reachable peer holding what is missing.
+            allowed = [
+                index
+                for index in range(len(objects))
+                if keeper_for(index, server.index) != server.index
+                and keeper_for(index, server.index) in reach[server.index]
+            ]
+            count = min(len(allowed), round(drop * len(objects)))
             # Its own stream, so a damaged start never moves another decision's draws - TRAPS 12.
             pick = random.Random(int(c.seed) ^ 0x44414D47 ^ (server.index << 16))  # "DAMG"
-            for index in sorted(pick.sample(range(len(objects)), count)):
+            for index in sorted(pick.sample(allowed, count)):
                 message_hash = objects[index].message_hash
                 server.store.delete(message_hash)
                 server.held.pop(message_hash, None)
@@ -202,6 +249,7 @@ def _preload(c, buckets):
                 if message_hash in server.insert_order:
                     server.insert_order.remove(message_hash)
             c.preload_dropped[server.index] = count
+        c.preload_initial_held[server.index] = set(server.held)
         server.next_counter = len(objects)
         server.write_count = len(server.held)
         server.sid_cache.clear()
@@ -214,6 +262,14 @@ def _preload(c, buckets):
                 previous = obj.message_hash
             chain_server.tip = previous
             chain_server.counter = len(objects)
+    # The set each archive could recover: everything it initially holds plus everything initially
+    # held by an archive it can reach. Fixed at the start, so later repair cannot move it.
+    for index in servers:
+        sources = [index] + [b for b in servers if b != index and b in reach[index]]
+        repairable = set()
+        for b in sources:
+            repairable |= c.preload_initial_held.get(b, set())
+        c.preload_repairable[index] = repairable
 
 
 def _preload_joiner(c, server, join_ms, old_h, past_h, count, edge_h=0.0):

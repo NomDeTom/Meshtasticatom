@@ -842,6 +842,18 @@ HISTORY = [
         "mapped nodes fell outside the component. Without the flag the mapping is unchanged.",
         None,
     ),
+    (
+        "1.55.4",
+        "A damaged warm start is repairable by construction. `--preload-drop` gives each object a "
+        "keeper archive in its archive component; no archive drops an object it keeps, and an "
+        "archive that cannot reach the keeper keeps the object too, so every hole has a reachable "
+        "archive holding what is missing and an archive with no reachable peer drops nothing. The "
+        "preload's repair is scored on its own as `history_repair`: per archive, the preload held "
+        "over the repairable set fixed at the run start, at the start, every hour and at the end. "
+        "It stays out of the scored repair lag, backlog and transmission counts.",
+        "INVALIDATES the damaged (`--preload-drop > 0`) cells: their hole sets, and therefore the "
+        "M13/M16/M17 and repair-cost rows, move. Undamaged cells are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
