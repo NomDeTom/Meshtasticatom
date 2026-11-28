@@ -776,6 +776,12 @@ class Campaign:
         # summary until it changed. "global" is the model before 1.53.0.
         self.window_exchange = getattr(opts, "window_exchange", "per-node")
         self.window_exchange_idle_ms = 15 * 60 * 1000.0
+        if getattr(opts, "pull_retry", False) and self.advert_arm == "W":
+            # The window exchange has no failed-pull backoff here. A silent no-op would make a
+            # campaign believe it was modelled, so the combination is refused.
+            raise SystemExit(
+                "--pull-retry is not modelled with --advert-arm W; drop one of them"
+            )
         self.window_exchange_deadline = {}
         self.window_exchange_trigger = {}
         self.window_failed_summaries = {}
@@ -1656,7 +1662,7 @@ class Campaign:
         return max(8, min(48, math.ceil(1.5 * abs(count_peer - own))))
 
     def _range_send(self, state, target, t0, t1, capacity, depth):
-        if self.window_exchange == "per-node" and state["node"] in self.window_exchange_deadline:
+        if self.window_exchange != "global" and state["node"] in self.window_exchange_deadline:
             # Every send refreshes the idle deadline, as the firmware's exchange clock does.
             self.window_exchange_deadline[state["node"]] = self.mesh.now + self.window_exchange_idle_ms
         from .sketchindex import BucketSummary

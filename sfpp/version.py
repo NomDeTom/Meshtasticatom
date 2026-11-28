@@ -787,6 +787,16 @@ HISTORY = [
         "archive; the chain arm refuses it because its link walk needs the whole preload.",
         None,
     ),
+    (
+        "1.54.7",
+        "The whole-window exchange base is fixed. Every non-`global` mode refreshes the idle "
+        "deadline on each send, so `--window-exchange per-node-suppress` now reproduces 1.53.0 "
+        "exactly. `--pull-retry` with `--advert-arm W` is refused instead of silently doing "
+        "nothing, because the window exchange has no failed-pull backoff here. The exchange is "
+        "covered end to end through the whole-window advert handler in both modes. README records "
+        "the two remaining model limits (window collision suppression and the late-accept window).",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

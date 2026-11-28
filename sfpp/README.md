@@ -549,9 +549,19 @@ advert sketch. `--object-time stamped` carries a first-hearer stamp and re-files
 `--retention-hours 24,48,72` sets per-archive time retention, and `--window-hours`/`--window-margin-s`
 add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. `--pull-retry`
 remembers a failed enum pull and retries it at 30 s doubling to 5 min, eight attempts, on the timer
-and on the next advert from that peer, giving up past W. `--window-summary directed|broadcast` adds a
+and on the next advert from that peer, giving up past W. It is refused with `--advert-arm W`: the
+window exchange has no failed-pull backoff in this simulator, and a silent no-op would let a
+campaign believe it was modelled. `--window-summary directed|broadcast` adds a
 compact W summary to each advert and requests per-bucket digests on a mismatch; `--listen-only-archives N`
 marks the last N archives passive.
+
+**Whole-window exchange model limits.** The exchange follows the firmware's one-exchange-per-archive
+shape and its 15-minute idle expiry in both non-`global` modes, and `per-node-suppress` reproduces
+1.53.0 including the deadline refreshed on every send. Two firmware behaviours are not modelled:
+a suspected short-ID collision on the window bucket does not suppress its summary until the pair
+changes (B-R2), and an exchange that expires does not accept late item frames for five minutes
+afterwards, nor does a received item frame refresh the idle clock (B-R3). The standard cell relies
+on neither, and they are recorded rather than assumed.
 It writes one JSON per run under
 `/home/user/Meshtasticatom-sim-results/d1-arms-<short sha>/`, skipping a file that already exists.
 Each on-run is paired with an off-run that replays the same scenario events and targets with no
