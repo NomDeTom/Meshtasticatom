@@ -319,6 +319,16 @@ def _inject(c, origin, length=None):
     return obj.message_hash
 
 
+def _world_component(path):
+    """The replay target space of a topology file, or None without one."""
+    if not path:
+        return None
+    try:
+        return RS.load_world(path)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def _replay_text(c, row):
     """Compose one replayed text at its mapped sender; return its hash, or None if it never left."""
     destination = T.BROADCAST if int(row["dst_index"]) < 0 else int(row["dst_index"])
@@ -1020,13 +1030,19 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h, no_absence=False):
     result["m13_target_role"] = "replayed-text"
     result["hole_age_h"] = None if window is None else window[1] - window[0]
     replayed = [h for _, h in composed]
-    result["replay"] = {
+    mapped = sorted(
+        {int(row["src_index"]) for row in rows}
+        | {int(row["dst_index"]) for row in rows if int(row["dst_index"]) >= 0}
+    )
+    world = _world_component(getattr(c.opts, "topology_file", None))
+    replay = {
         "rows": len(rows),
         "texts": len(composed),
         "span_s": round(max((t for t, _ in composed), default=0.0) / 1000.0, 1),
         "away_archive": target,
         "away_h": list(window) if window is not None else None,
         "missed_texts": None if state["missed"] is None else len(state["missed"]),
+        "mapped_nodes": len(mapped),
         "live_text_by_archive": {
             str(index): {
                 "live_texts": len(set(replayed) & c.live_text.get(index, set())),
@@ -1039,6 +1055,12 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h, no_absence=False):
             for index in servers
         },
     }
+    if world is not None:
+        replay["world_nodes"] = world["node_count"]
+        replay["component_nodes"] = len(world["component"])
+        replay["components"] = world["components"]
+        replay["mapped_outside_component"] = len(set(mapped) - set(world["component"]))
+    result["replay"] = replay
     result["roles"] = {
         "writer": None,
         "targets": [target] if target is not None else [],

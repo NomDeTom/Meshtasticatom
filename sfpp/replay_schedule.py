@@ -4,7 +4,9 @@ Step 2 of the SF++ real-topology plan. The northeast node order is the step 1 or
 the link file's nodes and the positioned CoreScope nodes, deduplicated by public key, filtered to
 the northeast box, then sorted by public key. A sender's reserved northeast rank is the step 2
 ranking (observers first, then CoreScope activity, then the key hash); senders past the node count
-fold by their own key hash, as do directed recipients that never sent.
+fold by their own key hash, as do directed recipients that never sent. With a topology file, the
+targets are its largest connected component's node indices, so no sender lands on a node the world
+leaves isolated, and the component's size travels in the report.
 
 Only anonymised indices and statistics leave this module. Node ids, public keys and positions are
 read to derive the match and are never written to a schedule, a report or an error.
@@ -146,11 +148,51 @@ def fold_index(node_id, ne_count):
     return int.from_bytes(key_hash(node_id), "big") % ne_count
 
 
-def build_mapping(sender_ids, ne_count):
-    """Sender id -> northeast node index. Ranks below N take the rank, the rest fold."""
+def fold_into(node_id, targets):
+    """Fold a sender or recipient onto one of `targets` by its key hash."""
+    targets = list(targets)
+    if not targets:
+        raise ValueError("a mapping needs at least one target node")
+    return targets[int.from_bytes(key_hash(node_id), "big") % len(targets)]
+
+
+def build_mapping(sender_ids, ne_count, component=None):
+    """Sender id -> mesh node index.
+
+    Ranks below the number of targets take the targets in order; the rest fold by key hash. With
+    no `component`, the targets are `0..ne_count-1`; with one, they are its node indices, so every
+    mapped sender lands on a node the topology actually connects.
+    """
+    targets = list(range(ne_count)) if component is None else list(component)
+    if not targets:
+        raise ValueError("a mapping needs at least one target node")
     return {
-        node_id: (rank if rank < ne_count else fold_index(node_id, ne_count))
+        node_id: (
+            targets[rank]
+            if rank < len(targets)
+            else fold_into(node_id, targets)
+        )
         for rank, node_id in enumerate(sender_ids)
+    }
+
+
+def load_world(topology_path):
+    """The mesh index space of a topology file: its node count and its largest component.
+
+    A file built by `observed_topology` names the largest component's node indices; a plain
+    topology file does not, and every node is then a valid target.
+    """
+    payload = json.loads(Path(topology_path).read_text(encoding="utf-8"))
+    nodes = payload.get("nodes") or []
+    node_count = int(payload.get("node_count") or len(nodes))
+    observed = payload.get("observed") or {}
+    component = observed.get("largest_component_nodes")
+    if component is None:
+        component = list(range(node_count))
+    return {
+        "node_count": node_count,
+        "component": sorted(int(index) for index in component),
+        "components": list(observed.get("components") or []),
     }
 
 
@@ -238,8 +280,9 @@ def busiest_window(rows, window_ms=WINDOW_MS):
     return best[1], best[2], best[0]
 
 
-def schedule_rows(rows, mapping, broadcast_id, ne_count, start_ms, end_ms):
+def schedule_rows(rows, mapping, broadcast_id, ne_count, start_ms, end_ms, component=None):
     """CSV rows for texts in the inclusive window, sorted as the siphon ordered them."""
+    targets = list(range(ne_count)) if component is None else list(component)
     out = []
     for row in rows:
         if row.at_ms < start_ms or row.at_ms > end_ms:
@@ -249,7 +292,7 @@ def schedule_rows(rows, mapping, broadcast_id, ne_count, start_ms, end_ms):
         else:
             destination = mapping.get(row.recipient)
             if destination is None:
-                destination = fold_index(row.recipient, ne_count)
+                destination = fold_into(row.recipient, targets)
         out.append(
             {
                 "t_s": f"{(row.at_ms - start_ms) / 1000.0:.3f}",
@@ -299,17 +342,18 @@ def schedule_digest(rows):
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-def mapping_digest(sender_ids, mapping, ne_count):
+def mapping_digest(sender_ids, mapping, ne_count, component=None):
     """A digest of the rank-to-index mapping only, with no id or key in the material."""
+    size = ne_count if component is None else len(component)
     body = "\n".join(
         f"{rank},{mapping[node_id]}"
         for rank, node_id in enumerate(sender_ids)
-        if rank < ne_count
+        if rank < size
     )
     folded = "\n".join(
         f"{rank},{mapping[node_id]}"
         for rank, node_id in enumerate(sender_ids)
-        if rank >= ne_count
+        if rank >= size
     )
     return hashlib.sha256((body + "\n--\n" + folded).encode()).hexdigest()
 
@@ -349,13 +393,16 @@ def build_inputs(
     siphon_path=DEFAULT_SIPHON,
     unique=False,
     window=None,
+    topology_file=None,
 ):
     nodes = load_ne_nodes(links_path, corescope_path)
     ne_count = len(nodes)
+    world = load_world(topology_file) if topology_file else None
+    component = world["component"] if world else None
     ranked_ne = rank_ne_nodes(nodes)
     counts = load_sender_counts(siphon_path)
     senders = rank_senders(counts)
-    mapping = build_mapping(senders, ne_count)
+    mapping = build_mapping(senders, ne_count, component=component)
     rows = load_text_rows(siphon_path, with_packet_ids=unique)
     if unique:
         # The sender ranking above still counts every reception, so the same senders map to the
@@ -370,6 +417,8 @@ def build_inputs(
     return {
         "nodes": nodes,
         "ne_count": ne_count,
+        "world": world,
+        "component": component,
         "ranked_ne": ranked_ne,
         "counts": counts,
         "senders": senders,
@@ -384,15 +433,26 @@ def build_inputs(
 
 def make_report(inputs):
     ne_count = inputs["ne_count"]
+    component = inputs.get("component")
+    world = inputs.get("world") or {}
     rows = inputs["rows"]
     start_ms = inputs["start_ms"]
     end_ms = inputs["end_ms"]
     mapping = inputs["mapping"]
     broadcast = inputs["broadcast"]
-    window = schedule_rows(rows, mapping, broadcast, ne_count, start_ms, end_ms)
-    full = schedule_rows(rows, mapping, broadcast, ne_count, rows[0].at_ms, rows[-1].at_ms)
-    return {
+    window = schedule_rows(
+        rows, mapping, broadcast, ne_count, start_ms, end_ms, component=component
+    )
+    full = schedule_rows(
+        rows, mapping, broadcast, ne_count, rows[0].at_ms, rows[-1].at_ms,
+        component=component,
+    )
+    report = {
         "ne_nodes": ne_count,
+        "world_nodes": world.get("node_count", ne_count),
+        "component_size": len(component) if component is not None else ne_count,
+        "component_nodes": list(component) if component is not None else None,
+        "components": list(world.get("components") or []),
         "observers": sum(1 for node in inputs["nodes"] if node["observer"]),
         "senders": len(inputs["senders"]),
         "text_senders": sum(1 for count in inputs["counts"].values() if count[0]),
@@ -402,12 +462,15 @@ def make_report(inputs):
         "slice_texts": len(window),
         "slice_per_hour": per_hour(window, start_ms),
         "slice_top10": top_mapped(window),
-        "mapping_sha256": mapping_digest(inputs["senders"], mapping, ne_count),
+        "mapping_sha256": mapping_digest(
+            inputs["senders"], mapping, ne_count, component=component
+        ),
         "window_sha256": schedule_digest(window),
         "full_sha256": schedule_digest(full),
         "window_rows": window,
         "full_rows": full,
     }
+    return report
 
 
 def print_report(report):
@@ -415,6 +478,11 @@ def print_report(report):
         f"NE nodes: {report['ne_nodes']} ({report['observers']} observers); "
         f"NYC senders: {report['senders']} ({report['text_senders']} sent text)"
     )
+    if report.get("component_nodes") is not None:
+        print(
+            f"world: {report['world_nodes']} nodes, "
+            f"component {report['component_size']} {report['components']}"
+        )
     print(
         f"busiest 24 h: {report['slice_texts']} texts, "
         f"ms {report['slice_start_ms']}..{report['slice_end_ms']}"
@@ -437,6 +505,11 @@ def main(argv=None):
     parser.add_argument("--corescope", default=str(DEFAULT_CORESCOPE))
     parser.add_argument("--siphon", default=str(DEFAULT_SIPHON))
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT))
+    parser.add_argument(
+        "--topology-file",
+        help="map senders onto this topology file's largest connected component instead of "
+        "0..NE_N-1 (the observed world leaves isolated nodes out of the replay)",
+    )
     parser.add_argument("--json", help="also write the anonymised report here")
     parser.add_argument(
         "--unique",
@@ -453,7 +526,12 @@ def main(argv=None):
 
     window = None if not args.window else tuple(int(v) for v in args.window.split(","))
     inputs = build_inputs(
-        args.links, args.corescope, args.siphon, unique=args.unique, window=window
+        args.links,
+        args.corescope,
+        args.siphon,
+        unique=args.unique,
+        window=window,
+        topology_file=args.topology_file,
     )
     report = make_report(inputs)
     out_dir = Path(args.out_dir)

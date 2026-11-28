@@ -832,6 +832,17 @@ HISTORY = [
         None,
     ),
     (
+        "1.55.3",
+        "The NYC replay can be mapped onto a topology's connected mesh. "
+        "`python -m sfpp.replay_schedule --topology-file FILE` takes the largest component of a "
+        "topology file as its target set: sender ranks take the component's node indices in "
+        "order, senders and folded recipients past the component size fold by key hash into it, "
+        "and no text is originated on a node the world leaves isolated. The report records the "
+        "world node count, the component size and its members, and a T2 result records how many "
+        "mapped nodes fell outside the component. Without the flag the mapping is unchanged.",
+        None,
+    ),
+    (
         "1.56.0",
         "The firmware's SF++ utilisation gate can be modelled with --util-gate, off by default. "
         "Adverts and exchange starts need channel utilisation under 25% and the last hour's TX "

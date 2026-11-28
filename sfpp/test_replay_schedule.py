@@ -309,5 +309,88 @@ class UniqueReplay(unittest.TestCase):
         self.assertEqual(names, ["nyc-replay-busiest24h-unique.csv", "nyc-replay-full-unique.csv"])
 
 
+class ComponentMapping(unittest.TestCase):
+    """With a topology file, senders land on the component the world actually connects."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.fx = _fixture(self.root)
+        self.topology = self.root / "topology.json"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_topology(self, node_count, component, components=None):
+        self.topology.write_text(
+            json.dumps(
+                {
+                    "node_count": node_count,
+                    "nodes": [{"index": i} for i in range(node_count)],
+                    "observed": {
+                        "components": components or [len(component), node_count - len(component)],
+                        "largest_component_nodes": component,
+                    },
+                }
+            )
+        )
+        return self.topology
+
+    def inputs(self):
+        return R.build_inputs(
+            self.fx["links"],
+            self.fx["corescope"],
+            self.fx["siphon"],
+            topology_file=self.topology,
+        )
+
+    def test_every_mapped_sender_and_recipient_is_in_the_component(self):
+        component = [0, 1, 2, 3, 4, 5, 7]
+        self.write_topology(10, component)
+        inputs = self.inputs()
+        self.assertEqual(inputs["component"], component)
+        self.assertEqual(len(inputs["mapping"]), len(inputs["senders"]))
+        self.assertTrue(set(inputs["mapping"].values()) <= set(component))
+        report = R.make_report(inputs)
+        for row in report["window_rows"]:
+            self.assertIn(row["src_index"], component)
+            if row["dst_index"] >= 0:
+                self.assertIn(row["dst_index"], component)
+
+    def test_the_component_size_is_in_the_report(self):
+        self.write_topology(10, [0, 1, 2, 3, 4, 5, 7], components=[7, 3])
+        report = R.make_report(self.inputs())
+        self.assertEqual(report["world_nodes"], 10)
+        self.assertEqual(report["component_size"], 7)
+        self.assertEqual(report["components"], [7, 3])
+        self.assertEqual(report["component_nodes"], [0, 1, 2, 3, 4, 5, 7])
+
+    def test_a_two_component_world_sends_nothing_to_the_island(self):
+        island = {8, 9}
+        self.write_topology(10, [0, 1, 2, 3, 4, 5, 7], components=[7, 3])
+        report = R.make_report(self.inputs())
+        for row in report["full_rows"]:
+            self.assertNotIn(row["src_index"], island)
+            self.assertNotIn(row["dst_index"], island)
+
+    def test_the_component_mapping_is_deterministic_and_loses_no_text(self):
+        self.write_topology(10, [0, 1, 2, 3, 4, 5, 7])
+        first = R.make_report(self.inputs())
+        second = R.make_report(self.inputs())
+        self.assertEqual(first["mapping_sha256"], second["mapping_sha256"])
+        self.assertEqual(first["window_sha256"], second["window_sha256"])
+        self.assertEqual(first["slice_texts"], len(first["window_rows"]))
+        self.assertEqual(first["slice_texts"], second["slice_texts"])
+        self.assertEqual(
+            sorted(row["t_s"] for row in first["window_rows"]),
+            sorted(row["t_s"] for row in second["window_rows"]),
+        )
+
+    def test_without_a_topology_the_mapping_still_covers_every_node(self):
+        inputs = R.build_inputs(self.fx["links"], self.fx["corescope"], self.fx["siphon"])
+        self.assertIsNone(inputs["component"])
+        self.assertTrue(all(0 <= value < inputs["ne_count"] for value in inputs["mapping"].values()))
+
+
 if __name__ == "__main__":
     unittest.main()
