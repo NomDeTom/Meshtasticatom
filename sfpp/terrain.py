@@ -328,6 +328,9 @@ class Scenario:
     # of deriving both from placement and the radio model.
     archives: list = field(default_factory=list)
     links: dict = field(default_factory=dict)
+    # Directed link -> standard deviation in dB for per-packet SNR jitter, where the file carries
+    # several observations of that link. Empty leaves the run's stated default for every link.
+    link_spread: dict = field(default_factory=dict)
     # Set when the geometry is a real mesh rather than points under a generated one. A run over real
     # geometry must not also be told a node count or an area; the place decides both.
     fixed_geometry: bool = False

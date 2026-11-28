@@ -395,6 +395,8 @@ thirds of rebroadcast attempts.
 | Flag           | Default | Meaning                                                                                                               |
 | -------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
 | `--extra-loss` | 0.0     | flat loss floor on every reception                                                                                    |
+| `--snr-jitter` | off     | one Gaussian SNR offset per packet per directed link, drawn from a seeded link stream; never from the shared RNG      |
+| `--snr-jitter-default-sd` | 1.5 | jitter sd for a link with no observed spread; a link with at least three observations uses (max - min) / 4             |
 | `--burst-loss` | 0.0     | chance a node is deaf for a whole window                                                                              |
 | `--burst-ms`   | 60000   | length of that window. A 60 s outage is nothing to a bucket that takes an hour to fill; 1800000 is the one that bites |
 

@@ -731,6 +731,11 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "chain_scratch": getattr(c.opts, "chain_scratch", "on"),
         "chain_link_bytes": getattr(c.opts, "chain_link_bytes", 0),
         "extra_loss": getattr(c.opts, "extra_loss", 0.0),
+        "snr_jitter": bool(getattr(c.mesh, "snr_jitter", False)),
+        "snr_jitter_default_sd": float(
+            getattr(c.mesh, "snr_jitter_default_sd", 0.0)
+        ),
+        "snr_jitter_links": len(getattr(c.mesh, "link_spread", {})),
         "reorder_ms": getattr(c.opts, "reorder_ms", 0.0),
         "clock_skew_ms": getattr(c.opts, "clock_skew_ms", 0.0),
         "object_time": getattr(c.opts, "object_time", "rx"),
@@ -1826,6 +1831,12 @@ def main(argv=None):
         "for what an absence costs",
     )
     ap.add_argument("--extra-loss", type=float, default=0.0)
+    ap.add_argument("--snr-jitter", action="store_true")
+    ap.add_argument(
+        "--snr-jitter-default-sd",
+        type=float,
+        default=M.SNR_JITTER_DEFAULT_SD_DB,
+    )
     ap.add_argument("--reorder-ms", type=float, default=0.0)
     ap.add_argument("--clock-skew-ms", type=float, default=0.0)
     ap.add_argument("--object-time", default="rx", choices=("rx", "stamped"))
@@ -1969,6 +1980,10 @@ def main(argv=None):
         extra += ["--bucket-mode", args.bucket_mode, "--window-size", str(args.window_size)]
     if args.extra_loss:
         extra += ["--extra-loss", str(args.extra_loss)]
+    if args.snr_jitter:
+        extra.append("--snr-jitter")
+    if args.snr_jitter_default_sd != M.SNR_JITTER_DEFAULT_SD_DB:
+        extra += ["--snr-jitter-default-sd", str(args.snr_jitter_default_sd)]
     if args.frame_body_max != 168:
         extra += ["--frame-body-max", str(args.frame_body_max)]
     if args.frame_ids_per_listing is not None:

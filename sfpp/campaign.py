@@ -973,6 +973,14 @@ class Campaign:
                 if self.scenario is not None and self.scenario.links
                 else None
             ),
+            link_spread=(
+                self.scenario.link_spread if self.scenario is not None else None
+            ),
+            snr_jitter=bool(getattr(opts, "snr_jitter", False)),
+            snr_jitter_default_sd=float(
+                getattr(opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB)
+            ),
+            jitter_seed=seed,
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
             duty_cycle_percent=duty_cycle_percent,
@@ -6640,6 +6648,18 @@ def build_parser():
         type=float,
         default=0.0,
         help="flat loss floor on every reception, on top of the modelled physics",
+    )
+    ap.add_argument(
+        "--snr-jitter",
+        action="store_true",
+        help="add one Gaussian SNR offset per packet per directed link, from a seeded link stream; "
+        "off by default and never drawn from the shared RNG",
+    )
+    ap.add_argument(
+        "--snr-jitter-default-sd",
+        type=float,
+        default=M.SNR_JITTER_DEFAULT_SD_DB,
+        help="jitter sd in dB for a link with no observed spread of its own",
     )
     ap.add_argument(
         "--reorder-ms",
