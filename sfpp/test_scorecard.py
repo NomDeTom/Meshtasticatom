@@ -181,6 +181,38 @@ class OrdinaryCoverage(unittest.TestCase):
         self.assertEqual(out["held_share_online_half_not_filing"]["mean"], round(1 / 3, 4))
 
 
+    def test_the_possible_set_is_what_a_reachable_archive_holds_plus_live(self):
+        # Four scored texts, six nodes; archive 0 reaches nodes 2 and 4, archive 1 reaches node 3.
+        v = view(
+            scored=["a", "b", "c", "d"],
+            nodes=6,
+            archives=[0, 1],
+            ordinary=[2, 3, 4, 5],
+            archive_reach={0: {0, 2, 4}, 1: {1, 3}},
+            final_held={0: {"a", "b"}, 1: {"a", "c"}},
+            first_held={
+                2: {"a": (s(10), "live"), "b": (s(20), "overheard")},
+                3: {"c": (s(30), "live")},
+                4: {"a": (s(40), "live")},
+                5: {"d": (s(50), "live")},
+            },
+            heard={2: {"a", "b"}, 3: {"c"}, 4: {"a"}, 5: {"d"}},
+            outages=[[], [], [], [], [], []],
+            hops_to_archive={2: 1, 3: 1, 4: 2, 5: None},
+        )
+        out = SC.ordinary_coverage(v)
+        # Node 2: possible {a,b}, held 2/2. Node 3: possible {a,c}, held 1/2. Node 4: {a,b}, 1/2.
+        self.assertEqual(out["per_node"]["possible"], [2, 2, 2, None])
+        self.assertEqual(out["per_node"]["held_possible"], [2, 1, 1, None])
+        self.assertEqual(out["nodes_possible"], 3)
+        self.assertEqual(out["held_share_possible"]["n"], 3)
+        self.assertEqual(out["held_share_possible"]["min"], 0.5)
+        self.assertEqual(out["held_share_possible"]["mean"], round(2 / 3, 4))
+        # The all-node reachable cut still divides by every scored text.
+        self.assertEqual(out["held_share_reachable"]["n"], 3)
+        self.assertEqual(out["held_share_reachable"]["mean"], round(1 / 3, 4))
+
+
 class RepairLag(unittest.TestCase):
     def build(self):
         # Archives 0, 1, 2; texts a, b, c composed at 0 s, 50 s and 200 s. Archive 2 is away from
@@ -947,6 +979,69 @@ class PairedStatistics(unittest.TestCase):
         self.assertEqual((out["p10"], out["p50"], out["p90"]), (-0.2, 0.0, 0.1))
         self.assertEqual(out["share_no_gain"], 0.6)
         self.assertEqual((out["min"], out["max"]), (-0.2, 0.2))
+
+    def test_m1_over_the_possible_set_is_the_on_minus_off_of_its_own_denominators(self):
+        def card(possible, held_possible, offline=(0, 0)):
+            return {
+                "scorecard": {
+                    "ordinary_coverage": {
+                        "duration_s": 100.0,
+                        "per_node": {
+                            "node": [1, 2],
+                            "possible": list(possible),
+                            "held_possible": list(held_possible),
+                            "offline_s": list(offline),
+                        },
+                    }
+                }
+            }
+
+        on = card((10, 5), (8, 2))
+        off = card((10, 4), (6, 4))
+        out = SC._m1_possible_seed(on, off)
+        # Node 1: 0.8 - 0.6 = 0.2. Node 2: 0.4 - 1.0 = -0.6.
+        self.assertEqual(out["nodes"], 2)
+        self.assertEqual((out["p10"], out["p50"], out["p90"]), (-0.6, -0.2, -0.6))
+        self.assertEqual(out["mean"], -0.2)
+        self.assertEqual(out["share_no_gain"], 0.5)
+        # A node away for half the run in either run is left out.
+        self.assertEqual(SC._m1_possible_seed(on, card((10, 5), (6, 2), (0, 80)))["nodes"], 1)
+
+    def test_m1_possible_needs_both_runs_to_carry_the_possible_set(self):
+        on = {"scorecard": {"ordinary_coverage": {"per_node": {"node": [1], "held": [1]}}}}
+        off = {"scorecard": {"ordinary_coverage": {"per_node": {"node": [1], "held": [1]}}}}
+        self.assertIsNone(SC._m1_possible_seed(on, off))
+
+    def test_the_paired_summary_reports_both_m1_cuts(self):
+        def result(held, possible, held_possible):
+            return {
+                "scorecard": {
+                    "ordinary_coverage": {
+                        "texts": 10,
+                        "duration_s": 100.0,
+                        "per_node": {
+                            "node": [1],
+                            "held": [held],
+                            "possible": [possible],
+                            "held_possible": [held_possible],
+                            "offline_s": [0],
+                        },
+                    }
+                }
+            }
+
+        on = result(8, 10, 8)
+        off = result(5, 10, 5)
+        key = ("world", "enum", "dm")
+        summary = SC.paired_summary(
+            {key: {"on": [{"result": on, "path": "on.json"}],
+                   "offs": {None: {"result": off, "path": "off.json"}},
+                   "noabs": {}}}
+        )
+        row = next(iter(summary.values()))
+        self.assertEqual(row["m1"]["mean"]["mean"], 0.3)
+        self.assertEqual(row["m1_possible"]["mean"]["mean"], 0.3)
+        self.assertEqual(row["m1_possible"]["per_seed"][0]["nodes"], 1)
 
     def test_the_off_control_is_shared_across_arms_and_the_no_absence_is_per_arm(self):
         rows = {
