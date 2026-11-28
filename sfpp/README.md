@@ -1271,7 +1271,11 @@ repeats arriving a median 2.4 s after the first (p90 6.6 s). `--unique` drops th
 busiest 24 h by distinct texts (857) and writes `eastcoast-mesh-replay-*-unique.csv` beside the standard
 files, which it leaves alone; the same senders map to the same nodes. `--window START_MS,END_MS`
 replays a named window instead, for example the standard replay's day without its repeats (551
-texts).
+texts). `--topology-file` (the observed world's file) maps senders and folded recipients onto that
+file's `observed.largest_component_nodes` instead of `0..N-1`, so no text is originated on a node
+the world leaves isolated; the report carries `world_nodes`, `component_size`, `components` and
+`component_nodes`, and a T2 result's `replay` block carries the same beside `mapped_nodes` and
+`mapped_outside_component`.
 
 ## 6. Presets change reception, not just airtime
 
