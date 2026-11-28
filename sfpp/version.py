@@ -812,6 +812,17 @@ HISTORY = [
         "standard and damaged baseline rows must be recomputed under this version.",
     ),
     (
+        "1.55.1",
+        "`python -m sfpp.observed_topology` writes the observed-link uk-mesh-region world: only the "
+        "cal4c pairs carrying a measured observer link or a recorded hop, cross-checked against "
+        "the raw link and multi-hop files, with nodes that have no observed link left out and "
+        "indices renumbered. A pair reported from both ends keeps each direction's own SNR; a "
+        "one-sided measurement keeps the pair-fit value both ways with its observed spread. The "
+        "file is written once to a new name and records its sources by content. Existing worlds "
+        "and defaults are unchanged.",
+        None,
+    ),
+    (
         "1.56.0",
         "The firmware's SF++ utilisation gate can be modelled with --util-gate, off by default. "
         "Adverts and exchange starts need channel utilisation under 25% and the last hour's TX "
