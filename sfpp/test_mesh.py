@@ -3692,6 +3692,10 @@ print(",".join(failed))
                 # replay_schedule.py's, building that replay without repeat receptions.
                 "--unique",
                 "--window",
+                # observed_topology.py's raw builder, its recorded-pair default SNR and its summary.
+                "--from-raw",
+                "--recorded-snr-db",
+                "--summary",
                 # native_sketch.py's, building the decoder once before a campaign.
                 "--build",
                 # native_sketch.py's, scaling its per-capacity case counts - see §9.3.

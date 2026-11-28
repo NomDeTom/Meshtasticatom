@@ -1259,6 +1259,15 @@ $PY -m sfpp.pairfit3 --pairs $R/pairs.npz --out $R/fit.json --fit-npz $R/fit.npz
 scipy and jax are needed for the fit only (`sfpp/requirements.txt`). The file's `radio_model` block
 carries the fit, its fold results and the gate. Name it in a result by content: TRAPS 26.
 
+**The observed-link file.** `python -m sfpp.observed_topology` writes the NE world with only pairs
+that carry evidence, cross-checked against the raw link and multi-hop files, and records its
+sources by content. By default it keeps the pairs cal4c labelled `measured` or `recorded`.
+`--from-raw` ignores those labels instead: the measured links are the raw observer records with
+their own SNR (less the coding correction), the recorded links are the raw multi-hop segments
+matched by position with `topology_real`'s count floor and long-hop rule, and a recorded-only pair
+takes `--recorded-snr-db` (default 0.0, written as `snr_source: "default"`). `--summary` prints the
+counts, components and cross-check; a file is written once and never overwritten.
+
 **The text replay.** `--replay-texts` reads a CSV built by `python -m sfpp.replay_schedule` from a
 siphon database. A siphon row is one reception by its radio, not one text: a text heard again
 through another relay a few seconds later is a second row with the same sender and packet id, and

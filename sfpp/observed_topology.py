@@ -16,6 +16,11 @@ node to that observer. When a pair has a record from each end, both directions w
 each gets its own value; otherwise the pair-fit's reciprocal value is written both ways and the
 direction is marked as one-sided. A recorded hop is undirected evidence, so its expected SNR is
 written both ways. `snr` is in the same coding-corrected space as the cal4c file.
+
+`build_observed_raw` is the second builder: it derives the link table from the raw files directly,
+so a pair cal4c did not label as evidence is kept when an observer measured it or a multi-hop
+segment passes `topology_real`'s filters. A recorded pair no observer measured has no observed SNR
+and takes a stated default, marked in the link.
 """
 
 import argparse
@@ -505,6 +510,240 @@ def build_observed(cal4c_path, links_path, segments_path):
     return payload
 
 
+def _aggregate_measured(records):
+    """One direction's measured series: median SNR, observed range and sample count."""
+    return {
+        "snr": _median([record["snr"] for record in records]),
+        "min_snr": min(record["min_snr"] for record in records),
+        "max_snr": max(record["max_snr"] for record in records),
+        "samples": sum(record["samples"] for record in records),
+        "records": len(records),
+    }
+
+
+def build_observed_raw(
+    links_path,
+    segments_path,
+    corescope_path,
+    recorded_snr_db=0.0,
+    preset=None,
+    region=None,
+):
+    """The observed-link payload built from the raw files, not from cal4c's pair labels.
+
+    The measured links are the raw observer records with their own SNR, and the recorded links
+    are the raw multi-hop segments matched by position with `topology_real`'s own count floor and
+    long-hop rule. A recorded-only pair has no measured SNR, so it takes `recorded_snr_db` (stated
+    in the file as `snr_source: "default"`); a pair a raw observer measured keeps that record.
+    """
+    links = json.loads(Path(links_path).read_text(encoding="utf-8"))
+    corescope = json.loads(Path(corescope_path).read_text(encoding="utf-8"))
+    segments = json.loads(Path(segments_path).read_text(encoding="utf-8"))
+    built = T.build_topology(links, corescope, segments=segments)
+    correction = float(built.get("correction_db", T.CODING_CORRECTION_DB))
+    radio = built.get("radio") or {}
+    floor_db = float(radio.get("decode_floor_db") or T.FLOOR_DB)
+
+    # The same node order topology_real builds: positioned nodes plus the hop nodes its segment
+    # match adds, sorted by key (hop keys follow the base keys).
+    nodes_by_key = T._collect_nodes(links, corescope)
+    segment_pairs = T._match_segments(segments.get("segments", []), nodes_by_key)
+    T._project(nodes_by_key)
+    keys = sorted(nodes_by_key)
+    index_of = {key: index for index, key in enumerate(keys)}
+    ordered = built["ordered"]
+    if len(ordered) != len(keys):
+        raise ValueError("raw node order and topology_real's node order disagree")
+
+    # Measured: each raw record measures from the other end to its observer (`node_a_id`).
+    by_direction = {}
+    measured_records = 0
+    for link in links.get("links", []):
+        a = str(link.get("node_a_id") or "").lower()
+        b = str(link.get("node_b_id") or "").lower()
+        if a not in index_of or b not in index_of or a == b:
+            continue
+        record = {
+            "snr": float(link["snr"]) - correction,
+            "min_snr": float(link.get("min_snr", link["snr"])) - correction,
+            "max_snr": float(link.get("max_snr", link["snr"])) - correction,
+            "samples": int(link.get("sample_count") or 0),
+        }
+        by_direction.setdefault((b, a), []).append(record)
+        measured_records += 1
+    measured = {}
+    for (src, dst), records in by_direction.items():
+        measured.setdefault(_pair(src, dst), {})[(src, dst)] = _aggregate_measured(records)
+
+    # Recorded: topology_real's own filtered, position-matched segments and their counts.
+    recorded = {}
+    for pair, count in (built.get("recorded_counts") or {}).items():
+        a, b = (keys[index] for index in sorted(pair))
+        key = _pair(a, b)
+        if key in measured:
+            continue
+        recorded[key] = int(count)
+
+    output_links = []
+    for (a, b), directions in sorted(measured.items()):
+        both = len(directions) > 1
+        single = next(iter(directions.values())) if directions else None
+        for src, dst in ((a, b), (b, a)):
+            stats = directions.get((src, dst)) if both else single
+            if stats is None:
+                stats = single
+            output_links.append(
+                {
+                    "a": src,
+                    "b": dst,
+                    "snr": round(stats["snr"], 3),
+                    "kind": "measured",
+                    "direction": "both" if both else "one-sided",
+                    "samples": stats["samples"],
+                    "min_snr": round(stats["min_snr"], 3),
+                    "max_snr": round(stats["max_snr"], 3),
+                    "model_mean_snr": None,
+                    "snr_source": "raw",
+                }
+            )
+    for (a, b), count in sorted(recorded.items()):
+        for src, dst in ((a, b), (b, a)):
+            output_links.append(
+                {
+                    "a": src,
+                    "b": dst,
+                    "snr": round(float(recorded_snr_db), 3),
+                    "kind": "recorded",
+                    "direction": "recorded",
+                    "samples": 0,
+                    "min_snr": None,
+                    "max_snr": None,
+                    "model_mean_snr": None,
+                    "segment_count": count,
+                    "snr_source": "default",
+                }
+            )
+
+    used = set()
+    for a, b in measured:
+        used.add(a)
+        used.add(b)
+    for a, b in recorded:
+        used.add(a)
+        used.add(b)
+    kept_keys = sorted(used)
+    old_to_new = {old: new for new, old in enumerate(kept_keys)}
+    for link in output_links:
+        link["a"] = old_to_new[link["a"]]
+        link["b"] = old_to_new[link["b"]]
+    output_links.sort(key=lambda link: (link["a"], link["b"]))
+
+    components = _components(range(len(kept_keys)), output_links)
+    archives = [
+        old_to_new[key]
+        for key in kept_keys
+        if ordered[index_of[key]].get("archive")
+    ]
+    omitted = [index for index, key in enumerate(keys) if key not in used]
+    below_floor = sum(1 for link in output_links if link["snr"] < floor_db)
+    both_directions = sum(1 for rows in measured.values() if len(rows) > 1)
+    one_sided = sum(1 for rows in measured.values() if len(rows) == 1)
+    hops = built.get("hop_report") or {}
+    payload = {
+        "schema": SCHEMA,
+        "preset": preset,
+        "region": region,
+        "node_count": len(kept_keys),
+        "archive_count": len(archives),
+        "coding_correction_db": correction,
+        "radio_model": {
+            "selected": "observed links from the raw files",
+            "deterministic": True,
+            "noise_median_db": radio.get("noise_median_db"),
+            "floor_db": floor_db,
+            "raw_selected": radio.get("selected"),
+        },
+        "observed": {
+            "builder": "raw",
+            "sources": {
+                "network_links": _identity(links_path),
+                "multihop_paths": _identity(segments_path),
+                "corescope": _identity(corescope_path),
+            },
+            "node_count_before": len(keys),
+            "omitted_nodes": omitted,
+            "omitted_roles": {
+                role: sum(1 for index in omitted if ordered[index].get("role") == role)
+                for role in sorted(
+                    {str(ordered[index].get("role") or "CLIENT") for index in omitted}
+                )
+            },
+            "archives": archives,
+            "pairs": {
+                "measured": len(measured),
+                "recorded": len(recorded),
+                "total": len(measured) + len(recorded),
+            },
+            "directions": {
+                "both": both_directions,
+                "one_sided": one_sided,
+                "recorded": len(recorded),
+                "below_floor": below_floor,
+            },
+            "recorded_snr_db": round(float(recorded_snr_db), 3),
+            "components": [len(group) for group in components],
+            "largest_component_nodes": components[0] if components else [],
+            "cross_check": {
+                "raw_measured_records": measured_records,
+                "raw_measured_pairs": len(measured),
+                "raw_segments": len(segments.get("segments", [])),
+                "segments_matched": len(segment_pairs),
+                "segments_below_min_count": hops.get("segments_below_min_count"),
+                "segments_self": hops.get("segments_self"),
+                "segments_long_dropped": len(hops.get("dropped_long_hops") or []),
+                "recorded_pairs": len(recorded),
+                "recorded_segments": sum(recorded.values()),
+            },
+        },
+        "link_counts": {
+            "pairs": len(measured) + len(recorded),
+            "directed": len(output_links),
+            "measured": len(measured),
+            "recorded": len(recorded),
+        },
+        "nodes": [
+            {
+                **{
+                    key: ordered[index_of[node_key]][key]
+                    for key in (
+                        "x",
+                        "y",
+                        "role",
+                        "archive",
+                        "height_m",
+                        "gain_db",
+                        "noise_dbm",
+                    )
+                    if key in ordered[index_of[node_key]]
+                },
+                "index": new,
+            }
+            for new, node_key in enumerate(kept_keys)
+        ],
+        "links": output_links,
+    }
+    for node in payload["nodes"]:
+        node["x"] = round(float(node["x"]), 2)
+        node["y"] = round(float(node["y"]), 2)
+        if node.get("height_m") is not None:
+            node["height_m"] = round(float(node["height_m"]), 2)
+        if node.get("gain_db") is not None:
+            node["gain_db"] = round(float(node["gain_db"]), 2)
+        if node.get("noise_dbm") is not None:
+            node["noise_dbm"] = round(float(node["noise_dbm"]), 2)
+    return payload
+
+
 def write_observed(payload, out):
     """Write the payload once. An existing file is never overwritten."""
     out = Path(out)
@@ -524,22 +763,49 @@ def main(argv=None):
     ))
     parser.add_argument("--links", default=str(T.DEFAULT_LINKS))
     parser.add_argument("--segments", default=str(T.DEFAULT_SEGMENTS))
+    parser.add_argument("--corescope", default=str(T.DEFAULT_CORESCOPE))
     parser.add_argument("--out", default=str(
         Path("/home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v1.json")
     ))
+    parser.add_argument(
+        "--from-raw",
+        action="store_true",
+        help="build the link table from the raw observer links and multi-hop segments instead "
+        "of trusting the cal4c pair labels",
+    )
+    parser.add_argument(
+        "--recorded-snr-db",
+        type=float,
+        default=0.0,
+        help="coding-corrected SNR for a recorded pair no raw observer measured (default 0.0)",
+    )
+    parser.add_argument("--preset", help="preset to name in the file (raw mode)")
+    parser.add_argument("--region", help="region to name in the file (raw mode)")
     parser.add_argument("--summary", action="store_true", help="print the summary, not the file")
     args = parser.parse_args(argv)
-    payload = build_observed(args.cal4c, args.links, args.segments)
+    if args.from_raw:
+        payload = build_observed_raw(
+            args.links,
+            args.segments,
+            args.corescope,
+            recorded_snr_db=args.recorded_snr_db,
+            preset=args.preset,
+            region=args.region,
+        )
+    else:
+        payload = build_observed(args.cal4c, args.links, args.segments)
     path = write_observed(payload, args.out)
     if args.summary:
         print(
             json.dumps(
                 {
                     "out": str(path),
+                    "builder": payload["observed"].get("builder", "cal4c"),
                     "node_count": payload["node_count"],
                     "archive_count": payload["archive_count"],
                     "pairs": payload["observed"]["pairs"],
                     "directions": payload["observed"]["directions"],
+                    "recorded_snr_db": payload["observed"].get("recorded_snr_db"),
                     "components": payload["observed"]["components"],
                     "cross_check": payload["observed"]["cross_check"],
                 },
