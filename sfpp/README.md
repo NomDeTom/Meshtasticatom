@@ -167,7 +167,7 @@ A run leaves three things beside each other, and needs no post-processing step t
 | `nextup.py`       | `-m sfpp.nextup`       | which part of a sweep has gone longest without a digest - what the schedules run next |
 | `bench.py`        | `-m sfpp.bench`        | T2/T6/T16/T17/T7 as simulator scenarios: three archives + one stock relay, short links, SHORT_FAST or MEDIUM_SLOW |
 | `summarise_d1.py` | `-m sfpp.summarise_d1` | a results directory as one table: M13/M14, sync airtime, pickups, D19 gates and paired 95% intervals |
-| `scorecard.py`    | `-m sfpp.scorecard`    | `stored DIR` reads results and traces already on disk and prints, per cell and with the spread over seeds, archive coverage against what any archive held, backlog, SF++ airtime by phase and the hottest nodes; also defines the `scorecard` section every bench result carries (§7.9) |
+| `scorecard.py`    | `-m sfpp.scorecard`    | `stored DIR` reads results and traces already on disk and prints, per cell and with the spread over seeds, archive coverage against what any archive held, backlog, SF++ airtime by phase and the hottest nodes; `paired DIR` prints M1, M3 and M4 against the shared off and no-absence controls with a 95% t-interval and the worst seed; also defines the `scorecard` section every bench result carries (§7.9) |
 
 **Two scripts in the tree are not part of any of this, and their numbers are not about this
 transport.** Both drive the vendored `lib/discrete_event_sim.py` - upstream's own simulator, roughly
@@ -586,8 +586,12 @@ scratch, R received in reply to its own request, H overheard (a frame sent to an
 
 **Controls.** `CONTROLS=off,noabs` (default none) adds a control cell to every cell of any tier.
 `off` runs the cell again with the protocol off on the same nodes (`--baseline --roles-from`; what
-`PAIRED=1` always did; named `<cell>-off`). `noabs` runs a T2 or T7 cell again with nobody away
-(`--no-absence`; named `<cell>-noabs`), so what an absence costs is the difference between the two.
+`PAIRED=1` always did). One off control is shared by every arm of one seed and world, named
+`<world>-off`: the world is the scenario, preset, seed, tag and the options other than
+`--provide-transport`, so the dm and broadcast arms of one cell share it, and a tier may set
+`CONTROL_KEY` to name the world itself. `noabs` runs a T2 or T7 cell again with nobody away
+(`--no-absence`; named `<cell>-noabs` and kept per arm, since the absent-arm's repair is what it is
+a control for), so what an absence costs is the difference between the two.
 `--no-absence` (bench only, default off) leaves everyone on the air: T2 takes no archive off the air
 and a replay ignores `--away-archive` and `--away-h`, T7 has no power cycles, and the other
 scenarios refuse it. A protocol-off replay takes the node the protocol would have run on away at the
@@ -621,8 +625,9 @@ long and with real protocol activity, whose measured outcome is identical; `DUP_
 the runtime floor. The end-of-campaign verification is fatal. `TIER=1|2|all` puts Tom's metrics first for every
 seed; `TIER=calibration` runs the 3-node bench shape separately. The script prints its estimate before running.
 `run-d1-arms.sh` takes `ROOT` and `OUT` from the environment; `OUT` defaults to
-`d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and busiest-node
-`node_channel_util_percent` p90 at W = min(24 h, run), plus the paired `d19_off` and `d19_delta`.
+`d1-arms-<short sha>`. Every JSON also carries `d19`: coverage p10, never-held share, live text p10 and mean
+and busiest-node `node_channel_util_percent` p90 at W = min(24 h, run), plus the paired `d19_off` and
+`d19_delta`. A no-absence run records `no_absence: true`.
 Leaderless is the default (`--coordination leaderless`); `--coordination authority` is the oracle
 cell. `--bucket-mode content` numbers by a hash prefix; `--absent-busiest` takes the highest-degree
 archive off-air for the whole run.
@@ -1634,7 +1639,7 @@ the same nodes: its archives hold only what they heard on the air.
 | --- | --- |
 | `scored_texts` | how many texts are scored |
 | `archive_coverage` | per archive: `live_texts`/`live_share` heard on the air, `held_texts`/`held_share` in its store at the end, `own_texts` composed there, `offline_s` away; `live` and `held`: distribution over archives (n, min, p10, median, mean, p90, max, nearest rank); `ceiling`: share of scored texts held by at least one archive at the end, which no repair between archives can exceed; `in_no_archive`: the texts missing from the ceiling; `protocol_running` |
-| `ordinary_coverage` | every node that is not an archive: `held_share_all`, `held_share_online_half` (nodes away for at most half the run) and `held_share_reachable` (nodes with a link path to some archive) as distributions of held scored texts over scored texts; `nodes_holding_none`, `nodes_unreachable`, `nodes_filing_overheard`; `texts_by_path` (live, overheard, requested; **node-texts**, so never a headline); `overheard_lag_s` and `requested_lag_s`: seconds from some archive first holding a text to this node getting it that way; `per_node`: parallel lists `node`, `live`, `overheard`, `requested` (scored texts by path), `offline_s`, `hops_to_archive` (None when no path), and `node_texts`: the same sums with `unit: "node-texts"`, out of `headline()` |
+| `ordinary_coverage` | every node that is not an archive: `held_share_all`, `held_share_online_half` (nodes away for at most half the run) and `held_share_reachable` (nodes with a link path to some archive) as distributions of held scored texts over scored texts; `nodes_holding_none`, `nodes_unreachable`, `nodes_filing_overheard`; `texts_by_path` (live, overheard, requested; **node-texts**, so never a headline); `overheard_lag_s` and `requested_lag_s`: seconds from some archive first holding a text to this node getting it that way; `texts`, `duration_s` and `per_node`: parallel lists `node`, `live`, `overheard`, `requested` (scored texts by path), `held` (all scored texts held), `offline_s`, `hops_to_archive` (None when no path), and `node_texts`: the same sums with `unit: "node-texts"`, out of `headline()` |
 | `overhearing_bonus` | M14 in distinct texts, an upper bound: `texts_reached` (at least one ordinary node lacking the text filed it from an SF++ frame), `texts_reached_overheard` and `texts_reached_requested`; `nodes_per_text` as a distribution; `lag_s` (from the original send to the filing), and `overheard_lag_s` / `requested_lag_s`. Never netted against cost; `unit: "distinct-texts"` |
 | `transmissions` | M12, each SF++ transmission counted once, never per receiver: `total`, `text_frames`, `useful` (at least one node filed a new text from that transmission), `redundant` (none did), `relay` (a forwarded copy, which takes precedence over useful/redundant) and `no_text` (adverts, requests, listings); `by_kind` gives frames, airtime and the same split per kind. `texts_carried`, `texts_delivered`, `copies_after_first` (on-air copies of each distinct text after the first transmission that delivered it anywhere; `total`, `per_text`), `never_delivered_texts` and `never_delivered_transmissions`. Copies are counted for item frames only: a coded frame recovers several texts at once |
 | `repair_lag` | for each archive and scored text it did not hear on the air or compose itself: the seconds until it held the text, counted from the text first being held by any archive. `packet`: holes of an archive that was on the air when the text was composed; `session`: holes of one that was away, counted from its return. Each group gives `pairs`, `repaired`, `unrepaired`, `p50_s`, `p90_s`, `p99_s`, `max_s` of the repaired lags, and `missing_after_1h` and `missing_after_6h`: the share of holes still missing after that long, over the holes old enough to be judged by the run's end (`_of` gives how many were). A text held at the end with no first-held record is not a hole |
@@ -1644,6 +1649,21 @@ the same nodes: its archives hold only what they heard on the air.
 | `mesh_counters` | the mesh's own counters the bench result did not carry: `duty_blocked_sends`, `sends_while_offline`, `queue_drops`, collisions and the rest |
 | `inputs` (beside `scorecard`) | for a run on a topology file or a replay CSV: its `path`, `bytes` and the first 16 hex digits of its `sha256`, so a result names what it loaded by content |
 | `airtime` | M21, per node and with one bucket each today: `channels` (`["0"]`) and `presets` (the run's preset), `per_node.node`, `sfpp_s`, `all_s`, `sfpp_by_channel_s` and `sfpp_by_preset_s` (both equal `sfpp_s` while one channel and one preset are modelled), and `one_bucket`. Its `by_kind_s`, `sfpp_by_kind_s` and per-phase `phases` (names, edges, SF++ airtime by kind and total) are the M3 split. Replaces the old main/catch-up ledger: no catch-up preset or second radio is modelled |
+
+**Paired differences.** `python -m sfpp.scorecard paired DIR` finds the shared off control in each
+world and pairs every on arm with it, and pairs the no-absence control of the same arm and transport
+for the session cost. It reports, over seeds:
+
+- **M1**, ordinary-node coverage per node on minus off, over nodes online at least half the run:
+  the per-seed mean, p10, p50, p90 and the share with no gain, then the mean of the per-seed means
+  with a two-sided 95% t-interval and the worst seed.
+- **M3**, session SF++ airtime: the with-absence run minus the no-absence control, in seconds.
+- **M4**, collateral: live-text p10 and mean reception and the busiest node's utilisation p90, on
+  minus off. The live figures come from the scorecard's per-node live counts when present, so a T2
+  cell (whose D19 live p10 is deliberately unscored) still reads; otherwise from `d19`.
+
+A world with no control prints `-` for that row, never a zero. `--json` writes the per-seed rows
+beside the intervals. The off control is a result file like any other and is excluded from `stored`.
 
 ## 8. Two checks that would have caught real bugs on day one
 

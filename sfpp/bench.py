@@ -844,7 +844,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
     return out
 
 
-def _t2_replay(c, arm, preset, rows, away_archive, away_h):
+def _t2_replay(c, arm, preset, rows, away_archive, away_h, no_absence=False):
     """T2 driven by a replay schedule instead of synthetic texts, with one archive away."""
     c.generator.text_scale = 0.0
     composed = []
@@ -920,6 +920,7 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h):
         behind=1 if target is not None else 0,
         behind_nodes=[target] if target is not None else [],
         returned_s=None if end_ms is None else end_ms / 1000.0,
+        no_absence=bool(no_absence),
     )
     catchup = state["catchup_s"]
     result["catchup_s"] = catchup
@@ -1022,7 +1023,8 @@ def scenario_t2(
         away_archive = away_h = None
     if replay_texts:
         return _t2_replay(
-            c, arm, preset, RS.read_schedule(replay_texts), away_archive, away_h
+            c, arm, preset, RS.read_schedule(replay_texts), away_archive, away_h,
+            no_absence=no_absence,
         )
     join_index = c._joiner_index() if joiner_after_h is not None else None
     joiner_hashes = {"in": [], "past": []}
@@ -1255,6 +1257,7 @@ def scenario_t2(
         behind=len(targets),
         behind_nodes=targets,
         returned_s=returned / 1000.0,
+        no_absence=bool(no_absence),
     )
     p50, p90 = _m13_percentiles(state["times"].values())
     result["catchup_s"] = state["catchup_s"]
@@ -1644,6 +1647,7 @@ def scenario_t7(
         preset,
         authority=authority,
         followers=followers,
+        no_absence=not outages,
     )
     result["injected"] = len(hashes)
     catchups = [
