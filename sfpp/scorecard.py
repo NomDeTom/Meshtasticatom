@@ -599,6 +599,16 @@ def node_cost(view, samples):
     total_s = sum(per["main_tx_s"])
     sfpp_s = sum(per["sfpp_tx_s"])
     top = sorted(range(nodes), key=lambda n: (-per["sfpp_tx_s"][n], n))[:5]
+    polite_archive = [
+        per["polite_closed_share"][n]
+        for n in sorted(archive_set)
+        if n < nodes and per["polite_closed_share"][n] is not None
+    ]
+    send_archive = [
+        per["send_closed_share"][n]
+        for n in sorted(archive_set)
+        if n < nodes and per["send_closed_share"][n] is not None
+    ]
     summary = {
         "tx_peak_max": None if hottest is None else tx_peaks[hottest],
         "tx_peak_max_node": hottest,
@@ -621,6 +631,11 @@ def node_cost(view, samples):
         "send_closed_max": _share_or_none(
             [v for v in per["send_closed_share"] if v is not None], max
         ),
+        "polite_closed_archive_mean": _share_or_none(polite_archive, statistics.mean),
+        "send_closed_archive_mean": _share_or_none(send_archive, statistics.mean),
+        "polite_closed_archive_max": _share_or_none(polite_archive, max),
+        "send_closed_archive_max": _share_or_none(send_archive, max),
+        "archive_nodes": len(archive_set),
         "sfpp_share_of_airtime": _share(sfpp_s, total_s),
         "top_sfpp_senders": [
             {
@@ -1254,6 +1269,10 @@ def headline(analysis):
         "gate_refusals_total": gate.get("refusals_total"),
         "gate_polite_closed_mean": gate_summary.get("polite_closed_mean"),
         "gate_send_closed_mean": gate_summary.get("send_closed_mean"),
+        "gate_polite_closed_archive_mean": gate_summary.get(
+            "polite_closed_archive_mean"
+        ),
+        "gate_send_closed_archive_mean": gate_summary.get("send_closed_archive_mean"),
     }
 
 
@@ -1401,14 +1420,20 @@ def noabs_key(result):
     return _identity_fields(result)
 
 
+def _group_base(result):
+    """The world fields a pooled arm groups on before the gate arm is added."""
+    fields = _identity_fields(result)
+    return fields[:2] + fields[3:]
+
+
 def group_identity(result):
     """The world fields a pooled arm groups on: everything in `_identity_fields` but the seed.
 
     Seeds of one cell pool; controls are still selected by the seed-bearing `world_key` and
-    `noabs_key`, so each on arm is paired with the control run on its own seed.
+    `noabs_key`, so each on arm is paired with the control run on its own seed. The gate is part
+    of the identity, so gated and ungated runs are never pooled into one arm.
     """
-    fields = _identity_fields(result)
-    return fields[:2] + fields[3:]
+    return _group_base(result) + (bool(result.get("util_gate")),)
 
 
 def _is_noabs(path, result):
@@ -1447,17 +1472,34 @@ def paired_groups(directory):
             noabs.setdefault(noabs_key(result), []).append(item)
         else:
             ons.append(item)
+    # A gated arm's control is the same seed's ungated run, not the SF++-off baseline.
+    ungated = {}
+    for item in ons:
+        result = item["result"]
+        if not result.get("util_gate"):
+            ungated[
+                (
+                    _group_base(result),
+                    result.get("arm"),
+                    result.get("provide_transport", "dm"),
+                    result.get("seed"),
+                )
+            ] = item
     groups = {}
     for item in ons:
         result = item["result"]
-        key = (
-            group_identity(result),
-            result.get("arm"),
-            result.get("provide_transport", "dm"),
+        arm = result.get("arm")
+        transport = result.get("provide_transport", "dm")
+        key = (group_identity(result), arm, transport)
+        group = groups.setdefault(
+            key, {"on": [], "offs": {}, "noabs": {}, "gate_controls": {}}
         )
-        group = groups.setdefault(key, {"on": [], "offs": {}, "noabs": {}})
         group["on"].append(item)
         group["offs"][result.get("seed")] = controls.get(world_key(result))
+        if result.get("util_gate"):
+            group["gate_controls"][result.get("seed")] = ungated.get(
+                (_group_base(result), arm, transport, result.get("seed"))
+            )
     for (key, arm, transport), group in groups.items():
         for item in group["on"]:
             result = item["result"]
@@ -1595,23 +1637,117 @@ def _across(per_seed, key, worst):
     return out
 
 
+GATE_EFFECT_LABELS = (
+    ("m15_held_mean", "M15 archive held mean"),
+    ("m15_held_p10", "M15 archive held p10"),
+    ("m15_ceiling", "M15 capture ceiling"),
+    ("m13_tau50_s", "M13 tau50 s"),
+    ("m13_tau90_s", "M13 tau90 s"),
+    ("m13_tau100_s", "M13 tau100 s"),
+    ("m16_packet_p90_s", "M16 packet p90 s"),
+    ("m16_session_p90_s", "M16 session p90 s"),
+    ("m3_sfpp_s", "M3 SF++ airtime s"),
+    ("m19_polite_closed_archive", "M19 archive polite closed (gate arm)"),
+    ("m19_send_closed_archive", "M19 archive send closed (gate arm)"),
+)
+
+
+def _at(result, path):
+    """A nested value from a result, or None when any step is missing."""
+    node = result
+    for key in path:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    return node
+
+
+def _delta(a, b):
+    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+        return None
+    return round(a - b, 4)
+
+
+def _mean_values(values):
+    clean = [v for v in values if isinstance(v, (int, float))]
+    return statistics.mean(clean) if clean else None
+
+
+def _session_tau(result, key):
+    rows = _at(result, ("scorecard", "session_catchup")) or []
+    return _mean_values([row.get(key) for row in rows])
+
+
+def _gate_pair_seed(on, off):
+    """M19's paired change in M15, M13, M16 and M3 for one seed, gated minus ungated."""
+    return {
+        "m15_held_mean": _delta(
+            _at(on, ("scorecard", "archive_coverage", "held", "mean")),
+            _at(off, ("scorecard", "archive_coverage", "held", "mean")),
+        ),
+        "m15_held_p10": _delta(
+            _at(on, ("scorecard", "archive_coverage", "held", "p10")),
+            _at(off, ("scorecard", "archive_coverage", "held", "p10")),
+        ),
+        "m15_ceiling": _delta(
+            _at(on, ("scorecard", "archive_coverage", "ceiling")),
+            _at(off, ("scorecard", "archive_coverage", "ceiling")),
+        ),
+        "m13_tau50_s": _delta(
+            _session_tau(on, "tau_50_s"), _session_tau(off, "tau_50_s")
+        ),
+        "m13_tau90_s": _delta(
+            _session_tau(on, "tau_90_s"), _session_tau(off, "tau_90_s")
+        ),
+        "m13_tau100_s": _delta(
+            _session_tau(on, "tau_100_s"), _session_tau(off, "tau_100_s")
+        ),
+        "m16_packet_p90_s": _delta(
+            _at(on, ("scorecard", "repair_lag", "packet", "p90_s")),
+            _at(off, ("scorecard", "repair_lag", "packet", "p90_s")),
+        ),
+        "m16_session_p90_s": _delta(
+            _at(on, ("scorecard", "repair_lag", "session", "p90_s")),
+            _at(off, ("scorecard", "repair_lag", "session", "p90_s")),
+        ),
+        "m3_sfpp_s": _delta(_sfpp_total(on), _sfpp_total(off)),
+        "m19_polite_closed_archive": _at(
+            on, ("scorecard", "node_cost", "summary", "polite_closed_archive_mean")
+        ),
+        "m19_send_closed_archive": _at(
+            on, ("scorecard", "node_cost", "summary", "send_closed_archive_mean")
+        ),
+    }
+
+
 def paired_summary(groups):
     """The paired differences of each on arm against its controls, pooled over seeds."""
     summary = {}
     for (_world, arm, transport), group in groups.items():
         first = group["on"][0]["result"]
         label = f"{first.get('scenario')} {first.get('preset')} {arm} {transport}"
+        if first.get("util_gate"):
+            label += " [gate]"
         offs = group.get("offs") or {}
         noabs_by_seed = group.get("noabs") or {}
+        gate_controls = group.get("gate_controls") or {}
+        gated = bool(first.get("util_gate"))
         m1, collateral = [], {
             "live_text_p10": [],
             "live_text_mean": [],
             "busiest_node_channel_util_p90": [],
         }
         session = []
+        gate_rows = []
         for item in group["on"]:
             on = item["result"]
             seed = on.get("seed")
+            if gated:
+                control = gate_controls.get(seed)
+                if control is not None:
+                    gate_rows.append(
+                        {"seed": seed, **_gate_pair_seed(on, control["result"])}
+                    )
             off_item = offs.get(seed)
             off = off_item["result"] if off_item else None
             if off is not None:
@@ -1643,9 +1779,23 @@ def paired_summary(groups):
             for row in noabs_by_seed.values()
             if row is not None
         )
+        gate_effect = None
+        if gated and gate_rows:
+            gate_effect = {"per_seed": gate_rows}
+            for key, _label in GATE_EFFECT_LABELS:
+                gate_effect[key] = _interval(
+                    [row[key] for row in gate_rows if row.get(key) is not None]
+                )
         summary[label] = {
             "arm": arm,
             "transport": transport,
+            "gate": gated,
+            "gate_controls": sorted(
+                os.path.basename(row["path"])
+                for row in gate_controls.values()
+                if row is not None
+            ),
+            "gate_effect": gate_effect,
             "seeds": len(group["on"]),
             "off": off_names,
             "noabs": noabs_names,
@@ -1684,6 +1834,17 @@ def print_paired(summary, out=sys.stdout):
         _row(out, "M3 session airtime s", rows["m3_session"]["value"])
         for label, block in rows["m4_collateral"].items():
             _row(out, f"M4 {label}", block["value"])
+        if rows.get("gate"):
+            controls = ", ".join(rows.get("gate_controls") or []) or "-"
+            print(f"gate effect (gated minus same-seed ungated); control: {controls}", file=out)
+            gate_effect = rows.get("gate_effect")
+            if not gate_effect:
+                print("| no same-seed ungated control | - | - | - | - | - |", file=out)
+            else:
+                print("| metric | mean | 95% lo | 95% hi | worst seed | worst |", file=out)
+                print("| --- | ---: | ---: | ---: | --- | ---: |", file=out)
+                for key, label in GATE_EFFECT_LABELS:
+                    _row(out, label, gate_effect.get(key))
         print(file=out)
 
 

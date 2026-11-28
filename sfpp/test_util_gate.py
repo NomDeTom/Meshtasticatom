@@ -1,9 +1,12 @@
 """The SF++ utilisation gate: the hand-computed thresholds, deferral and refusal counts."""
 
+import json
+import tempfile
 import unittest
 from unittest import mock
 
 from . import bench
+from . import scorecard as SC
 from . import utilgate as UG
 from .campaign import Campaign, build_parser
 
@@ -176,6 +179,174 @@ class OffByDefault(unittest.TestCase):
             self.assertEqual(c.gate_retries, 0)
         finally:
             c.close()
+
+
+class FailedPullGate(unittest.TestCase):
+    """The failed-pull start is polite at the send, not 40% when the entry is queued."""
+
+    def setUp(self):
+        self.c = _campaign(["--util-gate", "--pull-retry"])
+        self.server = next(iter(self.c.servers.values()))
+        self.peer = next(i for i in self.c.servers if i != self.server.index)
+        self.key = (self.peer, 0)
+
+    def tearDown(self):
+        self.c.close()
+
+    def test_a_start_between_25_and_40_is_refused_then_retried(self):
+        _set_channel(self.c, self.server.index, 30.0)
+        before = self.c.counters.enum_retries
+        self.c._queue_failed_pull(self.server, self.peer, 0)
+        self.assertNotIn(self.key, self.server.failed_pulls)
+        self.assertEqual(self.c.counters.enum_retries, before)
+        self.assertEqual(
+            self.c.gate_refusals[self.server.index]["sr:enum_request"]["channel"], 1
+        )
+        self.assertEqual(self.c.gate_retries, 1)
+
+        _set_channel(self.c, self.server.index, 10.0)
+        self.c.mesh.run(self.c.mesh.now + UG.DRAIN_RETRY_MS + 1.0)
+        self.assertIn(self.key, self.server.failed_pulls)
+        self.assertEqual(self.server.failed_pulls[self.key]["attempts"], 1)
+        self.assertEqual(self.c.counters.enum_retries, before + 1)
+
+
+class GateOffCounters(unittest.TestCase):
+    """A listen-only archive counted its adverts before 1.56.0 and still does with the gate off."""
+
+    def test_listen_only_archive_counts_a_refused_advert_with_the_gate_off(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            1.0,
+            3,
+            60,
+            extra=[
+                "--window-hours",
+                "24",
+                "--object-time",
+                "stamped",
+                "--listen-only-archives",
+                "1",
+            ],
+        )
+        try:
+            self.assertFalse(c.util_gate)
+            bench._preload(c, 1)
+            node = next(iter(c.listen_only))
+            server = c.servers[node]
+            before = (
+                c.counters.adverts,
+                c.counters.advert_bytes,
+                c.counters.advert_bytes_d22,
+                c.counters.whole_window_adverts,
+            )
+            c._advertise_whole_window(server)
+            after = (
+                c.counters.adverts,
+                c.counters.advert_bytes,
+                c.counters.advert_bytes_d22,
+                c.counters.whole_window_adverts,
+            )
+            self.assertEqual(after[0], before[0] + 1)
+            self.assertGreater(after[1] - before[1], 0)
+            self.assertGreater(after[2] - before[2], 0)
+            self.assertEqual(after[3], before[3] + 1)
+        finally:
+            c.close()
+
+
+class ArchiveClosedShare(unittest.TestCase):
+    def test_the_archive_share_is_reported_beside_all_nodes(self):
+        view = {"nodes": 5, "archives": [0, 1]}
+        samples = {
+            "chutil": [[50.0, 50.0], [50.0, 50.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+            "tx": [[0.0, 0.0] for _ in range(5)],
+            "tx_ms": [0.0] * 5,
+            "sfpp_tx_ms": [0.0] * 5,
+            "duty_blocked": [0] * 5,
+            "duty_cycle_percent": 100.0,
+        }
+        summary = SC.node_cost(view, samples)["summary"]
+        self.assertAlmostEqual(summary["polite_closed_mean"], 0.4)
+        self.assertAlmostEqual(summary["polite_closed_archive_mean"], 1.0)
+        self.assertAlmostEqual(summary["send_closed_mean"], 0.4)
+        self.assertAlmostEqual(summary["send_closed_archive_mean"], 1.0)
+
+
+class GatePairing(unittest.TestCase):
+    """M19 pairs a gated arm with the same seed's ungated run, not with itself."""
+
+    def _result(self, gate, seed=1):
+        return {
+            "sim_version": "1.56.1",
+            "scenario": "T2",
+            "preset": "NARROW_SLOW",
+            "seed": seed,
+            "region": "EU_N_868",
+            "hours": 24.0,
+            "preload_buckets": 8,
+            "n": 10,
+            "arm": "enum",
+            "provide_transport": "broadcast",
+            "util_gate": gate,
+            "inputs": {
+                "topology_file": {"path": "/t", "sha256": "a", "bytes": 1},
+                "replay_texts": {"path": "/r", "sha256": "b", "bytes": 2},
+            },
+            "roles": {"archives": [0]},
+            "scorecard": {
+                "archive_coverage": {
+                    "held": {
+                        "mean": 0.80 if gate else 0.77,
+                        "p10": 0.78 if gate else 0.75,
+                    },
+                    "ceiling": 0.90 if gate else 0.88,
+                },
+                "session_catchup": [
+                    {
+                        "tau_50_s": 500.0 if gate else 400.0,
+                        "tau_90_s": 500.0 if gate else 400.0,
+                        "tau_100_s": 700.0 if gate else 600.0,
+                    }
+                ],
+                "repair_lag": {
+                    "packet": {"p90_s": 200.0 if gate else 100.0},
+                    "session": {"p90_s": 0.0},
+                },
+                "airtime": {"per_node": {"sfpp_s": [100.0 if gate else 90.0]}},
+                "node_cost": {
+                    "summary": {
+                        "polite_closed_archive_mean": 0.2 if gate else 0.0,
+                        "send_closed_archive_mean": 0.05 if gate else 0.0,
+                    }
+                },
+            },
+        }
+
+    def test_the_arms_do_not_pool_and_the_paired_change_is_computed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, gate in (("gated", True), ("ungated", False)):
+                with open(f"{directory}/{name}.json", "w", encoding="utf-8") as handle:
+                    json.dump(self._result(gate), handle)
+            groups = SC.paired_groups(directory)
+            self.assertEqual(len(groups), 2)
+            gated = next(
+                group for group in groups.values()
+                if group["on"][0]["result"]["util_gate"]
+            )
+            self.assertIsNotNone(gated["gate_controls"][1])
+            summary = SC.paired_summary(groups)
+            self.assertEqual(len(summary), 2)
+            label = next(name for name, rows in summary.items() if rows["gate"])
+            effect = summary[label]["gate_effect"]
+            self.assertAlmostEqual(effect["m15_held_mean"]["mean"], 0.03)
+            self.assertAlmostEqual(effect["m13_tau90_s"]["mean"], 100.0)
+            self.assertAlmostEqual(effect["m16_packet_p90_s"]["mean"], 100.0)
+            self.assertAlmostEqual(effect["m3_sfpp_s"]["mean"], 10.0)
+            self.assertAlmostEqual(
+                effect["m19_polite_closed_archive"]["mean"], 0.2
+            )
 
 
 if __name__ == "__main__":

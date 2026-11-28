@@ -825,6 +825,18 @@ HISTORY = [
         "against the same seed's ungated run; M19 is new and the gate's effect is the paired "
         "change in M15, M13, M16 and M3.",
     ),
+    (
+        "1.56.1",
+        "The gate build is corrected. The scorecard pairs each gated run with the same seed's "
+        "ungated run and prints M19's paired change in M15, M13, M16 and M3; the gate is part of "
+        "an arm's identity, so the two no longer pool. A failed-pull start is polite at the send, "
+        "as startPendingPull is, rather than 40% at queue time. Advert counters count a "
+        "listen-only archive as they did before 1.56.0 when the gate is off. M19 reports archive "
+        "polite and send closed shares separately from all nodes.",
+        "Gate-off results return to their 1.55.0 values, including --listen-only-archives cells. "
+        "Gate-on results from 1.56.0 that used the failed-pull path are superseded; the M19 output "
+        "gains the gate pairing and archive-only closed shares.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
