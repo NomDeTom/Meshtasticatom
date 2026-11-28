@@ -811,6 +811,20 @@ HISTORY = [
         "INVALIDATES the M1 split, M12, M14, M16, M17 and M18 rows of earlier scorecards; the "
         "standard and damaged baseline rows must be recomputed under this version.",
     ),
+    (
+        "1.56.0",
+        "The firmware's SF++ utilisation gate can be modelled with --util-gate, off by default. "
+        "Adverts and exchange starts need channel utilisation under 25% and the last hour's TX "
+        "under half the region duty cycle; every SF++ send needs channel utilisation under 40% and "
+        "the same air limit. A refused advert waits for the next interval; a refused exchange "
+        "start or mid-exchange request is retried at the drain tick without spending a serve pacer "
+        "token or charging a failed pull, and a refused item frame keeps its pacer slot. M19 "
+        "records refusals by traffic kind, node and reason, and the share of sampled time each "
+        "node's polite and send gates are closed.",
+        "No result changes without --util-gate. Runs with the flag are a new arm and are compared "
+        "against the same seed's ungated run; M19 is new and the gate's effect is the paired "
+        "change in M15, M13, M16 and M3.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

@@ -35,6 +35,7 @@ from . import chain as CH
 from . import mesh as M
 from . import terrain as TR
 from . import traffic as T
+from . import utilgate as UG
 from .sketchindex import BUCKET_OBJECTS, bucket_of, checksum_contribution, short_id
 from .version import SIM_VERSION
 from .store import SfppStore
@@ -787,6 +788,10 @@ class Campaign:
         self.window_failed_summaries = {}
         self.window_exchange_expired = 0
         self.window_summaries_suppressed = 0
+        # The firmware's utilisation gate. Off by default, so a run without the flag is unchanged.
+        self.util_gate = bool(getattr(opts, "util_gate", False))
+        self.gate_refusals = {}
+        self.gate_retries = 0
         self.frame_sizes = []
         # Fixed frame-size levers. The defaults reproduce the shipped sizes exactly: a 168-byte item
         # body, the firmware's 40-ID listing frame, and an item request with no split.
@@ -1667,10 +1672,7 @@ class Campaign:
         ).count
         return max(8, min(48, math.ceil(1.5 * abs(count_peer - own))))
 
-    def _range_send(self, state, target, t0, t1, capacity, depth):
-        if self.window_exchange != "global" and state["node"] in self.window_exchange_deadline:
-            # Every send refreshes the idle deadline, as the firmware's exchange clock does.
-            self.window_exchange_deadline[state["node"]] = self.mesh.now + self.window_exchange_idle_ms
+    def _range_send(self, state, target, t0, t1, capacity, depth, polite=False):
         from .sketchindex import BucketSummary
 
         requester = self.servers[state["node"]]
@@ -1678,9 +1680,6 @@ class Campaign:
         self.range_seq += 1
         range_id = self.range_seq
         length = 36 + 4 * capacity
-        self.counters.range_requests += 1
-        self.range_largest_c = max(self.range_largest_c, capacity)
-        self.range_depth_max = max(self.range_depth_max, depth)
         payload = {
             "src": state["node"],
             "dst": target,
@@ -1694,6 +1693,23 @@ class Campaign:
             "checksum": summary.checksum,
             "sketch": summary,
         }
+        if not self._sr_send(
+            state["node"],
+            "sr:range_request",
+            payload,
+            length,
+            dst=target,
+            **self._gate_kw(polite=polite),
+        ):
+            return False
+        if self.window_exchange != "global":
+            # Every send refreshes the idle deadline, as the firmware's exchange clock does.
+            self.window_exchange_deadline[state["node"]] = (
+                self.mesh.now + self.window_exchange_idle_ms
+            )
+        self.counters.range_requests += 1
+        self.range_largest_c = max(self.range_largest_c, capacity)
+        self.range_depth_max = max(self.range_depth_max, depth)
         state["outstanding"] = {
             "range_id": range_id,
             "target": target,
@@ -1703,13 +1719,7 @@ class Campaign:
             "depth": depth,
             "probe": depth == 0 and not state["retried"] and state["probe_idx"] <= len(state["probes"]),
         }
-        self._sr_send(
-            state["node"],
-            "sr:range_request",
-            payload,
-            length,
-            dst=target,
-        )
+        return True
 
     def _recv_range_request(self, server, payload):
         t0 = float(payload.get("t0", 0)) * 1000.0
@@ -1795,7 +1805,7 @@ class Campaign:
         return [values[start : start + cap] for start in range(0, len(values), cap)]
 
     def _send_item_request(
-        self, server, peer, bucket, ids, salt=None, extra=None, count=True
+        self, server, peer, bucket, ids, salt=None, extra=None, count=True, polite=False
     ):
         """Put one or more ITEM_REQUEST frames on the air, at most the lever's IDs each.
 
@@ -1815,12 +1825,32 @@ class Campaign:
                 payload["salt"] = salt
             if extra:
                 payload.update(extra)
+            if not self._sr_send(
+                server.index,
+                "sr:item_request",
+                payload,
+                length,
+                dst=peer,
+                **self._gate_kw(polite=polite),
+            ):
+                self._gate_retry(
+                    lambda s=server, p=peer, b=bucket, i=list(chunk): (
+                        self._send_item_request(
+                            s,
+                            p,
+                            b,
+                            i,
+                            salt=salt,
+                            extra=extra,
+                            count=count,
+                            polite=polite,
+                        )
+                    )
+                )
+                continue
             if count:
                 self.counters.item_requests += 1
                 self.counters.item_request_bytes += length
-            self._sr_send(
-                server.index, "sr:item_request", payload, length, dst=peer
-            )
         return chunks
 
     def _item_hashes_to_request(self, server, hashes):
@@ -1856,7 +1886,7 @@ class Campaign:
             for h in hashes:
                 server.item_request_inflight[h] = expiry
 
-    def _range_request_items(self, state, target, difference):
+    def _range_request_items(self, state, target, difference, polite=False):
         if not difference:
             return
         server = self.servers[target]
@@ -1887,6 +1917,7 @@ class Campaign:
                 bucket,
                 ids,
                 extra=request_extra,
+                polite=polite,
             )
 
     def _range_fail(self, state, outstanding, mode):
@@ -2283,7 +2314,34 @@ class Campaign:
 
     # ---- the protocol -----------------------------------------------------------------
 
-    def _sr_send(self, src, kind, payload, length, dst=None):
+    def _gate_kw(self, polite=False, check=True):
+        """Only pass gate arguments when the gate is on, so old call shapes stay valid."""
+        if not self.util_gate:
+            return {}
+        extra = {}
+        if polite:
+            extra["polite"] = True
+        if not check:
+            extra["check"] = False
+        return extra
+
+    def _tx_allowed(self, src, kind, polite=False):
+        """The firmware's gate at this instant. Off unless --util-gate asked for it."""
+        if not self.util_gate or not str(kind).startswith("sr:"):
+            return True
+        allowed, reason = UG.check(self.mesh, src, polite)
+        if not allowed:
+            UG.record(self.gate_refusals, src, kind, reason)
+        return allowed
+
+    def _gate_retry(self, action):
+        """Try a refused frame again at the drain tick, as the firmware does."""
+        self.gate_retries += 1
+        self.mesh.at(self.mesh.now + UG.DRAIN_RETRY_MS, action)
+
+    def _sr_send(
+        self, src, kind, payload, length, dst=None, polite=False, check=True
+    ):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
         if (
             src in self.passive_bystanders
@@ -2293,15 +2351,18 @@ class Campaign:
             "sr:enum_request",
             "sr:item_request",
         ):
-            return
+            return False
         if src in self.listen_only:
-            return
+            return False
+        if check and not self._tx_allowed(src, kind, polite):
+            return False
         if dst is None:
             self.mesh.originate(
                 src, STORE_FORWARD_PLUSPLUS_APP, length, kind=kind, payload=payload
             )
         else:
             self._unicast(src, dst, kind, payload, length)
+        return True
 
     def _unicast(self, src, dst, kind, payload, length, attempt=0):
         """An addressed SR message, by one of two routes.
@@ -2488,15 +2549,26 @@ class Campaign:
         }
         if self.opts.advert_transport == "dm":
             for peer in [i for i in self.servers if i != server.index]:
-                self.counters.adverts += 1
-                self.counters.advert_bytes += length
-                self._sr_send(
-                    server.index, "sr:advert", dict(payload, dst=peer), length, dst=peer
-                )
+                if self._sr_send(
+                    server.index,
+                    "sr:advert",
+                    dict(payload, dst=peer),
+                    length,
+                    dst=peer,
+                    **self._gate_kw(polite=True),
+                ):
+                    self.counters.adverts += 1
+                    self.counters.advert_bytes += length
             return
-        self.counters.adverts += 1
-        self.counters.advert_bytes += length
-        self._sr_send(server.index, "sr:advert", payload, length)
+        if self._sr_send(
+            server.index,
+            "sr:advert",
+            payload,
+            length,
+            **self._gate_kw(polite=True),
+        ):
+            self.counters.adverts += 1
+            self.counters.advert_bytes += length
 
     def _recv_advert_window(self, server, payload):
         """XOR two windows that were never agreed, then split the difference by whole-store holdings."""
@@ -2544,6 +2616,7 @@ class Campaign:
                 wanted,
                 salt=salt,
                 extra={"window": True},
+                polite=True,
             )
         if difference and moved == 0 and not wanted:
             self.counters.misdecodes += 1
@@ -2710,10 +2783,6 @@ class Campaign:
         if self.wage:
             length += WAGE_SCOPE_EXTRA_BYTES
             d22 = length
-        self.counters.adverts += 1
-        self.counters.advert_bytes += length
-        self.counters.advert_bytes_d22 += d22
-        self.counters.whole_window_adverts += 1
         payload = {
             "src": server.index,
             "dst": None,
@@ -2729,7 +2798,18 @@ class Campaign:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
             payload["N"] = len(server.held)
-        self._sr_send(server.index, "sr:advert", payload, length)
+        if not self._sr_send(
+            server.index,
+            "sr:advert",
+            payload,
+            length,
+            **self._gate_kw(polite=True),
+        ):
+            return
+        self.counters.adverts += 1
+        self.counters.advert_bytes += length
+        self.counters.advert_bytes_d22 += d22
+        self.counters.whole_window_adverts += 1
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
@@ -2776,7 +2856,10 @@ class Campaign:
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         self._range_request_items(
-            {"node": server.index, "t0": t0, "t1": t1}, peer, difference
+            {"node": server.index, "t0": t0, "t1": t1},
+            peer,
+            difference,
+            polite=True,
         )
 
     def _recv_wage_advert(self, server, payload, peer, capacity):
@@ -2820,7 +2903,10 @@ class Campaign:
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         self._range_request_items(
-            {"node": server.index, "t0": t0, "t1": t1}, peer, difference
+            {"node": server.index, "t0": t0, "t1": t1},
+            peer,
+            difference,
+            polite=True,
         )
 
     def _window_busy(self, server, peer):
@@ -2854,11 +2940,9 @@ class Campaign:
         return False
 
     def _start_window_range(self, server, peer, t0, t1, capacity):
-        if self.window_exchange != "global":
-            self.window_exchange_deadline[server.index] = self.mesh.now + self.window_exchange_idle_ms
-        else:
+        if self.window_exchange == "global":
             self.whole_window_pending.add((peer,))
-        self.range_state[server.index] = {
+        state = {
             "node": server.index,
             "t0": t0,
             "t1": t1,
@@ -2870,9 +2954,26 @@ class Campaign:
             "retried": False,
             "probe_c": 4,
         }
-        self._range_send(
-            self.range_state[server.index], peer, t0, t1, 4, 0
-        )
+        self.range_state[server.index] = state
+        if not self._range_send(
+            state, peer, t0, t1, 4, 0, **self._gate_kw(polite=True)
+        ):
+            self._gate_retry(
+                lambda: self._range_gate_retry(state, peer, t0, t1, 4)
+            )
+
+    def _range_gate_retry(self, state, target, t0, t1, capacity):
+        """A gated exchange start is deferred, not charged as a failed pull."""
+        if self.range_state.get(state["node"]) is not state:
+            return
+        if state["outstanding"] is not None:
+            return
+        if not self._range_send(
+            state, target, t0, t1, capacity, 0, **self._gate_kw(polite=True)
+        ):
+            self._gate_retry(
+                lambda: self._range_gate_retry(state, target, t0, t1, capacity)
+            )
 
     def _advertise(self, server, bucket):
         """Broadcast one bucket's summary. This is the only unsolicited message in the protocol."""
@@ -2918,9 +3019,7 @@ class Campaign:
         if self.opts.advert_transport == "dm":
             peers = [i for i in self.servers if i != server.index]
             for peer in peers:
-                self.counters.adverts += 1
-                self.counters.advert_bytes += length
-                self._sr_send(
+                sent = self._sr_send(
                     server.index,
                     "sr:advert",
                     {
@@ -2944,12 +3043,14 @@ class Campaign:
                     },
                     length,
                     dst=peer,
+                    **self._gate_kw(polite=True),
                 )
+                if sent:
+                    self.counters.adverts += 1
+                    self.counters.advert_bytes += length
             return
 
-        self.counters.adverts += 1
-        self.counters.advert_bytes += length
-        self._sr_send(
+        sent = self._sr_send(
             server.index,
             "sr:advert",
             {
@@ -2974,7 +3075,11 @@ class Campaign:
                 ),
             },
             length,
+            **self._gate_kw(polite=True),
         )
+        if sent:
+            self.counters.adverts += 1
+            self.counters.advert_bytes += length
 
     def _recv_advert_enum(self, server, payload):
         """Arm C: a receiver of a mismatching advert pulls, always.
@@ -3159,18 +3264,31 @@ class Campaign:
         server.pending_exchanges[(peer, bucket)] = self.mesh.now + ENUM_EXCHANGE_TIMEOUT_MS
         length = SR_ENVELOPE + (2 if salt else 0)
 
-        def send():
+        def sent():
             self.counters.enum_requests += 1
             self.counters.enum_request_bytes += length
-            self._sr_send(
+            self.mesh.at(
+                self.mesh.now + ENUM_RETRY_MS,
+                lambda: self._retry_enum_pull(server, peer, bucket),
+            )
+
+        def send():
+            if not self._sr_send(
                 server.index,
                 "sr:enum_request",
                 {"src": server.index, "dst": peer, "bucket": bucket, "salt": salt},
                 length,
                 dst=peer,
-            )
+                **self._gate_kw(polite=True),
+            ):
+                self._gate_retry(send)
+                return
+            sent()
 
         if on_demand:
+            if not self._tx_allowed(server.index, "sr:enum_request", polite=True):
+                self._gate_retry(send)
+                return
             # Stage 8f's pull shares the archive's one pacer with served frames (D11/G3).
             when = server.pacer.reserve(self.mesh.now)
             if when > self.mesh.now:
@@ -3181,10 +3299,6 @@ class Campaign:
                 send()
         else:
             send()
-        self.mesh.at(
-            self.mesh.now + ENUM_RETRY_MS,
-            lambda: self._retry_enum_pull(server, peer, bucket),
-        )
 
     def _retry_enum_pull(self, server, peer, bucket):
         """One bounded ENUM_REQUEST retry while the exchange is still pending (G10)."""
@@ -3196,20 +3310,29 @@ class Campaign:
                 if server.on_demand_bucket == bucket:
                     server.on_demand_bucket = None
                 return
-            server.enum_pull_retried.add((peer, bucket))
-            self.counters.enum_retries += 1
-            self._shrink_failure(server)
-            self._sr_send(
+            if not self._sr_send(
                 server.index,
                 "sr:enum_request",
                 {"src": server.index, "dst": peer, "bucket": bucket},
                 SR_ENVELOPE,
                 dst=peer,
-            )
+            ):
+                self._gate_retry(
+                    lambda: self._retry_enum_pull(server, peer, bucket)
+                )
+                return
+            server.enum_pull_retried.add((peer, bucket))
+            self.counters.enum_retries += 1
+            self._shrink_failure(server)
             return
         self._queue_failed_pull(server, peer, bucket)
 
     def _queue_failed_pull(self, server, peer, bucket):
+        if not self._tx_allowed(server.index, "sr:enum_request"):
+            self._gate_retry(
+                lambda: self._queue_failed_pull(server, peer, bucket)
+            )
+            return
         now = self.mesh.now
         state = server.failed_pulls.get((peer, bucket))
         if state is None:
@@ -3234,6 +3357,7 @@ class Campaign:
             {"src": server.index, "dst": peer, "bucket": bucket},
             SR_ENVELOPE,
             dst=peer,
+            **self._gate_kw(check=False),
         )
         self.mesh.at(
             state["next_ms"],
@@ -3427,9 +3551,25 @@ class Campaign:
         """
         if server.index in self.listen_only:
             return
+        if not self._tx_allowed(server.index, kind):
+            # A refused frame keeps its place: no pacer token is spent, and it is tried again at
+            # the drain tick (the review's serve-budget fix).
+            self._gate_retry(
+                lambda: self._send_served(
+                    server, kind, dict(payload), length, dst
+                )
+            )
+            return
         when = server.pacer.reserve(self.mesh.now)
         if when <= self.mesh.now:
-            self._sr_send(server.index, kind, payload, length, dst=dst)
+            self._sr_send(
+                server.index,
+                kind,
+                payload,
+                length,
+                dst=dst,
+                **self._gate_kw(check=False),
+            )
             return
         self.counters.paced_frames += 1
         self.counters.paced_wait_ms += when - self.mesh.now
@@ -3437,7 +3577,7 @@ class Campaign:
         self.mesh.at(
             when,
             lambda p=dict(payload), k=kind, n=length, d=dst, s=server.index: self._sr_send(
-                s, k, p, n, dst=d
+                s, k, p, n, dst=d, **self._gate_kw(check=False)
             ),
         )
 
@@ -5997,6 +6137,13 @@ def build_parser():
         "--no-duty-cycle",
         action="store_true",
         help="do not enforce the duty cycle; node_air_util_tx_percent is still reported",
+    )
+    ap.add_argument(
+        "--util-gate",
+        action="store_true",
+        help="the firmware's utilisation gate for SF++ traffic: adverts and exchange starts "
+        "under 25%% channel utilisation, every send under 40%%, both under half the region duty "
+        "cycle. Off by default",
     )
     ap.add_argument(
         "--signature-policy",
