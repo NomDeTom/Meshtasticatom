@@ -2514,6 +2514,9 @@ class Mesh:
         # how many times the mesh had to contend for it at all.
         self.packets_by_kind = {}
         self.bytes_by_kind = {}
+        # Per-hour airtime and bytes, all traffic and SF++ alone, for the busiest-hour share.
+        # Output only; independent of --reception-bin-s.
+        self.hourly_load = {}
         # Filled by build() when per-node hop limits are in play; None means everyone uses the same.
         self.node_hop_limit = None
         self.on_receive = (
@@ -3360,6 +3363,15 @@ class Mesh:
         self.airtime_by_kind[key] = self.airtime_by_kind.get(key, 0.0) + duration
         self.packets_by_kind[key] = self.packets_by_kind.get(key, 0) + 1
         self.bytes_by_kind[key] = self.bytes_by_kind.get(key, 0) + packet.length
+        hour = self.hourly_load.setdefault(
+            int(self.now // 3600_000.0),
+            {"airtime_ms": 0.0, "bytes": 0, "sfpp_airtime_ms": 0.0, "sfpp_bytes": 0},
+        )
+        hour["airtime_ms"] += duration
+        hour["bytes"] += packet.length
+        if str(key).startswith(("sr:", "chain:")):
+            hour["sfpp_airtime_ms"] += duration
+            hour["sfpp_bytes"] += packet.length
         self.at(tx.end, lambda: self._deliver(tx))
 
     def _noise_excursion(self, node, start, end):

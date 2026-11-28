@@ -1426,16 +1426,22 @@ class Campaign:
             "new": [],
         }
 
+    def overhear_nodes(self):
+        """The ordinary nodes that run the overhearing logic, from their own seeded stream."""
+        if self._overhear_selected is None:
+            ordinary = [
+                i for i in range(len(self.mesh.nodes)) if i not in self.designated
+            ]
+            self._overhear_selected = overhear_selection(
+                self.seed, ordinary, self.overhear_fraction
+            )
+        return self._overhear_selected
+
     def _files_overheard(self, node_index):
         """Does this node file an SF++ frame it overheard? Archives always do."""
         if node_index in self.designated:
             return True
-        if self._overhear_selected is None:
-            ordinary = [i for i in range(len(self.mesh.nodes)) if i not in self.designated]
-            self._overhear_selected = overhear_selection(
-                self.seed, ordinary, self.overhear_fraction
-            )
-        return node_index in self._overhear_selected
+        return node_index in self.overhear_nodes()
 
     def _on_receive(self, node, packet, rssi, snr):
         self._note_class_reception(node, packet)

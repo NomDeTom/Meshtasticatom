@@ -797,6 +797,20 @@ HISTORY = [
         "the two remaining model limits (window collision suppression and the late-accept window).",
         None,
     ),
+    (
+        "1.55.0",
+        "The scorecard measurements are corrected. M17's union is the archives online at each "
+        "sample and scored texts only, so a repaired preload is no longer backlog. M16 times a "
+        "session hole from the first time any archive held the text, as the metric defines it, "
+        "rather than from the archive's return. M14 counts overheard texts only; requested texts stay "
+        "M1's R1/R2 path. M12's useful frames exclude preload recovery and a duplicate-serve count "
+        "is recorded. M18 adds the busiest-hour airtime and byte shares, tracked per clock hour "
+        "independently of `--reception-bin-s`. M1 splits the online-half cut by whether the node "
+        "runs the overhearing logic. The paired reader groups arms across seeds and still selects "
+        "each seed's own controls, so it pools instead of printing one table per seed.",
+        "INVALIDATES the M1 split, M12, M14, M16, M17 and M18 rows of earlier scorecards; the "
+        "standard and damaged baseline rows must be recomputed under this version.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

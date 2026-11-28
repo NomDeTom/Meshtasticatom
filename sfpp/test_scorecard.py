@@ -128,6 +128,31 @@ class OrdinaryCoverage(unittest.TestCase):
         self.assertEqual(out["overheard_lag_s"]["median"], 30.0)
         self.assertEqual(out["requested_lag_s"]["median"], 30.0)
 
+    def test_the_online_half_cut_splits_by_overhearing_logic_membership(self):
+        v = view(
+            scored=["a", "b", "c"],
+            nodes=5,
+            archives=[0],
+            ordinary=[2, 3, 4],
+            overhear_nodes={2},
+            first_held={
+                0: {"a": (s(10), "live"), "b": (s(20), "live"), "c": (s(30), "live")},
+                2: {"a": (s(11), "live"), "b": (s(50), "overheard")},
+                4: {"c": (s(60), "requested")},
+            },
+            heard={2: {"a", "b"}, 3: set(), 4: {"c"}},
+            outages=[[], [], [], [(0.0, s(28_800))], []],
+            hops_to_archive={2: 1, 3: 2},
+        )
+        out = SC.ordinary_coverage(v)
+        self.assertEqual(out["nodes_running_overhear_logic"], 1)
+        self.assertEqual(out["per_node"]["files_overheard"], [True, False, False])
+        # Node 2 runs the logic and holds 2/3; node 4 does not and holds 1/3; node 3 is offline.
+        self.assertEqual(out["held_share_online_half_filing"]["n"], 1)
+        self.assertEqual(out["held_share_online_half_filing"]["mean"], round(2 / 3, 4))
+        self.assertEqual(out["held_share_online_half_not_filing"]["n"], 1)
+        self.assertEqual(out["held_share_online_half_not_filing"]["mean"], round(1 / 3, 4))
+
 
 class RepairLag(unittest.TestCase):
     def build(self):
@@ -161,10 +186,10 @@ class RepairLag(unittest.TestCase):
         self.assertEqual(packet["missing_after_1h"], 0.2)
         self.assertEqual(packet["missing_after_6h"], 0.2)
         self.assertEqual(packet["missing_after_1h_of"], 5)
-        # Session hole: c at archive 2, composed during its absence. It is timed from the return
-        # at 500 s, not from c first being held at 200 s: 800 - 500 = 300 s.
+        # Session hole: c at archive 2, composed during its absence. It is timed from the first
+        # time any archive held c (archive 0 at 200 s), as the metric defines M16: 800 - 200 = 600 s.
         self.assertEqual(session["pairs"], 1)
-        self.assertEqual(session["p50_s"], 300.0)
+        self.assertEqual(session["p50_s"], 600.0)
         self.assertEqual(session["unrepaired"], 0)
 
     def test_old_holes_only_are_judged_after_the_horizon(self):
@@ -217,6 +242,28 @@ class ArchiveBacklog(unittest.TestCase):
         out = SC.archive_backlog(v)["archives"]["1"]
         self.assertEqual(out["samples"], 2)
         self.assertEqual(out["mean"], 0.5)
+
+    def test_the_union_is_online_archives_only_and_scored_texts_only(self):
+        v = view(
+            scored=["a", "b"],
+            archives=[0, 1],
+            duration_ms=s(900),
+            first_held={
+                0: {
+                    "p": (s(50), "requested"),  # preload, never scored
+                    "a": (s(100), "live"),
+                    "b": (s(100), "live"),
+                },
+                1: {"a": (s(100), "live")},
+            },
+            outages=[[(s(250), s(400))], []],
+        )
+        out = SC.archive_backlog(v)["archives"]["1"]
+        # At 300 s archive 0 is away, so the union is archive 1's own {a}: no backlog, not the 2
+        # that the all-archive union (a, b, and preload p) would give.
+        self.assertEqual(out["max"], 1)
+        self.assertAlmostEqual(out["mean"], 2 / 3, places=2)
+        self.assertEqual(out["end"], 1)
 
 
 class SessionCatchup(unittest.TestCase):
@@ -336,6 +383,27 @@ class AirtimeByNode(unittest.TestCase):
         self.assertEqual(out["phases"]["edges_s"], [60.0])
 
 
+class SfppLoadShare(unittest.TestCase):
+    def test_run_and_busiest_hour_airtime_and_byte_shares(self):
+        hourly = {
+            0: {"airtime_ms": 1000.0, "bytes": 100, "sfpp_airtime_ms": 100.0, "sfpp_bytes": 10},
+            1: {"airtime_ms": 9000.0, "bytes": 200, "sfpp_airtime_ms": 3000.0, "sfpp_bytes": 50},
+        }
+        out = SC.sfpp_load_share(hourly)
+        self.assertEqual(out["run"]["airtime_s"], 10.0)
+        self.assertEqual(out["run"]["airtime_share"], round(3.1 / 10.0, 4))
+        self.assertEqual(out["run"]["bytes_share"], round(60 / 300, 4))
+        # Hour 1 carries the most airtime, so it is the busiest hour even though hour 0 is smaller.
+        busiest = out["busiest_hour"]
+        self.assertEqual(busiest["start_h"], 1)
+        self.assertEqual(busiest["airtime_share"], round(3.0 / 9.0, 4))
+        self.assertEqual(busiest["bytes_share"], round(50 / 200, 4))
+
+    def test_no_hourly_load_is_not_a_zero(self):
+        self.assertIsNone(SC.sfpp_load_share({}))
+        self.assertIsNone(SC.sfpp_load_share(None))
+
+
 def tx(uid, kind="sr:item_frame", t=0.0, end=1000.0, relay=False, texts=(), new=()):
     return {
         "uid": uid,
@@ -403,6 +471,21 @@ class TransmissionCounting(unittest.TestCase):
         self.assertEqual(out["texts_carried"], 0)
         self.assertEqual(out["texts_delivered"], 1)
 
+    def test_preload_recovery_is_not_useful_and_duplicate_serves_are_recorded(self):
+        records = self.records(
+            tx(1, texts=["p"], new=[(2, "p", "overheard")]),
+            tx(2, texts=["a"], new=[(2, "a", "overheard"), (3, "p", "overheard")]),
+        )
+        out = SC.transmission_counting(
+            view(scored=["a"]), records, duplicate_serves=7
+        )
+        # A preload-only recovery is redundant work on the scored set, counted beside it; a frame
+        # that also delivered a scored text is useful.
+        self.assertEqual(out["useful"], 1)
+        self.assertEqual(out["redundant"], 1)
+        self.assertEqual(out["preload_useful_frames"], 1)
+        self.assertEqual(out["duplicate_serves"], 7)
+
 
 class OverhearingBonus(unittest.TestCase):
     def test_distinct_texts_nodes_reached_and_lag_from_the_original_send(self):
@@ -421,17 +504,16 @@ class OverhearingBonus(unittest.TestCase):
         out = SC.overhearing_bonus(v)
         self.assertEqual(out["unit"], "distinct-texts")
         self.assertTrue(out["upper_bound"])
-        self.assertEqual(out["texts_reached"], 3)
+        # M14 is the overheard path alone. a is the only text an ordinary node overheard.
+        self.assertEqual(out["texts_reached"], 1)
         self.assertEqual(out["texts_reached_overheard"], 1)
         self.assertEqual(out["texts_reached_requested"], 3)
-        # a reached 2 nodes, b 1, c 1; d reached none.
-        self.assertEqual(out["nodes_per_text"]["n"], 3)
-        self.assertEqual(out["nodes_per_text"]["mean"], 1.33)
-        self.assertEqual(out["nodes_per_text"]["max"], 2)
-        # Lags: a 5 s and 10 s, b 5 s, c 10 s.
-        self.assertEqual(out["lag_s"]["median"], 7.5)
+        self.assertEqual(out["nodes_per_text"]["n"], 1)
+        self.assertEqual(out["nodes_per_text"]["mean"], 1.0)
+        self.assertEqual(out["nodes_per_text"]["max"], 1)
+        self.assertEqual(out["lag_s"]["median"], 5.0)
         self.assertEqual(out["overheard_lag_s"]["median"], 5.0)
-        self.assertEqual(out["requested_lag_s"]["median"], 10.0)
+        self.assertNotIn("requested_lag_s", out)
 
 
 def small(**kwargs):
@@ -509,6 +591,9 @@ class OnARealRun(unittest.TestCase):
         ordinary = self.card["ordinary_coverage"]
         self.assertEqual(len(ordinary["per_node"]["held"]), ordinary["nodes"])
         self.assertEqual(len(ordinary["per_node"]["offline_s"]), ordinary["nodes"])
+        self.assertEqual(len(ordinary["per_node"]["files_overheard"]), ordinary["nodes"])
+        self.assertIsNotNone(ordinary["held_share_online_half_filing"])
+        self.assertIsNone(ordinary["held_share_online_half_not_filing"])
         self.assertGreater(ordinary["duration_s"], 0.0)
         for index, node in enumerate(ordinary["per_node"]["node"]):
             total = (
@@ -526,6 +611,20 @@ class OnARealRun(unittest.TestCase):
     def test_a_default_run_records_no_damage_to_its_warm_start(self):
         self.assertEqual(self.result["preload_drop"], 0.0)
         self.assertEqual(self.result["preload_dropped"], {})
+
+    def test_the_load_share_has_a_run_and_a_busiest_hour(self):
+        share = self.card["sfpp_share"]
+        self.assertAlmostEqual(
+            share["run"]["sfpp_airtime_s"],
+            sum(self.card["airtime"]["per_node"]["sfpp_s"]),
+            delta=0.5,
+        )
+        self.assertIn("busiest_hour", share)
+        self.assertEqual(len(share["hours"]), self.result["hours"])
+        self.assertEqual(
+            self.card["transmissions"]["duplicate_serves"],
+            self.result["duplicate_serves"],
+        )
 
     def test_each_transmission_is_counted_once_and_the_text_frames_add_up(self):
         transfers = self.card["transmissions"]
@@ -765,24 +864,31 @@ class PairedStatistics(unittest.TestCase):
                     json.dump(result, handle)
             groups = SC.paired_groups(tmp)
         self.assertEqual(len(groups), 2)
-        offs = [group["off"]["path"] for group in groups.values()]
+        offs = [group["offs"][1]["path"] for group in groups.values()]
         self.assertEqual(len(set(offs)), 1)
         for (_world, _arm, transport), group in groups.items():
-            self.assertEqual(group["off"]["path"], offs[0])
+            self.assertEqual(group["offs"][1]["path"], offs[0])
             if transport == "dm":
-                self.assertIsNotNone(group["noabs"])
+                self.assertIsNotNone(group["noabs"][1])
             else:
-                self.assertIsNone(group["noabs"])
+                self.assertIsNone(group["noabs"][1])
 
     def test_the_paired_summary_reports_m1_m3_and_m4_with_a_worst_seed(self):
         on = fake_result(transport="dm", held=[8, 8, 8, 8, 8, 10], sfpp=[10.0, 10.0])
         off = fake_result(baseline=True, held=[10, 9, 8, 7, 6, 0])
         noabs = fake_result(no_absence=True, transport="dm", sfpp=[5.0, 5.0])
-        key = (SC.world_key(on), "enum", "dm")
+        key = (SC.group_identity(on), "enum", "dm")
         summary = SC.paired_summary(
-            {key: {"on": [{"result": on, "path": "on.json"}], "off": {"result": off, "path": "off.json"}, "noabs": {"result": noabs, "path": "noabs.json"}}}
+            {
+                key: {
+                    "on": [{"result": on, "path": "on.json"}],
+                    "offs": {1: {"result": off, "path": "off.json"}},
+                    "noabs": {1: {"result": noabs, "path": "noabs.json"}},
+                }
+            }
         )
         row = next(iter(summary.values()))
+        self.assertEqual(row["seeds"], 1)
         self.assertEqual(row["m1"]["mean"]["mean"], 0.0)
         self.assertEqual(row["m1"]["mean"]["worst_seed"], {"seed": 1, "value": 0.0})
         self.assertEqual(row["m3_session"]["value"]["mean"], 10.0)
@@ -792,6 +898,37 @@ class PairedStatistics(unittest.TestCase):
         self.assertEqual(
             row["m4_collateral"]["busiest_node_channel_util_p90"]["value"]["mean"], 5.0
         )
+
+    def test_two_seeds_of_one_world_pool_into_one_group_with_a_control_each(self):
+        on1 = fake_result(seed=1, held=[8, 8, 8, 8, 8, 10], sfpp=[10.0])
+        on2 = fake_result(seed=2, held=[6, 6, 6, 6, 6, 10], sfpp=[12.0])
+        off1 = fake_result(seed=1, baseline=True, held=[10, 9, 8, 7, 6, 0])
+        off2 = fake_result(seed=2, baseline=True, held=[10, 9, 8, 7, 6, 0])
+        noabs1 = fake_result(seed=1, no_absence=True, sfpp=[5.0])
+        noabs2 = fake_result(seed=2, no_absence=True, sfpp=[5.0])
+        shared = (SC.group_identity(on1), "enum", "dm")
+        groups = {
+            shared: {
+                "on": [
+                    {"result": on1, "path": "on1.json"},
+                    {"result": on2, "path": "on2.json"},
+                ],
+                "offs": {1: {"result": off1, "path": "off1.json"}, 2: {"result": off2, "path": "off2.json"}},
+                "noabs": {
+                    1: {"result": noabs1, "path": "noabs1.json"},
+                    2: {"result": noabs2, "path": "noabs2.json"},
+                },
+            }
+        }
+        summary = SC.paired_summary(groups)
+        row = next(iter(summary.values()))
+        self.assertEqual(row["seeds"], 2)
+        self.assertEqual(row["m1"]["mean"]["n"], 2)
+        self.assertIsNotNone(row["m1"]["mean"]["lo"])
+        self.assertEqual(sorted(row["off"]), ["off1.json", "off2.json"])
+        self.assertEqual(sorted(row["noabs"]), ["noabs1.json", "noabs2.json"])
+        # Seed 1: on 10 - noabs 5; seed 2: on 12 - noabs 5. Pooled 6.0.
+        self.assertEqual(row["m3_session"]["value"]["mean"], 6.0)
 
 
 def fake_result(
@@ -895,6 +1032,10 @@ class TransportArms(unittest.TestCase):
     def test_the_overhear_fraction_zero_still_lets_archives_file(self):
         self.assertEqual(self.quiet["overhear_fraction"], 0.0)
         self.assertEqual(self.overheard(self.quiet), 0)
+        ordinary = self.quiet["scorecard"]["ordinary_coverage"]
+        self.assertEqual(ordinary["nodes_running_overhear_logic"], 0)
+        self.assertIsNone(ordinary["held_share_online_half_filing"])
+        self.assertIsNotNone(ordinary["held_share_online_half_not_filing"])
         # The away archive still catches up from frames addressed to it.
         follower = str(self.quiet["roles"]["follower"])
         self.assertGreater(
@@ -927,8 +1068,9 @@ class PairedOnARealRun(unittest.TestCase):
         self.assertIn("M4 live_text_p10", captured.getvalue())
         self.assertEqual(len(groups), 1)
         group = next(iter(groups.values()))
-        self.assertIsNotNone(group["off"])
-        self.assertIsNone(group["noabs"])
+        self.assertTrue(group["offs"])
+        self.assertIsNotNone(group["offs"][on["seed"]])
+        self.assertIsNone(group["noabs"][on["seed"]])
         row = next(iter(summary.values()))
         self.assertTrue(row["m1"]["per_seed"])
         self.assertIsNone(row["m3_session"]["value"].get("mean"))
