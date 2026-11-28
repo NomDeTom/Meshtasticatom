@@ -3688,6 +3688,8 @@ print(",".join(failed))
                 # replay_schedule.py's, building that replay without repeat receptions.
                 "--unique",
                 "--window",
+                # native_sketch.py's, building the decoder once before a campaign.
+                "--build",
                 # native_sketch.py's, scaling its per-capacity case counts - see §9.3.
                 "--scale",
             }

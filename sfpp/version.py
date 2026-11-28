@@ -837,6 +837,20 @@ HISTORY = [
         "Gate-on results from 1.56.0 that used the failed-pull path are superseded; the M19 output "
         "gains the gate pairing and archive-only closed shares.",
     ),
+    (
+        "1.56.2",
+        "The native decoder is built once and replaced atomically, so a parallel cell can no longer "
+        "exec a half-written `sfpp/oracle` and fall back to the slow transcription. A build or exec "
+        "failure stops the run unless `--allow-python-decoder` is given. Campaigns carry a code "
+        "stamp: the commit plus a sha256 over every `sfpp/*.py` and the built oracle, written to "
+        "`OUT/manifest.json` before the first cell. Every run records `stamp_start`, `stamp_end`, "
+        "`stamp_ok` and `invalid`; a change between them or a difference from the manifest stops "
+        "the campaign. The runner refuses a dirty tree unless `ALLOW_DIRTY=1`, and "
+        "`scorecard paired` refuses to pool results with different stamps. Offline only; no "
+        "measurement moves.",
+        "INVALIDATES any result whose `stamp_start` and `stamp_end` differ, and any pool mixing "
+        "stamps; previous results have no stamp and can still be pooled among themselves.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

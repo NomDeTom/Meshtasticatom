@@ -7107,6 +7107,12 @@ def build_parser():
         help="skip the charts a run renders beside its JSON",
     )
     ap.add_argument(
+        "--allow-python-decoder",
+        action="store_true",
+        help="fall back to the Python sketch decoder when the native one cannot be built or "
+        "loaded; without it that failure stops the run",
+    )
+    ap.add_argument(
         "--reception-bin-s",
         type=int,
         default=0,
@@ -7163,8 +7169,17 @@ def main(argv=None):
     # is printed and recorded rather than inferred: the two produce identical numbers, so the only
     # symptom of a lost compiler would be runs that quietly got slower.
     from . import native_sketch
+    from . import stamp as ST
 
-    decoder = native_sketch.activate()
+    start_stamp = ST.compute()
+    manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")
+    if manifest:
+        mismatch = ST.manifest_mismatch(manifest, start_stamp)
+        if mismatch:
+            raise SystemExit(
+                f"the campaign manifest stamp does not match this tree: {mismatch}"
+            )
+    decoder = native_sketch.activate(allow_fallback=opts.allow_python_decoder)
     print(f"sketch decoding: {decoder}")
     reports = []
     for repeat in range(opts.repeats):
@@ -7176,6 +7191,16 @@ def main(argv=None):
         if opts.seed is not None and opts.repeats > 1:
             seed = opts.seed + repeat
         report = run_once(opts, seed)
+        end_stamp = ST.compute()
+        report["stamp_start"] = start_stamp
+        report["stamp_end"] = end_stamp
+        report["stamp"] = start_stamp
+        report["stamp_ok"] = start_stamp["stamp"] == end_stamp["stamp"]
+        report["invalid"] = not report["stamp_ok"]
+        if not report["stamp_ok"]:
+            report["invalid_reason"] = (
+                "the code stamp changed between the start and the end of the run"
+            )
         report["label"] = opts.label
         # Which decoder produced this, so a digest can be asked rather than a log hunted for. It is
         # an environment fact and not a simulation decision, so test_series.fingerprint drops it -
@@ -7207,6 +7232,9 @@ def main(argv=None):
             path = AC.auto(reports, opts.out, kind="run")
             if path:
                 print(f"wrote {path}")
+    if any(report.get("invalid") for report in reports):
+        print("invalid run: the code stamp changed during the run", file=sys.stderr)
+        return 75
     return 0
 
 
