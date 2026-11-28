@@ -482,7 +482,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
-| `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
+| `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive and only where another reachable archive keeps the object; 0 is off |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
@@ -589,7 +589,11 @@ launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
 **A damaged warm start.** `--preload-drop F` (bench, default 0) starts each archive from the
 shared preload with its own seeded share F of the objects removed, so the archives hold different
-holes and must repair them from each other; `preload_dropped` records how many each lost. It is
+holes and must repair them from each other; `preload_dropped` records how many each lost. Every
+hole is repairable by construction: each object has a keeper archive in its archive component, no
+archive drops an object it keeps, and an archive that cannot reach the keeper keeps the object too,
+so an archive with no reachable peer drops nothing. The preloaded objects are not scored texts;
+their repair is reported separately as `history_repair` (README 7.9), never as scored repair. It is
 refused on the chain arm, whose link walk depends on the whole preload.
 
 **What the three provide transports model.** `--provide-transport` decides how A/B/C serve item
@@ -1682,7 +1686,9 @@ object including the preload; the shares below divide by the scored texts alone.
 never composed (the sender was away) is not scored. `archives` are the nodes running the protocol,
 or in a run with it off (`--baseline`) the nodes it would have run on, so an off run is scored on
 the same nodes: its archives hold only what they heard on the air. `--preload-drop` is recorded
-beside the section as `preload_drop` (the share) and `preload_dropped` (objects lost per archive).
+beside the section as `preload_drop` (the share) and `preload_dropped` (objects lost per archive);
+the preloaded objects' repair is scored only in `history_repair`, never in `repair_lag`,
+`archive_backlog` or the transmission counts.
 
 | Field | Meaning |
 | --- | --- |
@@ -1693,6 +1699,7 @@ beside the section as `preload_drop` (the share) and `preload_dropped` (objects 
 | `transmissions` | M12, each SF++ transmission counted once, never per receiver: `total`, `text_frames`, `useful` (at least one node filed a new text from that transmission), `redundant` (none did), `relay` (a forwarded copy, which takes precedence over useful/redundant) and `no_text` (adverts, requests, listings); `by_kind` gives frames, airtime and the same split per kind. `texts_carried`, `texts_delivered`, `copies_after_first` (on-air copies of each distinct text after the first transmission that delivered it anywhere; `total`, `per_text`), `never_delivered_texts` and `never_delivered_transmissions`. Copies are counted for item frames only: a coded frame recovers several texts at once |
 | `repair_lag` | for each archive and scored text it did not hear on the air or compose itself: the seconds until it held the text, counted from the text first being held by any archive. `packet`: holes of an archive that was on the air when the text was composed; `session`: holes of one that was away, counted from its return. Each group gives `pairs`, `repaired`, `unrepaired`, `p50_s`, `p90_s`, `p99_s`, `max_s` of the repaired lags, and `missing_after_1h` and `missing_after_6h`: the share of holes still missing after that long, over the holes old enough to be judged by the run's end (`_of` gives how many were). A text held at the end with no first-held record is not a hole |
 | `archive_backlog` | per archive, over samples every `step_s` (300 s) while the archive was on the air: the texts some archive holds that it does not yet; `mean`, `p90`, `max`, `end`, `samples`. Read from first-held times, so it needs no trace |
+| `history_repair` | the damaged warm start on its own, from the preload alone: `objects`, `step_s` (3600), `archives` (per archive `repairable`, `initial_held`, `dropped`, `held_end`, `share_end`, and `series` of `t_s`, `held`, `share` at the start, every `step_s` and the end), and `share_end` as a distribution. The repairable set is fixed at the start: what the archive held plus what any archive reachable from it held. `None` without a preload |
 | `session_catchup` | one entry per return of an archive the scenario registered (T2): the recoverable set is the scored texts some other archive on the air held and the returning archive did not, fixed at the return; `recoverable`, `missed` (including texts no other archive held), `held_by_end`, and `tau_50_s`, `tau_90_s`, `tau_100_s`: seconds from the return until the archive held that share of the set (None: the run ended first); `censored`. Texts arriving after the return are not in the set |
 | `node_cost` | `per_node`: parallel lists over all nodes of `tx_mean`, `tx_peak` (the last-hour TX share, sampled every 30 s), `tx_ge_gate_share`, `tx_ge_cap_share` (the share of samples at or over half the region duty cycle and at the cycle), `chutil_mean`, `chutil_p90`, `chutil_peak`, `chutil_ge_polite_share`, `chutil_ge_max_share` (channel utilisation at or over 25% and 40%), `polite_closed_share`, `send_closed_share` (share of samples the 25% and 40% gates are closed, counting the half-duty air limit per node), `main_tx_s` (all airtime), `sfpp_tx_s`, `duty_blocked` (sends refused by the duty cycle). The shares of samples are the share of the run a gate set at that threshold would have been closed. `summary`: the hottest node, counts of nodes over each threshold, the mean and maximum of each closed share over all nodes and separately over the archives (`polite_closed_archive_mean`, `send_closed_archive_mean`, their maxima, `archive_nodes`), `sfpp_share_of_airtime`, `top_sfpp_senders`; `gate`: the thresholds used |
 | `gate_activity` | M19: `enabled`, `refusals_total`, `refusals_by_kind` (traffic kind, e.g. `sr:advert`, `sr:item_request`, `sr:item_frame`), `refusals_by_reason` (channel or air), `refusals_by_node` (per node: `total`, `by_kind`, `by_reason`), `drain_retries` (refused frames tried again at the drain tick), and the thresholds. The refusal and retry tables are empty when `--util-gate` is off |
