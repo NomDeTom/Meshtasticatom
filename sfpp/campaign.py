@@ -6840,6 +6840,13 @@ def build_parser():
         help="fixed advert rotation array for calibration; 0 walks the buckets held",
     )
     ap.add_argument(
+        "--preload-drop",
+        type=float,
+        default=0.0,
+        help="bench warm start: share of the shared preload each archive drops, seeded per "
+        "archive; 0 is off",
+    )
+    ap.add_argument(
         "--chain-scratch",
         default="on",
         choices=("on", "off"),

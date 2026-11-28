@@ -523,6 +523,10 @@ class OnARealRun(unittest.TestCase):
         self.assertTrue(small(no_absence=True).get("no_absence"))
         self.assertIsNotNone(self.result["d19"].get("live_text_mean"))
 
+    def test_a_default_run_records_no_damage_to_its_warm_start(self):
+        self.assertEqual(self.result["preload_drop"], 0.0)
+        self.assertEqual(self.result["preload_dropped"], {})
+
     def test_each_transmission_is_counted_once_and_the_text_frames_add_up(self):
         transfers = self.card["transmissions"]
         self.assertEqual(
