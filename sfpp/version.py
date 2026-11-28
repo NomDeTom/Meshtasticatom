@@ -779,6 +779,14 @@ HISTORY = [
         "A result records `overhear_fraction`; T17 labels the transport role.",
         None,
     ),
+    (
+        "1.54.6",
+        "`--preload-drop F` (default 0, off) gives each archive a different, holed warm start: from "
+        "the shared preload it drops its own seeded share F of the objects, so the archives must "
+        "repair each other's holes. A result records `preload_drop` and `preload_dropped` per "
+        "archive; the chain arm refuses it because its link walk needs the whole preload.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

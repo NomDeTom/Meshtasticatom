@@ -217,5 +217,58 @@ class RealTopologyReplay(unittest.TestCase):
             )
 
 
+class DamagedBaseline(unittest.TestCase):
+    """A warm start with different holes in each archive, so they have to repair each other."""
+
+    def build(self, drop=0.5, seed=7, arm="enum"):
+        extra = ["--preload-drop", str(drop)] if drop else None
+        c = bench._campaign(arm, "SHORT_FAST", 2, seed, 60, extra=extra)
+        self.addCleanup(c.close)
+        bench._preload(c, 1)
+        return c
+
+    def test_half_of_each_archives_warm_start_is_dropped_and_the_sets_differ(self):
+        c = self.build(0.5)
+        self.assertEqual(c.preload_dropped, {i: 16 for i in sorted(c.servers)})
+        held = {i: set(server.held) for i, server in c.servers.items()}
+        for server in c.servers.values():
+            self.assertEqual(len(server.held), 16)
+            self.assertEqual(len(server.insert_order), 16)
+            self.assertEqual(len(server.bucket), 16)
+        self.assertEqual(len({frozenset(row) for row in held.values()}), len(held))
+        self.assertGreater(len(set().union(*held.values())), 16)
+
+    def test_off_leaves_the_shared_preload_whole_and_draws_nothing(self):
+        c = self.build(0.0)
+        self.assertEqual(c.preload_dropped, {})
+        for server in c.servers.values():
+            self.assertEqual(len(server.held), 32)
+        self.assertEqual(getattr(c.opts, "preload_drop", 0.0), 0.0)
+
+    def test_the_drop_is_seeded_and_recorded_in_a_result(self):
+        a = self.build(0.5, seed=7)
+        b = self.build(0.5, seed=7)
+        d = self.build(0.5, seed=8)
+        self.assertEqual(
+            {i: set(s.held) for i, s in a.servers.items()},
+            {i: set(s.held) for i, s in b.servers.items()},
+        )
+        self.assertNotEqual(
+            {i: set(s.held) for i, s in a.servers.items()},
+            {i: set(s.held) for i, s in d.servers.items()},
+        )
+        result = bench.scenario_t2(
+            arm="enum", preset="SHORT_FAST", n=3, seed=7, hours=2, behind=1,
+            preload_buckets=1, extra=["--preload-drop", "0.5"],
+        )
+        self.assertEqual(result["preload_drop"], 0.5)
+        archives = sorted(int(i) for i in result["roles"]["archives"])
+        self.assertEqual(result["preload_dropped"], {str(i): 16 for i in archives})
+
+    def test_the_chain_arm_refuses_a_damaged_start(self):
+        with self.assertRaises(SystemExit):
+            self.build(0.5, arm="chain")
+
+
 if __name__ == "__main__":
     unittest.main()

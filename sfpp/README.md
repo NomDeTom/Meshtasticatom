@@ -479,6 +479,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
+| `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
@@ -570,6 +571,11 @@ T7 and the MEDIUM_SLOW arms are the slow tail), and well under 200 MB peak per c
 launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
 ---
+
+**A damaged warm start.** `--preload-drop F` (bench, default 0) starts each archive from the
+shared preload with its own seeded share F of the objects removed, so the archives hold different
+holes and must repair them from each other; `preload_dropped` records how many each lost. It is
+refused on the chain arm, whose link walk depends on the whole preload.
 
 **What the three provide transports model.** `--provide-transport` decides how A/B/C serve item
 frames, lists and sketches. `dm` addresses them to the requester only; the simulator walks the
@@ -1646,7 +1652,8 @@ with left out. `archive_channels.<n>.live_text_share` and `held_share` divide by
 object including the preload; the shares below divide by the scored texts alone. A text that was
 never composed (the sender was away) is not scored. `archives` are the nodes running the protocol,
 or in a run with it off (`--baseline`) the nodes it would have run on, so an off run is scored on
-the same nodes: its archives hold only what they heard on the air.
+the same nodes: its archives hold only what they heard on the air. `--preload-drop` is recorded
+beside the section as `preload_drop` (the share) and `preload_dropped` (objects lost per archive).
 
 | Field | Meaning |
 | --- | --- |

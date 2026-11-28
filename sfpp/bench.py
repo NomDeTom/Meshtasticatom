@@ -144,7 +144,11 @@ def _campaign(
 
 
 def _preload(c, buckets):
-    """Seed every archive with the same populated store, so rotation sees a real bucket count."""
+    """Seed every archive with the same populated store, so rotation sees a real bucket count.
+
+    `--preload-drop` gives each archive a different, holed warm start: a seeded share of the
+    shared objects is removed from that archive's store only, so the archives must repair them.
+    """
     if not buckets:
         return
     from .sketchindex import BUCKET_OBJECTS
@@ -167,6 +171,10 @@ def _preload(c, buckets):
     if getattr(c.opts, "object_time", "rx") == "stamped":
         for obj in objects:
             obj.stamp_ms = obj.rx_time
+    drop = min(1.0, max(0.0, float(getattr(c.opts, "preload_drop", 0.0))))
+    c.preload_dropped = {}
+    if drop and c.chain is not None:
+        raise SystemExit("--preload-drop is not supported for the chain arm")
     for server in c.servers.values():
         for index, obj in enumerate(objects):
             counter = index + 1
@@ -182,8 +190,20 @@ def _preload(c, buckets):
             server.held[obj.message_hash] = counter
             server.bucket[obj.message_hash] = bucket
             server.insert_order.append(obj.message_hash)
+        if drop:
+            count = min(len(objects), round(drop * len(objects)))
+            # Its own stream, so a damaged start never moves another decision's draws - TRAPS 12.
+            pick = random.Random(int(c.seed) ^ 0x44414D47 ^ (server.index << 16))  # "DAMG"
+            for index in sorted(pick.sample(range(len(objects)), count)):
+                message_hash = objects[index].message_hash
+                server.store.delete(message_hash)
+                server.held.pop(message_hash, None)
+                server.bucket.pop(message_hash, None)
+                if message_hash in server.insert_order:
+                    server.insert_order.remove(message_hash)
+            c.preload_dropped[server.index] = count
         server.next_counter = len(objects)
-        server.write_count = len(objects)
+        server.write_count = len(server.held)
         server.sid_cache.clear()
         if c.chain is not None and server.index in c.chain.servers:
             chain_server = c.chain.servers[server.index]
@@ -768,6 +788,11 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "bucket_convergence": _bucket_convergence(c),
         "calibration": bool(getattr(c.opts, "calibration", False)),
         "preload_buckets": getattr(c.opts, "preload_buckets", 0),
+        "preload_drop": float(getattr(c.opts, "preload_drop", 0.0)),
+        "preload_dropped": {
+            str(index): count
+            for index, count in sorted(getattr(c, "preload_dropped", {}).items())
+        },
         "busy_adverts": getattr(c.opts, "busy_adverts", "firmware"),
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "archive_channels": _archive_channels(c),
@@ -1739,6 +1764,12 @@ def main(argv=None):
     ap.add_argument("--spacing", type=float, default=None, help="seconds between injected texts")
     ap.add_argument("--bench-load", action="store_true", help="bench T7's 35 texts over 2 h")
     ap.add_argument("--preload-buckets", type=int, default=0)
+    ap.add_argument(
+        "--preload-drop",
+        type=float,
+        default=0.0,
+        help="share of the shared warm start each archive drops, seeded per archive; 0 is off",
+    )
     ap.add_argument("--return-after-h", type=float, default=None)
     ap.add_argument(
         "--return-at-h",
@@ -2072,6 +2103,8 @@ def main(argv=None):
         kwargs["bench_load"] = True
     if args.preload_buckets:
         kwargs["preload_buckets"] = args.preload_buckets
+    if args.preload_drop != 0.0:
+        extra += ["--preload-drop", str(args.preload_drop)]
     if args.return_after_h is not None and args.scenario == "T2":
         kwargs["return_after_h"] = args.return_after_h
     if args.return_at_h is not None and args.scenario == "T2":
