@@ -86,6 +86,10 @@ TERRAIN_DEFAULT_ANTENNA_HEIGHT_M = 5.0
 TERRAIN_MAX_LOSS_DB = 35.0
 TERRAIN_EFFECTIVE_EARTH_RADIUS_MULTIPLIER = 4.0 / 3.0
 TERRAIN_FRESNEL_CLEARANCE = 0.6
+# Per-packet SNR jitter: a link with at least this many observations gets the spread its min and
+# max show, estimated as range / 4; a recorded hop or a sparse link gets the run's stated default.
+JITTER_MIN_SAMPLES = 3
+JITTER_RANGE_TO_SD = 4.0
 
 
 
@@ -2044,6 +2048,17 @@ def load_topology(path):
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
     }
+    # Where a link has several observations, its own spread is the jitter's sd. The range rule is
+    # the stated estimator: a normal's range over a handful of samples is about four sd.
+    spread = {}
+    for row in payload.get("links", []):
+        samples = int(row.get("samples") or 0)
+        low, high = row.get("min_snr"), row.get("max_snr")
+        if samples < JITTER_MIN_SAMPLES or low is None or high is None:
+            continue
+        spread[(int(row["a"]), int(row["b"]))] = max(
+            0.0, (float(high) - float(low)) / JITTER_RANGE_TO_SD
+        )
     radio = payload.get("radio_model") or {}
     calibration = {}
     if "noise_median_db" in radio:
@@ -2087,6 +2102,7 @@ def load_topology(path):
         roles=roles,
         archives=archives,
         links=links,
+        link_spread=spread,
         calibration=calibration,
         fixed_geometry=True,
     )
