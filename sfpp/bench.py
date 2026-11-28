@@ -700,6 +700,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "coordination": c.coordination,
         "baseline": bool(getattr(c.opts, "baseline", False)),
         "provide_transport": getattr(c.opts, "provide_transport", "dm"),
+        "overhear_fraction": float(getattr(c.opts, "overhear_fraction", 1.0)),
         "bucket_mode": c.opts.bucket_mode,
         "advert_rotation": getattr(c.opts, "advert_rotation", "round-robin"),
         "bucket_slots": getattr(c.opts, "bucket_slots", 0),
@@ -1536,10 +1537,10 @@ def scenario_t17(
             ),
             "m14_when_p50_s": round(lags[len(lags) // 2], 1) if lags else None,
             "m14_lag_sign": "listener_time - follower_time; negative means listener filed first",
-            "m14_transport_role": (
-                "firmware" if getattr(c.opts, "provide_transport", "dm") == "dm"
-                else "design-variant"
-            ),
+            "m14_transport_role": {
+                "dm": "counterfactual-dm",
+                "addressed": "firmware-addressed",
+            }.get(getattr(c.opts, "provide_transport", "dm"), "design-variant"),
             "m13_catchup_s_p50": round(ftimes[len(ftimes) // 2], 1) if ftimes else None,
             "m13_catchup_s_p90": round(
                 ftimes[min(len(ftimes) - 1, int(0.9 * (len(ftimes) - 1)))], 1
@@ -1706,7 +1707,15 @@ def main(argv=None):
     ap.add_argument("--behind", type=int, default=0, help="T2 nodes taken off-air")
     ap.add_argument("--coordination", default="leaderless", choices=("leaderless", "authority"))
     ap.add_argument("--absent-busiest", action="store_true")
-    ap.add_argument("--provide-transport", default="dm", choices=("dm", "broadcast"))
+    ap.add_argument(
+        "--provide-transport", default="dm", choices=("dm", "broadcast", "addressed")
+    )
+    ap.add_argument(
+        "--overhear-fraction",
+        type=float,
+        default=1.0,
+        help="share of ordinary nodes that file an overheard SF++ frame; archives always do",
+    )
     ap.add_argument("--no-d19-baseline", action="store_true")
     ap.add_argument("--cadence", default="bench", choices=("bench", "production"))
     ap.add_argument("--bucket-slots", type=int, default=0)
@@ -1990,6 +1999,8 @@ def main(argv=None):
         extra.append("--absent-busiest")
     if args.provide_transport != "dm":
         extra += ["--provide-transport", args.provide_transport]
+    if args.overhear_fraction != 1.0:
+        extra += ["--overhear-fraction", str(args.overhear_fraction)]
     if args.bucket_slots:
         extra += ["--bucket-slots", str(args.bucket_slots)]
     if args.chain_scratch != "on":

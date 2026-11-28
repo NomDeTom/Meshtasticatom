@@ -973,22 +973,23 @@ NE_BASE="--cadence production --preload-buckets 8 --change-adverts --coordinatio
 NE_AWAY="--away-archive 0 --away-h 6,12"
 ne_cells() {
     local seed="$1"
-    # One off control for every arm of this seed and day, shared by ne-base and ne-bc.
+    # One off control for every transport arm of this seed and day.
     local CONTROL_KEY="ne-$(printf '%s|%s|%s' "$NE_TOPOLOGY" "$NE_REPLAY" "$NE_AWAY" | sha1sum | cut -c1-8)-s$seed"
-    # The standard cell with an archive away from 6 h to 12 h, with the SF++-off control (the nodes
-    # it would have run on only hear the air) and the no-absence control (what the day costs with
-    # nobody away).
-    CELL_PAIRED=1 CELL_NOABS=1 run T2 enum NARROW_SLOW "$seed" "ne-base" "$NE_BASE $NE_AWAY"
-    # Archive repair frames sent to everyone instead of to the node that asked: the firmware's own
-    # default for item frames.
-    CELL_PAIRED=0 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-bc" "$NE_BASE $NE_AWAY --provide-transport broadcast"
+    # The standard cell: item frames broadcast, archive 0 away from 6 h to 12 h, with the SF++-off
+    # control (the nodes it would have run on only hear the air) and the no-absence control.
+    CELL_PAIRED=1 CELL_NOABS=1 run T2 enum NARROW_SLOW "$seed" "ne-base" "$NE_BASE $NE_AWAY --provide-transport broadcast"
+    # Decision D26's model: addressed and next-hop routed, but channel-encrypted, so an overhearing
+    # node runs the filing logic on it too.
+    CELL_PAIRED=0 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-addressed" "$NE_BASE $NE_AWAY --provide-transport addressed"
+    # The counterfactual: addressed to the requester only, and no bystander files it.
+    CELL_PAIRED=0 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-dm" "$NE_BASE $NE_AWAY --provide-transport dm"
 }
 # The same day replayed without its repeat receptions of one text (README 5.12), with its own SF++-off
 # control. Only when NE_UNIQUE_SEEDS names seeds.
 ne_unique_cells() {
     local seed="$1"
     local CONTROL_KEY="ne-uniq-$(printf '%s|%s|%s' "$NE_TOPOLOGY" "$NE_REPLAY_UNIQUE" "$NE_AWAY" | sha1sum | cut -c1-8)-s$seed"
-    CELL_PAIRED=1 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-base-uniq" "$NE_BASE $NE_AWAY --replay-texts $NE_REPLAY_UNIQUE"
+    CELL_PAIRED=1 CELL_NOABS=0 run T2 enum NARROW_SLOW "$seed" "ne-base-uniq" "$NE_BASE $NE_AWAY --provide-transport broadcast --replay-texts $NE_REPLAY_UNIQUE"
 }
 
 run_all() {

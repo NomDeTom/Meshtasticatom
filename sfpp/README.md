@@ -477,7 +477,8 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--enum-advert-sketch`| on          | charge arm C's advert the firmware's 16-byte capacity-4 sketch; `--no-enum-advert-sketch` is the plan's sketch-less C |
 | `--archive-frame-slots`| 2          | reassembly slots on an archive; the firmware default is 2, the plan's 16 is a flag                            |
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
-| `--provide-transport` | `dm`        | or `broadcast`, so bystanders can file replays                                                                         |
+| `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
+| `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
@@ -570,9 +571,20 @@ launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
 ---
 
-`--provide-transport broadcast` makes A/B/C serve items, lists and sketches as broadcasts, so a node
-behind can file what it overhears; the requester suppresses its own pending exchange when a broadcast
-answer arrives. The bench result carries `bystander_pickups`, `per_node_pickups` and
+**What the three provide transports model.** `--provide-transport` decides how A/B/C serve item
+frames, lists and sketches. `dm` addresses them to the requester only; the simulator walks the
+shortest link path and sends one transmission per hop, each named to the next hop with hop limit 0,
+so no flooding relay exists and no neighbour reads or files it. No encryption is modelled on that
+path, neither PKI nor channel, so the firmware's +16 B PKI overhead is not charged: `dm` is the
+counterfactual D26 retired, kept so its cost can be compared. `addressed` is D26's model: the same
+addressed, next-hop routed path, but channel-encrypted in the firmware's sense, so every node in
+range can decode it and the ones that run the filing logic file it. Archives always file; ordinary
+nodes file a share set by `--overhear-fraction` (default 1.0, every node, which draws nothing and
+leaves a run unchanged). `broadcast` sends the frame to everyone and lets every node file it; the
+requester suppresses its own pending exchange when a broadcast answer arrives. New tiers use
+`broadcast`; the NE tier runs it as the standard arm, with `addressed` and `dm` beside it.
+
+The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.
 Every T2 result carries `m13_catchup_s_p50`/`p90` per behind node. T17 reports `m14_share` and
 `m14_when_p50_s` for the listen-only third node. Every result JSON carries `sim_version`,
@@ -588,7 +600,7 @@ scratch, R received in reply to its own request, H overheard (a frame sent to an
 `off` runs the cell again with the protocol off on the same nodes (`--baseline --roles-from`; what
 `PAIRED=1` always did). One off control is shared by every arm of one seed and world, named
 `<world>-off`: the world is the scenario, preset, seed, tag and the options other than
-`--provide-transport`, so the dm and broadcast arms of one cell share it, and a tier may set
+`--provide-transport`, so the dm, addressed and broadcast arms of one cell share it, and a tier may set
 `CONTROL_KEY` to name the world itself. `noabs` runs a T2 or T7 cell again with nobody away
 (`--no-absence`; named `<cell>-noabs` and kept per arm, since the absent-arm's repair is what it is
 a control for), so what an absence costs is the difference between the two.
@@ -599,9 +611,10 @@ same hours, so the control sees the same absence.
 
 **The northeast tier.** `TIER=ne` runs the standard northeast cell (the cal4c topology, the busiest
 NYC 24 h, archive 0 away from 6 h to 12 h, the whole-window advert with adaptive capacity and item
-dedupe, as the light runs did) for `NE_SEEDS` (default `1 2 3 4 5`) with its off and no-absence
-controls, and the same cell with broadcast item frames. `NE_UNIQUE_SEEDS` (default none) adds the
-same day replayed without its repeat receptions (§5.12), with its own off control. `NE_TOPOLOGY`,
+dedupe, as the light runs did) with broadcast item frames for `NE_SEEDS` (default `1 2 3 4 5`) and
+its off and no-absence controls, and the same cell with addressed and dm item frames. `NE_UNIQUE_SEEDS`
+(default none) adds the same day replayed without its repeat receptions (§5.12), also with broadcast
+item frames, with its own off control. `NE_TOPOLOGY`,
 `NE_REPLAY` and `NE_REPLAY_UNIQUE` name the files (defaults under `~/mesh-corpus/nemesh/derived/`).
 A result of a run on a topology file or a replay names each by path, size and a prefix of its
 sha256 (`inputs`, §7.9).
