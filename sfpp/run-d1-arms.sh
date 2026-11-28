@@ -105,6 +105,14 @@ EST_SHORT=0
 EST_LONG=0
 
 mkdir -p "$OUT" "$LOCK"
+# The stamp covers the built oracle, so build it before the first stamp and manifest write.
+if ! (cd "$ROOT" && "$PY" -m sfpp.native_sketch --build); then
+    if [[ "$ALLOW_PYTHON_DECODER" != "1" ]]; then
+        echo "the native decoder did not build; set ALLOW_PYTHON_DECODER=1 to run the slow one" >&2
+        exit 1
+    fi
+    echo "native decoder unavailable; running the Python transcription" >&2
+fi
 MANIFEST="$OUT/manifest.json"
 export SFPP_CAMPAIGN_MANIFEST="$MANIFEST"
 if [[ -e "$MANIFEST" ]]; then
@@ -114,12 +122,6 @@ if [[ -e "$MANIFEST" ]]; then
     fi
 else
     (cd "$ROOT" && "$PY" -m sfpp.stamp --root "$ROOT" --write "$MANIFEST" >/dev/null)
-fi
-if [[ "$ALLOW_PYTHON_DECODER" != "1" ]]; then
-    if ! (cd "$ROOT" && "$PY" -m sfpp.native_sketch --build); then
-        echo "the native decoder did not build; set ALLOW_PYTHON_DECODER=1 to run the slow one" >&2
-        exit 1
-    fi
 fi
 
 CELL_TIMEOUT_S=${CELL_TIMEOUT_S:-7200}

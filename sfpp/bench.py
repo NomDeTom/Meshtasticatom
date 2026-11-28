@@ -1947,6 +1947,10 @@ def main(argv=None):
         raise SystemExit(
             "bench.py refuses a dirty tree: commit or use a frozen worktree, or pass --allow-dirty"
         )
+    # Build/ensure the decoder before the start stamp: the stamp covers the oracle.
+    from . import native_sketch
+
+    decoder = native_sketch.activate(allow_fallback=args.allow_python_decoder)
     global _STAMP_START
     _STAMP_START = ST.compute()
     manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")
@@ -2182,9 +2186,6 @@ def main(argv=None):
     else:
         _FIRST_HELD_OUT = args.first_held_out
     # Cells build Campaign directly, so campaign.main()'s native decoder switch never ran here.
-    from . import native_sketch
-
-    decoder = native_sketch.activate(allow_fallback=args.allow_python_decoder)
     result = SCENARIOS[args.scenario](
         arm=args.arm, preset=args.preset, seed=args.seed, **kwargs
     )

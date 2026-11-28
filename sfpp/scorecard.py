@@ -1462,9 +1462,17 @@ def load_results(directory):
 
 
 def check_stamps(items):
-    """Refuse to pool results from more than one code stamp, naming the mismatches."""
+    """Refuse to pool invalid results or results from more than one code stamp."""
     from . import stamp as ST
 
+    invalid = [
+        (item.get("path", ""), ST.result_invalid(item.get("result", item)))
+        for item in items
+        if ST.result_invalid(item.get("result", item))
+    ]
+    if invalid:
+        rendered = "\n".join(f"  {path or '-'}: {reason}" for path, reason in invalid)
+        raise SystemExit("refusing to pool invalid results:\n" + rendered)
     rows = ST.stamp_mismatches(items)
     if not rows:
         return
