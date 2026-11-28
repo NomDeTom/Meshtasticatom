@@ -1,0 +1,252 @@
+"""Relay-cost campaign arms: reply hop limits and the peer-archive advert table.
+
+The default path must keep every value 38946c0 produced; the fixture under
+`fixtures/relaycost_default_38946c0.json` is that commit's result for the small seeded cell
+below, with only run metadata (commit, wall time, cell name, version) removed. Later bases add
+fields (the gate and code-stamp blocks); those are ignored, but no pre-existing value may move.
+"""
+
+import json
+import os
+import unittest
+
+from . import bench
+
+HOUR = 3600_000.0
+ARCHIVES = (4, 6, 9)
+
+
+def _campaign(*flags):
+    return bench._campaign(
+        "enum",
+        "SHORT_FAST",
+        6.0,
+        1,
+        60,
+        extra=["--advert-arm", "W", "--window-hours", "24", "--object-time", "stamped", *flags],
+    )
+
+
+def _small_cell():
+    return bench.scenario_t2(
+        arm="enum",
+        preset="SHORT_FAST",
+        n=10,
+        seed=7,
+        hours=1,
+        preload_buckets=1,
+        extra=[
+            "--advert-arm",
+            "W",
+            "--window-hours",
+            "24",
+            "--object-time",
+            "stamped",
+            "--window-margin-s",
+            "300",
+            "--retention-hours",
+            "48",
+            "--item-dedupe",
+            "--elapsed-windows",
+            "--provide-transport",
+            "broadcast",
+        ],
+        away_archive=0,
+        away_h="0.3,0.6",
+    )
+
+
+class DefaultIsUnchanged(unittest.TestCase):
+    def _assert_unchanged(self, expected, got, path=""):
+        """Every value the fixture has must still be there; added fields are allowed."""
+        if isinstance(expected, dict):
+            for key, value in expected.items():
+                self.assertIn(key, got, path)
+                self._assert_unchanged(value, got[key], f"{path}/{key}")
+        elif isinstance(expected, list):
+            self.assertEqual(len(expected), len(got), path)
+            for index, (want, have) in enumerate(zip(expected, got)):
+                self._assert_unchanged(want, have, f"{path}[{index}]")
+        else:
+            self.assertEqual(expected, got, path)
+
+    def test_the_default_cell_matches_38946c0(self):
+        here = os.path.dirname(__file__)
+        with open(
+            os.path.join(here, "fixtures", "relaycost_default_38946c0.json"),
+            encoding="utf-8",
+        ) as handle:
+            expected = json.load(handle)
+        self._assert_unchanged(expected, _small_cell())
+
+
+class ReplyHopLimit(unittest.TestCase):
+    def _served_limit(self, arm, hops):
+        c = _campaign(
+            "--provide-transport", "broadcast", "--reply-hop-limit", arm
+        )
+        try:
+            obj = c.generator._make_object(0, c.mesh.new_packet_id(), 10)
+            c.generator.objects[obj.message_hash] = obj
+            seen = []
+            c._send_served = (
+                lambda server, kind, payload, length, dst=None, hop_limit=None: seen.append(
+                    hop_limit
+                )
+            )
+            c._send_frame(
+                c.servers[ARCHIVES[0]],
+                ARCHIVES[1],
+                obj.message_hash,
+                10,
+                0,
+                1,
+                b"x",
+                True,
+                reply_hops=hops,
+            )
+            return seen[-1]
+        finally:
+            c.close()
+
+    def test_fixed_is_the_operator_limit(self):
+        self.assertIsNone(self._served_limit("fixed", 2))
+
+    def test_the_request_hops_plus_one_and_plus_two(self):
+        self.assertEqual(self._served_limit("request-plus-1", 2), 3)
+        self.assertEqual(self._served_limit("request-plus-2", 2), 4)
+        self.assertEqual(self._served_limit("request-plus-2", 0), 2)
+
+    def test_the_request_hops_reach_the_serve(self):
+        c = _campaign(
+            "--provide-transport", "broadcast", "--reply-hop-limit", "request-plus-2"
+        )
+        try:
+            seen = []
+            c._send_object = (
+                lambda server, peer, message_hash, **kwargs: seen.append(
+                    kwargs.get("reply_hops")
+                )
+            )
+            c._hashes_for = lambda server, sid, bucket, salt: [b"h" * 32]
+            c._recv_item_request(
+                c.servers[ARCHIVES[0]],
+                {"src": ARCHIVES[1], "bucket": 0, "ids": [1]},
+                hops=3,
+            )
+            self.assertEqual(seen, [3])
+        finally:
+            c.close()
+
+
+class PeerArchiveTable(unittest.TestCase):
+    def _c(self, *flags):
+        return _campaign("--advert-hop-limit", "peer-table", *flags)
+
+    def _advert(self, c, server):
+        sent = []
+        original = c._sr_send
+        c._sr_send = (
+            lambda src, kind, payload, length, dst=None, hop_limit=None: sent.append(
+                (kind, dict(payload), hop_limit)
+            )
+        )
+        try:
+            c._advertise_whole_window(server)
+        finally:
+            c._sr_send = original
+        return sent[-1]
+
+    def test_before_any_peer_it_falls_back_to_the_operator_limit(self):
+        c = self._c()
+        try:
+            self.assertIsNone(c._peer_farthest(ARCHIVES[0]))
+            self.assertEqual(
+                c._advert_hop_limit(c.servers[ARCHIVES[0]]),
+                c.mesh.hop_limit_for(ARCHIVES[0]),
+            )
+            kind, payload, limit = self._advert(c, c.servers[ARCHIVES[0]])
+            self.assertEqual(kind, "sr:advert")
+            self.assertEqual(limit, 3)
+            self.assertEqual(payload["seq"], 1)
+        finally:
+            c.close()
+
+    def test_it_learns_hops_and_sizes_to_the_farthest_peer_plus_one(self):
+        c = self._c()
+        try:
+            c._peer_note_advert(ARCHIVES[0], {"src": ARCHIVES[1], "seq": 1}, hops=2)
+            c._peer_note_advert(ARCHIVES[0], {"src": ARCHIVES[2], "seq": 1}, hops=4)
+            self.assertEqual(c._peer_farthest(ARCHIVES[0]), 4)
+            _, _, limit = self._advert(c, c.servers[ARCHIVES[0]])
+            self.assertEqual(limit, 5)
+        finally:
+            c.close()
+
+    def test_a_silent_peer_expires_and_the_limit_falls_back(self):
+        c = self._c("--peer-expiry-s", "60")
+        try:
+            c._peer_note_advert(ARCHIVES[0], {"src": ARCHIVES[1], "seq": 1}, hops=4)
+            self.assertEqual(c._advert_hop_limit(c.servers[ARCHIVES[0]]), 5)
+            c.mesh.now += 61_000.0
+            self.assertIsNone(c._peer_farthest(ARCHIVES[0]))
+            self.assertEqual(c._advert_hop_limit(c.servers[ARCHIVES[0]]), 3)
+        finally:
+            c.close()
+
+    def test_the_loss_rule_reads_a_gapped_advert_sequence(self):
+        c = self._c()
+        try:
+            for seq in range(1, 11):
+                c._peer_note_advert(
+                    ARCHIVES[0], {"src": ARCHIVES[1], "seq": 2 * seq}, hops=1
+                )
+            row = c.peer_table[ARCHIVES[0]][ARCHIVES[1]]
+            self.assertEqual(row["samples"], 19)
+            self.assertGreater(row["loss"], 0.3)
+            self.assertEqual(row["hops"], 1)
+        finally:
+            c.close()
+
+    def test_the_fixed_arm_adds_no_sequence_and_no_limit(self):
+        c = _campaign()
+        try:
+            sent = []
+            original = c._sr_send
+            c._sr_send = (
+                lambda src, kind, payload, length, dst=None, hop_limit=None: sent.append(
+                    (dict(payload), hop_limit)
+                )
+            )
+            try:
+                c._advertise_whole_window(c.servers[ARCHIVES[0]])
+            finally:
+                c._sr_send = original
+            payload, limit = sent[-1]
+            self.assertNotIn("seq", payload)
+            self.assertIsNone(limit)
+        finally:
+            c.close()
+
+    def test_the_result_carries_the_learned_table(self):
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=5,
+            seed=1,
+            hours=0.5,
+            extra=[
+                "--advert-arm",
+                "W",
+                "--window-hours",
+                "24",
+                "--advert-hop-limit",
+                "peer-table",
+            ],
+        )
+        self.assertEqual(result["relay_hops"]["advert_hop_limit"], "peer-table")
+        self.assertIn("peer_archives", result["relay_hops"])
+
+
+if __name__ == "__main__":
+    unittest.main()

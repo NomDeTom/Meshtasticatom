@@ -848,6 +848,16 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         out["tombstones_held"] = sum(
             len(server.tombstones) for server in c.servers.values()
         )
+    if (
+        getattr(c, "reply_hop_limit", "fixed") != "fixed"
+        or getattr(c, "advert_hop_limit", "fixed") != "fixed"
+    ):
+        out["relay_hops"] = {
+            "reply_hop_limit": c.reply_hop_limit,
+            "advert_hop_limit": c.advert_hop_limit,
+            "peer_expiry_s": c.peer_expiry_ms / 1000.0,
+            "peer_archives": c.peer_archive_report(),
+        }
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
