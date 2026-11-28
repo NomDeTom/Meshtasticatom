@@ -61,6 +61,10 @@ CORE_PORTNUM_SFPP = 35
 # values; CW_BOUNDS and SNR_BOUNDS carry the earlier series.
 CW_MIN, CW_MAX = 3, 8
 SNR_MIN_DB, SNR_MAX_DB = -20.0, 10.0
+# Per-packet SNR jitter. A link with its own observed spread uses that; everyone else uses this,
+# which is close to the median of the observed NE links (1.3 dB) and off unless asked for.
+SNR_JITTER_DEFAULT_SD_DB = 1.5
+JITTER_SALT = 0x534E524A  # "SNRJ"
 
 # RadioInterface.h: the CAD window is a property of the radio, not the region. The firmware's
 # modern sub-GHz parts all scan four symbols (SX126x, LR11x0, LR20x0) and only the RF95/SX127x
@@ -2304,6 +2308,10 @@ class Mesh:
         region_name="US",
         fixed_links=None,
         node_noise_dbm=None,
+        link_spread=None,
+        snr_jitter=False,
+        snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
+        jitter_seed=0,
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2326,6 +2334,14 @@ class Mesh:
         self.terrain = terrain
         # Directed pair -> SNR in dB, when a topology file has already decided the link graph.
         self.fixed_links = fixed_links
+        # Per-packet SNR jitter: off by default, and each directed link draws from its own stream
+        # so enabling it cannot move the run's shared RNG. `link_spread` is the sd from the link's
+        # own observations; anything absent uses the stated default.
+        self.link_spread = dict(link_spread or {})
+        self.snr_jitter = bool(snr_jitter)
+        self.snr_jitter_default_sd = float(snr_jitter_default_sd)
+        self.jitter_seed = int(jitter_seed or 0)
+        self._jitter_rngs = {}
         self._lift_to_terrain()
         # The mesh-wide default. Individual nodes carry their own and may disagree with it; this
         # is what a node gets when nothing said otherwise, and what the report labels the run with.
@@ -2698,6 +2714,30 @@ class Mesh:
                     self.neighbours[i].append(j)
                 elif headroom and self.rssi[i][j] >= sensitivity - headroom:
                     self.duct_reach[i].append(j)
+
+    def link_jitter(self, i, j):
+        """One per-packet SNR offset in dB for the directed link i->j, or 0 when jitter is off.
+
+        Each link owns a stream seeded from the run and the two node indices, so two runs of the
+        same seed see the same sequence and no draw is taken from the mesh's shared RNG.
+        """
+        if not self.snr_jitter:
+            return 0.0
+        sd = float(self.link_spread.get((i, j), self.snr_jitter_default_sd) or 0.0)
+        if sd <= 0.0:
+            return 0.0
+        key = (i, j)
+        rng = self._jitter_rngs.get(key)
+        if rng is None:
+            seed = (
+                (self.jitter_seed & 0xFFFFFFFFFFFFFFFF) * 0x9E3779B1
+                ^ (int(i) * 0x85EBCA6B)
+                ^ (int(j) * 0xC2B2AE35)
+                ^ JITTER_SALT
+            )
+            rng = random.Random(seed & 0xFFFFFFFFFFFFFFFF)
+            self._jitter_rngs[key] = rng
+        return rng.gauss(0.0, sd)
 
     def delivery_probability(self, i, j, length=60, coding_rate=None):
         """P(the payload decodes) on the directed link i->j, at a reference length.
@@ -3446,7 +3486,13 @@ class Mesh:
                 self.nodes[rx].sense_busy(tx.start, tx.end)
 
         for rx in audience:
-            rssi = self.rssi[tx.tx_node][rx] + lift
+            # A packet's own offset on this link, from the link's stream. Off means exactly the
+            # at-rest RSSI, so a run without the flag is unchanged.
+            rssi = (
+                self.rssi[tx.tx_node][rx]
+                + lift
+                + self.link_jitter(tx.tx_node, rx)
+            )
             # The band this receiver is in for this frame, not the mesh's median. A NoiseField
             # excursion used to arrive only as an RSSI penalty inside the PER curve, so it could
             # fail a packet but never take a link down - the same asymmetry the vendored path had.
@@ -5151,6 +5197,10 @@ def build(
     tm_rate_max_packets=0,
     duty_cycle_percent=None,
     region_name="US",
+    link_spread=None,
+    snr_jitter=False,
+    snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
+    jitter_seed=0,
 ):
     """A mesh with positions drawn from `rng` and a share of the nodes promoted to ROUTER.
 
@@ -5269,6 +5319,14 @@ def build(
         region_name=region_name,
         fixed_links=fixed_links,
         node_noise_dbm=node_noise,
+        link_spread=(
+            link_spread
+            if link_spread is not None
+            else (scenario.link_spread if scenario is not None else None)
+        ),
+        snr_jitter=snr_jitter,
+        snr_jitter_default_sd=snr_jitter_default_sd,
+        jitter_seed=jitter_seed,
     )
     # The per-link policies' knobs. Set here rather than in Mesh's signature: they belong to a
     # proposal, and a transport that has never been asked for one should not carry three more
