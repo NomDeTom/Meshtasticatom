@@ -77,6 +77,39 @@ class RunStamp(unittest.TestCase):
         self.assertIn("stamp changed", result["invalid_reason"])
 
 
+class InvalidResult(unittest.TestCase):
+    def test_a_result_marked_invalid_is_refused_by_the_pooler(self):
+        from . import scorecard as SC
+
+        items = [
+            {"path": "ok.json", "result": {"stamp_start": {"stamp": "one"},
+                                            "stamp_end": {"stamp": "one"}}},
+            {"path": "bad.json", "result": {"stamp_start": {"stamp": "one"},
+                                             "stamp_end": {"stamp": "one"},
+                                             "invalid": True}},
+        ]
+        with self.assertRaises(SystemExit) as caught:
+            SC.check_stamps(items)
+        self.assertIn("invalid results", str(caught.exception))
+        self.assertIn("bad.json", str(caught.exception))
+
+    def test_a_result_whose_stamp_moved_is_invalid_even_if_it_was_not_marked(self):
+        result = {"stamp_start": {"stamp": "one"}, "stamp_end": {"stamp": "two"}}
+        self.assertEqual(ST.result_invalid(result), "the start and end stamps differ")
+
+    def test_a_campaign_refuses_a_dirty_tree_unless_allowed(self):
+        import types
+        from unittest import mock
+
+        from . import campaign
+
+        opts = types.SimpleNamespace(allow_dirty=False, allow_python_decoder=True)
+        with mock.patch.object(ST, "git_state", return_value=("sha", True)):
+            with self.assertRaises(SystemExit) as caught:
+                campaign.run_once(opts, 1)
+        self.assertIn("refuses a dirty tree", str(caught.exception))
+
+
 class PairedRefusal(unittest.TestCase):
     def test_paired_refuses_results_with_different_stamps(self):
         from . import scorecard as SC

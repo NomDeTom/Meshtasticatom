@@ -482,6 +482,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
+| `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
@@ -614,13 +615,15 @@ each entry of `nodes` holds the indexes into `texts`, the seconds of first holdi
 letter per text for the path: L heard on the air, O composed at that archive, P promoted from
 scratch, R received in reply to its own request, H overheard (a frame sent to another node).
 
-**The campaign stamp.** The runner computes a stamp (the commit plus a sha256 over every
-`sfpp/*.py` and the built `sfpp/oracle`) and writes it to `OUT/manifest.json` before the first cell.
-Each cell recomputes the stamp at its start and its end and records `stamp_start`, `stamp_end`,
+**The campaign stamp.** The runner builds the native decoder, then computes a stamp (the commit
+plus a sha256 over every `sfpp/*.py` and the built `sfpp/oracle`) and writes it to
+`OUT/manifest.json` before the first cell; the build comes first because the stamp covers it. Each
+cell recomputes the stamp at its start and its end and records `stamp_start`, `stamp_end`,
 `stamp_ok` and `invalid`; a change between the two, or a difference from the manifest, makes the
-result invalid and stops the campaign. The runner also refuses to start on a dirty tree unless
-`ALLOW_DIRTY=1`. `python -m sfpp.scorecard paired` refuses to pool results whose stamps differ and
-names the mismatches.
+result invalid and stops the campaign. The runner, `bench.py`, `campaign.py` and `sweep.py` refuse
+to start on a dirty tree unless `ALLOW_DIRTY=1` / `--allow-dirty`.
+`python -m sfpp.scorecard paired` refuses to pool invalid results, results whose start and end
+stamps differ, or results with different stamps, and names the mismatches.
 
 **Controls.** `CONTROLS=off,noabs` (default none) adds a control cell to every cell of any tier.
 `off` runs the cell again with the protocol off on the same nodes (`--baseline --roles-from`; what

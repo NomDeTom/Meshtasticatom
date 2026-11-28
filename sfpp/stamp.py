@@ -102,19 +102,38 @@ def result_stamp(result):
     return stamp if isinstance(stamp, str) else None
 
 
+def result_end_stamp(result):
+    stamp = result.get("stamp_end")
+    if isinstance(stamp, dict):
+        return stamp.get("stamp")
+    return stamp if isinstance(stamp, str) else result_stamp(result)
+
+
+def result_invalid(result):
+    """Why a result must not be pooled, or None when its stamps agree and it is valid."""
+    if result.get("invalid") is True:
+        return result.get("invalid_reason") or "marked invalid"
+    if result.get("stamp_ok") is False:
+        return "stamp_ok is false"
+    start, end = result_stamp(result), result_end_stamp(result)
+    if start and end and start != end:
+        return "the start and end stamps differ"
+    return None
+
+
 def stamp_mismatches(items):
     """Results whose stamps differ, as (path, stamp) rows, plus any missing beside present."""
     rows = []
     for item in items:
         result = item.get("result", item)
         path = item.get("path", "")
-        rows.append((path, result_stamp(result)))
+        rows.append((path, result_stamp(result), result_end_stamp(result)))
     present = [row for row in rows if row[1]]
-    if len({row[1] for row in present}) <= 1:
+    if len({(row[1], row[2]) for row in present}) <= 1:
         if present and len(present) != len(rows):
-            return [row for row in rows if not row[1]]
+            return [(path, stamp) for path, stamp, _end in rows if not stamp]
         return []
-    return rows
+    return [(path, stamp) for path, stamp, _end in rows]
 
 
 def main(argv=None):

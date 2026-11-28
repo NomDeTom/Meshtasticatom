@@ -851,6 +851,17 @@ HISTORY = [
         "INVALIDATES any result whose `stamp_start` and `stamp_end` differ, and any pool mixing "
         "stamps; previous results have no stamp and can still be pooled among themselves.",
     ),
+    (
+        "1.56.3",
+        "The run guard is corrected. The native decoder is built before the campaign manifest and "
+        "the run's start stamp, so a fresh snapshot no longer mismatches its manifest. "
+        "`campaign.py` and `sweep.py` refuse a dirty tree like the bench and the runner, with "
+        "`--allow-dirty` as the explicit override, and swept results now carry the code stamp. "
+        "The pooler refuses a result marked invalid, a result whose start and end stamps differ, "
+        "and a pool mixing stamps.",
+        "No measurement moves. A dirty-tree campaign or a swept result now carries the stamp and "
+        "is refused by the pooler if invalid.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
