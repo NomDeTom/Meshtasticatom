@@ -866,6 +866,16 @@ HISTORY = [
         "the filter counts. Existing files and the default builder are unchanged.",
         None,
     ),
+    (
+        "1.55.6",
+        "M1 is also measured against what a reachable node could hold at all. `ordinary_coverage` "
+        "adds `held_share_possible` over reachable nodes: each divides by the scored texts any "
+        "archive it can reach holds at the end plus the texts it heard live, so a text no "
+        "reachable archive holds no longer dilutes coverage. Per-node `possible`, `held_possible` "
+        "and `held_share_possible` are recorded; `scorecard paired` reports the paired on-minus-off "
+        "as `m1_possible` beside the existing all-node `m1`. The all-node cuts are unchanged.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

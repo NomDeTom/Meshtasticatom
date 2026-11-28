@@ -220,6 +220,10 @@ def ordinary_coverage(view):
     archive (a node the topology leaves isolated hears nothing whatever the protocol does), with
     the online-half cut split again by whether the node runs the overhearing logic. The per-node
     vectors let a reader cut them by distance to an archive or any other way.
+
+    The possible set of a reachable node is what it could hold at all: the scored texts any archive
+    it can reach holds at the end, plus the texts it heard live. `held_share_possible` is the held
+    share over that set, so an unreachable text no longer dilutes the coverage figure.
     """
     scored = view["scored"]
     if not scored or not view["ordinary"]:
@@ -228,6 +232,13 @@ def ordinary_coverage(view):
     total = len(scored)
     duration = view["duration_ms"]
     nodes = view["ordinary"]
+    archives = view["archives"]
+    archive_reach = view.get("archive_reach") or {}
+    holders = {node: [] for node in nodes}
+    for a in archives:
+        for node in archive_reach.get(a, ()):  # archive a's reach set: a holds for these nodes
+            if node in holders:
+                holders[node].append(a)
     filing = (
         set(view["overhear_nodes"])
         if view.get("overhear_nodes") is not None
@@ -235,19 +246,25 @@ def ordinary_coverage(view):
     )
     live, overheard, requested, offline, hops, held_counts = [], [], [], [], [], []
     share_all, share_online, share_reachable = [], [], []
+    share_possible = []
+    possible_counts, held_possible_counts, possible_shares = [], [], []
     filing_online, not_filing_online = [], []
     lags_by_path = {"overheard": [], "requested": []}
     first_any = _first_any(view)
     for node in nodes:
         rows = view["first_held"].get(node, {})
         counts = {"live": 0, "overheard": 0, "requested": 0}
+        live_hashes = set()
         for h, (t, path) in rows.items():
             if h not in scored_set:
                 continue
             counts[path if path in counts else "live"] += 1
+            if path == "live":
+                live_hashes.add(h)
             if path in lags_by_path and h in first_any:
                 lags_by_path[path].append((t - first_any[h]) / 1000.0)
-        held = len(view["heard"][node] & scored_set)
+        held_set = view["heard"][node] & scored_set
+        held = len(held_set)
         off = _offline_ms(view["outages"][node], duration)
         live.append(counts["live"])
         overheard.append(counts["overheard"])
@@ -263,6 +280,24 @@ def ordinary_coverage(view):
             (filing_online if node in filing else not_filing_online).append(share)
         if hops[-1] is not None:
             share_reachable.append(share)
+            targets = holders[node] if archive_reach else archives
+            possible = set(live_hashes)
+            for a in targets:
+                possible |= view["final_held"].get(a, set()) & scored_set
+            possible_count = len(possible)
+            held_possible = len(held_set & possible)
+            possible_counts.append(possible_count)
+            held_possible_counts.append(held_possible)
+            if possible_count:
+                possible_share = held_possible / possible_count
+                share_possible.append(possible_share)
+                possible_shares.append(possible_share)
+            else:
+                possible_shares.append(None)
+        else:
+            possible_counts.append(None)
+            held_possible_counts.append(None)
+            possible_shares.append(None)
     return {
         "texts": total,
         "nodes": len(nodes),
@@ -272,6 +307,8 @@ def ordinary_coverage(view):
         "held_share_online_half_filing": dist(filing_online),
         "held_share_online_half_not_filing": dist(not_filing_online),
         "held_share_reachable": dist(share_reachable),
+        "held_share_possible": dist(share_possible),
+        "nodes_possible": len(share_possible),
         "nodes_unreachable": sum(1 for h in hops if h is None),
         "nodes_holding_none": sum(1 for s in share_all if s == 0),
         "nodes_running_overhear_logic": sum(1 for node in nodes if node in filing),
@@ -291,6 +328,9 @@ def ordinary_coverage(view):
             "held": held_counts,
             "offline_s": offline,
             "hops_to_archive": hops,
+            "possible": possible_counts,
+            "held_possible": held_possible_counts,
+            "held_share_possible": possible_shares,
             "files_overheard": [node in filing for node in nodes],
             "node_texts": {
                 "unit": "node-texts",
@@ -1530,6 +1570,63 @@ def _m1_seed(on, off):
     }
 
 
+def _node_possible(result):
+    """Per reachable node, its held-over-possible counts and offline time, or None."""
+    card = (result.get("scorecard") or {}).get("ordinary_coverage") or {}
+    per = card.get("per_node") or {}
+    nodes = per.get("node") or []
+    possible = per.get("possible")
+    held_possible = per.get("held_possible")
+    if possible is None or held_possible is None:
+        return None
+    offline = per.get("offline_s") or [0.0] * len(nodes)
+    return {
+        node: (
+            held_possible[i] if i < len(held_possible) else None,
+            possible[i] if i < len(possible) else None,
+            offline[i] if i < len(offline) else 0.0,
+        )
+        for i, node in enumerate(nodes)
+    }
+
+
+def _m1_possible_seed(on, off):
+    """One seed's per-node possible-set coverage on minus off, reachable nodes only.
+
+    Each run divides by its own possible set (the scored texts a reachable archive holds at the
+    end plus what the node heard live), so the difference compares recovery against what each run
+    could have delivered. Nodes away for half the run in either run are left out.
+    """
+    on_nodes = _node_possible(on)
+    off_nodes = _node_possible(off)
+    if not on_nodes or not off_nodes:
+        return None
+    on_card = (on.get("scorecard") or {}).get("ordinary_coverage") or {}
+    off_card = (off.get("scorecard") or {}).get("ordinary_coverage") or {}
+    duration = max(on_card.get("duration_s") or 0.0, off_card.get("duration_s") or 0.0)
+    diffs = []
+    for node in sorted(set(on_nodes) & set(off_nodes)):
+        held_on, possible_on, offline_on = on_nodes[node]
+        held_off, possible_off, offline_off = off_nodes[node]
+        if not possible_on or not possible_off:
+            continue
+        if duration and (offline_on > duration / 2.0 or offline_off > duration / 2.0):
+            continue
+        diffs.append(held_on / possible_on - held_off / possible_off)
+    if not diffs:
+        return None
+    return {
+        "nodes": len(diffs),
+        "mean": round(statistics.mean(diffs), 4),
+        "p10": round(percentile(diffs, 0.10), 4),
+        "p50": round(statistics.median(diffs), 4),
+        "p90": round(percentile(diffs, 0.90), 4),
+        "share_no_gain": _share(sum(1 for d in diffs if d <= 0), len(diffs)),
+        "min": round(min(diffs), 4),
+        "max": round(max(diffs), 4),
+    }
+
+
 def _sfpp_total(result):
     air = (result.get("scorecard") or {}).get("airtime") or {}
     per = air.get("per_node") or {}
@@ -1610,7 +1707,7 @@ def paired_summary(groups):
         label = f"{first.get('scenario')} {first.get('preset')} {arm} {transport}"
         offs = group.get("offs") or {}
         noabs_by_seed = group.get("noabs") or {}
-        m1, collateral = [], {
+        m1, m1_possible, collateral = [], [], {
             "live_text_p10": [],
             "live_text_mean": [],
             "busiest_node_channel_util_p90": [],
@@ -1625,6 +1722,9 @@ def paired_summary(groups):
                 row = _m1_seed(on, off)
                 if row is not None:
                     m1.append({"seed": seed, **row})
+                possible_row = _m1_possible_seed(on, off)
+                if possible_row is not None:
+                    m1_possible.append({"seed": seed, **possible_row})
                 col = _collateral_seed(on, off)
                 if col:
                     collateral["live_text_p10"].append(
@@ -1660,6 +1760,10 @@ def paired_summary(groups):
                 "per_seed": m1,
                 "mean": _across(m1, "mean", "min"),
             },
+            "m1_possible": {
+                "per_seed": m1_possible,
+                "mean": _across(m1_possible, "mean", "min"),
+            },
             "m3_session": {
                 "per_seed": session,
                 "value": _across(session, "value", "max"),
@@ -1688,6 +1792,7 @@ def print_paired(summary, out=sys.stdout):
         print("| metric | mean | 95% lo | 95% hi | worst seed | worst |", file=out)
         print("| --- | ---: | ---: | ---: | --- | ---: |", file=out)
         _row(out, "M1 per-node coverage", rows["m1"]["mean"])
+        _row(out, "M1 reachable possible-set coverage", rows["m1_possible"]["mean"])
         _row(out, "M3 session airtime s", rows["m3_session"]["value"])
         for label, block in rows["m4_collateral"].items():
             _row(out, f"M4 {label}", block["value"])
