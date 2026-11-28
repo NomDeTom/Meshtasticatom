@@ -666,6 +666,22 @@ def _ducting(opts, seed, area):
     )
 
 
+def overhear_selection(seed, ordinary, fraction):
+    """Which ordinary nodes file an overheard SF++ frame, drawn from their own stream.
+
+    `fraction` 1.0 is every node and draws nothing, so a run without the option is unchanged.
+    """
+    ordinary = sorted(ordinary)
+    if fraction >= 1.0:
+        return set(ordinary)
+    if fraction <= 0.0 or not ordinary:
+        return set()
+    count = max(0, min(len(ordinary), round(fraction * len(ordinary))))
+    pick = random.Random(int(seed) ^ 0x4F56455248)  # "OVERH"
+    scored = sorted((pick.random(), i) for i in ordinary)
+    return {i for _, i in scored[:count]}
+
+
 class Campaign:
     def __init__(self, opts, seed):
         self.opts = opts
@@ -1004,6 +1020,12 @@ class Campaign:
         # Which route an addressed SR message takes. `hop-by-hop` is the fiction every published
         # chain cost was measured under; `transport` is the real one.
         self.dm_transport = getattr(opts, "dm_transport", "hop-by-hop")
+        # Share of ordinary nodes that file an overheard SF++ frame. 1.0 is every node and draws
+        # nothing, so a run without the option is unchanged. Archives always file.
+        self.overhear_fraction = min(
+            1.0, max(0.0, float(getattr(opts, "overhear_fraction", 1.0)))
+        )
+        self._overhear_selected = None
         self.duration_ms = opts.hours * 3600_000.0
 
         self.catch_up = None
@@ -1398,6 +1420,17 @@ class Campaign:
             "new": [],
         }
 
+    def _files_overheard(self, node_index):
+        """Does this node file an SF++ frame it overheard? Archives always do."""
+        if node_index in self.designated:
+            return True
+        if self._overhear_selected is None:
+            ordinary = [i for i in range(len(self.mesh.nodes)) if i not in self.designated]
+            self._overhear_selected = overhear_selection(
+                self.seed, ordinary, self.overhear_fraction
+            )
+        return node_index in self._overhear_selected
+
     def _on_receive(self, node, packet, rssi, snr):
         self._note_class_reception(node, packet)
         if (
@@ -1421,10 +1454,14 @@ class Campaign:
             self._recv_coded_frame(node.index, packet.payload)
         elif packet.kind == "sr:item_frame" and packet.payload is not None:
             # A directed item is the addressee's; a broadcast one is useful to every node that
-            # overhears it. This is what makes the passive arm different from the DM arm.
-            if (
-                packet.destination == M.BROADCAST
-                or packet.destination == node.index
+            # overhears it, and an `addressed` one is readable on the channel by whoever runs the
+            # filing logic. `dm` stays the counterfactual where only the addressee files.
+            broadcast = packet.destination == M.BROADCAST
+            requested = broadcast and packet.payload.get("dst") == node.index
+            if packet.destination == node.index or requested:
+                self._offer_frame(node.index, packet.payload)
+            elif (broadcast or self.opts.provide_transport == "addressed") and self._files_overheard(
+                node.index
             ):
                 self._offer_frame(node.index, packet.payload)
         elif packet.kind and packet.kind.startswith("chain:"):
@@ -6406,8 +6443,15 @@ def build_parser():
     ap.add_argument(
         "--provide-transport",
         default="dm",
-        choices=("dm", "broadcast"),
-        help="replay objects to the requester only, or broadcast so bystanders can file them too",
+        choices=("dm", "broadcast", "addressed"),
+        help="item frames to the requester only (dm), to everyone (broadcast), or addressed and "
+        "routed but readable and filed by overhearers on the channel (addressed)",
+    )
+    ap.add_argument(
+        "--overhear-fraction",
+        type=float,
+        default=1.0,
+        help="share of ordinary nodes that file an overheard SF++ frame; archives always do",
     )
     ap.add_argument(
         "--advert-transport",

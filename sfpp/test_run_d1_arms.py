@@ -402,7 +402,7 @@ class RunnerScript(unittest.TestCase):
             DUP_MIN_HOURS="999",
         )
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
-        self.assertIn("VERIFY tier=ne expected=4 missing=0 failed=0", finished.stdout)
+        self.assertIn("VERIFY tier=ne expected=5 missing=0 failed=0", finished.stdout)
         by_name = {name: args for name, args in self._logged()}
         base = by_name["T2__enum__NARROW_SLOW__s01__ne-base.json"]
         for flag in (
@@ -414,13 +414,17 @@ class RunnerScript(unittest.TestCase):
             "--advert-arm W",
         ):
             self.assertIn(flag, base)
-        self.assertNotIn("--provide-transport", base)
+        self.assertIn("--provide-transport broadcast", base)
         offs = [name for name in by_name if name.endswith("-off.json")]
-        self.assertEqual(len(offs), 1, "one off control is shared by both arms")
+        self.assertEqual(len(offs), 1, "one off control is shared by every transport arm")
         self.assertIn("--baseline", by_name[offs[0]])
         self.assertIn("--no-absence", by_name["T2__enum__NARROW_SLOW__s01__ne-base-noabs.json"])
         self.assertIn(
-            "--provide-transport broadcast", by_name["T2__enum__NARROW_SLOW__s01__ne-bc.json"]
+            "--provide-transport addressed",
+            by_name["T2__enum__NARROW_SLOW__s01__ne-addressed.json"],
+        )
+        self.assertIn(
+            "--provide-transport dm", by_name["T2__enum__NARROW_SLOW__s01__ne-dm.json"]
         )
 
     def test_the_unique_replay_cells_are_only_there_when_asked_for(self):
@@ -432,10 +436,11 @@ class RunnerScript(unittest.TestCase):
             DUP_MIN_HOURS="999",
         )
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
-        self.assertIn("VERIFY tier=ne expected=6 missing=0 failed=0", finished.stdout)
+        self.assertIn("VERIFY tier=ne expected=7 missing=0 failed=0", finished.stdout)
         by_name = {name: args for name, args in self._logged()}
         uniq = by_name["T2__enum__NARROW_SLOW__s01__ne-base-uniq.json"]
         self.assertTrue(uniq.rindex("--replay-texts /data/unique.csv") > uniq.index("--replay-texts"))
+        self.assertIn("--provide-transport broadcast", uniq)
         uniq_offs = [name for name, args in self._logged() if name.endswith("-off.json") and "--replay-texts /data/unique.csv" in args]
         self.assertEqual(len(uniq_offs), 1)
 

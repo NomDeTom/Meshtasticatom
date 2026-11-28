@@ -846,6 +846,63 @@ def fake_result(
     }
 
 
+class OverhearSelection(unittest.TestCase):
+    def test_the_share_is_exact_and_drawn_from_its_own_stream(self):
+        from .campaign import overhear_selection
+
+        ordinary = list(range(1, 11))
+        self.assertEqual(len(overhear_selection(7, ordinary, 0.5)), 5)
+        self.assertEqual(overhear_selection(7, ordinary, 0.0), set())
+        self.assertEqual(overhear_selection(7, ordinary, 1.0), set(ordinary))
+        self.assertEqual(
+            overhear_selection(7, ordinary, 0.5), overhear_selection(7, ordinary, 0.5)
+        )
+
+
+def t17(**kwargs):
+    common = dict(arm="enum", preset="SHORT_FAST", n=5, seed=2, hours=2, spacing_s=30.0)
+    common.update(kwargs)
+    return bench.scenario_t17(**common)
+
+
+class TransportArms(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.default = t17()
+        cls.dm = t17(extra=["--provide-transport", "dm"])
+        cls.addressed = t17(extra=["--provide-transport", "addressed"])
+        cls.broadcast = t17(extra=["--provide-transport", "broadcast"])
+        cls.quiet = t17(extra=["--provide-transport", "addressed", "--overhear-fraction", "0"])
+
+    def overheard(self, result):
+        return result["scorecard"]["ordinary_coverage"]["texts_by_path"]["overheard"]
+
+    def test_dm_files_nothing_overheard_and_is_the_counterfactual_label(self):
+        self.assertEqual(self.dm["provide_transport"], "dm")
+        self.assertEqual(self.overheard(self.dm), 0)
+        self.assertEqual(self.dm["overhear_fraction"], 1.0)
+
+    def test_addressed_and_broadcast_let_ordinary_nodes_file_what_they_overhear(self):
+        self.assertEqual(self.addressed["provide_transport"], "addressed")
+        self.assertEqual(self.broadcast["provide_transport"], "broadcast")
+        self.assertGreater(self.overheard(self.addressed), 0)
+        self.assertGreater(self.overheard(self.broadcast), 0)
+
+    def test_the_overhear_fraction_zero_still_lets_archives_file(self):
+        self.assertEqual(self.quiet["overhear_fraction"], 0.0)
+        self.assertEqual(self.overheard(self.quiet), 0)
+        # The away archive still catches up from frames addressed to it.
+        follower = str(self.quiet["roles"]["follower"])
+        self.assertGreater(
+            self.quiet["scorecard"]["archive_coverage"]["archives"][follower]["held_share"],
+            0.0,
+        )
+
+    def test_a_run_without_the_option_is_dm_at_fraction_one(self):
+        self.assertEqual(self.default["provide_transport"], "dm")
+        self.assertEqual(self.default["overhear_fraction"], 1.0)
+
+
 class PairedOnARealRun(unittest.TestCase):
     def test_an_on_and_off_pair_land_in_one_world_and_report_m1_and_m4(self):
         on = small()

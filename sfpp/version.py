@@ -769,6 +769,16 @@ HISTORY = [
         "and ordinary coverage carries each node's held count and the run length.",
         None,
     ),
+    (
+        "1.54.5",
+        "`--provide-transport addressed` is decision D26's model: item frames addressed to the "
+        "requester and next-hop routed, but channel-encrypted, so every node in range that runs the "
+        "filing logic files them. `--overhear-fraction` (default 1.0, every ordinary node and no new "
+        "draws) chooses the ordinary share; archives always file. `dm` stays the labelled "
+        "counterfactual where only the addressee files, and `broadcast` is the new tier's default. "
+        "A result records `overhear_fraction`; T17 labels the transport role.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
