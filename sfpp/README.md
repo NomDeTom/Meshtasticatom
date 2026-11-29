@@ -679,7 +679,10 @@ of the same preset. It also sets the serve pacer to 20 s with 30 frames in any r
 minutes, and serves queued requesters round-robin, each capped at 30 divided by the number of active
 requesters in its own 10-minute window; a frame is charged only when it is sent. The comparison
 window is anchored to the last 300 s boundary with the margin, and an advert is tested one quantum
-either side before decoding, so two archives that straddle an edge compare the same set. With
+either side before decoding, so two archives that straddle an edge compare the same set. The advert
+declares the interval one more requester would see (the round-robin drain or the serve window's fair
+share, whichever is slower) as a pacing class, and a requester's progress deadline is `2 x (frames
++ 1) x max(own drain, declared) + 30 s`, extended on every frame. With
 `--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
 rather than from writes alone (the firmware's `sfpp_window_capacity`).
 
