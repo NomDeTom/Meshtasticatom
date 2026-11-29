@@ -1034,6 +1034,15 @@ HISTORY = [
         "gate is on.",
         "Changes `--mvp` runs with the gate on; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.11",
+        "The firmware's per-peer request budget under `--mvp`: 12 requests in a 10-minute window, "
+        "halved for each recent strike to a floor of 1, with one strike decaying per whole hour and "
+        "the fractional hour kept for the next decay. A request is charged only when it goes on "
+        "air; a refused pull charges nothing. A hole whose unstruck sources are all out of budget "
+        "waits instead of being quarantined. A ledger run without the preset is unchanged.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

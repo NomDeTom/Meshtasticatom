@@ -1781,7 +1781,7 @@ class Campaign:
             return None
         ledger = self.hole_ledgers.get(observer)
         if ledger is None:
-            ledger = self.hole_ledgers[observer] = HL.HoleLedger()
+            ledger = self.hole_ledgers[observer] = HL.HoleLedger(mvp=self.mvp)
         return ledger
 
     def _ledger_note_difference(
@@ -1960,6 +1960,8 @@ class Campaign:
         if self.util_gate and not sent:
             self._ledger_release(server, sids)
             return
+        if self.mvp and sent:
+            self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
         ids = len(sids)
         self._ledger_track(
             server,
@@ -1992,6 +1994,8 @@ class Campaign:
             self._ledger_release(server, [sid])
             return
         self.last_listing_ms[server.index] = self.mesh.now
+        if self.mvp:
+            self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
         self._ledger_track(
             server,
             peer,
@@ -2101,6 +2105,9 @@ class Campaign:
             "window_quantum_s": 300,
             "declared_pacing": True,
             "advert_retry_s": 60,
+            "peer_request_budget": 12,
+            "peer_request_window_s": 600,
+            "strike_decay_s": 3600,
         }
 
     def _ledger_report(self):
