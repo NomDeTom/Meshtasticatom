@@ -1147,6 +1147,21 @@ HISTORY = [
         "Changes `--mvp` runs only; every run without the preset is unchanged. Adds "
         "`--row-age-uncertainty-s` and `--no-time-reference-fraction`.",
     ),
+    (
+        "1.58.7",
+        "Authentication classes under `--mvp`. Every live capture is classed as the router sees "
+        "it (verified, AEAD, unsigned, too long, unverifiable), and a recovered object is classed "
+        "from the receiver's own decrypt and signature evidence rather than the sending archive's "
+        "claim. A Strict archive keeps an unattested object as `held_undispensable` (the default) "
+        "or discards the content as `verified_hole`; a later verified copy promotes either to "
+        "active. A held row is served only to a requester that declared zero signature overhead, "
+        "and never a hole. A Strict sender refuses a broadcast it cannot sign, and the signed item "
+        "frame body cap is 166 B. The advert carries the sender's signature overhead so peers "
+        "cache a requester's declaration.",
+        "Changes `--mvp` runs, and a `--signature-policy STRICT` sender's refusal of an unsignable "
+        "broadcast; every other run without the preset is unchanged. Adds "
+        "`--signing-policy-map` and `--discard-unattested`.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
