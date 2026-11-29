@@ -1043,6 +1043,17 @@ HISTORY = [
         "waits instead of being quarantined. A ledger run without the preset is unchanged.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.12",
+        "The firmware's measured peer loss under `--mvp`, transcribed from SfppPeerLink: inbound "
+        "loss from advert gaps once the median-of-seven cadence is known after three gaps (gaps of "
+        "at least 60 s, at most 8 misses per gap), and round-trip loss from only what the asked "
+        "peer delivered out of the request. Both are decaying averages, a peer is rated at 3 "
+        "samples and counts as 50% until then, sources are asked lowest loss first, and a failed "
+        "request backs off up to twice as long, capped at 2 h. A ledger run without the preset is "
+        "unchanged.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

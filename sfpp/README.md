@@ -686,7 +686,11 @@ share, whichever is slower) as a pacing class, and a requester's progress deadli
 60 s later instead of waiting out the whole advert interval. The hole ledger also keeps the
 firmware's per-peer budget: 12 requests per 10-minute window, halved for each recent strike to a
 floor of 1, with one strike decaying per whole hour; a request is charged only when it is sent, and
-a hole whose sources are all out of budget waits rather than being quarantined. With
+a hole whose sources are all out of budget waits rather than being quarantined. Each peer also
+carries the firmware's measured loss: inbound from advert gaps once its median-of-seven cadence is
+known after three gaps (gaps of at least 60 s, at most 8 misses per gap), and round trip from only
+what the asked peer delivered. A peer is rated at 3 samples and counts as 50% until then; sources
+are asked lowest loss first, and a failed request backs off up to twice as long, capped at 2 h. With
 `--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
 rather than from writes alone (the firmware's `sfpp_window_capacity`).
 

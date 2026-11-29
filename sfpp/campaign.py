@@ -34,6 +34,7 @@ from . import report as R
 from . import chain as CH
 from . import hole_ledger as HL
 from . import mesh as M
+from . import peer_link as PL
 from . import terrain as TR
 from . import traffic as T
 from . import utilgate as UG
@@ -1136,6 +1137,11 @@ class Campaign:
         self.advert_seq = {}
         # observer -> peer archive -> the pacing class the peer declared in its advert scope.
         self.peer_pacing = {}
+        # observer -> PeerLinks: the sfpplink model of each peer's inbound and round-trip loss.
+        self.peer_links = {}
+        # token -> one in-flight pull, for the round-trip sample at its end.
+        self.ledger_pulls = {}
+        self.ledger_pull_next = 0
         # Serve-once: the firmware's servedToAnother/noteServed table, one per archive.
         self.serve_once = getattr(opts, "serve_once", "off")
         self.serve_cooldown_ms = 1000.0 * float(
@@ -1776,6 +1782,123 @@ class Campaign:
                 drain_s = max(drain_s, pacing_code_to_drain_ms(code) / 1000.0)
         return (2 * (max(0, int(ids)) + 1) * drain_s + 30.0) * 1000.0
 
+    def _peer_link(self, observer):
+        link = self.peer_links.get(observer)
+        if link is None:
+            link = self.peer_links[observer] = PL.PeerLinks()
+        return link
+
+    def _note_peer_advert(self, observer, peer):
+        """An advert from a peer: fold its cadence gap and its inbound loss."""
+        if not self.mvp:
+            return
+        link = self._peer_link(observer)
+        link.note_advert(peer, self.mesh.now)
+        self._note_peer_loss(observer, peer)
+
+    def _note_peer_loss(self, observer, peer):
+        ledger = self.hole_ledgers.get(observer)
+        if ledger is None or not self.mvp:
+            return
+        link = self._peer_link(observer)
+        ledger.set_peer_loss(
+            peer, link.loss_percent(peer), link.rated(peer), link.samples(peer)
+        )
+
+    def _ledger_pull_begin(self, server, peer, sids, listing=False, ids=None):
+        token = self.ledger_pull_next
+        self.ledger_pull_next += 1
+        count = len(sids) if ids is None else int(ids)
+        record = {
+            "observer": server.index,
+            "peer": peer,
+            "listing": bool(listing),
+            "expected": count,
+            "by_peer": 0,
+            "by_others": 0,
+            "rx": False,
+            "remaining": set(sids),
+            "deadline_ms": self.mesh.now + self._ledger_progress_ms(
+                count, server, peer
+            ),
+        }
+        self.ledger_pulls[token] = record
+        self.mesh.at(
+            record["deadline_ms"], lambda t=token: self._ledger_pull_end(t)
+        )
+        return token
+
+    def _ledger_pull_end(self, token):
+        record = self.ledger_pulls.get(token)
+        if record is None:
+            return
+        if self.mesh.now < record["deadline_ms"]:
+            self.mesh.at(
+                record["deadline_ms"], lambda t=token: self._ledger_pull_end(t)
+            )
+            return
+        self._finish_pull(token)
+
+    def _finish_pull(self, token):
+        record = self.ledger_pulls.pop(token, None)
+        if record is None:
+            return
+        if not self.mvp:
+            return
+        observer = record["observer"]
+        peer = record["peer"]
+        link = self._peer_link(observer)
+        if record["listing"]:
+            link.note_exchange(peer, 1, 1 if record["rx"] else 0)
+        else:
+            asked = record["expected"]
+            expected = asked - min(record["by_others"], asked)
+            link.note_exchange(peer, expected, record["by_peer"])
+        self._note_peer_loss(observer, peer)
+
+    def _ledger_pull_deliver(self, observer, sid, source):
+        entry = self.ledger_inflight.get((observer, sid))
+        if entry is None:
+            return
+        record = self.ledger_pulls.get(entry.get("pull"))
+        if record is None:
+            return
+        if source == record["peer"]:
+            record["by_peer"] += 1
+        else:
+            record["by_others"] += 1
+        record["remaining"].discard(sid)
+        if not record["remaining"]:
+            self._finish_pull(entry.get("pull"))
+
+    def _ledger_pull_timeout(self, observer, sid):
+        entry = self.ledger_inflight.get((observer, sid))
+        if entry is None:
+            return
+        token = entry.get("pull")
+        record = self.ledger_pulls.get(token)
+        if record is None:
+            return
+        record["remaining"].discard(sid)
+        if not record["remaining"]:
+            self._finish_pull(token)
+
+    def _ledger_pull_extend(self, observer, source):
+        now = self.mesh.now
+        tokens = set()
+        for (obs, _sid), entry in self.ledger_inflight.items():
+            if obs == observer and entry["peer"] == source:
+                tokens.add(entry.get("pull"))
+        for token in tokens:
+            record = self.ledger_pulls.get(token)
+            if record is None:
+                continue
+            deadline = now + self._ledger_progress_ms(
+                len(record["remaining"]), self.servers.get(observer), source
+            )
+            if deadline > record["deadline_ms"]:
+                record["deadline_ms"] = deadline
+
     def _ledger_for(self, observer):
         if not self.hole_ledger:
             return None
@@ -1841,7 +1964,7 @@ class Campaign:
                 hole.next_retry_ms, sent_at + self.listing_cooldown_ms
             )
 
-    def _ledger_filled(self, node_index, message_hash):
+    def _ledger_filled(self, node_index, message_hash, source=None):
         ledger = self.hole_ledgers.get(node_index)
         if ledger is None:
             return
@@ -1850,6 +1973,7 @@ class Campaign:
             hole = ledger.find(self.root_hash, self._sid(message_hash))
         if hole is None:
             return
+        self._ledger_pull_deliver(node_index, hole.sid, source)
         ledger.filled(self.root_hash, hole.sid)
         self.ledger_inflight.pop((node_index, hole.sid), None)
 
@@ -1892,6 +2016,7 @@ class Campaign:
             return
         now = self.mesh.now
         ledger.failed(self.root_hash, sid, now)
+        self._ledger_pull_timeout(observer, sid)
         self.ledger_inflight.pop((observer, sid), None)
 
     def _ledger_extend(self, observer, source):
@@ -1910,14 +2035,16 @@ class Campaign:
                 deadline,
                 lambda o=obs, s=sid, p=source: self._ledger_deadline(o, s, p),
             )
+        self._ledger_pull_extend(observer, source)
 
-    def _ledger_track(self, server, peer, sids, deadline, ids=None):
+    def _ledger_track(self, server, peer, sids, deadline, ids=None, token=None):
         count = len(sids) if ids is None else ids
         for sid in sids:
             self.ledger_inflight[(server.index, sid)] = {
                 "peer": peer,
                 "deadline_ms": deadline,
                 "ids": count,
+                "pull": token,
             }
             self.mesh.at(
                 deadline,
@@ -1963,12 +2090,16 @@ class Campaign:
         if self.mvp and sent:
             self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
         ids = len(sids)
+        token = None
+        if self.mvp:
+            token = self._ledger_pull_begin(server, peer, sids, ids=ids)
         self._ledger_track(
             server,
             peer,
             sids,
             self.mesh.now + self._ledger_progress_ms(ids, server, peer),
             ids,
+            token,
         )
 
     def _ledger_send_listing(self, server, sid, peer):
@@ -1996,12 +2127,18 @@ class Campaign:
         self.last_listing_ms[server.index] = self.mesh.now
         if self.mvp:
             self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
+        token = (
+            self._ledger_pull_begin(server, peer, [sid], listing=True, ids=ids)
+            if self.mvp
+            else None
+        )
         self._ledger_track(
             server,
             peer,
             [sid],
             self.mesh.now + self._ledger_progress_ms(ids, server, peer),
             ids,
+            token,
         )
 
     def _ledger_overheard_listing(self, server, payload):
@@ -2108,6 +2245,7 @@ class Campaign:
             "peer_request_budget": 12,
             "peer_request_window_s": 600,
             "strike_decay_s": 3600,
+            "peer_loss": True,
         }
 
     def _ledger_report(self):
@@ -2623,6 +2761,12 @@ class Campaign:
         self.range_targets.append(target)
         if self.hole_ledger and requester in self.hole_ledgers:
             ledger = self.hole_ledgers[requester]
+            entry = self.ledger_inflight.get((requester, 0))
+            if entry is not None:
+                record = self.ledger_pulls.get(entry.get("pull"))
+                if record is not None:
+                    record["rx"] = True
+                self._ledger_pull_deliver(requester, 0, target)
             ledger.filled(self.root_hash, 0)
             self.ledger_inflight.pop((requester, 0), None)
             self._ledger_note_difference(
@@ -3801,6 +3945,7 @@ class Campaign:
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
+        self._note_peer_advert(server.index, peer)
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
         if self._window_busy(server, peer):
@@ -5011,7 +5156,7 @@ class Campaign:
                 )
             finally:
                 self._frame_path = "requested"
-            self._ledger_filled(node_index, full)
+            self._ledger_filled(node_index, full, payload.get("src"))
         else:
             self._file_bystander(
                 node_index, full, int(meta.get("heard_ago_s", 0)), path=path
