@@ -43,6 +43,10 @@ from .version import SIM_VERSION
 from .store import SfppStore
 
 CONTENT_PREFIX_BYTES = 1
+# SketchWire's content class. Text is class 1 and travels as the absent field; archived_classes bit
+# 0 is text. At this firmware only text is archived, and the mask is absent for a text-only store.
+CONTENT_CLASS_TEXT = 1
+ARCHIVED_CLASS_TEXT_MASK = 1
 
 
 def _xor(values):
@@ -606,6 +610,8 @@ class Server:
         self.auth_state = {}
         # peer -> the signature overhead that peer declared in its advert.
         self.peer_signature_overhead = {}
+        # peer -> the archived-class mask it declared; at this firmware text-only is the empty mask.
+        self.peer_archived_classes = {}
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
         self.failed_pulls = {}
@@ -4176,6 +4182,9 @@ class Campaign:
         }
         if seq is not None:
             payload["seq"] = seq
+        # Text-only is the absent field on the wire, so these add no bytes at this firmware.
+        payload["content_class"] = CONTENT_CLASS_TEXT
+        payload["archived_classes"] = ARCHIVED_CLASS_TEXT_MASK
         if self.wage:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
@@ -4253,6 +4262,10 @@ class Campaign:
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
         self._note_peer_advert(server.index, peer)
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
+        if "archived_classes" in payload:
+            server.peer_archived_classes[peer] = int(payload["archived_classes"])
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
         if self._window_busy(server, peer):
@@ -5348,6 +5361,8 @@ class Campaign:
         return True
 
     def _recv_item_request(self, server, payload, hops=None):
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
         peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
         requester = payload["src"]
         salt = int(payload.get("salt", 0))
@@ -5427,6 +5442,10 @@ class Campaign:
 
     def _offer_frame(self, node_index, payload):
         """One ITEM_FRAME at one node. Completes only a hash-verified, all-or-nothing set."""
+        if int(payload.get("archived_classes") or 0) != 0 or int(
+            payload.get("signature_overhead") or 0
+        ) != 0:
+            return  # advert-only fields; a frame carrying one is from another shape
         message_hash = payload.get("hash")
         part = payload.get("part")
         index = int(payload.get("index", 0))
@@ -5809,6 +5828,8 @@ class Campaign:
         return per_frame
 
     def _recv_enum_request(self, server, payload):
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
         members = sorted(server.members(bucket))
@@ -5852,6 +5873,8 @@ class Campaign:
         """
         if self.hole_ledger:
             self._ledger_extend(server.index, payload.get("src"))
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
         bucket = payload["bucket"]
         peer = payload["src"]
         salt = int(payload.get("salt", 0))

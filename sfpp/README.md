@@ -570,7 +570,11 @@ advert sketch. `--object-time stamped` carries a first-hearer stamp and re-files
 add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. Under `--mvp`
 each row also carries the firmware's own clock margin, which narrows the window's far edge; a row
 no clock can date is left out of every comparison and evicted first (`--row-age-uncertainty-s`,
-`--no-time-reference-fraction`). `--pull-retry`
+`--no-time-reference-fraction`). At this firmware SF++ archives text only: `content_class` and
+`archived_classes` are the absent fields for text, an advert/listing/request naming another class is
+ignored, and an item frame carrying an advert-only field is refused. Archiving other classes,
+advertising a class by setting or by request, and per-class summaries/listing/item requests are in
+the plan but not in this firmware, so the simulator does not model them. `--pull-retry`
 remembers a failed enum pull and retries it at 30 s doubling to 5 min, eight attempts, on the timer
 and on the next advert from that peer, giving up past W. It is refused with `--advert-arm W`: the
 window exchange has no failed-pull backoff in this simulator, and a silent no-op would let a
