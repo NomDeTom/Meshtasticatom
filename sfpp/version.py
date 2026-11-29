@@ -998,6 +998,15 @@ HISTORY = [
         "own refusal. `broadcast-once` is unchanged.",
         "Changes `--serve-once skip` runs only; every other arm is unchanged.",
     ),
+    (
+        "1.57.7",
+        "The firmware's serve budget under `--mvp`: the preset sets the pacer to 20 s with 30 "
+        "frames in any rolling 10 minutes, and item frames wait in a per-requester queue drained "
+        "one frame per turn, round-robin across active requesters, each capped at 30 divided by "
+        "the active count in its own 10-minute window. A gate-refused frame spends neither the "
+        "serve budget nor the fair share, and is retried at the next drain.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

@@ -149,6 +149,11 @@ ENUM_RETRY_MS = 30_000.0
 ENUM_EXCHANGE_TIMEOUT_MS = 900_000.0
 ENUM_PROBE_IDLE_MS = 30_000.0
 ENUM_ITEM_RETRIES = 2
+# SfppServe.cpp: one archive may serve 30 frames in any rolling 10 minutes, and a queued
+# requester gets no more than 30 divided by the number of active requesters in its own window.
+SERVE_WINDOW_FRAMES = 30
+SERVE_WINDOW_MS = 600_000.0
+SERVE_REQUESTER_TTL_MS = 30 * 60 * 1000
 
 # Above this node count the per-node reach vectors are summarised and dropped rather than kept: a
 # distribution is the honest reading of a large mesh anyway, and one vector per class per cell is
@@ -551,6 +556,15 @@ class Server:
             window_s=pacer_window,
             max_frames=pacer_max,
         )
+        # SfppServe.cpp's per-requester serve queues: requester -> frames still to send, drained
+        # round-robin with a fair share of the archive's serve window.
+        self.enum_tx_queues = {}
+        self.enum_queue_order = []
+        self.enum_queue_cursor = 0
+        self.enum_queue_last_used = {}
+        self.enum_serve_window_start = {}
+        self.enum_serve_sent = {}
+        self.serve_drain_scheduled = False
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
         self.failed_pulls = {}
@@ -717,6 +731,11 @@ def apply_mvp(opts):
     opts.window_aware_capacity = True
     opts.provide_transport = "addressed"
     opts.util_gate = True
+    # The firmware's serve pacer: 20 s between frames and 30 in any rolling 10 minutes.
+    opts.pacer_budget = "firmware"
+    opts.pacer_interval_s = 20.0
+    opts.pacer_window_s = 600.0
+    opts.pacer_max_frames = SERVE_WINDOW_FRAMES
     return opts
 
 
@@ -2041,6 +2060,15 @@ class Campaign:
             "known_over_capacity_skip": self.window_aware_capacity,
             "provide_transport": self.opts.provide_transport,
             "util_gate": self.util_gate,
+            "pacer_interval_s": round(
+                float(getattr(self.opts, "pacer_interval_s", 20.0)), 1
+            ),
+            "pacer_window_s": round(
+                float(getattr(self.opts, "pacer_window_s", 600.0)), 1
+            ),
+            "pacer_max_frames": int(getattr(self.opts, "pacer_max_frames", 0)),
+            "serve_fair_share": True,
+            "serve_round_robin": True,
         }
 
     def _ledger_report(self):
@@ -4154,6 +4182,7 @@ class Campaign:
             },
             length,
             dst=None if broadcast else payload["src"],
+            requester=payload["src"],
         )
 
     def _recv_sketch_provide(self, server, payload):
@@ -4470,7 +4499,106 @@ class Campaign:
             offset += len(part)
         return frames
 
-    def _send_served(self, server, kind, payload, length, dst=None, hop_limit=None):
+    def _per_requester_interval_ms(self, server):
+        """What one more requester would see: the round-robin drain or its fair share, slower.
+
+        SfppServe.cpp's perRequesterIntervalMs: the drain shared with every requester already
+        queued, or the serve window's fair share when a fast drain would outrun the cap.
+        """
+        active = sum(1 for queue in server.enum_tx_queues.values() if queue)
+        requesters = active + 1  # the requester that asked has not queued yet
+        round_robin = server.pacer.interval_ms * requesters
+        fair_share = max(1, SERVE_WINDOW_FRAMES // requesters)
+        fair_share_ms = SERVE_WINDOW_MS / fair_share
+        return max(round_robin, fair_share_ms)
+
+    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit):
+        """Queue one item frame for a requester; the drain sends one frame per turn."""
+        last_used = server.enum_queue_last_used
+        if requester not in server.enum_tx_queues:
+            server.enum_tx_queues[requester] = []
+            server.enum_queue_order.append(requester)
+        last_used[requester] = self.mesh.now
+        server.enum_tx_queues[requester].append(
+            {
+                "kind": kind,
+                "payload": dict(payload),
+                "length": length,
+                "dst": dst,
+                "hop_limit": hop_limit,
+            }
+        )
+        self._schedule_serve_drain(server, self.mesh.now)
+
+    def _schedule_serve_drain(self, server, when):
+        if server.serve_drain_scheduled:
+            return
+        server.serve_drain_scheduled = True
+        self.mesh.at(max(when, self.mesh.now), lambda: self._drain_serve_frame(server))
+
+    def _drain_serve_frame(self, server):
+        """SfppServe.cpp's drainOneEnumFrame: one frame, round-robin, fair-shared, charged on send."""
+        server.serve_drain_scheduled = False
+        now = self.mesh.now
+        for requester in list(server.enum_tx_queues):
+            if now - server.enum_queue_last_used.get(requester, now) >= SERVE_REQUESTER_TTL_MS:
+                del server.enum_tx_queues[requester]
+        server.enum_queue_order = [
+            requester
+            for requester in server.enum_queue_order
+            if server.enum_tx_queues.get(requester)
+        ]
+        if not server.enum_queue_order:
+            return
+        ready = server.pacer.next_ready(now)
+        if ready > now:
+            self._schedule_serve_drain(server, ready)
+            return
+        fair_share = max(1, SERVE_WINDOW_FRAMES // len(server.enum_queue_order))
+        deferred_until = None
+        for step in range(len(server.enum_queue_order)):
+            index = (server.enum_queue_cursor + step) % len(server.enum_queue_order)
+            requester = server.enum_queue_order[index]
+            queue = server.enum_tx_queues.get(requester)
+            if not queue:
+                continue
+            start = server.enum_serve_window_start.get(requester)
+            if start is None or now - start >= SERVE_WINDOW_MS:
+                start = now
+                server.enum_serve_window_start[requester] = now
+                server.enum_serve_sent[requester] = 0
+            if server.enum_serve_sent.get(requester, 0) >= fair_share:
+                roll = start + SERVE_WINDOW_MS
+                deferred_until = roll if deferred_until is None else min(deferred_until, roll)
+                continue
+            frame = queue[0]
+            if self.util_gate and not self._tx_allowed(server.index, frame["kind"]):
+                # The drain slot is spent; the serve budget and the queue are not.
+                server.pacer.spend_slot(now)
+                self._schedule_serve_drain(server, now + server.pacer.interval_ms)
+                return
+            server.pacer.reserve(now)
+            self._emit_sr(
+                server.index,
+                frame["kind"],
+                frame["payload"],
+                frame["length"],
+                frame["dst"],
+                frame["hop_limit"],
+                check=False,
+            )
+            queue.pop(0)
+            server.enum_serve_sent[requester] = server.enum_serve_sent.get(requester, 0) + 1
+            server.enum_queue_cursor = (index + 1) % len(server.enum_queue_order)
+            if any(server.enum_tx_queues.get(r) for r in server.enum_queue_order):
+                self._schedule_serve_drain(server, server.pacer.next_ready(now))
+            return
+        if deferred_until is not None:
+            self._schedule_serve_drain(server, max(now + 1.0, deferred_until))
+
+    def _send_served(
+        self, server, kind, payload, length, dst=None, hop_limit=None, requester=None
+    ):
         """Put one served frame on the air through this archive's single pacer.
 
         Every path that answers a request with several packets draws from the same budget, so two
@@ -4478,6 +4606,11 @@ class Campaign:
         tested when it actually leaves, and only a sent frame spends the serve budget.
         """
         if server.index in self.listen_only:
+            return
+        if self.mvp and requester is not None:
+            self._queue_served_frame(
+                server, requester, kind, payload, length, dst, hop_limit
+            )
             return
         if not self.util_gate:
             when = server.pacer.reserve(self.mesh.now)
@@ -4573,9 +4706,12 @@ class Campaign:
                 payload,
                 length,
                 hop_limit=self._reply_hop_limit(reply_hops),
+                requester=peer_index,
             )
             return
-        self._send_served(server, "sr:item_frame", payload, length, dst=peer_index)
+        self._send_served(
+            server, "sr:item_frame", payload, length, dst=peer_index, requester=peer_index
+        )
 
     def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
@@ -5116,6 +5252,7 @@ class Campaign:
                 },
                 length,
                 dst=None if broadcast else payload["src"],
+                requester=payload["src"],
             )
 
     def _recv_enum_provide(self, server, payload):

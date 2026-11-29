@@ -41,7 +41,7 @@ class ServeOnce(unittest.TestCase):
         c._hashes_for = lambda server, sid, bucket, salt: [obj.message_hash]
         c.sent = []
         c._send_served = (
-            lambda server, kind, payload, length, dst=None, hop_limit=None: c.sent.append(
+            lambda server, kind, payload, length, dst=None, hop_limit=None, requester=None: c.sent.append(
                 (payload.get("hash"), dst)
             )
         )
