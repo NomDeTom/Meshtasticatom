@@ -392,5 +392,80 @@ class ComponentMapping(unittest.TestCase):
         self.assertTrue(all(0 <= value < inputs["ne_count"] for value in inputs["mapping"].values()))
 
 
+class ScheduleWorldCheck(unittest.TestCase):
+    """A v3 world needs a schedule built for it; indices alone cannot reveal a stale v2 one."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.v3 = self.write_topology("v3.json", "sfpp-topology-v3")
+        self.v2 = self.write_topology("v2.json", "sfpp-topology-v2")
+        self.schedule = self.root / "nyc-replay-busiest24h-unique.csv"
+        R.write_schedule(
+            [
+                {
+                    "t_s": 0.5,
+                    "at_ms": BASE_MS,
+                    "src_index": 1,
+                    "dst_index": -1,
+                    "payload_len": 40,
+                }
+            ],
+            self.schedule,
+        )
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_topology(self, name, schema):
+        path = self.root / name
+        path.write_text(
+            json.dumps(
+                {
+                    "schema": schema,
+                    "node_count": 10,
+                    "nodes": [{"index": i} for i in range(10)],
+                    "observed": {
+                        "components": [10],
+                        "largest_component_nodes": list(range(10)),
+                    },
+                }
+            )
+        )
+        return path
+
+    def test_a_v3_world_refuses_a_schedule_without_metadata(self):
+        with self.assertRaises(ValueError) as caught:
+            R.check_schedule_world(self.schedule, self.v3)
+        self.assertIn("no world metadata", str(caught.exception))
+        self.assertIn(str(self.v3), str(caught.exception))
+
+    def test_a_matching_sidecar_lets_the_schedule_run(self):
+        rows = R.read_schedule(self.schedule)
+        R.write_schedule_metadata(rows, self.schedule, self.v3)
+        R.check_schedule_world(self.schedule, self.v3)
+
+    def test_a_sidecar_for_another_world_is_refused(self):
+        rows = R.read_schedule(self.schedule)
+        R.write_schedule_metadata(rows, self.schedule, self.v3)
+        with self.assertRaises(ValueError) as caught:
+            R.check_schedule_world(self.schedule, self.v2)
+        self.assertIn("not", str(caught.exception))
+
+    def test_a_v2_world_without_metadata_still_runs(self):
+        R.check_schedule_world(self.schedule, self.v2)
+
+    def test_the_sidecar_records_the_topology_identity_and_world_shape(self):
+        rows = R.read_schedule(self.schedule)
+        payload = R.write_schedule_metadata(rows, self.schedule, self.v3)
+        self.assertEqual(payload["schema"], "sfpp-replay-schedule-v1")
+        self.assertEqual(payload["topology"]["path"], str(self.v3))
+        self.assertEqual(payload["world"]["schema"], "sfpp-topology-v3")
+        self.assertEqual(payload["world"]["node_count"], 10)
+        self.assertEqual(payload["world"]["component_size"], 10)
+        self.assertEqual(payload["rows"], 1)
+        self.assertEqual(payload["schedule_sha256"], R.schedule_digest(rows))
+
+
 if __name__ == "__main__":
     unittest.main()
