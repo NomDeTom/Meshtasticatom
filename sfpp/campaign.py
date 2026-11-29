@@ -154,6 +154,9 @@ ENUM_ITEM_RETRIES = 2
 SERVE_WINDOW_FRAMES = 30
 SERVE_WINDOW_MS = 600_000.0
 SERVE_REQUESTER_TTL_MS = 30 * 60 * 1000
+# SfppExchange.cpp: the comparison window is anchored to this quantum, and an advert is matched
+# one quantum either side so two archives that straddle an edge still compare the same set.
+WINDOW_QUANTUM_MS = 300_000.0
 
 # Above this node count the per-node reach vectors are summarised and dropped rather than kept: a
 # distribution is the honest reading of a large mesh anyway, and one vector per class per cell is
@@ -2069,6 +2072,7 @@ class Campaign:
             "pacer_max_frames": int(getattr(self.opts, "pacer_max_frames", 0)),
             "serve_fair_share": True,
             "serve_round_robin": True,
+            "window_quantum_s": 300,
         }
 
     def _ledger_report(self):
@@ -2256,11 +2260,56 @@ class Campaign:
             base = float(obj.rx_time + server.clock_offset_ms)
         return base + self._age_noise_ms(server, message_hash)
 
+    def _quantum_window_bounds(self, window_ms, margin_ms, shift=0):
+        """SfppExchange.cpp's windowAges: the cut on the last 300 s boundary, shifted by quanta.
+
+        `shift` -1 anchors to the previous quantum and +1 to the next, for an advert that
+        crossed a boundary. An age window is at or below its margin when the interval is too small
+        to matter, and then the relative bounds are used (margin 0).
+        """
+        now = self.mesh.now
+        if window_ms <= margin_ms:
+            return now - window_ms, now
+        base = (
+            (now // WINDOW_QUANTUM_MS) * WINDOW_QUANTUM_MS
+            + shift * WINDOW_QUANTUM_MS
+        )
+        return base - window_ms + margin_ms, min(now, base - margin_ms)
+
     def _window_bounds(self):
         if not self.window_ms:
             return None
+        if self.mvp:
+            return self._quantum_window_bounds(
+                self.window_ms, self.window_margin_ms
+            )
         now = self.mesh.now
         return now - self.window_ms, now - self.window_margin_ms
+
+    def _match_quantum_advert(self, server, payload, capacity):
+        """Try this archive's window one quantum either side before decoding, as the firmware does.
+
+        A count and checksum that agree at any shift means the peer's set is ours. Otherwise the
+        shift whose count is nearest the advert's is the one to decode, preferring no shift.
+        """
+        best = None
+        best_gap = None
+        matched = False
+        for shift in (0, -1, 1):
+            bounds = self._quantum_window_bounds(
+                self.window_ms, self.window_margin_ms, shift
+            )
+            local = self._range_summary(server, bounds[0], bounds[1], capacity)
+            if (
+                local.count == int(payload["count"])
+                and local.checksum == payload["checksum"]
+            ):
+                matched = True
+            gap = abs(local.count - int(payload["count"]))
+            if best is None or gap < best_gap:
+                best = (bounds[0], bounds[1], local)
+                best_gap = gap
+        return best[0], best[1], best[2], matched
 
     def _window_bucket_digests(self, server):
         bounds = self._window_bounds()
@@ -3724,12 +3773,17 @@ class Campaign:
         bounds = self._window_bounds()
         if bounds is None:
             return
-        t0, t1 = bounds
-        local = self._range_summary(server, t0, t1, capacity)
-        matched = (
-            local.count == payload["count"]
-            and local.checksum == payload["checksum"]
-        )
+        if self.mvp:
+            t0, t1, local, matched = self._match_quantum_advert(
+                server, payload, capacity
+            )
+        else:
+            t0, t1 = bounds
+            local = self._range_summary(server, t0, t1, capacity)
+            matched = (
+                local.count == payload["count"]
+                and local.checksum == payload["checksum"]
+            )
         self._cadence_peer_heard(server, peer, matched)
         if matched:
             return

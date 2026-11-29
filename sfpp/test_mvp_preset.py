@@ -55,6 +55,7 @@ class Preset(unittest.TestCase):
                     "pacer_max_frames": 30,
                     "serve_fair_share": True,
                     "serve_round_robin": True,
+                    "window_quantum_s": 300,
                 },
             )
         finally:

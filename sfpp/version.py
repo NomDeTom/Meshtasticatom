@@ -1007,6 +1007,15 @@ HISTORY = [
         "serve budget nor the fair share, and is retried at the next drain.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.8",
+        "The firmware's comparison quantum under `--mvp`: the window cut is anchored to the last "
+        "300 s boundary with the margin, and a whole-window advert is tested one quantum either "
+        "side before decoding. The shift whose count is nearest the advert's is decoded; a "
+        "count-and-checksum match at any shift means no request. Without the preset the cut stays "
+        "relative, as before.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

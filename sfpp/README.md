@@ -677,7 +677,9 @@ meant as a `mvp` block in the result: `--hole-ledger`, `--serve-once skip`, `--s
 known-over-capacity decode skip), and `--provide-transport addressed`. The utilisation gate is part
 of the same preset. It also sets the serve pacer to 20 s with 30 frames in any rolling 10
 minutes, and serves queued requesters round-robin, each capped at 30 divided by the number of active
-requesters in its own 10-minute window; a frame is charged only when it is sent. With
+requesters in its own 10-minute window; a frame is charged only when it is sent. The comparison
+window is anchored to the last 300 s boundary with the margin, and an advert is tested one quantum
+either side before decoding, so two archives that straddle an edge compare the same set. With
 `--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
 rather than from writes alone (the firmware's `sfpp_window_capacity`).
 
