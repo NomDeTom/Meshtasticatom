@@ -965,6 +965,13 @@ HISTORY = [
         "half of the gate.",
         "Changes gate-on runs only; gate-off runs are unchanged.",
     ),
+    (
+        "1.57.3",
+        "The bench runner passes `--mvp` and each MVP sub-flag through, and a bench result carries "
+        "the same `mvp` block as a campaign result. Output and plumbing only; a run without the "
+        "preset is unchanged.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

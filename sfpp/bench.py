@@ -868,6 +868,8 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         }
     if getattr(c, "hole_ledger", False):
         out["hole_ledger"] = c._ledger_report()
+    if getattr(c, "mvp", False):
+        out["mvp"] = c._mvp_report()
     if getattr(c, "advert_cadence", "fixed") != "fixed":
         out["advert_cadence"] = {
             "mode": c.advert_cadence,
@@ -1952,6 +1954,37 @@ def main(argv=None):
         help="apply the firmware's SF++ utilisation gate (25%% polite, 40%% send, half duty)",
     )
     ap.add_argument(
+        "--mvp",
+        action="store_true",
+        help="turn on the shipped MVP mechanics as one preset (ledger, serve-once, cooldowns, "
+        "window-aware capacity, over-capacity skip, addressed items, the gate)",
+    )
+    ap.add_argument(
+        "--hole-ledger",
+        action="store_true",
+        help="schedule repair from the firmware's hole ledger",
+    )
+    ap.add_argument(
+        "--window-aware-capacity",
+        action="store_true",
+        help="size the sketch from the window it covers; also the over-capacity skip",
+    )
+    ap.add_argument(
+        "--serve-once",
+        default="off",
+        choices=("off", "skip", "broadcast-once"),
+        help="the firmware's serve-once rule, or the broadcast-once variant",
+    )
+    ap.add_argument("--serve-cooldown-s", type=float, default=900.0)
+    ap.add_argument("--listing-cooldown-s", type=float, default=900.0)
+    ap.add_argument(
+        "--advert-cadence",
+        default="fixed",
+        choices=("fixed", "scaled"),
+        help="scaled doubles the advert interval up to 8x while peers match and no hole is open",
+    )
+    ap.add_argument("--track-detection", action="store_true")
+    ap.add_argument(
         "--enum-advert-sketch", action=argparse.BooleanOptionalAction, default=True
     )
     ap.add_argument(
@@ -2131,6 +2164,22 @@ def main(argv=None):
         extra.append("--no-d19-baseline")
     if args.util_gate:
         extra.append("--util-gate")
+    if args.mvp:
+        extra.append("--mvp")
+    if args.hole_ledger:
+        extra.append("--hole-ledger")
+    if args.window_aware_capacity:
+        extra.append("--window-aware-capacity")
+    if args.serve_once != "off":
+        extra += ["--serve-once", args.serve_once]
+    if args.serve_cooldown_s != 900.0:
+        extra += ["--serve-cooldown-s", str(args.serve_cooldown_s)]
+    if args.listing_cooldown_s != 900.0:
+        extra += ["--listing-cooldown-s", str(args.listing_cooldown_s)]
+    if args.advert_cadence != "fixed":
+        extra += ["--advert-cadence", args.advert_cadence]
+    if args.track_detection:
+        extra.append("--track-detection")
     if args.baseline:
         extra.append("--baseline")
     roles = None
