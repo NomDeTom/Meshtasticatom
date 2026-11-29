@@ -11,6 +11,7 @@ import os
 import unittest
 
 from . import bench
+from . import campaign as C
 
 HOUR = 3600_000.0
 ARCHIVES = (4, 6, 9)
@@ -135,6 +136,29 @@ class ReplyHopLimit(unittest.TestCase):
                 hops=3,
             )
             self.assertEqual(seen, [3])
+        finally:
+            c.close()
+
+
+class ReviewFollowUps(unittest.TestCase):
+    def test_addressed_hops_are_links_minus_one(self):
+        c = _campaign()
+        try:
+            self.assertEqual(c._addressed_hops([4, 6]), 0)
+            self.assertEqual(c._addressed_hops([4, 7, 6]), 1)
+            self.assertEqual(c._addressed_hops([1, 2, 3, 4, 5, 6]), 4)
+        finally:
+            c.close()
+
+    def test_the_d22_counter_includes_the_sequence_byte(self):
+        c = _campaign("--advert-hop-limit", "peer-table")
+        try:
+            c.mesh.now = 10 * HOUR
+            c._advertise_whole_window(c.servers[ARCHIVES[0]])
+            self.assertEqual(
+                c.counters.advert_bytes_d22,
+                c.counters.advert_bytes + C.WAGE_SCOPE_EXTRA_BYTES,
+            )
         finally:
             c.close()
 

@@ -873,7 +873,7 @@ HISTORY = [
         None,
     ),
     (
-        "1.56.4",
+        "1.56.5",
         "Serve-once, off by default. `--serve-once skip` is the firmware's rule: a short ID "
         "served or queued to a different requester inside `--serve-cooldown-s` (default 900 s, "
         "0 off) is skipped, while its own requester may re-ask. `broadcast-once` answers the "

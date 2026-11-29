@@ -108,6 +108,15 @@ class ServeOnce(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_broadcast_transport_marks_the_serve_broadcast(self):
+        c = _campaign("--serve-once", "skip", "--provide-transport", "broadcast")
+        try:
+            c.mesh.now = HOUR
+            c._note_served(c.servers[SERVER], 1, 0, FIRST)
+            self.assertTrue(c.recent_serves[SERVER][0]["broadcast"])
+        finally:
+            c.close()
+
     def test_the_result_carries_the_mode_and_counters(self):
         result = bench.scenario_t2(
             arm="enum",
