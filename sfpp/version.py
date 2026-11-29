@@ -812,6 +812,71 @@ HISTORY = [
         "standard and damaged baseline rows must be recomputed under this version.",
     ),
     (
+        "1.55.1",
+        "`python -m sfpp.observed_topology` writes the observed-link uk-mesh-region world: only the "
+        "cal4c pairs carrying a measured observer link or a recorded hop, cross-checked against "
+        "the raw link and multi-hop files, with nodes that have no observed link left out and "
+        "indices renumbered. A pair reported from both ends keeps each direction's own SNR; a "
+        "one-sided measurement keeps the pair-fit value both ways with its observed spread. The "
+        "file is written once to a new name and records its sources by content. Existing worlds "
+        "and defaults are unchanged.",
+        None,
+    ),
+    (
+        "1.55.2",
+        "`--snr-jitter` adds one Gaussian SNR offset per packet per directed link, drawn from a "
+        "stream seeded by the run and the two node indices. Off by default, so nothing moves "
+        "unless asked. A topology link with at least three observations uses its own spread "
+        "((max - min) / 4); a recorded hop or a sparse link uses `--snr-jitter-default-sd` "
+        "(default 1.5 dB). The link streams are separate from the mesh's shared RNG.",
+        None,
+    ),
+    (
+        "1.55.3",
+        "The eastcoast-mesh replay can be mapped onto a topology's connected mesh. "
+        "`python -m sfpp.replay_schedule --topology-file FILE` takes the largest component of a "
+        "topology file as its target set: sender ranks take the component's node indices in "
+        "order, senders and folded recipients past the component size fold by key hash into it, "
+        "and no text is originated on a node the world leaves isolated. The report records the "
+        "world node count, the component size and its members, and a T2 result records how many "
+        "mapped nodes fell outside the component. Without the flag the mapping is unchanged.",
+        None,
+    ),
+    (
+        "1.55.4",
+        "A damaged warm start is repairable by construction. `--preload-drop` gives each object a "
+        "keeper archive in its archive component; no archive drops an object it keeps, and an "
+        "archive that cannot reach the keeper keeps the object too, so every hole has a reachable "
+        "archive holding what is missing and an archive with no reachable peer drops nothing. The "
+        "preload's repair is scored on its own as `history_repair`: per archive, the preload held "
+        "over the repairable set fixed at the run start, at the start, every hour and at the end. "
+        "It stays out of the scored repair lag, backlog and transmission counts.",
+        "INVALIDATES the damaged (`--preload-drop > 0`) cells: their hole sets, and therefore the "
+        "M13/M16/M17 and repair-cost rows, move. Undamaged cells are unchanged.",
+    ),
+    (
+        "1.55.5",
+        "`python -m sfpp.observed_topology --from-raw` builds the observed-link world from the raw "
+        "observer links and multi-hop segments instead of trusting cal4c's per-pair labels. The "
+        "measured links keep each observer record's own SNR (less the coding correction) with its "
+        "direction; the recorded links are the position-matched segments that pass "
+        "`topology_real`'s count floor and long-hop rule, with their counts. A recorded pair no "
+        "observer measured takes `--recorded-snr-db` (default 0.0) and is marked "
+        "`snr_source: \"default\"`. The file records its raw sources, the component structure and "
+        "the filter counts. Existing files and the default builder are unchanged.",
+        None,
+    ),
+    (
+        "1.55.6",
+        "M1 is also measured against what a reachable node could hold at all. `ordinary_coverage` "
+        "adds `held_share_possible` over reachable nodes: each divides by the scored texts any "
+        "archive it can reach holds at the end plus the texts it heard live, so a text no "
+        "reachable archive holds no longer dilutes coverage. Per-node `possible`, `held_possible` "
+        "and `held_share_possible` are recorded; `scorecard paired` reports the paired on-minus-off "
+        "as `m1_possible` beside the existing all-node `m1`. The all-node cuts are unchanged.",
+        None,
+    ),
+    (
         "1.56.0",
         "The firmware's SF++ utilisation gate can be modelled with --util-gate, off by default. "
         "Adverts and exchange starts need channel utilisation under 25% and the last hour's TX "

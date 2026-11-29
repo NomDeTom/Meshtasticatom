@@ -395,6 +395,8 @@ thirds of rebroadcast attempts.
 | Flag           | Default | Meaning                                                                                                               |
 | -------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
 | `--extra-loss` | 0.0     | flat loss floor on every reception                                                                                    |
+| `--snr-jitter` | off     | one Gaussian SNR offset per packet per directed link, drawn from a seeded link stream; never from the shared RNG      |
+| `--snr-jitter-default-sd` | 1.5 | jitter sd for a link with no observed spread; a link with at least three observations uses (max - min) / 4             |
 | `--burst-loss` | 0.0     | chance a node is deaf for a whole window                                                                              |
 | `--burst-ms`   | 60000   | length of that window. A 60 s outage is nothing to a bucket that takes an hour to fill; 1800000 is the one that bites |
 
@@ -485,7 +487,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
 | `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
-| `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
+| `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive and only where another reachable archive keeps the object; 0 is off |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
@@ -592,7 +594,11 @@ launched under `MemoryMax=1500M` and `MemorySwapMax=512M`.
 
 **A damaged warm start.** `--preload-drop F` (bench, default 0) starts each archive from the
 shared preload with its own seeded share F of the objects removed, so the archives hold different
-holes and must repair them from each other; `preload_dropped` records how many each lost. It is
+holes and must repair them from each other; `preload_dropped` records how many each lost. Every
+hole is repairable by construction: each object has a keeper archive in its archive component, no
+archive drops an object it keeps, and an archive that cannot reach the keeper keeps the object too,
+so an archive with no reachable peer drops nothing. The preloaded objects are not scored texts;
+their repair is reported separately as `history_repair` (README 7.9), never as scored repair. It is
 refused on the chain arm, whose link walk depends on the whole preload.
 
 **What the three provide transports model.** `--provide-transport` decides how A/B/C serve item
@@ -1190,6 +1196,15 @@ $PY -m sfpp.pairfit3 --pairs $R/pairs.npz --out $R/fit.json --fit-npz $R/fit.npz
 scipy and jax are needed for the fit only (`sfpp/requirements.txt`). The file's `radio_model` block
 carries the fit, its fold results and the gate. Name it in a result by content: TRAPS 26.
 
+**The observed-link file.** `python -m sfpp.observed_topology` writes the uk-mesh-region with only pairs
+that carry evidence, cross-checked against the raw link and multi-hop files, and records its
+sources by content. By default it keeps the pairs cal4c labelled `measured` or `recorded`.
+`--from-raw` ignores those labels instead: the measured links are the raw observer records with
+their own SNR (less the coding correction), the recorded links are the raw multi-hop segments
+matched by position with `topology_real`'s count floor and long-hop rule, and a recorded-only pair
+takes `--recorded-snr-db` (default 0.0, written as `snr_source: "default"`). `--summary` prints the
+counts, components and cross-check; a file is written once and never overwritten.
+
 **The text replay.** `--replay-texts` reads a CSV built by `python -m sfpp.replay_schedule` from a
 siphon database. A siphon row is one reception by its radio, not one text: a text heard again
 through another relay a few seconds later is a second row with the same sender and packet id, and
@@ -1199,7 +1214,11 @@ repeats arriving a median 2.4 s after the first (p90 6.6 s). `--unique` drops th
 busiest 24 h by distinct texts (857) and writes `eastcoast-mesh-replay-*-unique.csv` beside the standard
 files, which it leaves alone; the same senders map to the same nodes. `--window START_MS,END_MS`
 replays a named window instead, for example the standard replay's day without its repeats (551
-texts).
+texts). `--topology-file` (the observed world's file) maps senders and folded recipients onto that
+file's `observed.largest_component_nodes` instead of `0..N-1`, so no text is originated on a node
+the world leaves isolated; the report carries `world_nodes`, `component_size`, `components` and
+`component_nodes`, and a T2 result's `replay` block carries the same beside `mapped_nodes` and
+`mapped_outside_component`.
 
 ## 6. Presets change reception, not just airtime
 
@@ -1702,17 +1721,20 @@ object including the preload; the shares below divide by the scored texts alone.
 never composed (the sender was away) is not scored. `archives` are the nodes running the protocol,
 or in a run with it off (`--baseline`) the nodes it would have run on, so an off run is scored on
 the same nodes: its archives hold only what they heard on the air. `--preload-drop` is recorded
-beside the section as `preload_drop` (the share) and `preload_dropped` (objects lost per archive).
+beside the section as `preload_drop` (the share) and `preload_dropped` (objects lost per archive);
+the preloaded objects' repair is scored only in `history_repair`, never in `repair_lag`,
+`archive_backlog` or the transmission counts.
 
 | Field | Meaning |
 | --- | --- |
 | `scored_texts` | how many texts are scored |
 | `archive_coverage` | per archive: `live_texts`/`live_share` heard on the air, `held_texts`/`held_share` in its store at the end, `own_texts` composed there, `offline_s` away; `live` and `held`: distribution over archives (n, min, p10, median, mean, p90, max, nearest rank); `ceiling`: share of scored texts held by at least one archive at the end, which no repair between archives can exceed; `in_no_archive`: the texts missing from the ceiling; `protocol_running` |
-| `ordinary_coverage` | every node that is not an archive: `held_share_all`, `held_share_online_half` (nodes away for at most half the run) and `held_share_reachable` (nodes with a link path to some archive) as distributions of held scored texts over scored texts; `nodes_holding_none`, `nodes_unreachable`, `nodes_filing_overheard`; `texts_by_path` (live, overheard, requested; **node-texts**, so never a headline); `overheard_lag_s` and `requested_lag_s`: seconds from some archive first holding a text to this node getting it that way; `texts`, `duration_s` and `per_node`: parallel lists `node`, `live`, `overheard`, `requested` (scored texts by path), `held` (all scored texts held), `offline_s`, `hops_to_archive` (None when no path), and `node_texts`: the same sums with `unit: "node-texts"`, out of `headline()` |
+| `ordinary_coverage` | every node that is not an archive: `held_share_all`, `held_share_online_half` (nodes away for at most half the run) and `held_share_reachable` (nodes with a link path to some archive) as distributions of held scored texts over scored texts; `held_share_possible` (the same reachable nodes, each over its own possible set: the scored texts any archive it can reach holds at the end plus the texts it heard live) and `nodes_possible`; `nodes_holding_none`, `nodes_unreachable`, `nodes_filing_overheard`; `texts_by_path` (live, overheard, requested; **node-texts**, so never a headline); `overheard_lag_s` and `requested_lag_s`: seconds from some archive first holding a text to this node getting it that way; `texts`, `duration_s` and `per_node`: parallel lists `node`, `live`, `overheard`, `requested` (scored texts by path), `held` (all scored texts held), `offline_s`, `hops_to_archive` (None when no path), `possible` and `held_possible` (None when unreachable), `held_share_possible`, and `node_texts`: the same sums with `unit: "node-texts"`, out of `headline()` |
 | `overhearing_bonus` | M14 in distinct texts, an upper bound: `texts_reached` (at least one ordinary node lacking the text filed it from an SF++ frame), `texts_reached_overheard` and `texts_reached_requested`; `nodes_per_text` as a distribution; `lag_s` (from the original send to the filing), and `overheard_lag_s` / `requested_lag_s`. Never netted against cost; `unit: "distinct-texts"` |
 | `transmissions` | M12, each SF++ transmission counted once, never per receiver: `total`, `text_frames`, `useful` (at least one node filed a new text from that transmission), `redundant` (none did), `relay` (a forwarded copy, which takes precedence over useful/redundant) and `no_text` (adverts, requests, listings); `by_kind` gives frames, airtime and the same split per kind. `texts_carried`, `texts_delivered`, `copies_after_first` (on-air copies of each distinct text after the first transmission that delivered it anywhere; `total`, `per_text`), `never_delivered_texts` and `never_delivered_transmissions`. Copies are counted for item frames only: a coded frame recovers several texts at once |
 | `repair_lag` | for each archive and scored text it did not hear on the air or compose itself: the seconds until it held the text, counted from the text first being held by any archive. `packet`: holes of an archive that was on the air when the text was composed; `session`: holes of one that was away, counted from its return. Each group gives `pairs`, `repaired`, `unrepaired`, `p50_s`, `p90_s`, `p99_s`, `max_s` of the repaired lags, and `missing_after_1h` and `missing_after_6h`: the share of holes still missing after that long, over the holes old enough to be judged by the run's end (`_of` gives how many were). A text held at the end with no first-held record is not a hole |
 | `archive_backlog` | per archive, over samples every `step_s` (300 s) while the archive was on the air: the texts some archive holds that it does not yet; `mean`, `p90`, `max`, `end`, `samples`. Read from first-held times, so it needs no trace |
+| `history_repair` | the damaged warm start on its own, from the preload alone: `objects`, `step_s` (3600), `archives` (per archive `repairable`, `initial_held`, `dropped`, `held_end`, `share_end`, and `series` of `t_s`, `held`, `share` at the start, every `step_s` and the end), and `share_end` as a distribution. The repairable set is fixed at the start: what the archive held plus what any archive reachable from it held. `None` without a preload |
 | `session_catchup` | one entry per return of an archive the scenario registered (T2): the recoverable set is the scored texts some other archive on the air held and the returning archive did not, fixed at the return; `recoverable`, `missed` (including texts no other archive held), `held_by_end`, and `tau_50_s`, `tau_90_s`, `tau_100_s`: seconds from the return until the archive held that share of the set (None: the run ended first); `censored`. Texts arriving after the return are not in the set |
 | `node_cost` | `per_node`: parallel lists over all nodes of `tx_mean`, `tx_peak` (the last-hour TX share, sampled every 30 s), `tx_ge_gate_share`, `tx_ge_cap_share` (the share of samples at or over half the region duty cycle and at the cycle), `chutil_mean`, `chutil_p90`, `chutil_peak`, `chutil_ge_polite_share`, `chutil_ge_max_share` (channel utilisation at or over 25% and 40%), `polite_closed_share`, `send_closed_share` (share of samples the 25% and 40% gates are closed, counting the half-duty air limit per node), `main_tx_s` (all airtime), `sfpp_tx_s`, `duty_blocked` (sends refused by the duty cycle). The shares of samples are the share of the run a gate set at that threshold would have been closed. `summary`: the hottest node, counts of nodes over each threshold, the mean and maximum of each closed share over all nodes and separately over the archives (`polite_closed_archive_mean`, `send_closed_archive_mean`, their maxima, `archive_nodes`), `sfpp_share_of_airtime`, `top_sfpp_senders`; `gate`: the thresholds used |
 | `gate_activity` | M19: `enabled`, `refusals_total`, `refusals_by_kind` (traffic kind, e.g. `sr:advert`, `sr:item_request`, `sr:item_frame`), `refusals_by_reason` (channel or air), `refusals_by_node` (per node: `total`, `by_kind`, `by_reason`), `drain_retries` (refused frames tried again at the drain tick), and the thresholds. The refusal and retry tables are empty when `--util-gate` is off |
@@ -1737,6 +1759,10 @@ for the session cost. It reports, over seeds:
 - **M1**, ordinary-node coverage per node on minus off, over nodes online at least half the run:
   the per-seed mean, p10, p50, p90 and the share with no gain, then the mean of the per-seed means
   with a two-sided 95% t-interval and the worst seed.
+- **M1 possible set**, the same paired difference for reachable nodes only, each run dividing by
+  its own possible set (what a reachable archive holds at the end plus what the node heard live).
+  Reported as `m1_possible` beside `m1`; a run whose results predate the set yields no row, never
+  a zero.
 - **M3**, session SF++ airtime: the with-absence run minus the no-absence control, in seconds.
 - **M4**, collateral: live-text p10 and mean reception and the busiest node's utilisation p90, on
   minus off. The live figures come from the scorecard's per-node live counts when present, so a T2
