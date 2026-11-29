@@ -1268,9 +1268,12 @@ matched by position with `topology_real`'s count floor and long-hop rule, and a 
 takes `--recorded-snr-db` (default 0.0, written as `snr_source: "default"`). `--summary` prints the
 counts, components and cross-check; a file is written once and never overwritten.
 `--largest-component` keeps only the largest connected component and records the dropped nodes
-under `observed.unlinked_nodes` as observed-but-unlinked, each with its source index, coordinates,
-role and archive flag, under schema `sfpp-topology-v3` so the cut world is not pooled with the one
-that carried the island.
+under `observed.unlinked_nodes` as observed-but-unlinked, each with `source_index`, coordinates,
+role and archive flag. `source_index` is the pre-filter step-1 index (the same space as
+`observed.omitted_nodes`), not the new node index and not the v2 observed index: on the real world
+the island is 13/138 there and 9/106 in the v2 file. The cut world carries schema
+`sfpp-topology-v3`; a campaign is keyed on the topology file's identity, so a v3 file is never
+pooled with the v2 baseline.
 
 **The text replay.** `--replay-texts` reads a CSV built by `python -m sfpp.replay_schedule` from a
 siphon database. A siphon row is one reception by its radio, not one text: a text heard again
@@ -1285,7 +1288,10 @@ texts). `--topology-file` (the observed world's file) maps senders and folded re
 file's `observed.largest_component_nodes` instead of `0..N-1`, so no text is originated on a node
 the world leaves isolated; the report carries `world_nodes`, `component_size`, `components` and
 `component_nodes`, and a T2 result's `replay` block carries the same beside `mapped_nodes` and
-`mapped_outside_component`.
+`mapped_outside_component`. With `--topology-file`, the builder also writes a
+`.meta.json` beside each schedule naming the topology's path, size and sha256; a v3 world requires
+that metadata and refuses a schedule without it, because a stale v2 schedule's indices can all fall
+inside the cut world while naming different nodes.
 
 ## 6. Presets change reception, not just airtime
 

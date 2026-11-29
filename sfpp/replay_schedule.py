@@ -190,10 +190,78 @@ def load_world(topology_path):
     if component is None:
         component = list(range(node_count))
     return {
+        "schema": payload.get("schema"),
         "node_count": node_count,
         "component": sorted(int(index) for index in component),
         "components": list(observed.get("components") or []),
     }
+
+
+def _file_identity(path):
+    data = Path(path).read_bytes()
+    return {
+        "path": str(Path(path)),
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+
+
+def schedule_sidecar(path):
+    """The world metadata written beside a schedule, so a run can refuse a stale one."""
+    return Path(path).with_suffix(".meta.json")
+
+
+def write_schedule_metadata(rows, path, topology_path):
+    """Write the topology identity beside a schedule. The CSV alone cannot name its world."""
+    world = load_world(topology_path)
+    payload = {
+        "schema": "sfpp-replay-schedule-v1",
+        "topology": _file_identity(topology_path),
+        "world": {
+            "schema": world["schema"],
+            "node_count": world["node_count"],
+            "component_size": len(world["component"]),
+            "components": world["components"],
+        },
+        "rows": len(rows),
+        "schedule_sha256": schedule_digest(rows),
+    }
+    schedule_sidecar(path).write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
+    return payload
+
+
+def check_schedule_world(schedule_path, topology_path):
+    """Refuse a schedule that was built for another world.
+
+    A v3 (largest-component) topology cannot rely on an index-range check: a stale v2 schedule's
+    indices can all fall inside the cut world while naming different nodes. The sidecar identities
+    make the mismatch detectable. A v3 world therefore requires one; an older world keeps working
+    without it, and a sidecar that is present is always checked.
+    """
+    if not topology_path:
+        return
+    world = load_world(topology_path)
+    sidecar = schedule_sidecar(schedule_path)
+    if not sidecar.exists():
+        if world["schema"] == "sfpp-topology-v3":
+            raise ValueError(
+                f"{schedule_path}: no world metadata beside the schedule; a v3 world needs a "
+                f"schedule built with --topology-file {topology_path}"
+            )
+        return
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    claimed = meta.get("topology") or {}
+    actual = _file_identity(topology_path)
+    if (claimed.get("sha256"), claimed.get("bytes")) != (
+        actual["sha256"],
+        actual["bytes"],
+    ):
+        raise ValueError(
+            f"{schedule_path}: schedule is for topology {claimed.get('path')} "
+            f"({claimed.get('sha256')}), not {actual['path']} ({actual['sha256']})"
+        )
 
 
 def load_text_rows(siphon_path=DEFAULT_SIPHON, with_packet_ids=False):
@@ -540,6 +608,9 @@ def main(argv=None):
     full_path = out_dir / f"eastcoast-mesh-replay-full{suffix}.csv"
     write_schedule(report["window_rows"], window_path)
     write_schedule(report["full_rows"], full_path)
+    if args.topology_file:
+        write_schedule_metadata(report["window_rows"], window_path, args.topology_file)
+        write_schedule_metadata(report["full_rows"], full_path, args.topology_file)
     print_report(report)
     print(f"wrote {window_path}")
     print(f"wrote {full_path}")

@@ -641,6 +641,9 @@ def build_observed_raw(
 
     components = _components(range(len(kept_keys)), output_links)
     omitted = [index for index, key in enumerate(keys) if key not in used]
+    raw_measured_pairs = len(measured)
+    raw_recorded_pairs = len(recorded)
+    raw_recorded_segments = sum(recorded.values())
     unlinked_nodes = []
     unlinked_components = []
     if largest_component and len(components) > 1:
@@ -743,12 +746,15 @@ def build_observed_raw(
             "largest_component_nodes": components[0] if components else [],
             "cross_check": {
                 "raw_measured_records": measured_records,
-                "raw_measured_pairs": len(measured),
+                "raw_measured_pairs": raw_measured_pairs,
                 "raw_segments": len(segments.get("segments", [])),
                 "segments_matched": len(segment_pairs),
                 "segments_below_min_count": hops.get("segments_below_min_count"),
                 "segments_self": hops.get("segments_self"),
                 "segments_long_dropped": len(hops.get("dropped_long_hops") or []),
+                "raw_recorded_pairs": raw_recorded_pairs,
+                "raw_recorded_segments": raw_recorded_segments,
+                "measured_pairs": len(measured),
                 "recorded_pairs": len(recorded),
                 "recorded_segments": recorded_segments,
             },
@@ -850,18 +856,26 @@ def main(argv=None):
         payload = build_observed(args.cal4c, args.links, args.segments)
     path = write_observed(payload, args.out)
     if args.summary:
+        observed = payload["observed"]
+        unlinked = observed.get("unlinked_nodes") or []
         print(
             json.dumps(
                 {
                     "out": str(path),
-                    "builder": payload["observed"].get("builder", "cal4c"),
+                    "builder": observed.get("builder", "cal4c"),
                     "node_count": payload["node_count"],
                     "archive_count": payload["archive_count"],
-                    "pairs": payload["observed"]["pairs"],
-                    "directions": payload["observed"]["directions"],
-                    "recorded_snr_db": payload["observed"].get("recorded_snr_db"),
-                    "components": payload["observed"]["components"],
-                    "cross_check": payload["observed"]["cross_check"],
+                    "pairs": observed["pairs"],
+                    "directions": observed["directions"],
+                    "recorded_snr_db": observed.get("recorded_snr_db"),
+                    "split": observed.get("split"),
+                    "components": observed["components"],
+                    "unlinked_components": observed.get("unlinked_components"),
+                    "unlinked_nodes": len(unlinked),
+                    "unlinked_source_indices": [
+                        row["source_index"] for row in unlinked
+                    ],
+                    "cross_check": observed["cross_check"],
                 },
                 indent=1,
             )
