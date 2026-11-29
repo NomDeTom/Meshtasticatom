@@ -26,6 +26,13 @@ class Budget(unittest.TestCase):
         # The window rolls from its first charge.
         self.assertEqual(led.peer_budget_left(10, 600_000), 12)
 
+    def test_a_float_clock_still_gives_an_integer_strike_count(self):
+        led = self._ledger()
+        led.note_peer_strike(10, 0.0)
+        led.note_peer_strike(10, 0.0)
+        self.assertEqual(led.peer_budget_left(10, 0.0), 3)
+        self.assertEqual(led.decayed_strikes(10, 3_600_000.0), 1)
+
     def test_a_strike_halves_the_budget_to_a_floor_of_one(self):
         led = self._ledger()
         led.note_peer_strike(10, 0)
