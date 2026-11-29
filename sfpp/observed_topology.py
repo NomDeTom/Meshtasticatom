@@ -528,6 +528,7 @@ def build_observed_raw(
     recorded_snr_db=0.0,
     preset=None,
     region=None,
+    largest_component=False,
 ):
     """The observed-link payload built from the raw files, not from cal4c's pair labels.
 
@@ -639,18 +640,62 @@ def build_observed_raw(
     output_links.sort(key=lambda link: (link["a"], link["b"]))
 
     components = _components(range(len(kept_keys)), output_links)
+    omitted = [index for index, key in enumerate(keys) if key not in used]
+    unlinked_nodes = []
+    unlinked_components = []
+    if largest_component and len(components) > 1:
+        keep = set(components[0])
+        retained_keys = {kept_keys[index] for index in components[0]}
+        unlinked_keys = [
+            kept_keys[index] for index in range(len(kept_keys)) if index not in keep
+        ]
+        unlinked_components = [len(group) for group in components[1:]]
+        for key in unlinked_keys:
+            node = ordered[index_of[key]]
+            unlinked_nodes.append(
+                {
+                    "source_index": keys.index(key),
+                    "x": round(float(node["x"]), 2),
+                    "y": round(float(node["y"]), 2),
+                    "role": node.get("role"),
+                    "archive": bool(node.get("archive")),
+                }
+            )
+        unlinked_nodes.sort(key=lambda row: row["source_index"])
+        output_links = [
+            link
+            for link in output_links
+            if link["a"] in keep and link["b"] in keep
+        ]
+        retained = list(components[0])
+        index_to_new = {old: new for new, old in enumerate(retained)}
+        kept_keys = [kept_keys[index] for index in retained]
+        old_to_new = {old: new for new, old in enumerate(kept_keys)}
+        for link in output_links:
+            link["a"] = index_to_new[link["a"]]
+            link["b"] = index_to_new[link["b"]]
+        output_links.sort(key=lambda link: (link["a"], link["b"]))
+        measured = {
+            key: value for key, value in measured.items()
+            if key[0] in retained_keys and key[1] in retained_keys
+        }
+        recorded = {
+            key: value for key, value in recorded.items()
+            if key[0] in retained_keys and key[1] in retained_keys
+        }
+        components = _components(range(len(kept_keys)), output_links)
     archives = [
         old_to_new[key]
         for key in kept_keys
         if ordered[index_of[key]].get("archive")
     ]
-    omitted = [index for index, key in enumerate(keys) if key not in used]
     below_floor = sum(1 for link in output_links if link["snr"] < floor_db)
     both_directions = sum(1 for rows in measured.values() if len(rows) > 1)
     one_sided = sum(1 for rows in measured.values() if len(rows) == 1)
+    recorded_segments = sum(recorded.values())
     hops = built.get("hop_report") or {}
     payload = {
-        "schema": SCHEMA,
+        "schema": "sfpp-topology-v3" if largest_component else SCHEMA,
         "preset": preset,
         "region": region,
         "node_count": len(kept_keys),
@@ -690,6 +735,9 @@ def build_observed_raw(
                 "recorded": len(recorded),
                 "below_floor": below_floor,
             },
+            "split": "largest-component" if largest_component else "all-components",
+            "unlinked_nodes": unlinked_nodes,
+            "unlinked_components": unlinked_components,
             "recorded_snr_db": round(float(recorded_snr_db), 3),
             "components": [len(group) for group in components],
             "largest_component_nodes": components[0] if components else [],
@@ -702,7 +750,7 @@ def build_observed_raw(
                 "segments_self": hops.get("segments_self"),
                 "segments_long_dropped": len(hops.get("dropped_long_hops") or []),
                 "recorded_pairs": len(recorded),
-                "recorded_segments": sum(recorded.values()),
+                "recorded_segments": recorded_segments,
             },
         },
         "link_counts": {
@@ -780,6 +828,11 @@ def main(argv=None):
         help="coding-corrected SNR for a recorded pair no raw observer measured (default 0.0)",
     )
     parser.add_argument("--preset", help="preset to name in the file (raw mode)")
+    parser.add_argument(
+        "--largest-component",
+        action="store_true",
+        help="keep only the largest connected component; list the dropped nodes as unlinked",
+    )
     parser.add_argument("--region", help="region to name in the file (raw mode)")
     parser.add_argument("--summary", action="store_true", help="print the summary, not the file")
     args = parser.parse_args(argv)
@@ -791,6 +844,7 @@ def main(argv=None):
             recorded_snr_db=args.recorded_snr_db,
             preset=args.preset,
             region=args.region,
+            largest_component=args.largest_component,
         )
     else:
         payload = build_observed(args.cal4c, args.links, args.segments)
