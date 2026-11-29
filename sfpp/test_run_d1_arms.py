@@ -32,6 +32,12 @@ printf '{"scenario":"%s","arm":"enum","preset":"SHORT_FAST","seed":1,"hours":%s,
 """
 
 PY_WRAPPER = """#!/usr/bin/env bash
+if [[ "$1" == "-m" && "$2" == "sfpp.native_sketch" && "$3" == "--build" ]]; then
+  mkdir -p "$ROOT/sfpp"
+  printf 'x\n' > "$ROOT/sfpp/stub.py"
+  printf 'binary\n' > "$ROOT/sfpp/oracle"
+  exit 0
+fi
 if [[ "$1" == "-m" && "$2" == "sfpp.bench" ]]; then exec "$STUB_BENCH" "$@"; fi
 if [[ "$1" == "-m" && "$2" == "sfpp.runner" && "$3" == "verify" && "${BROKEN_VERIFY:-0}" == "1" ]]; then
   echo "runner exploded" >&2
@@ -141,6 +147,22 @@ class RunnerScript(unittest.TestCase):
             check=True,
         )
         (self.root / "dirty.txt").write_text("x")
+
+    def test_the_manifest_is_written_after_the_decoder_is_built(self):
+        finished = self.run_script(TIER="d18", D18_SEEDS="1", DUP_MIN_HOURS="999")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        manifest = json.loads((self.out / "manifest.json").read_text())
+        self.assertTrue((self.root / "sfpp" / "oracle").is_file())
+        # The stub build creates the oracle, so a manifest written first would hash without it.
+        import hashlib
+
+        digest = hashlib.sha256()
+        for path in sorted((self.root / "sfpp").glob("*.py")) + [self.root / "sfpp" / "oracle"]:
+            digest.update(path.name.encode())
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+            digest.update(b"\0")
+        self.assertEqual(manifest["content_sha256"], digest.hexdigest())
 
     def test_the_runner_refuses_a_dirty_tree(self):
         self._init_dirty_repo()

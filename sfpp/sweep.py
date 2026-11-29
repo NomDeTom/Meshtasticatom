@@ -654,7 +654,7 @@ BATCHES = {
 }
 
 
-def run_block(name, seeds, out_dir, grid=None):
+def run_block(name, seeds, out_dir, grid=None, allow_dirty=False, allow_python_decoder=False):
     arm, values, extra = BLOCKS[name]
     parser = build_parser()
     results = []
@@ -663,6 +663,10 @@ def run_block(name, seeds, out_dir, grid=None):
             argv = cell_argv(arm, value, extra)
             if grid:
                 argv += grid
+            if allow_dirty:
+                argv.append("--allow-dirty")
+            if allow_python_decoder:
+                argv.append("--allow-python-decoder")
             opts = parser.parse_args(argv)
             started = time.time()
             report = run_once(opts, seed)
@@ -847,6 +851,16 @@ def main(argv=None):
         default=None,
         help='extra flags for every cell, quoted: --grid "--capacity 8"',
     )
+    ap.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="run from a dirty tree; every cell records dirty=true",
+    )
+    ap.add_argument(
+        "--allow-python-decoder",
+        action="store_true",
+        help="fall back to the Python sketch decoder when the native one cannot be built",
+    )
     opts = ap.parse_args(argv)
 
     # A batch is a name for a group of blocks; --block and --batch add to the same list, so the two
@@ -877,7 +891,14 @@ def main(argv=None):
     print(f"seeds {seeds}")
 
     for name in blocks:
-        run_block(name, seeds, opts.out, grid=opts.grid.split() if opts.grid else None)
+        run_block(
+            name,
+            seeds,
+            opts.out,
+            grid=opts.grid.split() if opts.grid else None,
+            allow_dirty=opts.allow_dirty,
+            allow_python_decoder=opts.allow_python_decoder,
+        )
     return 0
 
 

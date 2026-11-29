@@ -984,6 +984,14 @@ class Campaign:
                 if self.scenario is not None and self.scenario.links
                 else None
             ),
+            link_spread=(
+                self.scenario.link_spread if self.scenario is not None else None
+            ),
+            snr_jitter=bool(getattr(opts, "snr_jitter", False)),
+            snr_jitter_default_sd=float(
+                getattr(opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB)
+            ),
+            jitter_seed=seed,
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
             duty_cycle_percent=duty_cycle_percent,
@@ -7480,6 +7488,18 @@ def build_parser():
         help="flat loss floor on every reception, on top of the modelled physics",
     )
     ap.add_argument(
+        "--snr-jitter",
+        action="store_true",
+        help="add one Gaussian SNR offset per packet per directed link, from a seeded link stream; "
+        "off by default and never drawn from the shared RNG",
+    )
+    ap.add_argument(
+        "--snr-jitter-default-sd",
+        type=float,
+        default=M.SNR_JITTER_DEFAULT_SD_DB,
+        help="jitter sd in dB for a link with no observed spread of its own",
+    )
+    ap.add_argument(
         "--reorder-ms",
         type=float,
         default=0.0,
@@ -7951,6 +7971,11 @@ def build_parser():
         "loaded; without it that failure stops the run",
     )
     ap.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="run from a dirty tree; the result records dirty=true so it is never quoted as frozen",
+    )
+    ap.add_argument(
         "--reception-bin-s",
         type=int,
         default=0,
@@ -7970,9 +7995,43 @@ def build_parser():
 
 
 def run_once(opts, seed):
+    from . import native_sketch
+    from . import stamp as ST
+
+    commit, dirty = ST.git_state()
+    if dirty and not getattr(opts, "allow_dirty", False):
+        raise SystemExit(
+            "campaign refuses a dirty tree: commit or use a frozen worktree, or pass "
+            "--allow-dirty"
+        )
+    # Build/ensure the decoder before the start stamp: the stamp covers the oracle, and a build
+    # after it would make the run's two stamps differ.
+    decoder = native_sketch.activate(
+        allow_fallback=getattr(opts, "allow_python_decoder", False)
+    )
+    start_stamp = ST.compute()
+    manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")
+    if manifest:
+        mismatch = ST.manifest_mismatch(manifest, start_stamp)
+        if mismatch:
+            raise SystemExit(
+                f"the campaign manifest stamp does not match this tree: {mismatch}"
+            )
     campaign = Campaign(opts, seed)
     try:
         report = campaign.run()
+        report["decoder"] = decoder
+        report["dirty"] = dirty
+        end_stamp = ST.compute()
+        report["stamp"] = start_stamp
+        report["stamp_start"] = start_stamp
+        report["stamp_end"] = end_stamp
+        report["stamp_ok"] = start_stamp["stamp"] == end_stamp["stamp"]
+        report["invalid"] = not report["stamp_ok"]
+        if not report["stamp_ok"]:
+            report["invalid_reason"] = (
+                "the code stamp changed between the start and the end of the run"
+            )
         # Here rather than in main(): sweep.py calls run_once directly and writes its own JSON, so
         # stamping the commit further out left every swept result - which is all of them - unstamped.
         report["transport"] = AC.transport_pin()
@@ -8006,19 +8065,6 @@ def main(argv=None):
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran
     # is printed and recorded rather than inferred: the two produce identical numbers, so the only
     # symptom of a lost compiler would be runs that quietly got slower.
-    from . import native_sketch
-    from . import stamp as ST
-
-    start_stamp = ST.compute()
-    manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")
-    if manifest:
-        mismatch = ST.manifest_mismatch(manifest, start_stamp)
-        if mismatch:
-            raise SystemExit(
-                f"the campaign manifest stamp does not match this tree: {mismatch}"
-            )
-    decoder = native_sketch.activate(allow_fallback=opts.allow_python_decoder)
-    print(f"sketch decoding: {decoder}")
     reports = []
     for repeat in range(opts.repeats):
         seed = (
@@ -8029,16 +8075,8 @@ def main(argv=None):
         if opts.seed is not None and opts.repeats > 1:
             seed = opts.seed + repeat
         report = run_once(opts, seed)
-        end_stamp = ST.compute()
-        report["stamp_start"] = start_stamp
-        report["stamp_end"] = end_stamp
-        report["stamp"] = start_stamp
-        report["stamp_ok"] = start_stamp["stamp"] == end_stamp["stamp"]
-        report["invalid"] = not report["stamp_ok"]
-        if not report["stamp_ok"]:
-            report["invalid_reason"] = (
-                "the code stamp changed between the start and the end of the run"
-            )
+        if report.get("decoder"):
+            print(f"sketch decoding: {report['decoder']}")
         report["label"] = opts.label
         # Which decoder produced this, so a digest can be asked rather than a log hunted for. It is
         # an environment fact and not a simulation decision, so test_series.fingerprint drops it -
