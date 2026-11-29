@@ -1173,6 +1173,7 @@ def scenario_t2(
     if no_absence:
         away_archive = away_h = None
     if replay_texts:
+        RS.check_schedule_world(replay_texts, topology_file)
         return _t2_replay(
             c, arm, preset, RS.read_schedule(replay_texts), away_archive, away_h,
             no_absence=no_absence,

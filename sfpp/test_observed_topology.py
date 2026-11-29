@@ -19,6 +19,9 @@ def _latlon(name):
         "d": (54.820, -1.680),
         "e": (54.805, -1.695),
         "f": (54.815, -1.705),
+        "g": (54.825, -1.715),
+        "h": (54.835, -1.725),
+        "i": (54.845, -1.735),
     }[name]
 
 
@@ -495,6 +498,235 @@ class LargestComponent(unittest.TestCase):
         self.assertEqual(scenario.node_count, 4)
         self.assertEqual(payload["observed"]["pairs"]["total"], 3)
         self.assertEqual(payload["link_counts"]["directed"], 6)
+
+
+class LargestComponentCases(unittest.TestCase):
+    """The corner cases the split has to get right: offsets, ties, measured islands, renumbering."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def build(self, names, measured=(), segments=(), observers=(), **kwargs):
+        keys = [f"{index:02x}" + "0" * 62 for index in range(len(names))]
+        nodes = []
+        for index, name in enumerate(names):
+            lat, lon = _latlon(name)
+            nodes.append(
+                {
+                    "public_key": keys[index],
+                    "lat": lat,
+                    "lon": lon,
+                    "role": "REPEATER",
+                    "relay_count_24h": 1,
+                    "advert_count": 1,
+                }
+            )
+        links = {
+            "observers": [nodes[index] for index in observers],
+            "lastHopNodes": nodes,
+            "links": [],
+        }
+        for observer, a, b, snr, low, high, count in measured:
+            obs_lat, obs_lon = _latlon(names[observer])
+            b_lat, b_lon = _latlon(names[b])
+            links["links"].append(
+                {
+                    "node_a_id": keys[a],
+                    "node_b_id": keys[b],
+                    "a_lat": obs_lat,
+                    "a_lon": obs_lon,
+                    "b_lat": b_lat,
+                    "b_lon": b_lon,
+                    "snr": snr,
+                    "min_snr": low,
+                    "max_snr": high,
+                    "sample_count": count,
+                }
+            )
+        segment_rows = {
+            "segments": [
+                {"positions": [_latlon(names[a]), _latlon(names[b])], "count": count}
+                for a, b, count in segments
+            ]
+        }
+        links_path = self.root / "links.json"
+        segments_path = self.root / "segments.json"
+        corescope_path = self.root / "corescope.json"
+        links_path.write_text(json.dumps(links))
+        segments_path.write_text(json.dumps(segment_rows))
+        corescope_path.write_text(json.dumps({"nodes": nodes}))
+        return O.build_observed_raw(
+            links_path,
+            segments_path,
+            corescope_path,
+            preset="NARROW_SLOW",
+            region="EU_N_868",
+            **kwargs,
+        )
+
+    def test_the_unlinked_source_index_keeps_the_omitted_nodes_in_the_offset(self):
+        payload = self.build(
+            names=("a", "b", "c", "d", "e", "f", "g"),
+            observers=(0, 2),
+            measured=[
+                (0, 0, 1, -3.0, -4.0, -2.0, 10),
+                (0, 0, 2, -12.0, -13.0, -10.0, 20),
+                (2, 2, 0, 2.0, 1.0, 3.0, 5),
+            ],
+            segments=[(1, 3, 7), (5, 6, 7)],
+            largest_component=True,
+        )
+        # e (index 4) has no link and is omitted; f and g (5 and 6) are the island.
+        self.assertEqual(payload["observed"]["omitted_nodes"], [4])
+        self.assertEqual(payload["node_count"], 4)
+        self.assertEqual(
+            [row["source_index"] for row in payload["observed"]["unlinked_nodes"]],
+            [5, 6],
+        )
+        cross = payload["observed"]["cross_check"]
+        self.assertEqual(cross["raw_measured_records"], 3)
+        self.assertEqual(cross["raw_measured_pairs"], 2)
+        self.assertEqual(cross["measured_pairs"], 2)
+        self.assertEqual(cross["raw_recorded_pairs"], 2)
+        self.assertEqual(cross["recorded_pairs"], 1)
+        self.assertEqual(cross["raw_recorded_segments"], 14)
+        self.assertEqual(cross["recorded_segments"], 7)
+
+    def test_a_measured_island_is_dropped_and_the_cross_check_is_pre_cut(self):
+        payload = self.build(
+            names=("a", "b", "c", "d", "e"),
+            observers=(0, 2, 3),
+            measured=[
+                (0, 0, 1, -3.0, -4.0, -2.0, 10),
+                (0, 0, 2, -12.0, -13.0, -10.0, 20),
+                (2, 2, 0, 2.0, 1.0, 3.0, 5),
+                (3, 3, 4, 2.0, 1.0, 3.0, 5),
+            ],
+            segments=[(1, 2, 7)],
+            largest_component=True,
+        )
+        self.assertEqual(payload["observed"]["components"], [3])
+        self.assertEqual(payload["observed"]["unlinked_components"], [2])
+        self.assertEqual(
+            [row["source_index"] for row in payload["observed"]["unlinked_nodes"]],
+            [3, 4],
+        )
+        cross = payload["observed"]["cross_check"]
+        self.assertEqual(cross["raw_measured_records"], 4)
+        self.assertEqual(cross["raw_measured_pairs"], 3)
+        self.assertEqual(cross["measured_pairs"], 2)
+        self.assertEqual(payload["observed"]["pairs"]["measured"], 2)
+        self.assertEqual(payload["link_counts"]["measured"], 2)
+        self.assertTrue(
+            all(link["a"] < 3 and link["b"] < 3 for link in payload["links"])
+        )
+
+    def test_a_tie_for_largest_keeps_the_smaller_node_group(self):
+        payload = self.build(
+            names=("a", "b", "c", "d"),
+            observers=(0, 2),
+            measured=[
+                (0, 0, 1, -3.0, -4.0, -2.0, 10),
+                (2, 2, 3, 2.0, 1.0, 3.0, 5),
+            ],
+            largest_component=True,
+        )
+        # Two 2-node components; _components sorts (-len, group), so the [0, 1] group wins.
+        self.assertEqual(payload["observed"]["components"], [2])
+        self.assertEqual(payload["node_count"], 2)
+        self.assertEqual(
+            [row["source_index"] for row in payload["observed"]["unlinked_nodes"]],
+            [2, 3],
+        )
+
+    def test_more_than_two_components_are_all_listed(self):
+        payload = self.build(
+            names=("a", "b", "c", "d", "e", "f", "g"),
+            observers=(0, 2),
+            measured=[
+                (0, 0, 1, -3.0, -4.0, -2.0, 10),
+                (0, 0, 2, -12.0, -13.0, -10.0, 20),
+                (2, 2, 0, 2.0, 1.0, 3.0, 5),
+            ],
+            segments=[(3, 4, 7), (5, 6, 7)],
+            largest_component=True,
+        )
+        self.assertEqual(payload["observed"]["components"], [3])
+        self.assertEqual(payload["observed"]["unlinked_components"], [2, 2])
+        self.assertEqual(
+            [row["source_index"] for row in payload["observed"]["unlinked_nodes"]],
+            [3, 4, 5, 6],
+        )
+        self.assertEqual(payload["node_count"], 3)
+
+    def test_a_single_component_still_gets_the_v3_schema_and_split(self):
+        payload = self.build(
+            names=("a", "b", "c", "d"),
+            observers=(0, 2),
+            measured=[
+                (0, 0, 1, -3.0, -4.0, -2.0, 10),
+                (0, 0, 2, -12.0, -13.0, -10.0, 20),
+                (2, 2, 0, 2.0, 1.0, 3.0, 5),
+            ],
+            segments=[(1, 3, 7)],
+            largest_component=True,
+        )
+        self.assertEqual(payload["schema"], "sfpp-topology-v3")
+        self.assertEqual(payload["observed"]["split"], "largest-component")
+        self.assertEqual(payload["observed"]["components"], [4])
+        self.assertEqual(payload["observed"]["unlinked_components"], [])
+        self.assertEqual(payload["observed"]["unlinked_nodes"], [])
+        self.assertEqual(payload["node_count"], 4)
+
+    def test_the_renumbering_map_and_retained_snrs_are_pinned(self):
+        kwargs = {
+            "names": ("a", "b", "c", "d", "e", "f"),
+            "observers": (0, 4),
+            "measured": [
+                (0, 0, 3, -4.0, -5.0, -3.0, 10),
+                (0, 0, 4, -2.0, -3.0, -1.0, 20),
+                (4, 4, 0, 2.0, 1.0, 3.0, 5),
+            ],
+            "segments": [(3, 4, 7), (4, 5, 7), (1, 2, 7)],
+        }
+        full = self.build(largest_component=False, **kwargs)
+        split = self.build(largest_component=True, **kwargs)
+        self.assertEqual(full["observed"]["components"], [4, 2])
+        self.assertEqual(split["observed"]["components"], [4])
+        self.assertEqual(
+            [row["source_index"] for row in split["observed"]["unlinked_nodes"]],
+            [1, 2],
+        )
+        # Retained old indices (0, 3, 4, 5) become new indices 0, 1, 2, 3.
+        for new, old in enumerate((0, 3, 4, 5)):
+            for field in ("x", "y", "role", "archive"):
+                self.assertEqual(
+                    split["nodes"][new][field], full["nodes"][old][field]
+                )
+        self.assertEqual(
+            [(link["a"], link["b"]) for link in split["links"]],
+            [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1), (2, 3), (3, 2)],
+        )
+        measured = split["links"][0]
+        self.assertEqual((measured["a"], measured["b"]), (0, 1))
+        self.assertEqual(measured["kind"], "measured")
+        self.assertEqual(measured["snr"], -5.0)
+        self.assertEqual(measured["samples"], 10)
+        recorded = split["links"][3]
+        self.assertEqual((recorded["a"], recorded["b"]), (1, 2))
+        self.assertEqual(recorded["kind"], "recorded")
+        self.assertEqual(recorded["snr"], 0.0)
+        self.assertEqual(recorded["segment_count"], 7)
+        self.assertEqual(split["link_counts"], {
+            "pairs": 4,
+            "directed": 8,
+            "measured": 2,
+            "recorded": 2,
+        })
 
 
 if __name__ == "__main__":
