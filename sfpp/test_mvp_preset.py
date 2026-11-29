@@ -1,5 +1,8 @@
 """The MVP preset: one switch for the mechanics the firmware ships, and what it set."""
 
+import json
+import os
+import tempfile
 import unittest
 
 from . import bench
@@ -67,6 +70,24 @@ class Preset(unittest.TestCase):
             self.assertIsNone(c._mvp_report())
         finally:
             c.close()
+
+
+class Runner(unittest.TestCase):
+    def test_the_bench_runner_passes_the_preset_through(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = os.path.join(directory, "mvp.json")
+            bench.main(
+                [
+                    "--scenario", "T2", "--arm", "enum", "--preset", "SHORT_FAST",
+                    "--n", "1", "--hours", "0.05", "--seed", "2", "--mvp",
+                    "--allow-dirty", "--out", out,
+                ]
+            )
+            with open(out, encoding="utf-8") as handle:
+                result = json.load(handle)
+        self.assertEqual(result["mvp"]["provide_transport"], "addressed")
+        self.assertTrue(result["mvp"]["util_gate"])
+        self.assertIn("hole_ledger", result)
 
 
 class WindowCapacity(unittest.TestCase):
