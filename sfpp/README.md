@@ -682,7 +682,8 @@ window is anchored to the last 300 s boundary with the margin, and an advert is 
 either side before decoding, so two archives that straddle an edge compare the same set. The advert
 declares the interval one more requester would see (the round-robin drain or the serve window's fair
 share, whichever is slower) as a pacing class, and a requester's progress deadline is `2 x (frames
-+ 1) x max(own drain, declared) + 30 s`, extended on every frame. With
++ 1) x max(own drain, declared) + 30 s`, extended on every frame. A gate-refused advert is retried
+60 s later instead of waiting out the whole advert interval. With
 `--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
 rather than from writes alone (the firmware's `sfpp_window_capacity`).
 

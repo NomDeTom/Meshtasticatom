@@ -168,6 +168,8 @@ ENUM_ITEM_RETRIES = 2
 SERVE_WINDOW_FRAMES = 30
 SERVE_WINDOW_MS = 600_000.0
 SERVE_REQUESTER_TTL_MS = 30 * 60 * 1000
+# SfppInternal.h kAdvertRetryMs: a gate-refused advert is tried again soon, not a whole interval on.
+ADVERT_RETRY_MS = 60_000.0
 # SfppExchange.cpp: the comparison window is anchored to this quantum, and an advert is matched
 # one quantum either side so two archives that straddle an edge still compare the same set.
 WINDOW_QUANTUM_MS = 300_000.0
@@ -2098,6 +2100,7 @@ class Campaign:
             "serve_round_robin": True,
             "window_quantum_s": 300,
             "declared_pacing": True,
+            "advert_retry_s": 60,
         }
 
     def _ledger_report(self):
@@ -3681,7 +3684,7 @@ class Campaign:
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
             self.counters.adverts_deferred += 1
-            return
+            return False
         if self.elapsed_windows:
             self._trim_server(server)
         self._shrink_tick(server)
@@ -3696,7 +3699,7 @@ class Campaign:
         capacity = self._whole_window_capacity(server, window_count=window_count)
         self.advert_capacities.append(capacity)
         if bounds is None:
-            return
+            return False
         t0, t1 = bounds
         summary = self._range_summary(server, t0, t1, capacity)
         length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
@@ -3736,6 +3739,7 @@ class Campaign:
             self.counters.advert_bytes += length
             self.counters.advert_bytes_d22 += d22
             self.counters.whole_window_adverts += 1
+        return bool(self.mvp and self.util_gate and not sent)
 
     def _ledger_from_whole_window(self, server, peer, payload, local, capacity, t0, t1):
         """A whole-window advert only notes holes; the ledger tick is the only sender."""
@@ -5558,13 +5562,15 @@ class Campaign:
         if self.mesh.now > self.duration_ms:
             return
         if self.advert_arm == "W":
-            self._advertise_whole_window(server)
+            refused = self._advertise_whole_window(server)
             self._update_cadence(server)
             delay = (
                 server.interval_ms
                 * self._cadence_multiplier(server)
                 * self.rng.uniform(0.8, 1.2)
             )
+            if refused and self.mvp:
+                delay = min(delay, ADVERT_RETRY_MS)
             self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
             return
         if self.opts.bucket_mode == "window":

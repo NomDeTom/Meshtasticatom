@@ -1026,6 +1026,14 @@ HISTORY = [
         "10 s ledger drain + 30 s.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.10",
+        "A gate-refused whole-window advert is tried again 60 s later under `--mvp`, not a whole "
+        "advert interval later (SfppInternal.h kAdvertRetryMs). The tick keeps the full interval "
+        "for an advert that went out, and a run without the preset is unchanged even when the "
+        "gate is on.",
+        "Changes `--mvp` runs with the gate on; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
