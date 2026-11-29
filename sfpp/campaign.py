@@ -1608,7 +1608,8 @@ class Campaign:
                 "window_s": window_s,
                 "to": requester,
                 "at_ms": self.mesh.now,
-                "broadcast": broadcast,
+                "broadcast": broadcast
+                or self.opts.provide_transport == "broadcast",
             }
         )
         del rows[:-256]
@@ -2583,11 +2584,18 @@ class Campaign:
             return
         self._unicast_hop(path, 0, kind, payload, length, attempt)
 
+    @staticmethod
+    def _addressed_hops(path):
+        """Relays an addressed request took: the path's links minus the final delivery."""
+        return max(0, len(path) - 2)
+
     def _unicast_hop(self, path, i, kind, payload, length, attempt):
         if i >= len(path) - 1:
-            # Addressed hop-by-hop carries no decrementing header, so the path it walked is the
-            # request's hops taken as the responder sees it.
-            self._deliver_sr(path[-1], kind, payload, hops=len(path) - 1)
+            # Addressed hop-by-hop carries no decrementing header; the path's links minus the
+            # final one are the relays the request took, the same count as hops_taken.
+            self._deliver_sr(
+                path[-1], kind, payload, hops=self._addressed_hops(path)
+            )
             return
         a, b = path[i], path[i + 1]
         packet = M.Packet(
@@ -2987,6 +2995,7 @@ class Campaign:
         seq = self._advert_sequence(server)
         if seq is not None:
             length += ADVERT_SEQ_BYTES
+            d22 += ADVERT_SEQ_BYTES
         payload = {
             "src": server.index,
             "dst": None,
