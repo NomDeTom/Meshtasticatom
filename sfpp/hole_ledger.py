@@ -52,6 +52,9 @@ class PeerRecord:
         self.window_start_ms = 0
         self.window_set = False
         self.used = 0
+        self.loss_percent = 0
+        self.rated = False
+        self.samples = 0
 
 
 class HoleLedger:
@@ -167,6 +170,20 @@ class HoleLedger:
         if record.used < 0xFF:
             record.used += 1
 
+    def set_peer_loss(self, peer, loss_percent, rated, samples=0):
+        record = self._peer_record(peer)
+        record.loss_percent = min(100, loss_percent)
+        record.rated = rated
+        record.samples = samples
+
+    def ranked_loss(self, peer, now_ms):
+        record = self._find_peer(peer)
+        return record.loss_percent if record is not None and record.rated else 50
+
+    def ranked_samples(self, peer):
+        record = self._find_peer(peer)
+        return 0 if record is None else record.samples
+
     def _evict_one(self, now_ms):
         def oldest(state):
             best = None
@@ -238,7 +255,21 @@ class HoleLedger:
                 continue
             source = affordable[0]
             for row in affordable[1:]:
-                if row["attempts"] < source["attempts"]:
+                loss = self.ranked_loss(row["peer"], now_ms)
+                best_loss = self.ranked_loss(source["peer"], now_ms)
+                samples = self.ranked_samples(row["peer"])
+                best_samples = self.ranked_samples(source["peer"])
+                better = loss < best_loss or (
+                    loss == best_loss
+                    and (
+                        samples > best_samples
+                        or (
+                            samples == best_samples
+                            and row["attempts"] < source["attempts"]
+                        )
+                    )
+                )
+                if better:
                     source = row
             source["attempts"] += 1
             due.attempts += 1
@@ -296,7 +327,10 @@ class HoleLedger:
         peer = hole.in_flight_peer
         hole.state = OPEN
         hole.in_flight_peer = None
-        hole.next_retry_ms = now_ms + self.backoff_ms(hole.attempts)
+        record = self._find_peer(peer)
+        loss = record.loss_percent if record is not None and record.rated else 0
+        scaled = self.backoff_ms(hole.attempts) * (100 + loss) // 100
+        hole.next_retry_ms = now_ms + min(scaled, self.max_backoff_ms)
         asked = hole.source(peer)
         other_left = any(
             row["peer"] != peer and not row["struck"] for row in hole.sources
