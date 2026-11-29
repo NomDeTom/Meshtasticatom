@@ -163,6 +163,19 @@ class HoleLedger:
         due.in_flight_peer = peer
         return {"root": due.root, "sid": due.sid, "peer": peer}
 
+    def release(self, root, sid):
+        """The request never went out: the hole is due again and the attempt is not counted."""
+        hole = self._find(root, sid)
+        if hole is None or hole.state != IN_FLIGHT:
+            return
+        row = hole.source(hole.in_flight_peer)
+        if row is not None and row["attempts"] > 0:
+            row["attempts"] -= 1
+        if hole.attempts > 0:
+            hole.attempts -= 1
+        hole.state = OPEN
+        hole.in_flight_peer = None
+
     def filled(self, root, sid):
         hole = self._find(root, sid)
         if hole is not None:

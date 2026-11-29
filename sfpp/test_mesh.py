@@ -2348,6 +2348,10 @@ class FrameReplay(unittest.TestCase):
         c = C.Campaign.__new__(C.Campaign)
         c.mesh = _Mesh()
         c.counters = C.Counters()
+        c.hole_ledger = False
+        c.hole_ledgers = {}
+        c.util_gate = False
+        c.window_aware_capacity = False
         c.frame_slots = {}
         c.servers = {0: object()}
         c.stored = []

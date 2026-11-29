@@ -360,7 +360,7 @@ thirds of rebroadcast attempts.
 | `--window-exchange`                            | per-node      | whole-window exchange state: `per-node` follows the firmware (one exchange per archive, ended 15 min after its last send; the next mismatching advert starts a new pull); `per-node-suppress` is sim 1.53.0, which also refused a failed summary until it changed; `global` is the model before sim 1.53.0. Both kept to reproduce old results |
 | `--advert-window-capacity`                     | 48            | Q2f/Q2g: W sketch capacity 48, or `adaptive` = clamp(ceil(1.5 x writes since the previous advert), 4, 48)              |
 | `--item-dedupe`                                | off           | Q2h: one in-flight item request per hash across peers; splits/fallbacks skip requested or held items                     |
-| `--util-gate`                                  | off           | the firmware's SF++ utilisation gate: adverts and exchange starts need channel utilisation under 25%, every send under 40%, and both the last hour's TX under half the region duty cycle. Refusals are counted by kind and node (M19) and retried at the drain tick without spending a serve pacer token or charging a failed pull |
+| `--util-gate`                                  | off           | the firmware's SF++ utilisation gate: adverts and exchange starts need channel utilisation under 25%, every send under 40%, and both the last hour's TX under half the region duty cycle. A refusal is decided at the send, retried one drain interval later, does not spend the serve budget and does not count as a failed pull (M19) |
 | `--shrink-on-loss`                             | off           | Q2i Wsf: step the advert cap and item-frame body through (48,168)->(32,128)->(16,96)->(8,64) on recent loss          |
 | `--frame-body-max`                             | 168           | fixed item-frame body cap, one of 168, 128, 96 or 64 bytes                                                       |
 | `--frame-ids-per-listing`                      | empty         | short IDs per ENUM_PROVIDE listing frame (40, 20 or 10); empty keeps the firmware's 40                           |
@@ -1762,12 +1762,17 @@ beside the section as `preload_drop` (the share) and `preload_dropped` (objects 
 | `inputs` (beside `scorecard`) | for a run on a topology file or a replay CSV: its `path`, `bytes` and the first 16 hex digits of its `sha256`, so a result names what it loaded by content |
 | `airtime` | M21, per node and with one bucket each today: `channels` (`["0"]`) and `presets` (the run's preset), `per_node.node`, `sfpp_s`, `all_s`, `sfpp_by_channel_s` and `sfpp_by_preset_s` (both equal `sfpp_s` while one channel and one preset are modelled), and `one_bucket`. Its `by_kind_s`, `sfpp_by_kind_s` and per-phase `phases` (names, edges, SF++ airtime by kind and total) are the M3 split. Replaces the old main/catch-up ledger: no catch-up preset or second radio is modelled |
 
-**The utilisation gate (M19).** `--util-gate` applies the firmware's thresholds to every SF++
-send: an advert or an exchange start needs channel utilisation under 25%, every send under 40%, and
-both need the last hour's TX under half the region duty cycle. A refused advert waits for the next
-advert interval. A refused exchange start or mid-exchange request is retried at the 20 s drain tick
-without spending a served-frame pacer token or charging a failed pull; a refused item frame keeps
-its pacer slot. `gate_activity` counts refusals by traffic kind, node and reason, and `node_cost`'s
+**The utilisation gate (M19).** `--util-gate` applies the firmware's thresholds at its hook
+points: an advert and an exchange start (a pull) need channel utilisation under 25%, every send
+under 40%, and both need the last hour's TX under half the region duty cycle. The frame is tested
+when it leaves, not when it is reserved, so a frame queued on a quiet channel is refused if the
+channel fills first; a refused served frame spends its drain slot but not the serve budget. A
+refused advert waits for the next advert interval. A refused pull is released with its attempt
+uncounted, and a refused range-arm request, range start or mid-exchange item request is deferred
+one drain interval (`--pacer-interval-s`) rather than dropped; a refused enum item request is left
+to that retry instead of also registering the normal one. An explicit `--duty-cycle-percent` is
+the firmware's `override_duty_cycle`, so the air half of the gate is bypassed (the channel half
+still applies). `gate_activity` counts refusals by traffic kind, node and reason, and `node_cost`'s
 `polite_closed_share`/`send_closed_share` give the share of sampled time each node's gate was
 closed. Runs with the flag pair against the same seed without it; M19's effect is the paired change
 in M15, M13, M16 and M3.

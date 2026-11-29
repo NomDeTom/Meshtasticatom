@@ -28,6 +28,7 @@ class Preset(unittest.TestCase):
             self.assertTrue(c.advert_window_capacity_adaptive)
             self.assertTrue(c.window_aware_capacity)
             self.assertEqual(c.opts.provide_transport, "addressed")
+            self.assertTrue(c.util_gate)
         finally:
             c.close()
 
@@ -45,6 +46,7 @@ class Preset(unittest.TestCase):
                     "window_aware_capacity": True,
                     "known_over_capacity_skip": True,
                     "provide_transport": "addressed",
+                    "util_gate": True,
                 },
             )
         finally:

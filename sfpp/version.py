@@ -952,6 +952,19 @@ HISTORY = [
         "(`max(writes, min(window count, 48))`), which its documentation already claimed.",
         "Changes runs with `--hole-ledger` (capacity only); runs without it are unchanged.",
     ),
+    (
+        "1.57.2",
+        "The utilisation gate is modelled at the firmware's hook points. With `--mvp` it is on. "
+        "A frame is tested when it leaves, not when the pacer reserves it, so a frame queued on "
+        "a quiet channel is refused if the channel fills first; only a sent frame spends the "
+        "serve budget. A refused pull is released and its attempt is not counted, so a hole "
+        "stays due. The drain retry follows `--pacer-interval-s` instead of a fixed 20 s. A "
+        "refused range-arm request, start or continuation is deferred instead of dropped, a "
+        "refused enum item request no longer also registers its normal retry, and "
+        "`--duty-cycle-percent` is the firmware's override_duty_cycle, bypassing only the air "
+        "half of the gate.",
+        "Changes gate-on runs only; gate-off runs are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

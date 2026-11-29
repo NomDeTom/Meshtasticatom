@@ -466,16 +466,25 @@ class Pacer:
         self.last_ms = None
         self.times = []
 
-    def reserve(self, now):
-        """The earliest time this archive may put the next served frame on the air."""
+    def next_ready(self, now):
+        """When the next served frame may go, without spending a token or moving the clock."""
         while self.times and self.times[0] <= now - self.window_ms:
             self.times.pop(0)
         ready = now if self.last_ms is None else max(now, self.last_ms)
         if self.max_frames > 0 and len(self.times) >= self.max_frames:
             ready = max(ready, self.times[0] + self.window_ms)
+        return ready
+
+    def reserve(self, now):
+        """The earliest time this archive may put the next served frame on the air."""
+        ready = self.next_ready(now)
         self.last_ms = ready + self.interval_ms
         self.times.append(ready)
         return ready
+
+    def spend_slot(self, now):
+        """A refused send spends the drain slot but not the serve budget."""
+        self.last_ms = now + self.interval_ms
 
 
 class Server:
@@ -707,6 +716,7 @@ def apply_mvp(opts):
     opts.advert_window_capacity = "adaptive"
     opts.window_aware_capacity = True
     opts.provide_transport = "addressed"
+    opts.util_gate = True
     return opts
 
 
@@ -1011,6 +1021,11 @@ class Campaign:
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
             duty_cycle_percent=duty_cycle_percent,
             region_name=self.region,
+        )
+        # An explicit --duty-cycle-percent is the firmware's override_duty_cycle, not just a
+        # different region limit: the util gate's air half is bypassed.
+        self.mesh.override_duty_cycle = (
+            getattr(opts, "duty_cycle_percent", None) is not None
         )
         self.mesh.on_sr_loss = self._on_sr_loss
         self.mesh.length_loss_model = self.length_loss_model
@@ -1820,8 +1835,21 @@ class Campaign:
                 lambda o=server.index, s=sid, p=peer: self._ledger_deadline(o, s, p),
             )
 
+    def _ledger_release(self, server, sids):
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is None:
+            return
+        for sid in sids:
+            ledger.release(self.root_hash, sid)
+
     def _ledger_send_items(self, server, peer, sids):
         """One item request for every hole due from this source, up to the frame's ID limit."""
+        if self.util_gate and not self._tx_allowed(
+            server.index, "sr:item_request", polite=True
+        ):
+            # A refused pull is released without counting an attempt; the hole stays due.
+            self._ledger_release(server, sids)
+            return
         salt = self.ledger_salt.get((server.index, sids[0]), 0)
         extra = None
         if self.wage:
@@ -1830,7 +1858,7 @@ class Campaign:
                 t0, t1 = bounds
                 extra = {"t0": int(t0 // 1000.0), "t1": int(t1 // 1000.0)}
         self.ledger_requests[(server.index, peer)] = list(sids)
-        self._send_item_request(
+        sent = self._send_item_request(
             server,
             peer,
             0,
@@ -1839,6 +1867,9 @@ class Campaign:
             extra=extra,
             polite=True,
         )
+        if self.util_gate and not sent:
+            self._ledger_release(server, sids)
+            return
         ids = len(sids)
         self._ledger_track(
             server,
@@ -1858,8 +1889,19 @@ class Campaign:
         t0, t1 = bounds
         capacity = int(getattr(self, "advert_window_capacity", 48) or 48)
         ids = self.ledger_listing_ids.get((server.index, sid), 1)
-        self.last_listing_ms[server.index] = self.mesh.now
+        if self.util_gate and not self._tx_allowed(
+            server.index, "sr:range_request", polite=True
+        ):
+            self._ledger_release(server, [sid])
+            return
         self._start_window_range(server, peer, t0, t1, capacity)
+        state = self.range_state.get(server.index)
+        if self.util_gate and (
+            state is None or state.get("outstanding") is None
+        ):
+            self._ledger_release(server, [sid])
+            return
+        self.last_listing_ms[server.index] = self.mesh.now
         self._ledger_track(
             server,
             peer,
@@ -1956,6 +1998,7 @@ class Campaign:
             "window_aware_capacity": self.window_aware_capacity,
             "known_over_capacity_skip": self.window_aware_capacity,
             "provide_transport": self.opts.provide_transport,
+            "util_gate": self.util_gate,
         }
 
     def _ledger_report(self):
@@ -2281,7 +2324,7 @@ class Campaign:
         target = state["probes"][state["probe_idx"]]
         state["probe_idx"] += 1
         state["retried"] = False
-        self._range_send(
+        self._range_send_or_retry(
             state,
             target,
             state["t0"],
@@ -2485,6 +2528,7 @@ class Campaign:
         wire sizes and counters exactly.
         """
         chunks = self._id_chunks(ids)
+        sent_chunks = []
         for chunk in chunks:
             self._detection_request(server.index, peer, chunk)
             length = SR_ENVELOPE + 4 * len(chunk) + (2 if salt else 0)
@@ -2518,13 +2562,15 @@ class Campaign:
                             count=count,
                             polite=polite,
                         )
-                    )
+                    ),
+                    server,
                 )
                 continue
+            sent_chunks.append(chunk)
             if count:
                 self.counters.item_requests += 1
                 self.counters.item_request_bytes += length
-        return chunks
+        return sent_chunks
 
     def _item_hashes_to_request(self, server, hashes):
         now = self.mesh.now
@@ -2624,7 +2670,7 @@ class Campaign:
             capacity = self._range_capacity(
                 state, outstanding.get("remote_count", 8)
             )
-            self._range_send(
+            self._range_send_or_retry(
                 state,
                 target,
                 outstanding["t0"],
@@ -2650,7 +2696,7 @@ class Campaign:
         if state["queue"]:
             t0, t1, capacity, depth = state["queue"].pop(0)
             target = state["target"] or state["probes"][0]
-            self._range_send(state, target, t0, t1, capacity, depth)
+            self._range_send_or_retry(state, target, t0, t1, capacity, depth)
             return
         self._range_finish(state)
 
@@ -3026,10 +3072,15 @@ class Campaign:
             UG.record(self.gate_refusals, src, kind, reason)
         return allowed
 
-    def _gate_retry(self, action):
-        """Try a refused frame again at the drain tick, as the firmware does."""
+    def _gate_retry(self, action, server=None):
+        """Try a refused frame again one drain interval later, as the firmware does."""
         self.gate_retries += 1
-        self.mesh.at(self.mesh.now + UG.DRAIN_RETRY_MS, action)
+        delay = (
+            server.pacer.interval_ms
+            if server is not None
+            else UG.DRAIN_RETRY_MS
+        )
+        self.mesh.at(self.mesh.now + delay, action)
 
     def _sr_send(
         self, src, kind, payload, length, dst=None, hop_limit=None, polite=False, check=True
@@ -3762,7 +3813,8 @@ class Campaign:
             state, peer, t0, t1, 4, 0, **self._gate_kw(polite=True)
         ):
             self._gate_retry(
-                lambda: self._range_gate_retry(state, peer, t0, t1, 4)
+                lambda: self._range_gate_retry(state, peer, t0, t1, 4),
+                server,
             )
 
     def _range_gate_retry(self, state, target, t0, t1, capacity):
@@ -3775,8 +3827,31 @@ class Campaign:
             state, target, t0, t1, capacity, 0, **self._gate_kw(polite=True)
         ):
             self._gate_retry(
-                lambda: self._range_gate_retry(state, target, t0, t1, capacity)
+                lambda: self._range_gate_retry(state, target, t0, t1, capacity),
+                self.servers[state["node"]],
             )
+
+    def _range_send_or_retry(self, state, target, t0, t1, capacity, depth, polite=False):
+        """A refused range-arm request is deferred at the drain, not dropped."""
+        if self._range_send(state, target, t0, t1, capacity, depth, polite):
+            return True
+        node = state.get("node")
+        server = self.servers.get(node)
+        if (
+            not self.util_gate
+            or server is None
+            or node in self.listen_only
+            or node in self.passive_bystanders
+            or (node in self.passive_archives and node not in self.passive_archives_released)
+        ):
+            return False
+        self._gate_retry(
+            lambda: self._range_send_or_retry(
+                state, target, t0, t1, capacity, depth, polite=polite
+            ),
+            server,
+        )
+        return False
 
     def _advertise(self, server, bucket):
         """Broadcast one bucket's summary. This is the only unsolicited message in the protocol."""
@@ -4083,13 +4158,13 @@ class Campaign:
                 dst=peer,
                 **self._gate_kw(polite=True),
             ):
-                self._gate_retry(send)
+                self._gate_retry(send, server)
                 return
             sent()
 
         if on_demand:
             if not self._tx_allowed(server.index, "sr:enum_request", polite=True):
-                self._gate_retry(send)
+                self._gate_retry(send, server)
                 return
             # Stage 8f's pull shares the archive's one pacer with served frames (D11/G3).
             when = server.pacer.reserve(self.mesh.now)
@@ -4118,9 +4193,11 @@ class Campaign:
                 {"src": server.index, "dst": peer, "bucket": bucket},
                 SR_ENVELOPE,
                 dst=peer,
+                **self._gate_kw(polite=True),
             ):
                 self._gate_retry(
-                    lambda: self._retry_enum_pull(server, peer, bucket)
+                    lambda: self._retry_enum_pull(server, peer, bucket),
+                    server,
                 )
                 return
             server.enum_pull_retried.add((peer, bucket))
@@ -4154,7 +4231,8 @@ class Campaign:
         )
         if self.util_gate and not sent:
             self._gate_retry(
-                lambda: self._queue_failed_pull(server, peer, bucket)
+                lambda: self._queue_failed_pull(server, peer, bucket),
+                server,
             )
             return
         state["attempts"] += 1
@@ -4297,9 +4375,11 @@ class Campaign:
             self.counters.wrong_decodes_met += 1
             self._escalate(server, peer_index, bucket, salt)
             return
-        self._send_item_request(
+        sent = self._send_item_request(
             server, peer_index, bucket, wanted, salt=salt
         )
+        if self.util_gate and not sent:
+            return  # the gate retry owns it; do not register a second retry
         server.enum_pending_items[(peer_index, bucket)] = {
             "ids": set(wanted),
             "retries": 0,
@@ -4352,34 +4432,50 @@ class Campaign:
         """Put one served frame on the air through this archive's single pacer.
 
         Every path that answers a request with several packets draws from the same budget, so two
-        concurrent exchanges cannot each spend the whole limit.
+        concurrent exchanges cannot each spend the whole limit. With the gate on, the frame is
+        tested when it actually leaves, and only a sent frame spends the serve budget.
         """
         if server.index in self.listen_only:
             return
-        if not self._tx_allowed(server.index, kind):
-            # A refused frame keeps its place: no pacer token is spent, and it is tried again at
-            # the drain tick (the review's serve-budget fix).
-            self._gate_retry(
-                lambda: self._send_served(
-                    server, kind, dict(payload), length, dst, hop_limit
+        if not self.util_gate:
+            when = server.pacer.reserve(self.mesh.now)
+            if when <= self.mesh.now:
+                self._emit_sr(
+                    server.index, kind, payload, length, dst, hop_limit, check=False
                 )
+                return
+            self.counters.paced_frames += 1
+            self.counters.paced_wait_ms += when - self.mesh.now
+            # Copy: the caller may reuse the dict for the next frame.
+            self.mesh.at(
+                when,
+                lambda p=dict(payload), k=kind, n=length, d=dst, h=hop_limit, s=server.index: self._emit_sr(
+                    s, k, p, n, d, h, check=False
+                ),
             )
             return
-        when = server.pacer.reserve(self.mesh.now)
-        if when <= self.mesh.now:
+
+        payload = dict(payload)
+
+        def attempt():
+            now = self.mesh.now
+            ready = server.pacer.next_ready(now)
+            if ready > now:
+                self.counters.paced_frames += 1
+                self.counters.paced_wait_ms += ready - now
+                self.mesh.at(ready, attempt)
+                return
+            if not self._tx_allowed(server.index, kind):
+                # The drain slot is spent; the serve budget is not, and the frame keeps its place.
+                server.pacer.spend_slot(now)
+                self._gate_retry(attempt, server)
+                return
+            server.pacer.reserve(now)  # ready == now: only a sent frame spends the budget
             self._emit_sr(
                 server.index, kind, payload, length, dst, hop_limit, check=False
             )
-            return
-        self.counters.paced_frames += 1
-        self.counters.paced_wait_ms += when - self.mesh.now
-        # Copy: the caller may reuse the dict for the next frame.
-        self.mesh.at(
-            when,
-            lambda p=dict(payload), k=kind, n=length, d=dst, h=hop_limit, s=server.index: self._emit_sr(
-                s, k, p, n, d, h, check=False
-            ),
-        )
+
+        attempt()
 
     def _emit_sr(self, src, kind, payload, length, dst=None, hop_limit=None, **gate_kw):
         """Call the send path without a hop-limit keyword when the arm leaves it at the default."""
@@ -4806,19 +4902,21 @@ class Campaign:
             if state.get("fallback"):
                 self._start_enum_pull(server, peer, bucket, state.get("salt", 0))
             return
-        state["retries"] += 1
-        self.counters.item_retries += 1
-        self._shrink_failure(server)
         ids = sorted(state["ids"])
         # The retry was historically one frame and was not charged as a new request; a fixed
         # lever makes each retry frame visible in the request counters.
-        self._send_item_request(
+        sent = self._send_item_request(
             server,
             peer,
             bucket,
             ids,
             count=self.frame_ids_per_request is not None,
         )
+        if self.util_gate and not sent:
+            return  # the gate retry owns it; do not register a second retry
+        state["retries"] += 1
+        self.counters.item_retries += 1
+        self._shrink_failure(server)
         self.mesh.at(
             self.mesh.now + ENUM_RETRY_MS,
             lambda: self._retry_enum_items(server, peer, bucket),
@@ -5057,9 +5155,11 @@ class Campaign:
                 else:
                     self.counters.chase_requests_gt24 += 1
                     self.counters.chase_bytes_gt24 += 4
-            self._send_item_request(
+            sent = self._send_item_request(
                 server, peer, bucket, ids, salt=salt
             )
+            if self.util_gate and not sent:
+                return
             server.enum_pending_items[(peer, bucket)] = {
                 "ids": set(ids),
                 "retries": 0,
