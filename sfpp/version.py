@@ -941,6 +941,17 @@ HISTORY = [
         "so every default-off result is unchanged.",
         None,
     ),
+    (
+        "1.57.1",
+        "The MVP preset, `--mvp`, off by default: one switch for the mechanics the shipped "
+        "firmware runs. It turns on the hole ledger, serve-once skip with a 900 s cooldown, the "
+        "900 s listing cooldown, window-aware advert capacity with the known-over-capacity decode "
+        "skip, and addressed item transport. The result carries an `mvp` block naming every value, "
+        "so a reader sees what the preset meant rather than having to resolve argparse. "
+        "`--hole-ledger` now also sizes the sketch from the window it covers "
+        "(`max(writes, min(window count, 48))`), which its documentation already claimed.",
+        "Changes runs with `--hole-ledger` (capacity only); runs without it are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

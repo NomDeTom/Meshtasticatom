@@ -694,8 +694,26 @@ def overhear_selection(seed, ordinary, fraction):
     return {i for _, i in scored[:count]}
 
 
+def apply_mvp(opts):
+    """Turn on every mechanic the shipped firmware runs, as one named preset.
+
+    The values are written back onto `opts`, so the result's own options name exactly what the
+    preset meant.
+    """
+    opts.hole_ledger = True
+    opts.serve_once = "skip"
+    opts.serve_cooldown_s = 900.0
+    opts.listing_cooldown_s = 900.0
+    opts.advert_window_capacity = "adaptive"
+    opts.window_aware_capacity = True
+    opts.provide_transport = "addressed"
+    return opts
+
+
 class Campaign:
     def __init__(self, opts, seed):
+        if getattr(opts, "mvp", False):
+            apply_mvp(opts)
         self.opts = opts
         self.seed = seed
         # D1's arms: A = sketch advert, C = detector + enumeration, D = chain. `sr` is the old name
@@ -771,6 +789,11 @@ class Campaign:
             if self.advert_window_capacity_adaptive
             else max(4, min(48, int(raw_capacity)))
         )
+        # The firmware's sfpp_window_capacity: size the sketch from the window it covers.
+        self.window_aware_capacity = bool(
+            getattr(opts, "window_aware_capacity", False)
+        )
+        self.mvp = bool(getattr(opts, "mvp", False))
         self.advert_capacities = []
         self.item_dedupe = bool(getattr(opts, "item_dedupe", False))
         self.shrink_on_loss = bool(getattr(opts, "shrink_on_loss", False))
@@ -1082,6 +1105,7 @@ class Campaign:
             if self.serve_once == "off":
                 self.serve_once = "skip"
             self.advert_window_capacity_adaptive = True
+            self.window_aware_capacity = True
             self.listing_cooldown_ms = 1000.0 * float(
                 getattr(opts, "listing_cooldown_s", 900.0)
             )
@@ -1920,6 +1944,19 @@ class Campaign:
                 sids.append(more["sid"])
             self._ledger_send_items(server, due["peer"], sids)
         self.mesh.at(now + self.ledger_tick_ms, self._ledger_tick)
+
+    def _mvp_report(self):
+        if not self.mvp:
+            return None
+        return {
+            "hole_ledger": self.hole_ledger,
+            "serve_once": self.serve_once,
+            "serve_cooldown_s": round(self.serve_cooldown_ms / 1000.0, 1),
+            "listing_cooldown_s": round(self.listing_cooldown_ms / 1000.0, 1),
+            "window_aware_capacity": self.window_aware_capacity,
+            "known_over_capacity_skip": self.window_aware_capacity,
+            "provide_transport": self.opts.provide_transport,
+        }
 
     def _ledger_report(self):
         return {
@@ -3354,13 +3391,27 @@ class Campaign:
             self.counters.window_digest_buckets += 1
             self._start_enum_pull(server, payload["src"], bucket)
 
-    def _whole_window_capacity(self, server):
-        if not self.advert_window_capacity_adaptive:
+    def _whole_window_capacity(self, server, window_count=None):
+        writes = max(0, server.write_count - server.last_advert_write_count)
+        server.last_advert_write_count = server.write_count
+        if self.window_aware_capacity:
+            if window_count is None:
+                bounds = (
+                    self._server_window_bounds(server)
+                    if self.wage
+                    else self._window_bounds()
+                )
+                window_count = (
+                    0
+                    if bounds is None
+                    else len(self._range_members(server, bounds[0], bounds[1]))
+                )
+            capacity = max(writes, min(int(window_count), 48))
+        elif not self.advert_window_capacity_adaptive:
             capacity = min(48, max(4, self.advert_window_capacity))
         else:
-            writes = max(0, server.write_count - server.last_advert_write_count)
-            server.last_advert_write_count = server.write_count
             capacity = max(4, min(48, math.ceil(1.5 * writes)))
+        capacity = max(4, min(48, capacity))
         if self.shrink_on_loss:
             capacity = min(capacity, self._shrink_cap(server))
         return capacity
@@ -3439,13 +3490,16 @@ class Campaign:
         if self.elapsed_windows:
             self._trim_server(server)
         self._shrink_tick(server)
-        capacity = self._whole_window_capacity(server)
-        self.advert_capacities.append(capacity)
         bounds = (
             self._server_window_bounds(server)
             if self.wage
             else self._window_bounds()
         )
+        window_count = (
+            0 if bounds is None else len(self._range_members(server, *bounds))
+        )
+        capacity = self._whole_window_capacity(server, window_count=window_count)
+        self.advert_capacities.append(capacity)
         if bounds is None:
             return
         t0, t1 = bounds
@@ -5873,6 +5927,8 @@ class Campaign:
             "ground": self._ground_report(),
             "client": self._client_report(),
             "d19": self._d19_metrics(),
+            # What --mvp resolved to, so a reader can see the preset's contents without argparse.
+            "mvp": self._mvp_report(),
             # Null unless DMs were asked for. Delivery judged at the addressed recipient.
             "dm": self._dm_report(),
             # Null when the preset and node count are a combination a real mesh is in. A note, not a
@@ -7682,6 +7738,18 @@ def build_parser():
         "--advert-window-capacity",
         default="48",
         help="Q2f/Q2g: fixed capacity 48, or adaptive from writes since the previous advert",
+    )
+    ap.add_argument(
+        "--window-aware-capacity",
+        action="store_true",
+        help="size the whole-window sketch as max(writes, min(window count, 48)), the firmware's "
+        "sfpp_window_capacity; also enables the known-over-capacity decode skip",
+    )
+    ap.add_argument(
+        "--mvp",
+        action="store_true",
+        help="turn on the mechanics the shipped firmware runs: hole ledger, serve-once, listing "
+        "and serve cooldowns, window-aware capacity, the over-capacity skip and addressed items",
     )
     ap.add_argument(
         "--item-dedupe",

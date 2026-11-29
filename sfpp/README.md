@@ -489,6 +489,8 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
+| `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--hole-ledger` |
+| `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip and addressed items |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
@@ -660,6 +662,14 @@ second listing without spending an attempt, an object that fails the broadcast f
 its source for every ID of the request, and a collision probe whose checksum still differs
 quarantines the listing hole. With the ledger on, serve-once skip, window-aware advert capacity and
 the known-over-capacity skip are the model's MVP defaults.
+
+**The MVP preset.** `--mvp` sets every mechanic the shipped firmware runs, and records what it
+meant as a `mvp` block in the result: `--hole-ledger`, `--serve-once skip`, `--serve-cooldown-s
+900`, `--listing-cooldown-s 900`, `--window-aware-capacity` (which also turns on the
+known-over-capacity decode skip), and `--provide-transport addressed`. The utilisation gate is part
+of the same preset. With `--hole-ledger`, the sketch is sized from the window it covers,
+`max(writes, min(window count, 48))`, rather than from writes alone (the firmware's
+`sfpp_window_capacity`).
 
 The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.
