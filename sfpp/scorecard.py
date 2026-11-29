@@ -1440,6 +1440,18 @@ def _is_noabs(path, result):
     return bool(result.get("no_absence")) or os.path.basename(path).endswith("-noabs.json")
 
 
+def looks_like_result(result):
+    """A run's JSON, not a campaign manifest or other metadata that happens to sit beside it."""
+    if not isinstance(result, dict) or "sim_version" not in result:
+        return False
+    if "seed" not in result:
+        return False
+    return any(
+        key in result
+        for key in ("mesh", "scorecard", "baseline", "traffic", "sfpp", "d19")
+    )
+
+
 def load_results(directory):
     """Every valid result in a directory, tagged on, off or no-absence."""
     items = []
@@ -1449,7 +1461,7 @@ def load_results(directory):
                 result = json.load(handle)
         except (OSError, ValueError):
             continue
-        if not isinstance(result, dict) or "sim_version" not in result:
+        if not looks_like_result(result):
             continue
         if result.get("baseline") is True:
             kind = "off"
