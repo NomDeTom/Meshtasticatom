@@ -719,6 +719,8 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "wage_no_overlap",
                 "wage_scope_requests",
                 "advert_bytes_d22",
+                "serve_once_skipped",
+                "serve_once_broadcasts",
             )
         },
         "coordination": c.coordination,
@@ -857,6 +859,11 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
             "advert_hop_limit": c.advert_hop_limit,
             "peer_expiry_s": c.peer_expiry_ms / 1000.0,
             "peer_archives": c.peer_archive_report(),
+        }
+    if getattr(c, "serve_once", "off") != "off":
+        out["serve_once"] = {
+            "mode": c.serve_once,
+            "cooldown_s": c.serve_cooldown_ms / 1000.0,
         }
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
