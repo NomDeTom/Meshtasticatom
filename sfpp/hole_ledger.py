@@ -136,7 +136,7 @@ class HoleLedger:
         record = self._find_peer(peer)
         if record is None or record.strikes == 0:
             return 0
-        decayed = (now_ms - record.last_strike_ms) // STRIKE_DECAY_MS
+        decayed = int((now_ms - record.last_strike_ms) // STRIKE_DECAY_MS)
         return record.strikes - decayed if record.strikes > decayed else 0
 
     def note_peer_strike(self, peer, now_ms):
@@ -144,7 +144,7 @@ class HoleLedger:
         decayed = (
             0
             if record.strikes == 0
-            else (now_ms - record.last_strike_ms) // STRIKE_DECAY_MS
+            else int((now_ms - record.last_strike_ms) // STRIKE_DECAY_MS)
         )
         left = record.strikes - decayed if record.strikes > decayed else 0
         if left == 0:
@@ -153,14 +153,14 @@ class HoleLedger:
         else:
             # Keep the fractional hour so the next decay is exact.
             record.last_strike_ms += decayed * STRIKE_DECAY_MS
-            record.strikes = min(0xFFFF, left + 1)
+            record.strikes = min(0xFFFF, int(left) + 1)
         record.demoted = record.strikes >= DEMOTE_STRIKES
 
     def peer_budget_left(self, peer, now_ms):
         record = self._find_peer(peer)
         if record is None:
             return PEER_REQUESTS_PER_WINDOW
-        strikes = self.decayed_strikes(peer, now_ms)
+        strikes = int(self.decayed_strikes(peer, now_ms))
         budget = max(1, PEER_REQUESTS_PER_WINDOW >> min(strikes, 3))
         window_open = (
             record.window_set
