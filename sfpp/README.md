@@ -683,7 +683,10 @@ either side before decoding, so two archives that straddle an edge compare the s
 declares the interval one more requester would see (the round-robin drain or the serve window's fair
 share, whichever is slower) as a pacing class, and a requester's progress deadline is `2 x (frames
 + 1) x max(own drain, declared) + 30 s`, extended on every frame. A gate-refused advert is retried
-60 s later instead of waiting out the whole advert interval. With
+60 s later instead of waiting out the whole advert interval. The hole ledger also keeps the
+firmware's per-peer budget: 12 requests per 10-minute window, halved for each recent strike to a
+floor of 1, with one strike decaying per whole hour; a request is charged only when it is sent, and
+a hole whose sources are all out of budget waits rather than being quarantined. With
 `--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
 rather than from writes alone (the firmware's `sfpp_window_capacity`).
 

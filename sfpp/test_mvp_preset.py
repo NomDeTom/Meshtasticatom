@@ -58,6 +58,9 @@ class Preset(unittest.TestCase):
                     "window_quantum_s": 300,
                     "declared_pacing": True,
                     "advert_retry_s": 60,
+                    "peer_request_budget": 12,
+                    "peer_request_window_s": 600,
+                    "strike_decay_s": 3600,
                 },
             )
         finally:

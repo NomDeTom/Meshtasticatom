@@ -8,6 +8,9 @@ test can drive it without the mesh.
 BASE_BACKOFF_MS = 30 * 1000
 MAX_BACKOFF_MS = 2 * 60 * 60 * 1000
 DEFAULT_CAPACITY = 256
+PEER_REQUESTS_PER_WINDOW = 12
+PEER_WINDOW_MS = 10 * 60 * 1000
+STRIKE_DECAY_MS = 60 * 60 * 1000
 
 OPEN = "open"
 IN_FLIGHT = "in_flight"
@@ -39,17 +42,34 @@ class Hole:
         return self.age_at_seen_s + (now_ms - self.first_seen_ms) // 1000
 
 
+class PeerRecord:
+    """One peer's request budget and strikes, from SfppHoleLedger's PeerRecord."""
+
+    def __init__(self, peer):
+        self.peer = peer
+        self.strikes = 0
+        self.last_strike_ms = 0
+        self.window_start_ms = 0
+        self.window_set = False
+        self.used = 0
+
+
 class HoleLedger:
     def __init__(
         self,
         capacity=DEFAULT_CAPACITY,
         base_backoff_ms=BASE_BACKOFF_MS,
         max_backoff_ms=MAX_BACKOFF_MS,
+        mvp=False,
     ):
         self.capacity = capacity
         self.base_backoff_ms = base_backoff_ms
         self.max_backoff_ms = max_backoff_ms
+        # The peer budget, loss ranking and strike decay are firmware behaviour the MVP preset
+        # turns on; a ledger run without it keeps the original scheduling.
+        self.mvp = mvp
         self.holes = []
+        self.peers = []
 
     def _find(self, root, sid):
         for hole in self.holes:
@@ -75,6 +95,77 @@ class HoleLedger:
             )
             i += 1
         return min(delay, self.max_backoff_ms)
+
+    def _peer_record(self, peer):
+        for record in self.peers:
+            if record.peer == peer:
+                return record
+        if len(self.peers) >= self.capacity:
+            self.peers.pop(0)
+        record = PeerRecord(peer)
+        self.peers.append(record)
+        return record
+
+    def _find_peer(self, peer):
+        for record in self.peers:
+            if record.peer == peer:
+                return record
+        return None
+
+    def decayed_strikes(self, peer, now_ms):
+        """Strikes left after whole hours since the last one; the fraction is kept."""
+        record = self._find_peer(peer)
+        if record is None or record.strikes == 0:
+            return 0
+        decayed = (now_ms - record.last_strike_ms) // STRIKE_DECAY_MS
+        return record.strikes - decayed if record.strikes > decayed else 0
+
+    def note_peer_strike(self, peer, now_ms):
+        record = self._peer_record(peer)
+        decayed = (
+            0
+            if record.strikes == 0
+            else (now_ms - record.last_strike_ms) // STRIKE_DECAY_MS
+        )
+        left = record.strikes - decayed if record.strikes > decayed else 0
+        if left == 0:
+            record.last_strike_ms = now_ms
+            record.strikes = 1
+        else:
+            # Keep the fractional hour so the next decay is exact.
+            record.last_strike_ms += decayed * STRIKE_DECAY_MS
+            record.strikes = min(0xFFFF, left + 1)
+
+    def peer_budget_left(self, peer, now_ms):
+        record = self._find_peer(peer)
+        if record is None:
+            return PEER_REQUESTS_PER_WINDOW
+        strikes = self.decayed_strikes(peer, now_ms)
+        budget = max(1, PEER_REQUESTS_PER_WINDOW >> min(strikes, 3))
+        window_open = (
+            record.window_set
+            and now_ms < record.window_start_ms + PEER_WINDOW_MS
+        )
+        used = record.used if window_open else 0
+        return 0 if used >= budget else budget - used
+
+    def peer_ready_at(self, peer, now_ms):
+        if self.peer_budget_left(peer, now_ms) > 0:
+            return now_ms
+        return self._find_peer(peer).window_start_ms + PEER_WINDOW_MS
+
+    def charge_peer(self, peer, now_ms):
+        """One request went on air: it spends one of the peer's window budget."""
+        record = self._peer_record(peer)
+        if (
+            not record.window_set
+            or now_ms >= record.window_start_ms + PEER_WINDOW_MS
+        ):
+            record.window_start_ms = now_ms
+            record.window_set = True
+            record.used = 0
+        if record.used < 0xFF:
+            record.used += 1
 
     def _evict_one(self, now_ms):
         def oldest(state):
@@ -114,29 +205,46 @@ class HoleLedger:
         return True
 
     def next_due(self, now_ms):
-        """The oldest open hole that is due, and the source asked least; marks it in flight."""
-        due = None
-        for hole in self.holes:
-            if hole.state != OPEN or hole.next_retry_ms > now_ms:
+        """The oldest due hole whose source has budget; marks it in flight.
+
+        A hole whose unstruck sources are all out of budget waits; it is not quarantined. Only a
+        hole with no unstruck source is quarantined.
+        """
+        skipped = []
+        while True:
+            due = None
+            for hole in self.holes:
+                if (
+                    hole.state != OPEN
+                    or hole.next_retry_ms > now_ms
+                    or any(hole is other for other in skipped)
+                ):
+                    continue
+                if due is None or hole.age_s(now_ms) > due.age_s(now_ms):
+                    due = hole
+            if due is None:
+                return None
+            unstruck = [row for row in due.sources if not row["struck"]]
+            if not unstruck:
+                due.state = QUARANTINED
+                return None
+            affordable = [
+                row
+                for row in unstruck
+                if self.peer_budget_left(row["peer"], now_ms) > 0
+            ]
+            if not affordable:
+                skipped.append(due)
                 continue
-            if due is None or hole.age_s(now_ms) > due.age_s(now_ms):
-                due = hole
-        if due is None:
-            return None
-        source = None
-        for row in due.sources:
-            if row["struck"]:
-                continue
-            if source is None or row["attempts"] < source["attempts"]:
-                source = row
-        if source is None:
-            due.state = QUARANTINED
-            return None
-        source["attempts"] += 1
-        due.attempts += 1
-        due.state = IN_FLIGHT
-        due.in_flight_peer = source["peer"]
-        return {"root": due.root, "sid": due.sid, "peer": source["peer"]}
+            source = affordable[0]
+            for row in affordable[1:]:
+                if row["attempts"] < source["attempts"]:
+                    source = row
+            source["attempts"] += 1
+            due.attempts += 1
+            due.state = IN_FLIGHT
+            due.in_flight_peer = source["peer"]
+            return {"root": due.root, "sid": due.sid, "peer": source["peer"]}
 
     def next_due_from(self, root, peer, now_ms):
         """The oldest due object hole this peer can be asked for, grouped into the same request."""
@@ -195,6 +303,8 @@ class HoleLedger:
         )
         if asked is not None and asked["attempts"] >= 2 and other_left:
             asked["struck"] = True
+            if self.mvp:
+                self.note_peer_strike(peer, now_ms)
 
     def strike(self, root, sid, peer, now_ms):
         hole = self._find(root, sid)
@@ -202,8 +312,10 @@ class HoleLedger:
             return
         any_left = False
         for row in hole.sources:
-            if row["peer"] == peer:
+            if row["peer"] == peer and not row["struck"]:
                 row["struck"] = True
+                if self.mvp:
+                    self.note_peer_strike(peer, now_ms)
             any_left = any_left or not row["struck"]
         if hole.state == IN_FLIGHT and hole.in_flight_peer == peer:
             hole.state = OPEN
