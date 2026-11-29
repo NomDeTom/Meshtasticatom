@@ -112,6 +112,8 @@ class Thresholds(unittest.TestCase):
         )
         _set_air(self.c, self.node, 4.0)
         self.assertTrue(self._advert())
+        # A refused send spends its drain slot, so the next attempt waits one interval.
+        self.server.pacer.last_ms = None
         self.assertGreater(self._frame(), 0)
 
     def test_a_refused_frame_spends_no_serve_budget(self):
@@ -120,6 +122,8 @@ class Thresholds(unittest.TestCase):
         self.assertEqual(self._frame(), 0)
         self.assertEqual(self.server.pacer.times, budget)
         _set_channel(self.c, self.node, 10.0)
+        # The refusal spent the drain slot; let one interval pass before the next send.
+        self.server.pacer.last_ms = None
         self.assertGreater(self._frame(), 0)
         self.assertEqual(len(self.server.pacer.times), len(budget) + 1)
 
@@ -351,3 +355,170 @@ class GatePairing(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetryCadence(unittest.TestCase):
+    """A refused send is retried one drain interval later, not a hardcoded 20 s."""
+
+    def test_the_retry_follows_the_pacer_interval(self):
+        c = _campaign(["--util-gate", "--pacer-interval-s", "5"])
+        try:
+            server = next(iter(c.servers.values()))
+            now = c.mesh.now
+            c._gate_retry(lambda: None, server)
+            self.assertEqual(c.gate_retries, 1)
+            self.assertEqual(c.mesh._queue[0][0], now + 5_000.0)
+        finally:
+            c.close()
+
+    def test_the_default_is_still_twenty_seconds(self):
+        c = _campaign(["--util-gate"])
+        try:
+            server = next(iter(c.servers.values()))
+            now = c.mesh.now
+            c._gate_retry(lambda: None, server)
+            self.assertEqual(c.mesh._queue[0][0], now + UG.DRAIN_RETRY_MS)
+        finally:
+            c.close()
+
+
+class GateAtTheSend(unittest.TestCase):
+    """A frame accepted when it is queued is still refused when the channel fills before it goes."""
+
+    def setUp(self):
+        self.c = _campaign(["--util-gate", "--pacer-interval-s", "20"])
+        self.server = next(iter(self.c.servers.values()))
+        self.node = self.server.index
+
+    def tearDown(self):
+        self.c.close()
+
+    def test_a_paced_frame_is_gated_when_it_leaves_not_when_it_is_queued(self):
+        # Open when the frame is queued, closed by the time it leaves one interval later.
+        _set_channel(self.c, self.node, 5.0)
+        _set_air(self.c, self.node, 0.0)
+        self.server.pacer.last_ms = self.c.mesh.now + 20_000.0
+        before = self.c.mesh.sr_tx_airtime_ms_by_node[self.node]
+        self.c._send_served(
+            self.server, "sr:item_frame", {"src": self.node}, 80
+        )
+        self.c.mesh.at(
+            self.c.mesh.now + 10_000.0,
+            lambda: _set_air(self.c, self.node, 6.0),
+        )
+        self.c.mesh.run(self.c.mesh.now + 20_001.0)
+        self.assertEqual(
+            self.c.mesh.sr_tx_airtime_ms_by_node[self.node], before
+        )
+        self.assertGreaterEqual(
+            self.c.gate_refusals[self.node]["sr:item_frame"]["air"], 1
+        )
+
+
+class RangeArmDeferral(unittest.TestCase):
+    """A refused range-arm request is deferred, not dropped."""
+
+    def test_a_refused_probe_is_retried_at_the_drain(self):
+        c = _campaign(["--util-gate", "--range-arm", "B"])
+        try:
+            server = next(iter(c.servers.values()))
+            node = server.index
+            _set_channel(c, node, 45.0)
+            state = {
+                "node": node,
+                "t0": 0.0,
+                "t1": 3_600_000.0,
+                "probes": [next(i for i in c.servers if i != node)],
+                "probe_idx": 0,
+                "outstanding": None,
+                "queue": [],
+                "target": None,
+                "retried": False,
+                "probe_c": 4,
+            }
+            c.range_state[node] = state
+            before = c.counters.range_requests
+            c._range_probe_next(state)
+            self.assertIsNone(state["outstanding"])
+            self.assertEqual(c.counters.range_requests, before)
+            _set_channel(c, node, 10.0)
+            c.mesh.run(c.mesh.now + UG.DRAIN_RETRY_MS + 1.0)
+            self.assertIsNotNone(state["outstanding"])
+            self.assertEqual(c.counters.range_requests, before + 1)
+        finally:
+            c.close()
+
+
+class EnumSingleRetry(unittest.TestCase):
+    """A refused enum item request is left to the gate retry, not registered for a second one."""
+
+    def test_a_refused_item_request_does_not_register_the_normal_retry(self):
+        c = _campaign(["--util-gate"])
+        try:
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            _set_channel(c, server.index, 45.0)
+            c._recv_enum_provide(
+                server,
+                {
+                    "src": peer,
+                    "bucket": 0,
+                    "ids": [1],
+                    "hashes": [b"h" * 32],
+                    "stamps": [None],
+                    "salt": 0,
+                },
+            )
+            self.assertNotIn((peer, 0), server.enum_pending_items)
+            self.assertEqual(c.gate_retries, 1)
+        finally:
+            c.close()
+
+
+class DutyOverride(unittest.TestCase):
+    """--duty-cycle-percent is the firmware's override_duty_cycle: the air gate is bypassed."""
+
+    def test_an_explicit_duty_percentage_bypasses_the_air_gate(self):
+        c = _campaign(["--util-gate", "--duty-cycle-percent", "50"])
+        try:
+            server = next(iter(c.servers.values()))
+            node = server.index
+            _set_channel(c, node, 5.0)
+            # 30% of the last hour is above half of 50%, but the override still lets it out.
+            _set_air(c, node, 30.0)
+            self.assertTrue(
+                c._sr_send(
+                    node,
+                    "sr:advert",
+                    {"src": node, "dst": None, "bucket": 0, "sketch": None,
+                     "checksum": 0, "count": 0, "salt": 0, "members": set()},
+                    18,
+                    polite=True,
+                )
+            )
+        finally:
+            c.close()
+
+
+class LedgerRefusedPull(unittest.TestCase):
+    """A gate-refused ledger pull is released: the hole stays due and the attempt is not counted."""
+
+    def test_a_refused_item_request_leaves_the_hole_open_and_due(self):
+        c = _campaign(["--mvp"])
+        try:
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            ledger = c._ledger_for(server.index)
+            ledger.note_hole(c.root_hash, 7, peer, 0, c.mesh.now)
+            _set_channel(c, server.index, 45.0)
+            c._ledger_tick()
+            hole = ledger.find(c.root_hash, 7)
+            self.assertEqual(hole.state, "open")
+            self.assertEqual(hole.attempts, 0)
+            self.assertNotIn((server.index, 7), c.ledger_inflight)
+            _set_channel(c, server.index, 10.0)
+            c.mesh.run(c.mesh.now + c.ledger_tick_ms + 1.0)
+            self.assertEqual(ledger.find(c.root_hash, 7).state, "in_flight")
+            self.assertIn((server.index, 7), c.ledger_inflight)
+        finally:
+            c.close()

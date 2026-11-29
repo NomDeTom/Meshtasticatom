@@ -23,7 +23,10 @@ def effective_duty_percent(mesh, node):
     """getEffectiveDutyCycle for one node, or None when the region has no duty limit.
 
     EU_866 raises a router to 10%; every other region uses its own duty cycle (RadioInterface.cpp).
+    An explicit duty override sets the firmware's override_duty_cycle, which bypasses the air gate.
     """
+    if getattr(mesh, "override_duty_cycle", False):
+        return None
     duty = mesh.duty_cycle_percent
     if duty is None:
         return None
