@@ -935,6 +935,12 @@ HISTORY = [
         "tracking carries `detection_latency`.",
         None,
     ),
+    (
+        "1.57.0",
+        "The hole ledger and the scaled advert cadence share one line. Both stay off by default, "
+        "so every default-off result is unchanged.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
