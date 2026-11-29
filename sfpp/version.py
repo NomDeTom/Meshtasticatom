@@ -989,6 +989,15 @@ HISTORY = [
         "the firmware's `servedToAnother`/`noteServed` on `sfpp-serve-once-retry`.",
         "Changes `--serve-once skip` runs only; every other arm is unchanged.",
     ),
+    (
+        "1.57.6",
+        "The serve-once retry is tightened after its review: each refusal earns exactly one more "
+        "serve. A refusal is marked refused, its one retry is served and marked retried, and a "
+        "retried requester's later asks inside the cooldown are refused without a new mark. An "
+        "item request's IDs are de-duplicated before serving, so a repeated ID cannot spend its "
+        "own refusal. `broadcast-once` is unchanged.",
+        "Changes `--serve-once skip` runs only; every other arm is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

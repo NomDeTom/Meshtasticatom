@@ -1655,18 +1655,30 @@ class Campaign:
                 (
                     entry
                     for entry in rows
-                    if not entry.get("skipped") and entry["to"] != requester
+                    if entry.get("mark") == "served" and entry["to"] != requester
                 ),
                 None,
             )
-            refused_before = any(
-                entry.get("skipped") and entry["to"] == requester
-                for entry in rows
+            mine = next(
+                (
+                    entry
+                    for entry in rows
+                    if entry.get("mark") in ("refused", "retried")
+                    and entry["to"] == requester
+                ),
+                None,
             )
-            if served_elsewhere is None or refused_before:
+            if served_elsewhere is None:
                 return None
-            # Record the refusal so this requester's next ask is served.
-            self._note_served(server, sid, window_s, requester, skipped=True)
+            if mine is not None and mine.get("mark") == "refused":
+                # Each refusal earns exactly one more serve, never more.
+                mine["mark"] = "retried"
+                return None
+            if mine is None:
+                # A requester not yet refused is refused once, and the refusal is remembered.
+                self._note_served(
+                    server, sid, window_s, requester, mark="refused"
+                )
             return served_elsewhere
         blocking = None
         for entry in rows:
@@ -1686,26 +1698,28 @@ class Campaign:
             return "broadcast"
         return "skip"
 
-    def _note_served(self, server, sid, window_s, requester, broadcast=False, skipped=False):
-        """The firmware's noteServed: queued for serving, or refused because another had it."""
+    def _note_served(
+        self, server, sid, window_s, requester, broadcast=False, mark="served"
+    ):
+        """The firmware's noteServed: served, or refused because another requester had it."""
         if self.serve_once == "off" or self.serve_cooldown_ms <= 0:
             return
         rows = self.recent_serves.setdefault(server.index, [])
         cutoff = self.mesh.now - self.serve_cooldown_ms
         rows[:] = [entry for entry in rows if entry["at_ms"] >= cutoff]
+        served = mark == "served"
         rows.append(
             {
                 "sid": sid,
                 "window_s": window_s,
                 "to": requester,
                 "at_ms": self.mesh.now,
-                "broadcast": False
-                if skipped
-                else (
-                    broadcast
-                    or self.opts.provide_transport == "broadcast"
-                ),
-                "skipped": skipped,
+                "broadcast": (
+                    broadcast or self.opts.provide_transport == "broadcast"
+                )
+                if served
+                else False,
+                "mark": mark,
             }
         )
         del rows[:-256]
@@ -4623,7 +4637,8 @@ class Campaign:
         requester = payload["src"]
         salt = int(payload.get("salt", 0))
         window = bool(payload.get("window"))
-        for sid in payload["ids"]:
+        # An ID named twice in one request is one ask, so it cannot spend its own refusal.
+        for sid in dict.fromkeys(payload["ids"]):
             if window:
                 matches = [h for h in server.held if self._sid(h, salt) == sid]
             else:
