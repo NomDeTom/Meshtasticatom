@@ -1162,6 +1162,18 @@ HISTORY = [
         "broadcast; every other run without the preset is unchanged. Adds "
         "`--signing-policy-map` and `--discard-unattested`.",
     ),
+    (
+        "1.58.8",
+        "Content classes at the firmware's current behaviour: text only. An advert, listing, enum "
+        "or item request naming another content class is ignored, and an item frame carrying an "
+        "advert-only field (`archived_classes` or `signature_overhead`) is refused. The advert "
+        "declares the text class and the text-only archived-class mask, which are the absent "
+        "fields on the wire and add no bytes. Archiving another class, advertising one by setting "
+        "or by request, and per-class summaries/listings/item requests are not in this firmware "
+        "and are not modelled.",
+        "No measurement moves; the class fields are text-only and add no bytes. Runs without "
+        "`--mvp` are unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
