@@ -122,6 +122,7 @@ class PairedRefusal(unittest.TestCase):
                 "seed": 1,
                 "region": "EU_N_868",
                 "arm": "enum",
+                "sfpp": {},
                 "stamp_start": {"stamp": stamp},
                 "stamp_end": {"stamp": stamp},
             }
