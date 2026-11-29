@@ -482,6 +482,8 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
 | `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a broadcast item-frame reply from the request's hops taken; `fixed` keeps the operator limit |
 | `--advert-hop-limit`  | `fixed`     | `peer-table` sizes a broadcast advert from the farthest known peer archive's hops plus one; `fixed` keeps the operator limit |
+| `--advert-cadence`    | `fixed`     | `scaled` doubles the advert interval after a matching, hole-free interval up to 8x and resets on a mismatch, an open hole or a new peer |
+| `--track-detection`   | off         | record time from an object appearing at one archive to another first asking for it                 |
 | `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
 | `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
@@ -620,6 +622,13 @@ buddy-push loss rule), and last heard. The advert then goes out at the farthest 
 one; before any peer is heard, or after every peer has been silent for `--peer-expiry-s`, it falls
 back to the operator's limit. A result with either arm on carries `relay_hops`, including the
 learned table.
+
+**Advert cadence.** `--advert-cadence fixed` is the shipped interval. `scaled` doubles it after
+each advert while every peer heard since the previous advert advertised a matching summary and the
+archive has no open hole, up to 8x the base interval, and returns to the base on any summary
+mismatch, any open hole or a newly heard peer. It never schedules an advert per hole; a hole only
+resets the interval. `--track-detection` records the time from an object first appearing at one
+archive to another archive first asking for it, for the cadence campaign's latency row.
 
 **Serve-once.** Off by default. `--serve-once skip` is the firmware's rule: when an archive is
 asked for a short ID it has already served or queued to a different requester inside
