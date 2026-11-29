@@ -883,6 +883,14 @@ HISTORY = [
         "block.",
         None,
     ),
+    (
+        "1.56.6",
+        "`scorecard.load_results` reads a run's JSON, not every file with a `sim_version`: a "
+        "campaign manifest or another metadata file beside the results is skipped, so it can no "
+        "longer be pooled as an unstamped cell. Output only; no measurement moves.",
+        None,
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

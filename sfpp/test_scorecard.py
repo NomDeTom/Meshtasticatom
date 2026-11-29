@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from . import bench
 from . import scorecard as SC
@@ -57,6 +58,27 @@ class Distributions(unittest.TestCase):
         out = SC.spread([2.0, 4.0, None])
         self.assertEqual((out["n"], out["mean"], out["min"], out["max"]), (2, 3.0, 2.0, 4.0))
         self.assertAlmostEqual(out["sd"], 2 ** 0.5)
+
+
+class LoadResults(unittest.TestCase):
+    def test_a_campaign_manifest_is_not_a_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = {
+                "sim_version": "1.56.3",
+                "commit": "abc",
+                "world": "topology.json",
+                "seeds": [1, 2],
+                "cells": ["standard"],
+            }
+            (Path(tmp) / "campaign-meta.json").write_text(json.dumps(meta))
+            (Path(tmp) / "stamp.json").write_text(json.dumps({"sim_version": "1.56.3"}))
+            valid = {"sim_version": "1.56.3", "seed": 1, "scorecard": {}}
+            (Path(tmp) / "cell.json").write_text(json.dumps(valid))
+            items = SC.load_results(tmp)
+        self.assertEqual([Path(item["path"]).name for item in items], ["cell.json"])
+        self.assertTrue(SC.looks_like_result(valid))
+        self.assertFalse(SC.looks_like_result(meta))
+        self.assertFalse(SC.looks_like_result({"sim_version": "1.56.3"}))
 
 
 class ArchiveCoverage(unittest.TestCase):
