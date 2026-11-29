@@ -80,6 +80,41 @@ class ServeOnce(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_refused_requester_is_served_when_it_asks_again_inside_the_cooldown(self):
+        c, message_hash = self._world("--serve-once", "skip")
+        try:
+            third = 0  # an ordinary node, not one of the three archives
+            self._ask(c, FIRST)
+            self._ask(c, SECOND)
+            self.assertEqual(c.sent, [(message_hash, FIRST)])
+            self.assertEqual(c.counters.serve_once_skipped, 1)
+            # It asked again: it missed the overheard copy, so the archive serves it.
+            self._ask(c, SECOND)
+            self.assertEqual(c.sent[-1], (message_hash, SECOND))
+            self.assertEqual(c.counters.serve_once_skipped, 1)
+            # A requester not yet refused is still refused once, then served on its second ask.
+            self._ask(c, third)
+            self.assertEqual(c.sent[-1], (message_hash, SECOND))
+            self._ask(c, third)
+            self.assertEqual(c.sent[-1], (message_hash, third))
+        finally:
+            c.close()
+
+    def test_a_broadcast_serve_refuses_another_requester_only_once(self):
+        c, message_hash = self._world(
+            "--serve-once", "skip", "--provide-transport", "broadcast"
+        )
+        try:
+            self._ask(c, FIRST)
+            self._ask(c, SECOND)
+            self.assertEqual(c.sent, [(message_hash, None)])
+            self.assertEqual(c.counters.serve_once_skipped, 1)
+            self._ask(c, SECOND)
+            self.assertEqual(c.sent[-1], (message_hash, None))
+            self.assertEqual(len(c.sent), 2)
+        finally:
+            c.close()
+
     def test_broadcast_once_answers_the_second_requester_to_everyone_then_blocks_all(self):
         c, message_hash = self._world("--serve-once", "broadcast-once")
         try:

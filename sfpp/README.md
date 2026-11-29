@@ -635,12 +635,16 @@ archive to another archive first asking for it, for the cadence campaign's laten
 **Serve-once.** Off by default. `--serve-once skip` is the firmware's rule: when an archive is
 asked for a short ID it has already served or queued to a different requester inside
 `--serve-cooldown-s` (default 900 s, 0 off), it skips it, because the addressed item frames were
-overheard and filed by the neighbours. The same requester may re-ask and is served. With the
-`addressed` transport the item frames are addressed to the requester and filed by every in-range
-node running the filing logic. `--serve-once broadcast-once` keeps the first addressed serve, but
-the first different requester inside the cooldown gets one broadcast serve of the object to
-everyone instead, after which the cooldown blocks every requester. A result with the arm on carries
-`serve_once`, and every result counts `serve_once_skipped` and `serve_once_broadcasts`.
+overheard and filed by the neighbours. It records that refusal; a requester it refused that asks
+again for the same short ID and window inside the cooldown is served, because it evidently missed
+the overheard copy (bench T22). A requester not yet refused is still refused once, and the same
+requester that was served may ask again and is served. A broadcast serve follows the same rule: it
+refuses another requester once, then serves its re-ask. With the `addressed` transport the item
+frames are addressed to the requester and filed by every in-range node running the filing logic.
+`--serve-once broadcast-once` keeps the first addressed serve, but the first different requester
+inside the cooldown gets one broadcast serve of the object to everyone instead, after which the
+cooldown blocks every requester. A result with the arm on carries `serve_once`, and every result
+counts `serve_once_skipped` and `serve_once_broadcasts`.
 
 **The hole ledger.** `--hole-ledger` (off by default) hands repair scheduling to a transcription of
 the firmware's `SfppHoleLedger.{h,cpp}`. An advert or listing only notes holes (one entry per
