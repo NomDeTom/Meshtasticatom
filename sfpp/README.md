@@ -376,6 +376,8 @@ thirds of rebroadcast attempts.
 | `--wage-window-hours`                          | `from-retention` | declared window: `from-retention` or a fixed number of hours                                                       |
 | `--tomb-margin-s`                              | empty         | how long an evicted hash stays a tombstone; empty follows `--window-margin-s`                                          |
 | `--stamp-noise-s`                              | 0             | fixed per-object, per-archive age error, drawn in +/- this many seconds                                                |
+| `--row-age-uncertainty-s`                      | 0             | under `--mvp`: largest extra per-row clock margin; drawn from the object hash, so both archives compute the same set     |
+| `--no-time-reference-fraction`                 | 0             | under `--mvp`: share of rows no clock can date; excluded from every window and evicted before a dated row              |
 | `--joiner-after-h`                             | off           | the last archive joins this many hours in, with `--joiner-old-h`, `--joiner-past-w-h`, `--joiner-objects`, `--joiner-window-h` |
 | `--joiner-retention-h`                         | -             | the joiner's retention, when it differs from its window (default: its window) |
 | `--passive-share`                              | 0             | Q2c: archives that never send range/enum/item requests: 0, 50 (half) or most (all but one)                             |
@@ -563,7 +565,10 @@ decodes it, promotes what it already heard live, and closes with no enum request
 missing. `--no-enum-advert-sketch` is the sketch-less comparison; `--sketch-capacity 4|8|16` prices the
 advert sketch. `--object-time stamped` carries a first-hearer stamp and re-files on a lower one,
 `--retention-hours 24,48,72` sets per-archive time retention, and `--window-hours`/`--window-margin-s`
-add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. `--pull-retry`
+add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. Under `--mvp`
+each row also carries the firmware's own clock margin, which narrows the window's far edge; a row
+no clock can date is left out of every comparison and evicted first (`--row-age-uncertainty-s`,
+`--no-time-reference-fraction`). `--pull-retry`
 remembers a failed enum pull and retries it at 30 s doubling to 5 min, eight attempts, on the timer
 and on the next advert from that peer, giving up past W. It is refused with `--advert-arm W`: the
 window exchange has no failed-pull backoff in this simulator, and a silent no-op would let a

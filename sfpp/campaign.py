@@ -1118,6 +1118,12 @@ class Campaign:
             position_throttle=opts.position_throttle,
             telemetry_throttle=opts.telemetry_throttle,
             congestion_pivot=getattr(opts, "congestion_pivot", T.CONGESTION_PIVOT),
+            row_age_uncertainty_ms=int(
+                float(getattr(opts, "row_age_uncertainty_s", 0.0) or 0.0) * 1000.0
+            ),
+            no_time_reference_fraction=float(
+                getattr(opts, "no_time_reference_fraction", 0.0) or 0.0
+            ),
         )
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
@@ -2180,7 +2186,12 @@ class Campaign:
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
             return
         local = self._range_summary(
-            server, t0, t1, capacity, include_settled=self.mvp
+            server,
+            t0,
+            t1,
+            capacity,
+            include_settled=self.mvp,
+            window_ms=float(payload.get("window_ms") or self.window_ms),
         )
         difference = (
             peer_summary.sketch().decode()
@@ -2231,6 +2242,7 @@ class Campaign:
                     t1,
                     advert["capacity"],
                     include_settled=True,
+                    window_ms=window_ms,
                 )
                 if local.count + 1 != advert["count"]:
                     continue
@@ -2557,7 +2569,12 @@ class Campaign:
                 self.window_ms, self.window_margin_ms, shift
             )
             local = self._range_summary(
-                server, bounds[0], bounds[1], capacity, include_settled=self.mvp
+                server,
+                bounds[0],
+                bounds[1],
+                capacity,
+                include_settled=self.mvp,
+                window_ms=self.window_ms,
             )
             if (
                 local.count == int(payload["count"])
@@ -2613,11 +2630,57 @@ class Campaign:
         t0 = now - span if last is None else last - 300_000.0
         return max(t0, now - span), now
 
+    def _row_age_margin_ms(self, server, message_hash):
+        """The firmware's far-edge inset: the global margin plus this row's own stored margin.
+
+        windowAges already subtracts the global margin from the far edge, and rowWithinWindow
+        subtracts rowAge's margin (global + the row's) once more, so the far edge is inset twice.
+        """
+        obj = self.generator.objects.get(message_hash)
+        extra = float(getattr(obj, "age_margin_ms", 0) or 0)
+        return self.window_margin_ms + extra
+
+    def _row_has_reference(self, server, message_hash):
+        obj = self.generator.objects.get(message_hash)
+        return bool(getattr(obj, "has_reference", True))
+
+    def _row_in_window(self, server, message_hash, t0, t1):
+        """rowWithinWindow at this server: a per-row margin at the far edge, no dateless rows.
+
+        The preset applies the firmware's widened margin; without it the window stays the
+        relative bounds the earlier arms were measured with.
+        """
+        stamp = self._object_time_ms(server, message_hash)
+        if not (t0 <= stamp <= t1):
+            return False
+        if not self.mvp:
+            return True
+        if not self._row_has_reference(server, message_hash):
+            return False
+        return stamp >= t0 + self._row_age_margin_ms(server, message_hash)
+
+    def _settled_row_in_window(self, row, t0, t1, window_ms):
+        """A settled row joins the summary while its own reason's edge still covers it.
+
+        A quarantined hole is young when it settles, so only the bare window's far edge drops it.
+        An evicted row is an ordinary row and obeys the margin; a row with no reference stops
+        matching at once because no comparison can date it.
+        """
+        stamp = float(row["stamp_ms"])
+        if row.get("reason", "quarantined") == "quarantined":
+            if not row.get("has_reference", True):
+                return False
+            return stamp >= self.mesh.now - window_ms
+        if not row.get("has_reference", True):
+            return False
+        margin = self.window_margin_ms + float(row.get("age_margin_ms", 0) or 0)
+        return t0 + margin <= stamp <= t1
+
     def _range_members(self, server, t0, t1):
         members = {
             h
             for h in server.held
-            if t0 <= self._object_time_ms(server, h) <= t1
+            if self._row_in_window(server, h, t0, t1)
         }
         if self.wage_tomb:
             for h in server.tombstones:
@@ -2625,16 +2688,19 @@ class Campaign:
                     members.add(h)
         return members
 
-    def _range_summary(self, server, t0, t1, capacity, include_settled=False):
+    def _range_summary(
+        self, server, t0, t1, capacity, include_settled=False, window_ms=None
+    ):
         from .sketchindex import BucketSummary
 
         summary = BucketSummary(capacity)
         for message_hash in self._range_members(server, t0, t1):
             summary.add(self._sid(message_hash), checksum_contribution(message_hash))
         if include_settled:
-            # A quarantined hole settles as matched. Only the far edge can drop it.
+            # A quarantined hole settles as matched. Only its own far edge can drop it.
+            span = self.window_ms if window_ms is None else window_ms
             for row in getattr(server, "settled_quarantined", ()):
-                if row["stamp_ms"] >= t0:
+                if self._settled_row_in_window(row, t0, t1, span):
                     summary.add(row["sid"], row["checksum"])
         return summary
 
@@ -3360,6 +3426,14 @@ class Campaign:
             server.tombstones.pop(h, None)
             self.counters.tombstones_expired += 1
 
+    def _eviction_candidate(self, server):
+        """A row no clock can date goes before any row that still has an age."""
+        if self.mvp:
+            for message_hash in server.insert_order:
+                if not self._row_has_reference(server, message_hash):
+                    return message_hash
+        return server.insert_order[0]
+
     def _trim_server(self, server):
         """Row cap and time retention, dropping the oldest insertion first (G17)."""
         cap = server.retention_rows
@@ -3370,7 +3444,7 @@ class Campaign:
         now = self.mesh.now
         self._expire_tombstones(server, now)
         while server.insert_order:
-            old = server.insert_order[0]
+            old = self._eviction_candidate(server)
             too_many = cap > 0 and len(server.held) > cap
             too_old = (
                 retention > 0
@@ -3378,7 +3452,7 @@ class Campaign:
             )
             if not too_many and not too_old:
                 break
-            server.insert_order.pop(0)
+            server.insert_order.remove(old)
             server.held.pop(old, None)
             server.bucket.pop(old, None)
             server.provenance.pop(old, None)
@@ -3949,8 +4023,14 @@ class Campaign:
         if bounds is None:
             return False
         t0, t1 = bounds
+        span = (server.window_ms or self.window_ms) if self.wage else self.window_ms
         summary = self._range_summary(
-            server, t0, t1, capacity, include_settled=self.mvp
+            server,
+            t0,
+            t1,
+            capacity,
+            include_settled=self.mvp,
+            window_ms=span,
         )
         length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
         d22 = length + WAGE_SCOPE_EXTRA_BYTES
@@ -3983,6 +4063,8 @@ class Campaign:
             payload["pacing"] = drain_to_pacing_code(
                 self._per_requester_interval_ms(server)
             )
+            # The sender's own declared window, so a quarantined settle uses the peer's, not ours.
+            payload["window_ms"] = int(span)
         sent = self._advert_send(server, payload, length, polite=True)
         if sent or not self.util_gate:
             self.counters.adverts += 1
@@ -4069,7 +4151,7 @@ class Campaign:
                 "checksum": payload["checksum"],
                 "sketch": payload.get("sketch"),
                 "shift": shift,
-                "window_ms": self.window_ms,
+                "window_ms": float(payload.get("window_ms") or self.window_ms),
                 "capacity": capacity,
             }
         else:
@@ -4143,7 +4225,12 @@ class Campaign:
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         local = self._range_summary(
-            server, t0, t1, capacity, include_settled=self.mvp
+            server,
+            t0,
+            t1,
+            capacity,
+            include_settled=self.mvp,
+            window_ms=self.window_ms,
         )
         matched = (
             local.count == payload["count"]
@@ -8325,6 +8412,20 @@ def build_parser():
         type=float,
         default=300.0,
         help="Q2b: newest in-flight margin excluded from W",
+    )
+    ap.add_argument(
+        "--row-age-uncertainty-s",
+        type=float,
+        default=0.0,
+        help="under --mvp, the largest extra per-row clock margin in seconds; the same object has "
+        "the same margin at every archive, so both compute the same window set",
+    )
+    ap.add_argument(
+        "--no-time-reference-fraction",
+        type=float,
+        default=0.0,
+        help="under --mvp, the share of rows no clock can date; they take part in no window "
+        "comparison and are evicted first",
     )
     ap.add_argument(
         "--pull-retry",

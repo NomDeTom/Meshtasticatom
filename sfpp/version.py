@@ -1136,6 +1136,16 @@ HISTORY = [
         "and `held_share_possible` are recorded; `scorecard paired` reports the paired on-minus-off "
         "as `m1_possible` beside the existing all-node `m1`. The all-node cuts are unchanged.",
         None,
+        "1.58.6",
+        "Row age under `--mvp`: a row's own clock margin narrows the window's far edge, as "
+        "SfppStore::rowWithinWindow applies it, and both archives draw the margin from the "
+        "object's hash so they compute the same set. A row no clock can date is excluded from "
+        "every comparison and evicted before a dated row; a settled row with no reference stops "
+        "matching, and a quarantined settled row is dropped only past the bare window, not its "
+        "margin-narrowed edge. A quarantined settle now compares over the peer's declared window "
+        "rather than the receiver's.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged. Adds "
+        "`--row-age-uncertainty-s` and `--no-time-reference-fraction`.",
     ),
 ]
 
