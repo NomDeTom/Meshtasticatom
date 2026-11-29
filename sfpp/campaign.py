@@ -1855,6 +1855,11 @@ class Campaign:
             expected = asked - min(record["by_others"], asked)
             link.note_exchange(peer, expected, record["by_peer"])
         self._note_peer_loss(observer, peer)
+        served = record["rx"] if record["listing"] else record["by_peer"] > 0
+        if served:
+            ledger = self.hole_ledgers.get(observer)
+            if ledger is not None:
+                ledger.note_peer_served(peer)
 
     def _ledger_pull_deliver(self, observer, sid, source):
         entry = self.ledger_inflight.get((observer, sid))
@@ -2246,6 +2251,7 @@ class Campaign:
             "peer_request_window_s": 600,
             "strike_decay_s": 3600,
             "peer_loss": True,
+            "server_ranking": True,
         }
 
     def _ledger_report(self):

@@ -62,6 +62,7 @@ class Preset(unittest.TestCase):
                     "peer_request_window_s": 600,
                     "strike_decay_s": 3600,
                     "peer_loss": True,
+                    "server_ranking": True,
                 },
             )
         finally:

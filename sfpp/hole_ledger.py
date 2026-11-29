@@ -11,6 +11,7 @@ DEFAULT_CAPACITY = 256
 PEER_REQUESTS_PER_WINDOW = 12
 PEER_WINDOW_MS = 10 * 60 * 1000
 STRIKE_DECAY_MS = 60 * 60 * 1000
+DEMOTE_STRIKES = 2
 
 OPEN = "open"
 IN_FLIGHT = "in_flight"
@@ -55,6 +56,7 @@ class PeerRecord:
         self.loss_percent = 0
         self.rated = False
         self.samples = 0
+        self.demoted = False
 
 
 class HoleLedger:
@@ -103,8 +105,22 @@ class HoleLedger:
         for record in self.peers:
             if record.peer == peer:
                 return record
-        if len(self.peers) >= self.capacity:
-            self.peers.pop(0)
+        if len(self.peers) >= self.capacity and self.peers:
+            # Keep a spent budget and a demotion when another record can go.
+            def rank(record):
+                return (
+                    (2 if record.window_set and record.used > 0 else 0)
+                    + (1 if record.demoted else 0)
+                )
+
+            victim = self.peers[0]
+            for record in self.peers[1:]:
+                here, best = rank(record), rank(victim)
+                if here < best or (
+                    here == best and record.last_strike_ms < victim.last_strike_ms
+                ):
+                    victim = record
+            self.peers.remove(victim)
         record = PeerRecord(peer)
         self.peers.append(record)
         return record
@@ -138,6 +154,7 @@ class HoleLedger:
             # Keep the fractional hour so the next decay is exact.
             record.last_strike_ms += decayed * STRIKE_DECAY_MS
             record.strikes = min(0xFFFF, left + 1)
+        record.demoted = record.strikes >= DEMOTE_STRIKES
 
     def peer_budget_left(self, peer, now_ms):
         record = self._find_peer(peer)
@@ -176,7 +193,23 @@ class HoleLedger:
         record.rated = rated
         record.samples = samples
 
+    def note_peer_served(self, peer):
+        """A successful exchange: the peer is serving again and leaves the demoted rank."""
+        record = self._find_peer(peer)
+        if record is not None:
+            record.demoted = False
+
+    def is_demoted(self, peer, now_ms):
+        record = self._find_peer(peer)
+        return (
+            record is not None
+            and record.demoted
+            and self.decayed_strikes(peer, now_ms) >= DEMOTE_STRIKES
+        )
+
     def ranked_loss(self, peer, now_ms):
+        if self.is_demoted(peer, now_ms):
+            return 101  # below every measured loss
         record = self._find_peer(peer)
         return record.loss_percent if record is not None and record.rated else 50
 
