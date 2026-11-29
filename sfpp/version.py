@@ -972,6 +972,14 @@ HISTORY = [
         "preset is unchanged.",
         None,
     ),
+    (
+        "1.57.4",
+        "A ledger item request is window-scoped, as the firmware's kWholeSetBucket pull is: it "
+        "names no bucket, so the peer searches its whole store by short ID. The ledger path had "
+        "sent bucket 0, so a peer served only objects that happened to sit in bucket 0 and a "
+        "returning archive repaired almost nothing. Adds a test for the request's scope.",
+        "Changes runs with `--hole-ledger`/`--mvp`; a run without them is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
