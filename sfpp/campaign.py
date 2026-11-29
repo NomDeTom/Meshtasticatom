@@ -2128,6 +2128,8 @@ class Campaign:
         t0, t1 = bounds
         capacity = int(getattr(self, "advert_window_capacity", 48) or 48)
         ids = self.ledger_listing_ids.get((server.index, sid), 1)
+        per_frame = self.frame_ids_per_request or 40
+        frames = max(1, math.ceil(ids / per_frame)) if self.mvp else ids
         if self.util_gate and not self._tx_allowed(
             server.index, "sr:range_request", polite=True
         ):
@@ -2144,7 +2146,7 @@ class Campaign:
         if self.mvp:
             self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
         token = (
-            self._ledger_pull_begin(server, peer, [sid], listing=True, ids=ids)
+            self._ledger_pull_begin(server, peer, [sid], listing=True, ids=frames)
             if self.mvp
             else None
         )
@@ -2152,8 +2154,8 @@ class Campaign:
             server,
             peer,
             [sid],
-            self.mesh.now + self._ledger_progress_ms(ids, server, peer),
-            ids,
+            self.mesh.now + self._ledger_progress_ms(frames, server, peer),
+            frames,
             token,
         )
 
@@ -4578,6 +4580,10 @@ class Campaign:
             if not self._tx_allowed(server.index, "sr:enum_request", polite=True):
                 self._gate_retry(send, server)
                 return
+            if self.mvp:
+                # The serve window is charged only by served frames, not by a pull.
+                send()
+                return
             # Stage 8f's pull shares the archive's one pacer with served frames (D11/G3).
             when = server.pacer.reserve(self.mesh.now)
             if when > self.mesh.now:
@@ -4856,8 +4862,8 @@ class Campaign:
     def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit):
         """Queue one item frame for a requester; the drain sends one frame per turn."""
         last_used = server.enum_queue_last_used
-        if requester not in server.enum_tx_queues:
-            server.enum_tx_queues[requester] = []
+        server.enum_tx_queues.setdefault(requester, [])
+        if requester not in server.enum_queue_order:
             server.enum_queue_order.append(requester)
         last_used[requester] = self.mesh.now
         server.enum_tx_queues[requester].append(
@@ -4882,8 +4888,13 @@ class Campaign:
         server.serve_drain_scheduled = False
         now = self.mesh.now
         for requester in list(server.enum_tx_queues):
-            if now - server.enum_queue_last_used.get(requester, now) >= SERVE_REQUESTER_TTL_MS:
+            queue = server.enum_tx_queues[requester]
+            if not queue or now - server.enum_queue_last_used.get(requester, now) >= SERVE_REQUESTER_TTL_MS:
+                # The firmware erases an empty requester, so a later ask starts a fresh entry.
                 del server.enum_tx_queues[requester]
+                server.enum_serve_window_start.pop(requester, None)
+                server.enum_serve_sent.pop(requester, None)
+                server.enum_queue_last_used.pop(requester, None)
         server.enum_queue_order = [
             requester
             for requester in server.enum_queue_order

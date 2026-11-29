@@ -107,6 +107,32 @@ class Budget(unittest.TestCase):
         self.assertEqual([dst for _, dst in self.sent], [100])
         self.assertEqual(len(self.server.pacer.times), 1)
 
+    def test_a_requester_that_empties_is_added_back_for_later_frames(self):
+        self._enqueue(100)
+        self._enqueue(200)
+        self._drain(0.0)
+        self._drain(20_000.0)
+        self.assertEqual([dst for _, dst in self.sent], [100, 200])
+        # Both queues are empty, so the drain removes them from the order.
+        self._drain(40_000.0)
+        self.assertEqual(self.server.enum_queue_order, [])
+        self._enqueue(100)
+        self._drain(60_000.0)
+        self.assertEqual(self.sent[-1], ("sr:item_frame", 100))
+
+    def test_an_on_demand_pull_does_not_spend_the_serve_window(self):
+        c = _campaign("--advert-arm", "W")
+        try:
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            c._sr_send = lambda *args, **kwargs: True
+            c._tx_allowed = lambda *args, **kwargs: True
+            before = list(server.pacer.times)
+            c._start_enum_pull(server, peer, 0, on_demand=True)
+            self.assertEqual(server.pacer.times, before)
+        finally:
+            c.close()
+
     def test_the_queue_and_budget_stay_off_without_the_preset(self):
         c = bench._campaign(
             "enum",
