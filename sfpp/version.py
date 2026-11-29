@@ -869,6 +869,13 @@ HISTORY = [
         "longer be pooled as an unstamped cell. Output only; no measurement moves.",
         None,
     ),
+    (
+        "1.56.5",
+        "A direct campaign run no longer crashes after the run guard moved decoder activation into "
+        "`run_once`: the leftover `report[\"decoder\"] = decoder` in `main` referenced a local "
+        "that no longer exists. The decoder is already recorded by `run_once`.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
