@@ -74,6 +74,13 @@ FRAME_ENVELOPE_REST = 17
 # four bytes, replacing the one-byte version, and the carried age becomes a two-byte minifloat.
 WAGE_SCOPE_EXTRA_BYTES = 3
 AGE_MINIFLOAT_BYTES = 2
+# Peer-archive table: an advert sequence byte for the loss rule, and the loss estimate's decay and
+# sample floor. Ported from sim-buddy-push's buddy table, which measures advert gaps the same way.
+ADVERT_SEQ_BYTES = 1
+BUDDY_LOSS_ALPHA = 0.1
+BUDDY_MIN_SAMPLES = 6
+# A peer archive not heard for this long is gone from the table and cannot set an advert hop limit.
+PEER_EXPIRY_S = 7200.0
 
 
 def varint_len(value):
@@ -1037,6 +1044,16 @@ class Campaign:
             1.0, max(0.0, float(getattr(opts, "overhear_fraction", 1.0)))
         )
         self._overhear_selected = None
+        # Relay-cost arms. `fixed` is the shipped behaviour: every broadcast takes the operator's
+        # hop limit. The others size replies from the request's hops and adverts from the peer table.
+        self.reply_hop_limit = getattr(opts, "reply_hop_limit", "fixed")
+        self.advert_hop_limit = getattr(opts, "advert_hop_limit", "fixed")
+        self.peer_expiry_ms = 1000.0 * float(
+            getattr(opts, "peer_expiry_s", PEER_EXPIRY_S)
+        )
+        # observer -> peer archive -> {hops, loss, samples, last_heard, last_seq}
+        self.peer_table = {}
+        self.advert_seq = {}
         self.duration_ms = opts.hours * 3600_000.0
 
         self.catch_up = None
@@ -1447,6 +1464,122 @@ class Campaign:
         if node_index in self.designated:
             return True
         return node_index in self.overhear_nodes()
+
+    # ---- relay-cost arms ---------------------------------------------------------------
+
+    def _peer_note_advert(self, observer, payload, hops):
+        """Learn a peer archive's distance and advert loss from one advert it sent.
+
+        The loss rule is the buddy table's, ported: a gap in the sender's advert sequence is
+        smoothed with the same decay, so a link that loses half its adverts reads about 0.5.
+        """
+        if self.advert_hop_limit != "peer-table":
+            return
+        peer = payload.get("src")
+        if peer is None or peer == observer or peer not in self.servers:
+            return
+        now = self.mesh.now
+        rows = self.peer_table.setdefault(observer, {})
+        row = rows.get(peer)
+        if row is None:
+            row = rows[peer] = {
+                "hops": None,
+                "loss": 0.0,
+                "samples": 0,
+                "last_heard": now,
+                "last_seq": None,
+            }
+        row["last_heard"] = now
+        if hops is not None and hops >= 0:
+            row["hops"] = int(hops)
+        seq = payload.get("seq")
+        if seq is None:
+            return
+        if row["last_seq"] is None:
+            row["last_seq"] = seq - 1
+        for lost in [1.0] * min(20, max(0, seq - row["last_seq"] - 1)) + [0.0]:
+            row["loss"] += BUDDY_LOSS_ALPHA * (lost - row["loss"])
+            row["samples"] += 1
+        row["last_seq"] = seq
+
+    def _peer_prune(self, observer):
+        """Forget peers that have gone silent, so a stale distance cannot set the hop limit."""
+        rows = self.peer_table.get(observer)
+        if not rows:
+            return
+        cutoff = self.mesh.now - self.peer_expiry_ms
+        for peer in [p for p, row in rows.items() if row["last_heard"] < cutoff]:
+            del rows[peer]
+
+    def _peer_farthest(self, observer):
+        """Hops to the farthest peer archive still in the table, or None before any is heard."""
+        self._peer_prune(observer)
+        rows = self.peer_table.get(observer) or {}
+        hops = [row["hops"] for row in rows.values() if row["hops"] is not None]
+        return max(hops) if hops else None
+
+    def _advert_sequence(self, server):
+        """The sender's advert sequence byte, or None when the peer table is not in use."""
+        if self.advert_hop_limit != "peer-table":
+            return None
+        seq = self.advert_seq.get(server.index, 0) + 1
+        self.advert_seq[server.index] = seq
+        return seq
+
+    def _advert_hop_limit(self, server):
+        """Advert hop limit: the operator's fixed limit, or the farthest peer archive plus one."""
+        if self.advert_hop_limit != "peer-table":
+            return None
+        farthest = self._peer_farthest(server.index)
+        if farthest is None:
+            # Before the first peer advert there is nothing to size against: keep today's limit.
+            return self.mesh.hop_limit_for(server.index)
+        return farthest + 1
+
+    def _advert_send(self, server, payload, length, polite=False):
+        """Send a broadcast advert, naming a hop limit only when the table arm sets one."""
+        limit = self._advert_hop_limit(server)
+        kwargs = self._gate_kw(polite=polite)
+        if limit is not None:
+            kwargs["hop_limit"] = limit
+        return self._sr_send(server.index, "sr:advert", payload, length, **kwargs)
+
+    def _reply_hop_limit(self, hops):
+        """A broadcast reply's hop limit from the request's hops taken, or None for today's fixed."""
+        if self.reply_hop_limit == "fixed" or hops is None:
+            return None
+        taken = max(0, int(hops))
+        if self.reply_hop_limit == "request-plus-1":
+            return taken + 1
+        if self.reply_hop_limit == "request-plus-2":
+            return taken + 2
+        return None
+
+    def peer_archive_report(self):
+        """The learned peer table, for a test or a result reader."""
+        self._peer_prune_all()
+        now = self.mesh.now
+        return {
+            str(observer): {
+                "advert_hops": self._advert_hop_limit(self.servers[observer]),
+                "peers": {
+                    str(peer): {
+                        "hops": row["hops"],
+                        "loss": round(row["loss"], 3),
+                        "samples": row["samples"],
+                        "reliable": row["samples"] >= BUDDY_MIN_SAMPLES,
+                        "last_heard_s": round((now - row["last_heard"]) / 1000.0, 1),
+                    }
+                    for peer, row in sorted(rows.items())
+                },
+            }
+            for observer, rows in sorted(self.peer_table.items())
+            if observer in self.servers
+        }
+
+    def _peer_prune_all(self):
+        for observer in list(self.peer_table):
+            self._peer_prune(observer)
 
     def _on_receive(self, node, packet, rssi, snr):
         self._note_class_reception(node, packet)
@@ -2340,7 +2473,7 @@ class Campaign:
         self.mesh.at(self.mesh.now + UG.DRAIN_RETRY_MS, action)
 
     def _sr_send(
-        self, src, kind, payload, length, dst=None, polite=False, check=True
+        self, src, kind, payload, length, dst=None, hop_limit=None, polite=False, check=True
     ):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
         if (
@@ -2358,7 +2491,12 @@ class Campaign:
             return False
         if dst is None:
             self.mesh.originate(
-                src, STORE_FORWARD_PLUSPLUS_APP, length, kind=kind, payload=payload
+                src,
+                STORE_FORWARD_PLUSPLUS_APP,
+                length,
+                kind=kind,
+                payload=payload,
+                hop_limit=hop_limit,
             )
         else:
             self._unicast(src, dst, kind, payload, length)
@@ -2389,7 +2527,9 @@ class Campaign:
 
     def _unicast_hop(self, path, i, kind, payload, length, attempt):
         if i >= len(path) - 1:
-            self._deliver_sr(path[-1], kind, payload)
+            # Addressed hop-by-hop carries no decrementing header, so the path it walked is the
+            # request's hops taken as the responder sees it.
+            self._deliver_sr(path[-1], kind, payload, hops=len(path) - 1)
             return
         a, b = path[i], path[i + 1]
         packet = M.Packet(
@@ -2446,15 +2586,15 @@ class Campaign:
             cursor = previous[cursor]
         return path[::-1]
 
-    def _deliver_sr(self, node_index, kind, payload):
+    def _deliver_sr(self, node_index, kind, payload, hops=None):
         """An addressed SR message that arrived. Broadcasts land through the mesh's own callback."""
         node = self.mesh.nodes[node_index]
-        self._handle_sr(node, kind, payload)
+        self._handle_sr(node, kind, payload, hops=hops)
 
     def _on_sr(self, node, packet):
-        self._handle_sr(node, packet.kind, packet.payload)
+        self._handle_sr(node, packet.kind, packet.payload, hops=packet.hops_taken())
 
-    def _handle_sr(self, node, kind, payload):
+    def _handle_sr(self, node, kind, payload, hops=None):
         server = self.servers.get(node.index)
         if payload is None:
             return
@@ -2502,7 +2642,10 @@ class Campaign:
             "sr:range_request": self._recv_range_request,
             "sr:range_reply": self._recv_range_reply,
         }[kind]
-        handler(server, payload)
+        if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
+            handler(server, payload, hops=hops)
+        else:
+            handler(server, payload)
 
     def _in_catch_up_window(self):
         """Is now inside the configured quiet period?
@@ -2561,13 +2704,11 @@ class Campaign:
                     self.counters.adverts += 1
                     self.counters.advert_bytes += length
             return
-        sent = self._sr_send(
-            server.index,
-            "sr:advert",
-            payload,
-            length,
-            **self._gate_kw(polite=True),
-        )
+        seq = self._advert_sequence(server)
+        if seq is not None:
+            payload["seq"] = seq
+            length += ADVERT_SEQ_BYTES
+        sent = self._advert_send(server, payload, length, polite=True)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -2785,6 +2926,9 @@ class Campaign:
         if self.wage:
             length += WAGE_SCOPE_EXTRA_BYTES
             d22 = length
+        seq = self._advert_sequence(server)
+        if seq is not None:
+            length += ADVERT_SEQ_BYTES
         payload = {
             "src": server.index,
             "dst": None,
@@ -2796,23 +2940,18 @@ class Campaign:
             "checksum": summary.checksum,
             "sketch": summary,
         }
+        if seq is not None:
+            payload["seq"] = seq
         if self.wage:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
             payload["N"] = len(server.held)
-        sent = self._sr_send(
-            server.index,
-            "sr:advert",
-            payload,
-            length,
-            **self._gate_kw(polite=True),
-        )
-        if self.util_gate and not sent:
-            return
-        self.counters.adverts += 1
-        self.counters.advert_bytes += length
-        self.counters.advert_bytes_d22 += d22
-        self.counters.whole_window_adverts += 1
+        sent = self._advert_send(server, payload, length, polite=True)
+        if sent or not self.util_gate:
+            self.counters.adverts += 1
+            self.counters.advert_bytes += length
+            self.counters.advert_bytes_d22 += d22
+            self.counters.whole_window_adverts += 1
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
@@ -3053,33 +3192,32 @@ class Campaign:
                     self.counters.advert_bytes += length
             return
 
-        sent = self._sr_send(
-            server.index,
-            "sr:advert",
-            {
-                "src": server.index,
-                "dst": None,
-                "bucket": bucket,
-                "tip": server.tip,
-                "sketch": body,
-                "checksum": summary.checksum,
-                "count": summary.count,
-                "salt": salt,
-                # Ground truth for the safety gate only, never read by the protocol: an advert is
-                # a snapshot, judged against the set it was computed over.
-                "members": server.members(bucket),
-                **(
-                    {
-                        "window_count": window_count,
-                        "window_checksum": window_checksum,
-                    }
-                    if window_on
-                    else {}
-                ),
-            },
-            length,
-            **self._gate_kw(polite=True),
-        )
+        seq = self._advert_sequence(server)
+        if seq is not None:
+            length += ADVERT_SEQ_BYTES
+        payload = {
+            "src": server.index,
+            "dst": None,
+            "bucket": bucket,
+            "tip": server.tip,
+            "sketch": body,
+            "checksum": summary.checksum,
+            "count": summary.count,
+            "salt": salt,
+            # Ground truth for the safety gate only, never read by the protocol: an advert is
+            # a snapshot, judged against the set it was computed over.
+            "members": server.members(bucket),
+            **({"seq": seq} if seq is not None else {}),
+            **(
+                {
+                    "window_count": window_count,
+                    "window_checksum": window_checksum,
+                }
+                if window_on
+                else {}
+            ),
+        }
+        sent = self._advert_send(server, payload, length, polite=True)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -3417,7 +3555,8 @@ class Campaign:
         self.counters.enum_on_demand += 1
         self._start_enum_pull(server, peer, bucket, salt, on_demand=True)
 
-    def _recv_advert(self, server, payload):
+    def _recv_advert(self, server, payload, hops=None):
+        self._peer_note_advert(server.index, payload, hops)
         if payload.get("whole_window"):
             self._recv_whole_window_advert(server, payload)
             return
@@ -3548,7 +3687,7 @@ class Campaign:
             offset += len(part)
         return frames
 
-    def _send_served(self, server, kind, payload, length, dst=None):
+    def _send_served(self, server, kind, payload, length, dst=None, hop_limit=None):
         """Put one served frame on the air through this archive's single pacer.
 
         Every path that answers a request with several packets draws from the same budget, so two
@@ -3561,19 +3700,14 @@ class Campaign:
             # the drain tick (the review's serve-budget fix).
             self._gate_retry(
                 lambda: self._send_served(
-                    server, kind, dict(payload), length, dst
+                    server, kind, dict(payload), length, dst, hop_limit
                 )
             )
             return
         when = server.pacer.reserve(self.mesh.now)
         if when <= self.mesh.now:
-            self._sr_send(
-                server.index,
-                kind,
-                payload,
-                length,
-                dst=dst,
-                **self._gate_kw(check=False),
+            self._emit_sr(
+                server.index, kind, payload, length, dst, hop_limit, check=False
             )
             return
         self.counters.paced_frames += 1
@@ -3581,12 +3715,20 @@ class Campaign:
         # Copy: the caller may reuse the dict for the next frame.
         self.mesh.at(
             when,
-            lambda p=dict(payload), k=kind, n=length, d=dst, s=server.index: self._sr_send(
-                s, k, p, n, dst=d, **self._gate_kw(check=False)
+            lambda p=dict(payload), k=kind, n=length, d=dst, h=hop_limit, s=server.index: self._emit_sr(
+                s, k, p, n, d, h, check=False
             ),
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None):
+    def _emit_sr(self, src, kind, payload, length, dst=None, hop_limit=None, **gate_kw):
+        """Call the send path without a hop-limit keyword when the arm leaves it at the default."""
+        if hop_limit is None:
+            return self._sr_send(src, kind, payload, length, dst=dst, **gate_kw)
+        return self._sr_send(
+            src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
+        )
+
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -3626,11 +3768,17 @@ class Campaign:
         if self.opts.provide_transport == "broadcast":
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
-            self._send_served(server, "sr:item_frame", payload, length)
+            self._send_served(
+                server,
+                "sr:item_frame",
+                payload,
+                length,
+                hop_limit=self._reply_hop_limit(reply_hops),
+            )
             return
         self._send_served(server, "sr:item_frame", payload, length, dst=peer_index)
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         obj = self.generator.objects[message_hash]
         body_max = (
@@ -3666,6 +3814,7 @@ class Campaign:
                 part,
                 meta,
                 bucket=bucket,
+                reply_hops=reply_hops,
             )
 
     def _wage_may_serve(self, server, message_hash, payload):
@@ -3683,7 +3832,7 @@ class Campaign:
                 return False
         return True
 
-    def _recv_item_request(self, server, payload):
+    def _recv_item_request(self, server, payload, hops=None):
         peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
         if payload.get("window"):
             salt = int(payload.get("salt", 0))
@@ -3699,7 +3848,11 @@ class Campaign:
                     if not self._wage_may_serve(server, message_hash, payload):
                         continue
                     self._send_object(
-                        server, payload["src"], message_hash, bucket=payload.get("bucket")
+                        server,
+                        payload["src"],
+                        message_hash,
+                        bucket=payload.get("bucket"),
+                        reply_hops=hops,
                     )
             return
         salt = int(payload.get("salt", 0))
@@ -3717,6 +3870,7 @@ class Campaign:
                     payload["src"],
                     message_hash,
                     bucket=payload.get("bucket"),
+                    reply_hops=hops,
                 )
 
     def _frame_key(self, message_hash):
@@ -3847,7 +4001,7 @@ class Campaign:
             dst=sender,
         )
 
-    def _recv_frame_request(self, server, payload):
+    def _recv_frame_request(self, server, payload, hops=None):
         message_hash = payload.get("hash")
         if message_hash is None or len(message_hash) < 16:
             return
@@ -3860,6 +4014,7 @@ class Campaign:
             message_hash,
             only_indexes=set(payload.get("ids") or []),
             bucket=payload.get("bucket"),
+            reply_hops=hops,
         )
 
     def _promote_scratch(self, server, bucket, sids=None, salt=0):
@@ -6616,6 +6771,26 @@ def build_parser():
         type=float,
         default=1.0,
         help="share of ordinary nodes that file an overheard SF++ frame; archives always do",
+    )
+    ap.add_argument(
+        "--reply-hop-limit",
+        default="fixed",
+        choices=("fixed", "request-plus-1", "request-plus-2"),
+        help="broadcast item-frame replies at the operator's fixed hop limit, or at the request's "
+        "hops taken plus one or two",
+    )
+    ap.add_argument(
+        "--advert-hop-limit",
+        default="fixed",
+        choices=("fixed", "peer-table"),
+        help="broadcast adverts at the operator's fixed hop limit, or at the farthest known peer "
+        "archive's hops plus one, from the peer-archive table",
+    )
+    ap.add_argument(
+        "--peer-expiry-s",
+        type=float,
+        default=PEER_EXPIRY_S,
+        help="forget a peer archive not heard for this long (advert hop limit arm)",
     )
     ap.add_argument(
         "--advert-transport",
