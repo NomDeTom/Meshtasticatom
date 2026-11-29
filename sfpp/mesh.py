@@ -2466,6 +2466,7 @@ class Mesh:
             # Signing, and the three ways a receive policy refuses a packet.
             "packets_signed": 0,
             "packets_too_large_to_sign": 0,
+            "packets_refused_too_large_strict": 0,
             "dropped_unsigned_strict": 0,
             "dropped_unverifiable": 0,
             "dropped_downgrade": 0,
@@ -5060,6 +5061,14 @@ class Mesh:
                 self.stats["packets_signed"] += 1
             else:
                 self.stats["packets_too_large_to_sign"] += 1
+                # Router::perhapsEncode: Strict refuses a broadcast it cannot sign. A too-large
+                # unicast is still sent unsigned, and Balanced sends both unsigned.
+                if (
+                    radio.signature_policy == SIGNATURE_POLICY_STRICT
+                    and destination == BROADCAST
+                ):
+                    self.stats["packets_refused_too_large_strict"] += 1
+                    return None
         packet = Packet(
             self.new_packet_id(),
             node,

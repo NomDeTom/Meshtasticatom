@@ -65,6 +65,8 @@ MAX_PAYLOAD = 233
 # encoded body is held to 168 B so an XEdDSA signature still fits (R-sign); the key is the first
 # eight bytes of the message hash, up to four frames are allowed, and reassembly is all or nothing.
 FRAME_BODY_MAX = 168
+# With the corrected signed-Data envelope the item-frame body cap is 166 B, not 168.
+FRAME_BODY_MAX_SIGNED = 166
 FRAME_MAX = 4
 FRAME_HASH_BYTES = 8
 # Body overhead for the first frame (type, key, frame field, to/from/id, heard_ago_s, verified) and
@@ -79,6 +81,9 @@ AGE_MINIFLOAT_BYTES = 2
 # Peer-archive table: an advert sequence byte for the loss rule, and the loss estimate's decay and
 # sample floor. Ported from sim-buddy-push's buddy table, which measures advert gaps the same way.
 ADVERT_SEQ_BYTES = 1
+# SketchWire's signature_overhead field: a 2-byte tag plus a 1-byte value for 0 or 66.
+SIGNATURE_OVERHEAD_BYTES = 3
+SIGNATURE_OVERHEAD_XEDDSA = 66
 BUDDY_LOSS_ALPHA = 0.1
 BUDDY_MIN_SAMPLES = 6
 # A peer archive not heard for this long is gone from the table and cannot set an advert hop limit.
@@ -452,6 +457,15 @@ class Counters:
         "serve_once_skipped",
         "serve_once_broadcasts",
         "frame_filing_refused",
+        "auth_verified",
+        "auth_aead",
+        "auth_unsigned",
+        "auth_too_long",
+        "auth_unverifiable",
+        "held_undispensable",
+        "verified_hole",
+        "serve_withheld",
+        "auth_upgrades",
     )
 
     def __init__(self):
@@ -587,6 +601,11 @@ class Server:
         self.serve_drain_scheduled = False
         # Quarantined holes the peer's advert proves are its only difference, settled as matched.
         self.settled_quarantined = []
+        # Per-row authentication evidence and what the row may be used for (active/held/hole).
+        self.auth_class = {}
+        self.auth_state = {}
+        # peer -> the signature overhead that peer declared in its advert.
+        self.peer_signature_overhead = {}
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
         self.failed_pulls = {}
@@ -758,6 +777,9 @@ def apply_mvp(opts):
     opts.pacer_interval_s = 20.0
     opts.pacer_window_s = 600.0
     opts.pacer_max_frames = SERVE_WINDOW_FRAMES
+    # The corrected signed-Data envelope leaves a 166 B item-frame body, not 168.
+    if int(getattr(opts, "frame_body_max", FRAME_BODY_MAX)) == FRAME_BODY_MAX:
+        opts.frame_body_max = FRAME_BODY_MAX_SIGNED
     return opts
 
 
@@ -1005,6 +1027,9 @@ class Campaign:
             )
         self.signature_policy = signature_policy
         self.archive_signature_policy = archive_policy
+        # A Strict node keeps an unattested original (held_undispensable) by default; the owner may
+        # discard the content instead (verified_hole).
+        self.hold_unattested = bool(getattr(opts, "hold_unattested", True))
         # The firmware enforces the region's duty cycle by default (Router.cpp:492-514); an explicit
         # percentage overrides it and --no-duty-cycle turns enforcement off.
         if getattr(opts, "no_duty_cycle", False):
@@ -1291,6 +1316,7 @@ class Campaign:
                 self.authority = int(authority) if authority is not None else self.designated[0]
                 self.servers_requested = len(self.designated)
                 self.servers_short = 0
+        self._apply_signing_policy_map()
         if self.passive_share != "0" and self.servers:
             online = sorted(self.servers)
             count = (
@@ -1304,6 +1330,24 @@ class Campaign:
         self.mesh.on_transmit = self._on_sr_transmit
 
     # ---- setup ------------------------------------------------------------------------
+
+    def _apply_signing_policy_map(self):
+        """Per-node signing policy overrides, e.g. ``3:STRICT,7:BALANCED``; unset keeps the mesh default."""
+        spec = str(getattr(self.opts, "signing_policy_map", "") or "")
+        for part in spec.replace(" ", "").split(","):
+            if not part:
+                continue
+            index, policy = part.split(":", 1)
+            policy = policy.upper()
+            if policy not in (
+                M.SIGNATURE_POLICY_COMPATIBLE,
+                M.SIGNATURE_POLICY_BALANCED,
+                M.SIGNATURE_POLICY_STRICT,
+            ):
+                raise SystemExit(f"unknown signing policy {policy!r}")
+            node = int(index)
+            if 0 <= node < len(self.mesh.nodes):
+                self.mesh.nodes[node].signature_policy = policy
 
     def server_count(self):
         """How many archives this run wants, as a count.
@@ -2341,6 +2385,9 @@ class Campaign:
             "peer_loss": True,
             "server_ranking": True,
             "quarantine_settle": True,
+            "hold_unattested": self.hold_unattested,
+            "frame_body_max": int(self.frame_body_max),
+            "signature_overhead_bytes": SIGNATURE_OVERHEAD_BYTES,
         }
 
     def _ledger_report(self):
@@ -2629,6 +2676,70 @@ class Campaign:
         last = self.range_absence_stamp.get(node)
         t0 = now - span if last is None else last - 300_000.0
         return max(t0, now - span), now
+
+    def _signing_policy(self, server):
+        return self.mesh.nodes[server.index].signature_policy
+
+    def _strict(self, server):
+        return self._signing_policy(server) == M.SIGNATURE_POLICY_STRICT
+
+    def _own_signature_overhead(self, server):
+        """SketchWire's declaration: a Strict archive is signed-only, everyone else accepts 0."""
+        return SIGNATURE_OVERHEAD_XEDDSA if self._strict(server) else 0
+
+    def _live_auth_class(self, packet):
+        """The class of a live capture, from the router's own evidence at receive."""
+        if getattr(packet, "aead_channel", False):
+            return "aead"
+        if getattr(packet, "xeddsa_signed", False):
+            return "verified"
+        if M.signed_data_fits(packet.length):
+            return "unsigned"
+        return "too_long"
+
+    def _recovered_auth_class(self, obj):
+        """The receiver's own decrypt and signature check of a recovered original.
+
+        The sending archive's claim is never read: the ground truth here is the original's own
+        signature evidence.
+        """
+        return getattr(obj, "auth_class", "unsigned")
+
+    def _auth_state_for(self, server, auth_class):
+        if self._strict(server) and auth_class not in ("verified", "aead"):
+            return "held" if self.hold_unattested else "hole"
+        return "active"
+
+    def _note_auth(self, server, message_hash, auth_class, state):
+        server.auth_class[message_hash] = auth_class
+        server.auth_state[message_hash] = state
+        field = {
+            "verified": "auth_verified",
+            "aead": "auth_aead",
+            "unsigned": "auth_unsigned",
+            "too_long": "auth_too_long",
+            "unverifiable": "auth_unverifiable",
+        }.get(auth_class, "auth_unverifiable")
+        setattr(self.counters, field, getattr(self.counters, field) + 1)
+        if state == "held":
+            self.counters.held_undispensable += 1
+        elif state == "hole":
+            self.counters.verified_hole += 1
+
+    def _peer_signature_overhead(self, server, peer):
+        """A peer that declared 0 can be served a held row; anything else, including silence, 66."""
+        value = server.peer_signature_overhead.get(peer)
+        return SIGNATURE_OVERHEAD_XEDDSA if value is None else int(value)
+
+    def _may_serve_row(self, server, message_hash, peer):
+        state = server.auth_state.get(message_hash, "active")
+        if state == "hole":
+            return False
+        if state == "held" and self._strict(server):
+            if self._peer_signature_overhead(server, peer) != 0:
+                self.counters.serve_withheld += 1
+                return False
+        return True
 
     def _row_age_margin_ms(self, server, message_hash):
         """The firmware's far-edge inset: the global margin plus this row's own stored margin.
@@ -3288,7 +3399,7 @@ class Campaign:
         self._note_collision(packet.payload)
         server = self.servers.get(node)
         if server is not None:
-            self._archive_text(server, packet.payload, path="own")
+            self._archive_text(server, packet.payload, path="own", packet=packet)
 
     def _on_text(self, node, packet):
         message_hash = packet.payload
@@ -3302,9 +3413,9 @@ class Campaign:
             watch["direct"].add(message_hash)
         server = self.servers.get(node.index)
         if server is not None:
-            self._archive_text(server, message_hash)
+            self._archive_text(server, message_hash, packet=packet)
 
-    def _archive_text(self, server, message_hash, path="live"):
+    def _archive_text(self, server, message_hash, path="live", packet=None):
         if (
             not self.leaderless
             and self.arm in ("enum", "sketch", "detector")
@@ -3331,6 +3442,17 @@ class Campaign:
             server.insert_order.append(message_hash)
             self._note_held(server.index, message_hash, path)
             server.write_count += 1
+            auth_class = (
+                self._live_auth_class(packet)
+                if packet is not None
+                else self._recovered_auth_class(self.generator.objects[message_hash])
+            )
+            self._note_auth(
+                server,
+                message_hash,
+                auth_class,
+                self._auth_state_for(server, auth_class),
+            )
             if message_hash in server.evicted_ids:
                 self.counters.resurrections += 1
                 server.evicted_ids.discard(message_hash)
@@ -4065,6 +4187,10 @@ class Campaign:
             )
             # The sender's own declared window, so a quarantined settle uses the peer's, not ours.
             payload["window_ms"] = int(span)
+            # SketchWire's signature overhead, which tells a holder whether a requester is signed-only.
+            payload["signature_overhead"] = self._own_signature_overhead(server)
+            length += SIGNATURE_OVERHEAD_BYTES
+            d22 += SIGNATURE_OVERHEAD_BYTES
         sent = self._advert_send(server, payload, length, polite=True)
         if sent or not self.util_gate:
             self.counters.adverts += 1
@@ -4136,6 +4262,10 @@ class Campaign:
         capacity = int(payload.get("c", 48))
         if self.mvp and payload.get("pacing") is not None:
             self.peer_pacing[(server.index, peer)] = int(payload["pacing"])
+        if "signature_overhead" in payload:
+            server.peer_signature_overhead[peer] = int(
+                payload.get("signature_overhead") or 0
+            )
         if self.wage:
             self._recv_wage_advert(server, payload, peer, capacity)
             return
@@ -5162,6 +5292,8 @@ class Campaign:
 
     def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
+        if not self._may_serve_row(server, message_hash, peer_index):
+            return
         obj = self.generator.objects[message_hash]
         body_max = (
             self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
@@ -5470,7 +5602,15 @@ class Campaign:
         server.note_replay(message_hash, claimed_ms)
         if stamp is not None:
             self._apply_stamp(server, message_hash, int(stamp))
+        obj = self.generator.objects[message_hash]
+        auth_class = self._recovered_auth_class(obj)
+        state = self._auth_state_for(server, auth_class)
         if message_hash in server.held:
+            previous = server.auth_state.get(message_hash, "active")
+            if previous in ("held", "hole") and state == "active":
+                server.auth_state[message_hash] = "active"
+                server.auth_class[message_hash] = auth_class
+                self.counters.auth_upgrades += 1
             return
         if self.wage:
             if int(heard_ago_s) * 1000.0 > server.window_ms:
@@ -5502,10 +5642,11 @@ class Campaign:
                     self.counters.replays_backfiled += 1
             if bucket is None:
                 bucket = assigned_bucket
-        if server.store.insert(self.generator.objects[message_hash], counter):
+        if server.store.insert(obj, counter):
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._note_auth(server, message_hash, auth_class, state)
             self._note_held(server.index, message_hash, getattr(self, "_frame_path", "requested"))
             server.item_request_inflight.pop(message_hash, None)
             self._mark_bucket_changed(server, bucket)
@@ -7746,6 +7887,19 @@ def build_parser():
         ),
         help="signing policy for the designated archives only; unset follows --signature-policy, "
         "and --signed is the shorthand for BALANCED archives",
+    )
+    ap.add_argument(
+        "--signing-policy-map",
+        default="",
+        help="per-node signing policy overrides, e.g. 3:STRICT,7:BALANCED; unset keeps the mesh default",
+    )
+    ap.add_argument(
+        "--discard-unattested",
+        action="store_false",
+        dest="hold_unattested",
+        default=True,
+        help="a Strict archive discards an unattested recovered object's content (verified_hole) "
+        "instead of holding it (held_undispensable, the default)",
     )
     ap.add_argument(
         "--warm-num-nodes",

@@ -309,6 +309,8 @@ block sweep for mechanism and the cross for deployment advice.
 | `--warm-num-nodes`          | from board   | `WARM_NODE_COUNT`: identities kept for peers evicted from hot, so a DM still encrypts. 0 disables |
 | `--signature-policy`        | `COMPATIBLE` | `config.security.packet_signature_policy`, sending and receiving: `COMPATIBLE` (never signs), `BALANCED`, `STRICT` |
 | `--archive-signature-policy`| -            | signing policy for the designated archives only; unset follows `--signature-policy`, and `--signed` is the shorthand for BALANCED archives |
+| `--signing-policy-map`      | empty        | per-node signing policy overrides, e.g. `3:STRICT,7:BALANCED`; unset keeps the mesh default                            |
+| `--discard-unattested`      | off          | under a Strict archive, discard an unattested recovered object's content (`verified_hole`) instead of holding it (`held_undispensable`) |
 | `--tm-rate-window-s`        | 0            | TrafficManagementModule's per-sender rate window in seconds; 0 is off                           |
 | `--tm-rate-max-packets`     | 0            | packets per sender per window before the rest are consumed and not relayed; 0 is off            |
 | `--duty-cycle-percent`      | region limit | override the region's duty cycle for every node                                                 |
@@ -362,7 +364,7 @@ thirds of rebroadcast attempts.
 | `--item-dedupe`                                | off           | Q2h: one in-flight item request per hash across peers; splits/fallbacks skip requested or held items                     |
 | `--util-gate`                                  | off           | the firmware's SF++ utilisation gate: adverts and exchange starts need channel utilisation under 25%, every send under 40%, and both the last hour's TX under half the region duty cycle. A refusal is decided at the send, retried one drain interval later, does not spend the serve budget and does not count as a failed pull (M19) |
 | `--shrink-on-loss`                             | off           | Q2i Wsf: step the advert cap and item-frame body through (48,168)->(32,128)->(16,96)->(8,64) on recent loss          |
-| `--frame-body-max`                             | 168           | fixed item-frame body cap, one of 168, 128, 96 or 64 bytes                                                       |
+| `--frame-body-max`                             | 168           | fixed item-frame body cap, one of 168, 128, 96 or 64 bytes; `--mvp` uses the corrected signed cap of 166 B         |
 | `--frame-ids-per-listing`                      | empty         | short IDs per ENUM_PROVIDE listing frame (40, 20 or 10); empty keeps the firmware's 40                           |
 | `--frame-ids-per-request`                      | empty         | short IDs per ITEM_REQUEST frame (40, 20 or 10); empty keeps one unsplit request                                  |
 | `--length-loss-model`                          | `sim`         | `sim` keeps the shipped length penalty, `none` removes it, `steep` adds a crystal-drift loss in airtime           |
