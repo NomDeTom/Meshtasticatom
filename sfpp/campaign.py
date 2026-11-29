@@ -7476,11 +7476,6 @@ def main(argv=None):
         if report.get("decoder"):
             print(f"sketch decoding: {report['decoder']}")
         report["label"] = opts.label
-        # Which decoder produced this, so a digest can be asked rather than a log hunted for. It is
-        # an environment fact and not a simulation decision, so test_series.fingerprint drops it -
-        # a run that decoded natively and one that did not must hash identically, which is the same
-        # claim test_native_sketch makes case by case.
-        report["decoder"] = decoder
         reports.append(report)
         summarise(report)
     if opts.out:
