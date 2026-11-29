@@ -121,6 +121,35 @@ class HoleLedgerRules(unittest.TestCase):
         self.assertIsNone(led.find(ROOT, 2))
         self.assertIsNotNone(led.find(ROOT, 3))
 
+
+    def test_a_new_hole_can_be_delayed_without_moving_first_seen(self):
+        led = self._ledger()
+        led.note_hole(ROOT, 1, 10, 7, 1000, delay_ms=50_000)
+        hole = led.find(ROOT, 1)
+        self.assertEqual(hole.first_seen_ms, 1000)
+        self.assertEqual(hole.next_retry_ms, 51_000)
+        self.assertIsNone(led.next_due(50_999))
+        self.assertIsNotNone(led.next_due(51_000))
+
+    def test_has_holes_from_counts_open_and_in_flight_but_not_quarantined(self):
+        led = self._ledger()
+        led.note_hole(ROOT, 1, 10, 0, 0)
+        self.assertTrue(led.has_holes_from(ROOT, 10))
+        led.next_due(0)
+        self.assertTrue(led.has_holes_from(ROOT, 10))
+        led.strike(ROOT, 1, 10, 0)
+        self.assertFalse(led.has_holes_from(ROOT, 10))
+
+    def test_failed_strikes_a_source_after_two_attempts_while_another_remains(self):
+        led = self._ledger()
+        led.note_hole(ROOT, 1, 10, 0, 0)
+        led.next_due(0)
+        led.failed(ROOT, 1, 0)
+        led.next_due(led.find(ROOT, 1).next_retry_ms)
+        led.note_hole(ROOT, 1, 20, 0, 0)
+        led.failed(ROOT, 1, 30_000)
+        self.assertTrue(led.find(ROOT, 1).source(10)["struck"])
+        self.assertFalse(led.find(ROOT, 1).source(20)["struck"])
     def test_a_listing_hole_is_an_ordinary_hole_with_short_id_zero(self):
         led = self._ledger()
         led.note_hole(ROOT, 0, 10, 0, 0)
@@ -135,7 +164,7 @@ if __name__ == "__main__":
 
 
 HOUR = 3600_000.0
-OBSERVER, PEER = 4, 6
+OBSERVER, PEER, OTHER = 4, 6, 9
 
 
 def _campaign(*flags):
@@ -279,6 +308,222 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         )
         self.assertIn("hole_ledger", result)
         self.assertTrue(result["hole_ledger"])
+
+
+    def test_the_progress_deadline_is_two_times_ids_plus_one_drain_plus_thirty(self):
+        c, _ = self._world()
+        try:
+            self.assertEqual(c._ledger_progress_ms(0), 50_000.0)
+            self.assertEqual(c._ledger_progress_ms(3), 110_000.0)
+        finally:
+            c.close()
+
+    def test_the_mvp_defaults_turn_on_with_the_ledger(self):
+        c, _ = self._world()
+        try:
+            self.assertEqual(c.serve_once, "skip")
+            self.assertTrue(c.advert_window_capacity_adaptive)
+            self.assertEqual(c.listing_cooldown_ms, 900_000.0)
+            self.assertEqual(c.frame_ids_per_request, 40)
+        finally:
+            c.close()
+
+    def test_an_undecodable_mismatch_skips_a_peer_already_an_open_source(self):
+        c, _ = self._world(objects=1)
+        try:
+            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
+            ledger = c.hole_ledgers[OBSERVER]
+            self.assertEqual(ledger.size(), 1)
+            c._ledger_note_listing(c.servers[OBSERVER], PEER, ids=3)
+            self.assertIsNone(ledger.find(c.root_hash, 0))
+        finally:
+            c.close()
+
+    def test_our_own_listing_has_no_delay_and_an_overheard_one_waits(self):
+        c, made = self._world(objects=1)
+        try:
+            c._ledger_note_listing(c.servers[OBSERVER], PEER, ids=3)
+            hole = c.hole_ledgers[OBSERVER].find(c.root_hash, 0)
+            self.assertEqual(hole.next_retry_ms, c.mesh.now)
+        finally:
+            c.close()
+        c, made = self._world(objects=1)
+        try:
+            t0, t1 = c._window_bounds()
+            summary = c._range_summary(c.servers[PEER], t0, t1, 48)
+            c._recv_range_reply(
+                c.servers[OBSERVER],
+                {
+                    "src": PEER,
+                    "dst": None,
+                    "requester": OTHER,
+                    "t0": int(t0 // 1000.0),
+                    "t1": int(t1 // 1000.0),
+                    "c": 48,
+                    "sketch": summary,
+                },
+            )
+            hole = c.hole_ledgers[OBSERVER].find_by_hash(made[0])
+            self.assertIsNotNone(hole)
+            self.assertEqual(
+                hole.next_retry_ms, c.mesh.now + c._ledger_progress_ms(1)
+            )
+        finally:
+            c.close()
+
+    def test_a_frame_extends_an_in_flight_deadline_and_the_deadline_fails_it(self):
+        c, made = self._world(objects=1)
+        try:
+            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
+            ledger = c.hole_ledgers[OBSERVER]
+            c._send_item_request = lambda *args, **kwargs: None
+            c._ledger_tick()
+            hole = ledger.find_by_hash(made[0])
+            first = c.ledger_inflight[(OBSERVER, hole.sid)]["deadline_ms"]
+            c.mesh.now = first - 1.0
+            c._ledger_extend(OBSERVER, PEER)
+            extended = c.ledger_inflight[(OBSERVER, hole.sid)]["deadline_ms"]
+            self.assertGreater(extended, first)
+            c._ledger_deadline(OBSERVER, hole.sid, PEER)
+            self.assertEqual(hole.state, "in_flight")
+            c.mesh.now = extended + 1.0
+            c._ledger_deadline(OBSERVER, hole.sid, PEER)
+            self.assertEqual(hole.state, "open")
+            self.assertEqual(
+                hole.next_retry_ms, c.mesh.now + ledger.backoff_ms(hole.attempts)
+            )
+        finally:
+            c.close()
+
+    def test_a_source_that_fails_twice_is_struck_while_another_remains(self):
+        c, made = self._world(objects=1)
+        try:
+            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
+            ledger = c.hole_ledgers[OBSERVER]
+            hole = ledger.find_by_hash(made[0])
+            c._send_item_request = lambda *args, **kwargs: None
+            c._ledger_tick()
+            c.mesh.now = c.ledger_inflight[(OBSERVER, hole.sid)]["deadline_ms"]
+            c._ledger_deadline(OBSERVER, hole.sid, PEER)
+            c.mesh.now = hole.next_retry_ms
+            c._ledger_tick()
+            ledger.note_hole(c.root_hash, hole.sid, OTHER, 0, c.mesh.now)
+            c.mesh.now = c.ledger_inflight[(OBSERVER, hole.sid)]["deadline_ms"]
+            c._ledger_deadline(OBSERVER, hole.sid, PEER)
+            self.assertTrue(hole.source(PEER)["struck"])
+        finally:
+            c.close()
+
+    def test_a_filing_check_failure_strikes_every_id_of_the_request(self):
+        c, made = self._world(objects=2)
+        try:
+            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
+            ledger = c.hole_ledgers[OBSERVER]
+            c._send_item_request = lambda *args, **kwargs: None
+            c._ledger_tick()
+            self.assertEqual(
+                len(c.ledger_requests[(OBSERVER, PEER)]), 2
+            )
+            c._ledger_strike_request(OBSERVER, PEER)
+            self.assertTrue(
+                all(
+                    hole.source(PEER)["struck"]
+                    for hole in ledger.holes
+                )
+            )
+        finally:
+            c.close()
+
+
+
+    def test_a_known_over_capacity_difference_goes_straight_to_a_listing(self):
+        c, _ = self._world(objects=10)
+        try:
+            for n in range(10):
+                obj = c.generator._make_object(0, c.mesh.new_packet_id(), 10)
+                obj.stamp_ms = HOUR + (n + 100) * 1000
+                c.generator.objects[obj.message_hash] = obj
+                c.servers[OBSERVER].held[obj.message_hash] = n + 1
+                c.servers[OBSERVER].bucket[obj.message_hash] = 0
+            c.ledger_peer_difference[(OBSERVER, PEER)] = 5
+            c._recv_whole_window_advert(
+                c.servers[OBSERVER], self._advert(c, capacity=4)
+            )
+            self.assertGreaterEqual(c.counters.whole_window_skips, 1)
+            self.assertIsNotNone(
+                c.hole_ledgers[OBSERVER].find(c.root_hash, 0)
+            )
+        finally:
+            c.close()
+
+    def test_a_non_broadcast_object_strikes_every_id_of_the_request(self):
+        from . import mesh as M
+        from . import traffic as T
+
+        c, made = self._world(objects=1)
+        try:
+            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
+            ledger = c.hole_ledgers[OBSERVER]
+            hole = ledger.find_by_hash(made[0])
+            c.ledger_requests[(OBSERVER, PEER)] = [hole.sid]
+            obj = c.generator.objects[made[0]]
+            index, total, part, meta = c._split_object(
+                obj, c.frame_body_max
+            )[0]
+            encap_to = 1234
+            full = T.message_hash_of(part, encap_to, obj.sender, obj.packet_id)
+            c._offer_frame(
+                OBSERVER,
+                {
+                    "src": PEER,
+                    "dst": OBSERVER,
+                    "hash": full,
+                    "index": index,
+                    "total": total,
+                    "part": part,
+                    "meta": meta,
+                    "encap_to": encap_to,
+                    "encap_from": obj.sender,
+                    "packet_id": obj.packet_id,
+                    "bucket": 0,
+                },
+            )
+            self.assertEqual(c.counters.frame_filing_refused, 1)
+            self.assertTrue(hole.source(PEER)["struck"])
+        finally:
+            c.close()
+
+    def test_a_collision_probe_with_a_different_checksum_quarantines_the_listing(self):
+        c, _ = self._world(objects=1)
+        try:
+            c._ledger_note_listing(c.servers[OBSERVER], PEER, ids=2)
+            ledger = c.hole_ledgers[OBSERVER]
+            c._range_send = lambda *args, **kwargs: None
+            c._range_continue = lambda *args, **kwargs: None
+            c._range_fallback = lambda *args, **kwargs: None
+            c._range_fail(
+                {
+                    "node": OBSERVER,
+                    "retried": True,
+                    "queue": [],
+                    "outstanding": None,
+                    "target": None,
+                    "probes": [PEER],
+                    "probe_idx": 1,
+                },
+                {
+                    "target": PEER,
+                    "probe": True,
+                    "t0": 0.0,
+                    "t1": 1.0,
+                    "depth": 0,
+                    "c": 48,
+                },
+                "checksum",
+            )
+            self.assertTrue(ledger.quarantined(c.root_hash, 0))
+        finally:
+            c.close()
 
     def test_an_overheard_listing_delays_its_holes_one_exchange_timeout(self):
         c, _ = self._world(objects=1)

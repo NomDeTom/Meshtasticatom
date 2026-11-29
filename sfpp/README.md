@@ -486,6 +486,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
+| `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
@@ -640,6 +641,16 @@ object ages past the archive's window. When every source is struck the hole is q
 as matched in the summary comparison, and a new source revives it once. An undecodable mismatch is
 a listing hole with short ID 0 under the same rules. The result carries `hole_ledger` with each
 archive's hole and quarantine counts. The whole-window exchange is the modelled path.
+
+The wiring follows `sfpp-step12`: an undecodable mismatch notes a listing hole only when the peer
+is not already an open or in-flight hole's source; a listing adds holes with no delay when it
+answered us, or after `2 x (ids + 1) x drain interval + 30 s` when overheard; every frame from a
+source extends its in-flight deadline, and a deadline with no frame fails the hole and doubles the
+backoff. A source that fails twice while another remains is struck, a listing cooldown defers a
+second listing without spending an attempt, an object that fails the broadcast filing check strikes
+its source for every ID of the request, and a collision probe whose checksum still differs
+quarantines the listing hole. With the ledger on, serve-once skip, window-aware advert capacity and
+the known-over-capacity skip are the model's MVP defaults.
 
 The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.
