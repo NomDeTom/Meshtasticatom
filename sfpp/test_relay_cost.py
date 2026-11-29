@@ -91,7 +91,7 @@ class ReplyHopLimit(unittest.TestCase):
             c.generator.objects[obj.message_hash] = obj
             seen = []
             c._send_served = (
-                lambda server, kind, payload, length, dst=None, hop_limit=None: seen.append(
+                lambda server, kind, payload, length, dst=None, hop_limit=None, requester=None: seen.append(
                     hop_limit
                 )
             )
