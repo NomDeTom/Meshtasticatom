@@ -482,6 +482,13 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
+| `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a broadcast item-frame reply from the request's hops taken; `fixed` keeps the operator limit |
+| `--advert-hop-limit`  | `fixed`     | `peer-table` sizes a broadcast advert from the farthest known peer archive's hops plus one; `fixed` keeps the operator limit |
+| `--advert-cadence`    | `fixed`     | `scaled` doubles the advert interval after a matching, hole-free interval up to 8x and resets on a mismatch, an open hole or a new peer |
+| `--track-detection`   | off         | record time from an object appearing at one archive to another first asking for it                 |
+| `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
+| `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
+| `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--hole-ledger` |
