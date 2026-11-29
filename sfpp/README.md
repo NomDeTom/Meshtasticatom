@@ -657,7 +657,8 @@ The wiring follows `sfpp-step12`: an undecodable mismatch notes a listing hole o
 is not already an open or in-flight hole's source; a listing adds holes with no delay when it
 answered us, or after `2 x (ids + 1) x drain interval + 30 s` when overheard; every frame from a
 source extends its in-flight deadline, and a deadline with no frame fails the hole and doubles the
-backoff. A source that fails twice while another remains is struck, a listing cooldown defers a
+backoff. A ledger pull is over the whole window, so its item request names no bucket and the peer
+searches its whole store by short ID. A source that fails twice while another remains is struck, a listing cooldown defers a
 second listing without spending an attempt, an object that fails the broadcast filing check strikes
 its source for every ID of the request, and a collision probe whose checksum still differs
 quarantines the listing hole. With the ledger on, serve-once skip, window-aware advert capacity and

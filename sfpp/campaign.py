@@ -1851,12 +1851,13 @@ class Campaign:
             self._ledger_release(server, sids)
             return
         salt = self.ledger_salt.get((server.index, sids[0]), 0)
-        extra = None
+        # The ledger works the whole window, so the request names no bucket; wage adds its scope.
+        extra = {"window": True}
         if self.wage:
             bounds = self._server_window_bounds(server)
             if bounds is not None:
                 t0, t1 = bounds
-                extra = {"t0": int(t0 // 1000.0), "t1": int(t1 // 1000.0)}
+                extra.update({"t0": int(t0 // 1000.0), "t1": int(t1 // 1000.0)})
         self.ledger_requests[(server.index, peer)] = list(sids)
         sent = self._send_item_request(
             server,

@@ -567,3 +567,23 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowScopedItemRequests(HoleLedgerInTheCampaign):
+    """A ledger pull is over the whole window, so its item request names no bucket."""
+
+    def test_a_ledger_item_request_is_window_scoped(self):
+        c, _ = self._world(objects=1)
+        try:
+            seen = {}
+            c._send_item_request = (
+                lambda server, peer, bucket, ids, **kwargs: seen.update(
+                    bucket=bucket, ids=list(ids), **kwargs
+                )
+                or list(ids)
+            )
+            c._ledger_send_items(c.servers[OBSERVER], PEER, [7])
+            self.assertEqual(seen["bucket"], 0)
+            self.assertTrue((seen.get("extra") or {}).get("window"))
+        finally:
+            c.close()
