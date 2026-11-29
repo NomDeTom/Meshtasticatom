@@ -114,6 +114,20 @@ def decode_age_minifloat(code):
     return mantissa << exponent
 
 
+def drain_to_pacing_code(drain_ms):
+    """SketchWire.cpp's drainToPacingCode: the nearest class at or above the drain, 7 saturates."""
+    for code in range(1, 7):
+        if pacing_code_to_drain_ms(code) >= drain_ms:
+            return code
+    return 7
+
+
+def pacing_code_to_drain_ms(code):
+    """SketchWire.cpp's pacingCodeToDrainMs: 0 is unknown, class c is 1000 ms << c."""
+    code = int(code)
+    return 0 if code == 0 else 1000 << code
+
+
 # Q2i Wsf: one level per step through (advert cap, item-frame body max). The floors are the last
 # level, so a smaller body still fits the envelope and a 4-frame set covers the traffic mix.
 SHRINK_LEVELS = ((48, 168), (32, 128), (16, 96), (8, 64))
@@ -1118,6 +1132,8 @@ class Campaign:
         # observer -> peer archive -> {hops, loss, samples, last_heard, last_seq}
         self.peer_table = {}
         self.advert_seq = {}
+        # observer -> peer archive -> the pacing class the peer declared in its advert scope.
+        self.peer_pacing = {}
         # Serve-once: the firmware's servedToAnother/noteServed table, one per archive.
         self.serve_once = getattr(opts, "serve_once", "off")
         self.serve_cooldown_ms = 1000.0 * float(
@@ -1748,9 +1764,15 @@ class Campaign:
 
     # ---- hole ledger -------------------------------------------------------------------
 
-    def _ledger_progress_ms(self, ids):
-        """2 x (ids + 1) x drain interval + 30 s, the firmware's progress deadline."""
-        return (2 * (max(0, int(ids)) + 1) * self.ledger_drain_s + 30.0) * 1000.0
+    def _ledger_progress_ms(self, ids, server=None, peer=None):
+        """2 x (ids + 1) x max(own drain, declared pacing) + 30 s, the firmware's deadline."""
+        drain_s = self.ledger_drain_s
+        if self.mvp and server is not None:
+            drain_s = server.pacer.interval_ms / 1000.0
+            code = self.peer_pacing.get((server.index, peer))
+            if code:
+                drain_s = max(drain_s, pacing_code_to_drain_ms(code) / 1000.0)
+        return (2 * (max(0, int(ids)) + 1) * drain_s + 30.0) * 1000.0
 
     def _ledger_for(self, observer):
         if not self.hole_ledger:
@@ -1878,7 +1900,9 @@ class Campaign:
         for (obs, sid), entry in list(self.ledger_inflight.items()):
             if obs != observer or entry["peer"] != source:
                 continue
-            deadline = now + self._ledger_progress_ms(entry.get("ids", 1))
+            deadline = now + self._ledger_progress_ms(
+                entry.get("ids", 1), self.servers.get(observer), source
+            )
             entry["deadline_ms"] = deadline
             self.mesh.at(
                 deadline,
@@ -1939,7 +1963,7 @@ class Campaign:
             server,
             peer,
             sids,
-            self.mesh.now + self._ledger_progress_ms(ids),
+            self.mesh.now + self._ledger_progress_ms(ids, server, peer),
             ids,
         )
 
@@ -1970,7 +1994,7 @@ class Campaign:
             server,
             peer,
             [sid],
-            self.mesh.now + self._ledger_progress_ms(ids),
+            self.mesh.now + self._ledger_progress_ms(ids, server, peer),
             ids,
         )
 
@@ -2006,7 +2030,7 @@ class Campaign:
                 missing,
                 t0,
                 t1,
-                delay_ms=self._ledger_progress_ms(len(missing)),
+                delay_ms=self._ledger_progress_ms(len(missing), server, peer),
             )
 
     def _ledger_tick(self):
@@ -2073,6 +2097,7 @@ class Campaign:
             "serve_fair_share": True,
             "serve_round_robin": True,
             "window_quantum_s": 300,
+            "declared_pacing": True,
         }
 
     def _ledger_report(self):
@@ -3700,6 +3725,11 @@ class Campaign:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
             payload["N"] = len(server.held)
+        if self.mvp:
+            # What one more requester would see: the round-robin drain or its fair share.
+            payload["pacing"] = drain_to_pacing_code(
+                self._per_requester_interval_ms(server)
+            )
         sent = self._advert_send(server, payload, length, polite=True)
         if sent or not self.util_gate:
             self.counters.adverts += 1
@@ -3767,6 +3797,8 @@ class Campaign:
         if self._window_suppressed(server, payload):
             return
         capacity = int(payload.get("c", 48))
+        if self.mvp and payload.get("pacing") is not None:
+            self.peer_pacing[(server.index, peer)] = int(payload["pacing"])
         if self.wage:
             self._recv_wage_advert(server, payload, peer, capacity)
             return

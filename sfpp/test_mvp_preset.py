@@ -56,6 +56,7 @@ class Preset(unittest.TestCase):
                     "serve_fair_share": True,
                     "serve_round_robin": True,
                     "window_quantum_s": 300,
+                    "declared_pacing": True,
                 },
             )
         finally:

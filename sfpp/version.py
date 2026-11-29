@@ -1016,6 +1016,16 @@ HISTORY = [
         "relative, as before.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.9",
+        "Declared pacing under `--mvp`: the whole-window advert carries the interval one more "
+        "requester would see (the round-robin drain or the serve window's fair share, whichever "
+        "is slower) as SketchWire's pacing class, and a receiver records it per peer. A pull's "
+        "progress deadline is 2 x (frames + 1) x max(own drain, the peer's declared class) + 30 s, "
+        "and every frame extends it. Without the preset a deadline stays 2 x (frames + 1) x the "
+        "10 s ledger drain + 30 s.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
