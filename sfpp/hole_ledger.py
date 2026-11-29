@@ -94,14 +94,14 @@ class HoleLedger:
         self.holes.remove(victim)
         return True
 
-    def note_hole(self, root, sid, source, age_s, now_ms):
+    def note_hole(self, root, sid, source, age_s, now_ms, delay_ms=0):
         """Add a missing object, or add a source to one. Never resets a backoff."""
         hole = self._find(root, sid)
         if hole is None:
             if len(self.holes) >= self.capacity and not self._evict_one(now_ms):
                 return False
             hole = Hole(root, sid, now_ms, int(age_s))
-            hole.next_retry_ms = now_ms
+            hole.next_retry_ms = now_ms + delay_ms
             self.holes.append(hole)
         if hole.source(source) is not None:
             return True
@@ -138,6 +138,31 @@ class HoleLedger:
         due.in_flight_peer = source["peer"]
         return {"root": due.root, "sid": due.sid, "peer": source["peer"]}
 
+    def next_due_from(self, root, peer, now_ms):
+        """The oldest due object hole this peer can be asked for, grouped into the same request."""
+        due = None
+        for hole in self.holes:
+            if (
+                hole.state != OPEN
+                or hole.sid == 0
+                or hole.root != root
+                or hole.next_retry_ms > now_ms
+            ):
+                continue
+            row = hole.source(peer)
+            if row is None or row["struck"]:
+                continue
+            if due is None or hole.age_s(now_ms) > due.age_s(now_ms):
+                due = hole
+        if due is None:
+            return None
+        row = due.source(peer)
+        row["attempts"] += 1
+        due.attempts += 1
+        due.state = IN_FLIGHT
+        due.in_flight_peer = peer
+        return {"root": due.root, "sid": due.sid, "peer": peer}
+
     def filled(self, root, sid):
         hole = self._find(root, sid)
         if hole is not None:
@@ -147,9 +172,16 @@ class HoleLedger:
         hole = self._find(root, sid)
         if hole is None or hole.state != IN_FLIGHT:
             return
+        peer = hole.in_flight_peer
         hole.state = OPEN
         hole.in_flight_peer = None
         hole.next_retry_ms = now_ms + self.backoff_ms(hole.attempts)
+        asked = hole.source(peer)
+        other_left = any(
+            row["peer"] != peer and not row["struck"] for row in hole.sources
+        )
+        if asked is not None and asked["attempts"] >= 2 and other_left:
+            asked["struck"] = True
 
     def strike(self, root, sid, peer, now_ms):
         hole = self._find(root, sid)
@@ -171,6 +203,39 @@ class HoleLedger:
     def quarantined(self, root, sid):
         hole = self._find(root, sid)
         return hole is not None and hole.state == QUARANTINED
+
+    def quarantine(self, root, sid, now_ms):
+        """Quarantine a hole directly (a collision probe whose checksum still differs)."""
+        hole = self._find(root, sid)
+        if hole is None:
+            return
+        hole.state = QUARANTINED
+        hole.in_flight_peer = None
+        hole.next_retry_ms = now_ms + self.max_backoff_ms
+
+    def defer(self, root, sid, now_ms, delay_ms):
+        """Reopen a due hole without counting the attempt (a listing cooldown defers it)."""
+        hole = self._find(root, sid)
+        if hole is None:
+            return
+        if hole.state == IN_FLIGHT:
+            hole.attempts = max(0, hole.attempts - 1)
+            row = hole.source(hole.in_flight_peer)
+            if row is not None:
+                row["attempts"] = max(0, row["attempts"] - 1)
+        hole.state = OPEN
+        hole.in_flight_peer = None
+        hole.next_retry_ms = now_ms + delay_ms
+
+    def has_holes_from(self, root, peer):
+        """Whether this peer is an unstruck source of an open or in-flight hole."""
+        for hole in self.holes:
+            if hole.state == QUARANTINED:
+                continue
+            for row in hole.sources:
+                if row["peer"] == peer and not row["struck"]:
+                    return True
+        return False
 
     def expire(self, now_ms, window_s):
         self.holes[:] = [
