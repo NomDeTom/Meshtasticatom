@@ -1204,6 +1204,10 @@ their own SNR (less the coding correction), the recorded links are the raw multi
 matched by position with `topology_real`'s count floor and long-hop rule, and a recorded-only pair
 takes `--recorded-snr-db` (default 0.0, written as `snr_source: "default"`). `--summary` prints the
 counts, components and cross-check; a file is written once and never overwritten.
+`--largest-component` keeps only the largest connected component and records the dropped nodes
+under `observed.unlinked_nodes` as observed-but-unlinked, each with its source index, coordinates,
+role and archive flag, under schema `sfpp-topology-v3` so the cut world is not pooled with the one
+that carried the island.
 
 **The text replay.** `--replay-texts` reads a CSV built by `python -m sfpp.replay_schedule` from a
 siphon database. A siphon row is one reception by its radio, not one text: a text heard again

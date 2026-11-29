@@ -393,5 +393,109 @@ class RawBuild(unittest.TestCase):
         self.assertEqual(payload["observed"]["recorded_snr_db"], -2.5)
 
 
+class LargestComponent(unittest.TestCase):
+    """The v3 split: keep the largest component and name the nodes it left unlinked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        names = ("a", "b", "c", "d", "e", "f")
+        self.keys = [f"{index:02x}" + "0" * 62 for index in range(len(names))]
+        nodes = [
+            {
+                "public_key": self.keys[index],
+                "lat": _latlon(name)[0],
+                "lon": _latlon(name)[1],
+                "role": "REPEATER",
+                "relay_count_24h": 1,
+                "advert_count": 1,
+            }
+            for index, name in enumerate(names)
+        ]
+        links = {
+            "observers": [nodes[0]],
+            "lastHopNodes": nodes[1:],
+            "links": [
+                {
+                    "node_a_id": self.keys[0],
+                    "node_b_id": self.keys[1],
+                    "a_lat": _latlon("a")[0],
+                    "a_lon": _latlon("a")[1],
+                    "b_lat": _latlon("b")[0],
+                    "b_lon": _latlon("b")[1],
+                    "snr": 2.0,
+                    "min_snr": 1.0,
+                    "max_snr": 3.0,
+                    "sample_count": 5,
+                }
+                ,{
+                    "node_a_id": self.keys[0],
+                    "node_b_id": self.keys[2],
+                    "a_lat": _latlon("a")[0],
+                    "a_lon": _latlon("a")[1],
+                    "b_lat": _latlon("c")[0],
+                    "b_lon": _latlon("c")[1],
+                    "snr": -2.0,
+                    "min_snr": -3.0,
+                    "max_snr": -1.0,
+                    "sample_count": 5,
+                }
+            ],
+        }
+        segments = {
+            "segments": [
+                {"positions": [_latlon("b"), _latlon("d")], "count": 7},
+                {"positions": [_latlon("e"), _latlon("f")], "count": 7},
+            ]
+        }
+        self.links = root / "links.json"
+        self.segments = root / "segments.json"
+        self.corescope = root / "corescope.json"
+        self.links.write_text(json.dumps(links))
+        self.segments.write_text(json.dumps(segments))
+        self.corescope.write_text(json.dumps({"nodes": nodes}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def build(self, largest):
+        return O.build_observed_raw(
+            self.links, self.segments, self.corescope, largest_component=largest
+        )
+
+    def test_the_island_is_dropped_and_recorded_as_unlinked(self):
+        full = self.build(False)
+        split = self.build(True)
+        self.assertEqual(full["observed"]["components"], [4, 2])
+        self.assertEqual(full["node_count"], 6)
+        self.assertEqual(split["schema"], "sfpp-topology-v3")
+        self.assertEqual(split["node_count"], 4)
+        self.assertEqual(split["observed"]["components"], [4])
+        self.assertEqual(split["observed"]["split"], "largest-component")
+        self.assertEqual(split["observed"]["unlinked_components"], [2])
+        unlinked = split["observed"]["unlinked_nodes"]
+        self.assertEqual([row["source_index"] for row in unlinked], [4, 5])
+        self.assertTrue(all("index" not in row for row in unlinked))
+        self.assertEqual([row["role"] for row in unlinked], ["REPEATER", "REPEATER"])
+        self.assertEqual([row["archive"] for row in unlinked], [False, False])
+        self.assertTrue(all(row["x"] is not None and row["y"] is not None for row in unlinked))
+        self.assertNotIn(4, split["observed"]["largest_component_nodes"])
+        self.assertNotIn(5, split["observed"]["largest_component_nodes"])
+        self.assertEqual(full["node_count"], 6)
+        self.assertTrue(
+            all(link["a"] < 4 and link["b"] < 4 for link in split["links"])
+        )
+
+    def test_the_split_world_loads_with_one_component(self):
+        payload = self.build(True)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "v3.json"
+            O.write_observed(payload, out)
+            scenario = T.load_topology(out)
+        self.assertEqual(scenario.node_count, 4)
+        self.assertEqual(payload["observed"]["pairs"]["total"], 3)
+        self.assertEqual(payload["link_counts"]["directed"], 6)
+
+
 if __name__ == "__main__":
     unittest.main()
