@@ -57,6 +57,7 @@ class Preset(unittest.TestCase):
                     "serve_round_robin": True,
                     "window_quantum_s": 300,
                     "declared_pacing": True,
+                    "advert_retry_s": 60,
                 },
             )
         finally:
