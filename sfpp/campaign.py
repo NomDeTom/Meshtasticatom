@@ -1088,6 +1088,11 @@ class Campaign:
             if not self.frame_ids_per_request:
                 # The firmware's per-frame ID limit, so a grouped request stays one frame.
                 self.frame_ids_per_request = 40
+        # Advert cadence: fixed keeps the base interval; scaled backs off up to 8x.
+        self.advert_cadence = getattr(opts, "advert_cadence", "fixed")
+        # Detection latency: when each object first reached an archive, and when another first asked.
+        self.track_detection = bool(getattr(opts, "track_detection", False))
+        self.detection = {"held": {}, "requested": {}}
         self.duration_ms = opts.hours * 3600_000.0
 
         self.catch_up = None
@@ -1928,6 +1933,80 @@ class Campaign:
             for observer, ledger in sorted(self.hole_ledgers.items())
         }
 
+    # ---- advert cadence ----------------------------------------------------------------
+
+    def _cadence_state(self, server):
+        if not hasattr(server, "cadence_x"):
+            server.cadence_x = 1.0
+            server.cadence_heard = set()
+            server.cadence_mismatch = False
+            server.cadence_new_peer = False
+            server.known_peers = set()
+
+    def _cadence_peer_heard(self, server, peer, matched):
+        """One peer advert heard since this archive's last own advert."""
+        if self.advert_cadence != "scaled":
+            return
+        self._cadence_state(server)
+        if peer not in server.known_peers:
+            server.known_peers.add(peer)
+            server.cadence_new_peer = True
+        server.cadence_heard.add(peer)
+        if not matched:
+            server.cadence_mismatch = True
+
+    def _server_has_open_hole(self, server):
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is not None:
+            return any(hole.state != HL.QUARANTINED for hole in ledger.holes)
+        return bool(
+            server.pending_exchanges
+            or server.item_request_inflight
+            or server.failed_pulls
+        )
+
+    def _update_cadence(self, server):
+        """After an advert: double while every peer matched and no hole is open, else reset."""
+        if self.advert_cadence != "scaled":
+            return
+        self._cadence_state(server)
+        if (
+            not server.cadence_mismatch
+            and not server.cadence_new_peer
+            and not self._server_has_open_hole(server)
+        ):
+            server.cadence_x = min(8.0, server.cadence_x * 2.0)
+        else:
+            server.cadence_x = 1.0
+        server.cadence_heard = set()
+        server.cadence_mismatch = False
+        server.cadence_new_peer = False
+
+    def _cadence_multiplier(self, server):
+        if self.advert_cadence != "scaled":
+            return 1.0
+        self._cadence_state(server)
+        return server.cadence_x
+
+    def detection_summary(self):
+        lags = []
+        for message_hash, (held_at, holder) in self.detection["held"].items():
+            asked = self.detection["requested"].get(message_hash)
+            if asked is None or asked[1] == holder:
+                continue
+            lags.append(max(0.0, (asked[0] - held_at) / 1000.0))
+        lags.sort()
+        if not lags:
+            return {"pairs": 0, "p50_s": None, "p90_s": None, "mean_s": None}
+        def at(p):
+            return round(lags[min(len(lags) - 1, int(p * (len(lags) - 1)))], 1)
+        return {
+            "pairs": len(lags),
+            "p50_s": at(0.5),
+            "p90_s": at(0.9),
+            "mean_s": round(statistics.mean(lags), 1),
+        }
+
     def peer_archive_report(self):
         """The learned peer table, for a test or a result reader."""
         self._peer_prune_all()
@@ -2335,6 +2414,30 @@ class Campaign:
         values = list(ids)
         return [values[start : start + cap] for start in range(0, len(values), cap)]
 
+    def _detection_request(self, observer, target, sids):
+        """Output only: the first time an archive asks another for an object it did not hold."""
+        if not self.track_detection:
+            return
+        target_server = self.servers.get(target)
+        bounds = self._window_bounds()
+        if target_server is None or bounds is None:
+            return
+        t0, t1 = bounds
+        index = {
+            self._sid(h): h for h in self._range_members(target_server, t0, t1)
+        }
+        now = self.mesh.now
+        for sid in sids:
+            message_hash = index.get(sid)
+            if message_hash is None:
+                continue
+            held = self.detection["held"].get(message_hash)
+            if held is None or held[1] == observer:
+                continue
+            self.detection["requested"].setdefault(
+                message_hash, (now, observer)
+            )
+
     def _send_item_request(
         self, server, peer, bucket, ids, salt=None, extra=None, count=True, polite=False
     ):
@@ -2345,6 +2448,7 @@ class Campaign:
         """
         chunks = self._id_chunks(ids)
         for chunk in chunks:
+            self._detection_request(server.index, peer, chunk)
             length = SR_ENVELOPE + 4 * len(chunk) + (2 if salt else 0)
             payload = {
                 "src": server.index,
@@ -2618,6 +2722,11 @@ class Campaign:
             rows = self.first_held[node_index] = {}
         if message_hash not in rows:
             rows[message_hash] = (self.mesh.now if when is None else when, path)
+            if self.track_detection and node_index in self.servers:
+                self.detection["held"].setdefault(
+                    message_hash,
+                    (self.mesh.now if when is None else when, node_index),
+                )
             tx = getattr(self.mesh, "current_tx", None)
             if tx is not None and path in ("requested", "overheard"):
                 record = self.sr_transmissions.get(tx.uid)
@@ -3433,7 +3542,12 @@ class Campaign:
             return
         t0, t1 = bounds
         local = self._range_summary(server, t0, t1, capacity)
-        if local.count == payload["count"] and local.checksum == payload["checksum"]:
+        matched = (
+            local.count == payload["count"]
+            and local.checksum == payload["checksum"]
+        )
+        self._cadence_peer_heard(server, peer, matched)
+        if matched:
             return
         if self.hole_ledger:
             self._ledger_from_whole_window(
@@ -3487,6 +3601,7 @@ class Campaign:
         t1 = now - self.window_margin_ms
         if peer_window > own_window:
             self.counters.wage_scope_requests += 1
+            self._cadence_peer_heard(server, peer, False)
             if self.hole_ledger:
                 self._ledger_note_listing(
                     server, peer, ids=max(1, int(payload.get("count", 1)))
@@ -3495,7 +3610,12 @@ class Campaign:
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         local = self._range_summary(server, t0, t1, capacity)
-        if local.count == payload["count"] and local.checksum == payload["checksum"]:
+        matched = (
+            local.count == payload["count"]
+            and local.checksum == payload["checksum"]
+        )
+        self._cadence_peer_heard(server, peer, matched)
+        if matched:
             return
         if self.hole_ledger:
             self._ledger_from_whole_window(
@@ -5010,7 +5130,12 @@ class Campaign:
             return
         if self.advert_arm == "W":
             self._advertise_whole_window(server)
-            delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
+            self._update_cadence(server)
+            delay = (
+                server.interval_ms
+                * self._cadence_multiplier(server)
+                * self.rng.uniform(0.8, 1.2)
+            )
             self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
             return
         if self.opts.bucket_mode == "window":
@@ -5024,7 +5149,12 @@ class Campaign:
                         server.interval_ms * 1.5,
                         self.opts.advert_max_interval_s * 1000.0,
                     )
-            delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
+            self._update_cadence(server)
+            delay = (
+                server.interval_ms
+                * self._cadence_multiplier(server)
+                * self.rng.uniform(0.8, 1.2)
+            )
             self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
             return
 
@@ -5044,7 +5174,12 @@ class Campaign:
                         server.interval_ms * 1.5,
                         self.opts.advert_max_interval_s * 1000.0,
                     )
-        delay = server.interval_ms * self.rng.uniform(0.8, 1.2)
+        self._update_cadence(server)
+        delay = (
+            server.interval_ms
+            * self._cadence_multiplier(server)
+            * self.rng.uniform(0.8, 1.2)
+        )
         self.mesh.at(self.mesh.now + delay, lambda: self._tick(server))
 
     # ---- run --------------------------------------------------------------------------
@@ -7269,6 +7404,18 @@ def build_parser():
         choices=("fixed", "request-plus-1", "request-plus-2"),
         help="broadcast item-frame replies at the operator's fixed hop limit, or at the request's "
         "hops taken plus one or two",
+    )
+    ap.add_argument(
+        "--advert-cadence",
+        default="fixed",
+        choices=("fixed", "scaled"),
+        help="fixed keeps the base advert interval; scaled doubles after each matching, hole-free "
+        "interval up to 8x and returns to base on a mismatch, an open hole or a new peer",
+    )
+    ap.add_argument(
+        "--track-detection",
+        action="store_true",
+        help="record time from an object appearing at one archive to another archive first asking",
     )
     ap.add_argument(
         "--advert-hop-limit",

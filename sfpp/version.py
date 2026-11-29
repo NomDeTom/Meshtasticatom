@@ -899,6 +899,17 @@ HISTORY = [
         "sets the listing cooldown.",
         None,
     ),
+    (
+        "1.56.7",
+        "Advert cadence, `--advert-cadence fixed|scaled` (default fixed). Scaled doubles the "
+        "interval after each advert while every peer heard since the previous one matched and the "
+        "archive has no open hole, up to 8x the base interval, and returns to base on a summary "
+        "mismatch, an open hole or a newly heard peer. It never schedules an advert per hole. "
+        "`--track-detection` records the time from an object appearing at one archive to another "
+        "first asking for it; a result with the cadence on carries `advert_cadence`, and one with "
+        "tracking carries `detection_latency`.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

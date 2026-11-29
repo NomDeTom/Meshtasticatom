@@ -868,6 +868,16 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         }
     if getattr(c, "hole_ledger", False):
         out["hole_ledger"] = c._ledger_report()
+    if getattr(c, "advert_cadence", "fixed") != "fixed":
+        out["advert_cadence"] = {
+            "mode": c.advert_cadence,
+            "final_x": {
+                str(index): round(getattr(server, "cadence_x", 1.0), 1)
+                for index, server in sorted(c.servers.items())
+            },
+        }
+    if getattr(c, "track_detection", False):
+        out["detection_latency"] = c.detection_summary()
     commit, dirty = _git_state()
     out["sim_version"] = SIM_VERSION
     out["transport_commit"] = commit
