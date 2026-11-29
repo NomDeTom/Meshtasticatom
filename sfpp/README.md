@@ -483,6 +483,8 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a broadcast item-frame reply from the request's hops taken; `fixed` keeps the operator limit |
 | `--advert-hop-limit`  | `fixed`     | `peer-table` sizes a broadcast advert from the farthest known peer archive's hops plus one; `fixed` keeps the operator limit |
 | `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
+| `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
+| `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
@@ -616,6 +618,16 @@ buddy-push loss rule), and last heard. The advert then goes out at the farthest 
 one; before any peer is heard, or after every peer has been silent for `--peer-expiry-s`, it falls
 back to the operator's limit. A result with either arm on carries `relay_hops`, including the
 learned table.
+
+**Serve-once.** Off by default. `--serve-once skip` is the firmware's rule: when an archive is
+asked for a short ID it has already served or queued to a different requester inside
+`--serve-cooldown-s` (default 900 s, 0 off), it skips it, because the addressed item frames were
+overheard and filed by the neighbours. The same requester may re-ask and is served. With the
+`addressed` transport the item frames are addressed to the requester and filed by every in-range
+node running the filing logic. `--serve-once broadcast-once` keeps the first addressed serve, but
+the first different requester inside the cooldown gets one broadcast serve of the object to
+everyone instead, after which the cooldown blocks every requester. A result with the arm on carries
+`serve_once`, and every result counts `serve_once_skipped` and `serve_once_broadcasts`.
 
 The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.

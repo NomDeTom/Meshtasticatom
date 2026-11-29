@@ -872,6 +872,17 @@ HISTORY = [
         "buddy-push loss rule. A result carries `relay_hops` when either arm is on.",
         None,
     ),
+    (
+        "1.56.4",
+        "Serve-once, off by default. `--serve-once skip` is the firmware's rule: a short ID "
+        "served or queued to a different requester inside `--serve-cooldown-s` (default 900 s, "
+        "0 off) is skipped, while its own requester may re-ask. `broadcast-once` answers the "
+        "first different requester with one broadcast serve to everyone, then the cooldown "
+        "blocks all requesters. Item frames stay addressed and overheard under the addressed "
+        "transport. Adds `serve_once_skipped`, `serve_once_broadcasts` and a `serve_once` result "
+        "block.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

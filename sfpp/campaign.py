@@ -423,6 +423,8 @@ class Counters:
         "wage_no_overlap",
         "wage_scope_requests",
         "advert_bytes_d22",
+        "serve_once_skipped",
+        "serve_once_broadcasts",
     )
 
     def __init__(self):
@@ -1054,6 +1056,13 @@ class Campaign:
         # observer -> peer archive -> {hops, loss, samples, last_heard, last_seq}
         self.peer_table = {}
         self.advert_seq = {}
+        # Serve-once: the firmware's servedToAnother/noteServed table, one per archive.
+        self.serve_once = getattr(opts, "serve_once", "off")
+        self.serve_cooldown_ms = 1000.0 * float(
+            getattr(opts, "serve_cooldown_s", 900.0)
+        )
+        # archive -> [(short id, window s, requester, at ms, broadcast)]
+        self.recent_serves = {}
         self.duration_ms = opts.hours * 3600_000.0
 
         self.catch_up = None
@@ -1554,6 +1563,55 @@ class Campaign:
         if self.reply_hop_limit == "request-plus-2":
             return taken + 2
         return None
+
+    def _served_to_another(self, server, sid, window_s, requester):
+        """The firmware's servedToAnother: a recent entry for this object sent to someone else.
+
+        A broadcast serve blocks every requester; an addressed one leaves its own requester free
+        to re-ask, and `cooldown_s` 0 is off.
+        """
+        if self.serve_once == "off" or self.serve_cooldown_ms <= 0:
+            return None
+        now = self.mesh.now
+        blocking = None
+        for entry in self.recent_serves.get(server.index, ()):
+            if entry["sid"] != sid or entry["window_s"] != window_s:
+                continue
+            if now - entry["at_ms"] >= self.serve_cooldown_ms:
+                continue
+            if entry["broadcast"]:
+                # A broadcast went to everyone, so it blocks this requester too.
+                return entry
+            if entry["to"] != requester:
+                blocking = entry
+        return blocking
+
+    def _serve_once_decision(self, server, sid, window_s, requester):
+        """One request for one short ID: serve it, skip it, or broadcast it once for everyone."""
+        entry = self._served_to_another(server, sid, window_s, requester)
+        if entry is None:
+            return "serve"
+        if self.serve_once == "broadcast-once" and not entry["broadcast"]:
+            return "broadcast"
+        return "skip"
+
+    def _note_served(self, server, sid, window_s, requester, broadcast=False):
+        """The firmware's noteServed, called when a short ID is queued for serving."""
+        if self.serve_once == "off" or self.serve_cooldown_ms <= 0:
+            return
+        rows = self.recent_serves.setdefault(server.index, [])
+        cutoff = self.mesh.now - self.serve_cooldown_ms
+        rows[:] = [entry for entry in rows if entry["at_ms"] >= cutoff]
+        rows.append(
+            {
+                "sid": sid,
+                "window_s": window_s,
+                "to": requester,
+                "at_ms": self.mesh.now,
+                "broadcast": broadcast,
+            }
+        )
+        del rows[:-256]
 
     def peer_archive_report(self):
         """The learned peer table, for a test or a result reader."""
@@ -3728,7 +3786,7 @@ class Campaign:
             src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None):
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -3765,7 +3823,7 @@ class Campaign:
         self.counters.provide_bytes += length
         if peer_index in self.client_requests:
             self.client_metrics["reply_bytes"] += length
-        if self.opts.provide_transport == "broadcast":
+        if self.opts.provide_transport == "broadcast" or force_broadcast:
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
             self._send_served(
@@ -3778,7 +3836,7 @@ class Campaign:
             return
         self._send_served(server, "sr:item_frame", payload, length, dst=peer_index)
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         obj = self.generator.objects[message_hash]
         body_max = (
@@ -3815,6 +3873,7 @@ class Campaign:
                 meta,
                 bucket=bucket,
                 reply_hops=reply_hops,
+                force_broadcast=force_broadcast,
             )
 
     def _wage_may_serve(self, server, message_hash, payload):
@@ -3834,44 +3893,44 @@ class Campaign:
 
     def _recv_item_request(self, server, payload, hops=None):
         peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
-        if payload.get("window"):
-            salt = int(payload.get("salt", 0))
-            for sid in payload["ids"]:
-                matches = [
-                    h for h in server.held if self._sid(h, salt) == sid
-                ]
-                if not matches and self.wage:
-                    self.counters.serve_refused_missing += 1
-                for message_hash in matches:
-                    if peer is not None and peer.holds(message_hash):
-                        continue
-                    if not self._wage_may_serve(server, message_hash, payload):
-                        continue
-                    self._send_object(
-                        server,
-                        payload["src"],
-                        message_hash,
-                        bucket=payload.get("bucket"),
-                        reply_hops=hops,
-                    )
-            return
+        requester = payload["src"]
         salt = int(payload.get("salt", 0))
+        window = bool(payload.get("window"))
         for sid in payload["ids"]:
-            matches = self._hashes_for(server, sid, payload["bucket"], salt)
+            if window:
+                matches = [h for h in server.held if self._sid(h, salt) == sid]
+            else:
+                matches = self._hashes_for(
+                    server, sid, payload["bucket"], salt
+                )
             if not matches and self.wage:
                 self.counters.serve_refused_missing += 1
+            decision = self._serve_once_decision(server, sid, 0, requester)
+            if decision == "skip":
+                self.counters.serve_once_skipped += 1
+                continue
+            force = decision == "broadcast"
+            served = False
             for message_hash in matches:
-                if peer is not None and message_hash in peer.held:
+                # A broadcast is for everyone, so the triggering peer's own holdings do not
+                # suppress it; an addressed serve still skips what that requester already has.
+                if not force and peer is not None and peer.holds(message_hash):
                     continue
                 if not self._wage_may_serve(server, message_hash, payload):
                     continue
                 self._send_object(
                     server,
-                    payload["src"],
+                    requester,
                     message_hash,
                     bucket=payload.get("bucket"),
                     reply_hops=hops,
+                    force_broadcast=force,
                 )
+                served = True
+            if served:
+                self._note_served(server, sid, 0, requester, broadcast=force)
+                if force:
+                    self.counters.serve_once_broadcasts += 1
 
     def _frame_key(self, message_hash):
         return bytes(message_hash)[:FRAME_HASH_BYTES]
@@ -6791,6 +6850,19 @@ def build_parser():
         type=float,
         default=PEER_EXPIRY_S,
         help="forget a peer archive not heard for this long (advert hop limit arm)",
+    )
+    ap.add_argument(
+        "--serve-once",
+        default="off",
+        choices=("off", "skip", "broadcast-once"),
+        help="skip an object already served to another requester inside the cooldown, or answer "
+        "the second requester with one broadcast serve and then the cooldown",
+    )
+    ap.add_argument(
+        "--serve-cooldown-s",
+        type=float,
+        default=900.0,
+        help="serve-once cooldown; 0 is off, the firmware's ServeCooldownS default is 900 s",
     )
     ap.add_argument(
         "--advert-transport",
