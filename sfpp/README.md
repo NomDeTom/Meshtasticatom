@@ -480,6 +480,9 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
+| `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a broadcast item-frame reply from the request's hops taken; `fixed` keeps the operator limit |
+| `--advert-hop-limit`  | `fixed`     | `peer-table` sizes a broadcast advert from the farthest known peer archive's hops plus one; `fixed` keeps the operator limit |
+| `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
@@ -602,6 +605,17 @@ nodes file a share set by `--overhear-fraction` (default 1.0, every node, which 
 leaves a run unchanged). `broadcast` sends the frame to everyone and lets every node file it; the
 requester suppresses its own pending exchange when a broadcast answer arrives. New tiers use
 `broadcast`; the uk-mesh-region tier runs it as the standard arm, with `addressed` and `dm` beside it.
+
+**The relay-cost hop arms.** Off by default. `--reply-hop-limit` applies to a broadcast item-frame
+reply to an item or frame request: `fixed` keeps the operator's limit, while `request-plus-1` and
+`request-plus-2` use the request's hops taken plus one or two (the received packet's
+`hop_start - hop_limit`; on the addressed hop-by-hop request path, the length of the path it
+walked). `--advert-hop-limit peer-table` gives each archive a table of the peer archives it hears:
+hops away from their adverts, an advert-loss estimate from gaps in their sequence byte (the
+buddy-push loss rule), and last heard. The advert then goes out at the farthest peer's hops plus
+one; before any peer is heard, or after every peer has been silent for `--peer-expiry-s`, it falls
+back to the operator's limit. A result with either arm on carries `relay_hops`, including the
+learned table.
 
 The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.
