@@ -1054,6 +1054,14 @@ HISTORY = [
         "unchanged.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.13",
+        "The firmware's server ranking under `--mvp`: two strikes demote a peer below every "
+        "measured source, the demotion decays with the strike count, and a pull the peer actually "
+        "filed lifts it. Peer records are evicted keeping a spent window and a demotion in "
+        "preference to an idle record. A ledger run without the preset is unchanged.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

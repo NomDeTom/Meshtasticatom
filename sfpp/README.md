@@ -690,7 +690,9 @@ a hole whose sources are all out of budget waits rather than being quarantined. 
 carries the firmware's measured loss: inbound from advert gaps once its median-of-seven cadence is
 known after three gaps (gaps of at least 60 s, at most 8 misses per gap), and round trip from only
 what the asked peer delivered. A peer is rated at 3 samples and counts as 50% until then; sources
-are asked lowest loss first, and a failed request backs off up to twice as long, capped at 2 h. With
+are asked lowest loss first, and a failed request backs off up to twice as long, capped at 2 h. Two
+strikes demote a peer below every measured source; the demotion decays with the strike count and is
+lifted by a pull that peer actually filed. With
 `--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
 rather than from writes alone (the firmware's `sfpp_window_capacity`).
 
