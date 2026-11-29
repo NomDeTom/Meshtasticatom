@@ -113,7 +113,7 @@ class Match(unittest.TestCase):
         try:
             payload = self._payload(c, server, 0)
             payload["checksum"] = 0xDEAD
-            t0, t1, local, matched = c._match_quantum_advert(server, payload, 48)
+            t0, t1, local, matched, _shift = c._match_quantum_advert(server, payload, 48)
             self.assertFalse(matched)
             self.assertEqual(
                 (t0, t1),

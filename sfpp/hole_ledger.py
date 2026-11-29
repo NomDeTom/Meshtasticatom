@@ -396,6 +396,28 @@ class HoleLedger:
         hole = self._find(root, sid)
         return hole is not None and hole.state == QUARANTINED
 
+    def collect_quarantined(self, now_ms):
+        """Every quarantined object hole, for the store to settle against a peer's advert."""
+        out = []
+        for hole in self.holes:
+            if hole.state != QUARANTINED or hole.sid == 0:
+                continue
+            out.append(
+                {
+                    "root": hole.root,
+                    "sid": hole.sid,
+                    "peer": hole.sources[0]["peer"] if hole.sources else 0,
+                    "age_s": hole.age_s(now_ms),
+                }
+            )
+        return out
+
+    def sources_for(self, root, sid):
+        hole = self._find(root, sid)
+        if hole is None:
+            return []
+        return [row["peer"] for row in hole.sources]
+
     def quarantine(self, root, sid, now_ms):
         """Quarantine a hole directly (a collision probe whose checksum still differs)."""
         hole = self._find(root, sid)

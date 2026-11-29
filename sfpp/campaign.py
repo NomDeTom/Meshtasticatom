@@ -585,6 +585,8 @@ class Server:
         self.enum_serve_window_start = {}
         self.enum_serve_sent = {}
         self.serve_drain_scheduled = False
+        # Quarantined holes the peer's advert proves are its only difference, settled as matched.
+        self.settled_quarantined = []
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
         self.failed_pulls = {}
@@ -1139,6 +1141,8 @@ class Campaign:
         self.peer_pacing = {}
         # observer -> PeerLinks: the sfpplink model of each peer's inbound and round-trip loss.
         self.peer_links = {}
+        # (observer, peer) -> the last whole-window advert's summary and matched quantum shift.
+        self.peer_advert = {}
         # token -> one in-flight pull, for the round-trip sample at its end.
         self.ledger_pulls = {}
         self.ledger_pull_next = 0
@@ -1980,6 +1984,13 @@ class Campaign:
             return
         self._ledger_pull_deliver(node_index, hole.sid, source)
         ledger.filled(self.root_hash, hole.sid)
+        server = self.servers.get(node_index)
+        if server is not None and getattr(server, "settled_quarantined", None):
+            server.settled_quarantined = [
+                row
+                for row in server.settled_quarantined
+                if row["sid"] != hole.sid
+            ]
         self.ledger_inflight.pop((node_index, hole.sid), None)
 
     def _ledger_strike_mismatch(self, node_index, payload):
@@ -2158,7 +2169,9 @@ class Campaign:
         peer_summary = payload.get("sketch")
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
             return
-        local = self._range_summary(server, t0, t1, capacity)
+        local = self._range_summary(
+            server, t0, t1, capacity, include_settled=self.mvp
+        )
         difference = (
             peer_summary.sketch().decode()
             if local.count == 0
@@ -2181,6 +2194,58 @@ class Campaign:
                 delay_ms=self._ledger_progress_ms(len(missing), server, peer),
             )
 
+    def _settle_quarantined(self, server):
+        """Fold a quarantined hole into the summary when a peer's advert proves it is the only difference."""
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is None or not self.mvp:
+            return
+        now = self.mesh.now
+        settled = server.settled_quarantined
+        for due in ledger.collect_quarantined(now):
+            if any(row["sid"] == due["sid"] for row in settled):
+                continue
+            for peer in ledger.sources_for(due["root"], due["sid"]):
+                advert = self.peer_advert.get((server.index, peer))
+                if advert is None or advert.get("sketch") is None:
+                    continue
+                window_ms = advert.get("window_ms") or self.window_ms
+                own_window = self.window_ms or 0.0
+                if not window_ms or window_ms <= 0 or window_ms > own_window:
+                    continue
+                t0, t1 = self._quantum_window_bounds(
+                    window_ms, self.window_margin_ms, advert.get("shift", 0)
+                )
+                local = self._range_summary(
+                    server,
+                    t0,
+                    t1,
+                    advert["capacity"],
+                    include_settled=True,
+                )
+                if local.count + 1 != advert["count"]:
+                    continue
+                difference = (
+                    advert["sketch"].sketch().decode()
+                    if local.count == 0
+                    else local.difference(advert["sketch"].sketch())
+                )
+                if difference is None or set(difference) != {due["sid"]}:
+                    continue  # another difference rides along
+                stamp = now - due["age_s"] * 1000
+                settled.append(
+                    {
+                        "sid": due["sid"],
+                        "checksum": advert["checksum"] ^ local.checksum,
+                        "stamp_ms": max(0.0, float(stamp)),
+                    }
+                )
+                break
+        server.settled_quarantined = [
+            row
+            for row in server.settled_quarantined
+            if ledger.quarantined(self.root_hash, row["sid"])
+        ]
+
     def _ledger_tick(self):
         """The firmware's runOnce: only the ledger launches requests, one in flight per hole."""
         now = self.mesh.now
@@ -2193,6 +2258,7 @@ class Campaign:
             )
             if window_s > 0:
                 ledger.expire(now, window_s)
+            self._settle_quarantined(server)
             due = ledger.next_due(now)
             if due is None:
                 continue
@@ -2252,6 +2318,7 @@ class Campaign:
             "strike_decay_s": 3600,
             "peer_loss": True,
             "server_ranking": True,
+            "quarantine_settle": True,
         }
 
     def _ledger_report(self):
@@ -2473,22 +2540,27 @@ class Campaign:
         """
         best = None
         best_gap = None
-        matched = False
+        best_shift = 0
+        matched_shift = None
         for shift in (0, -1, 1):
             bounds = self._quantum_window_bounds(
                 self.window_ms, self.window_margin_ms, shift
             )
-            local = self._range_summary(server, bounds[0], bounds[1], capacity)
+            local = self._range_summary(
+                server, bounds[0], bounds[1], capacity, include_settled=self.mvp
+            )
             if (
                 local.count == int(payload["count"])
                 and local.checksum == payload["checksum"]
             ):
-                matched = True
+                matched_shift = shift
             gap = abs(local.count - int(payload["count"]))
             if best is None or gap < best_gap:
                 best = (bounds[0], bounds[1], local)
                 best_gap = gap
-        return best[0], best[1], best[2], matched
+                best_shift = shift
+        shift = matched_shift if matched_shift is not None else best_shift
+        return best[0], best[1], best[2], matched_shift is not None, shift
 
     def _window_bucket_digests(self, server):
         bounds = self._window_bounds()
@@ -2543,12 +2615,17 @@ class Campaign:
                     members.add(h)
         return members
 
-    def _range_summary(self, server, t0, t1, capacity):
+    def _range_summary(self, server, t0, t1, capacity, include_settled=False):
         from .sketchindex import BucketSummary
 
         summary = BucketSummary(capacity)
         for message_hash in self._range_members(server, t0, t1):
             summary.add(self._sid(message_hash), checksum_contribution(message_hash))
+        if include_settled:
+            # A quarantined hole settles as matched. Only the far edge can drop it.
+            for row in getattr(server, "settled_quarantined", ()):
+                if row["stamp_ms"] >= t0:
+                    summary.add(row["sid"], row["checksum"])
         return summary
 
     def _range_tip(self, server, t0, t1):
@@ -2740,7 +2817,11 @@ class Campaign:
         peer_summary = payload.get("sketch")
         peer_count = int(payload.get("count", 0))
         own_summary = self._range_summary(
-            self.servers[state["node"]], outstanding["t0"], outstanding["t1"], outstanding["c"]
+            self.servers[state["node"]],
+            outstanding["t0"],
+            outstanding["t1"],
+            outstanding["c"],
+            include_settled=self.mvp,
         )
         outstanding["remote_count"] = peer_count
         if outstanding["probe"] and peer_count <= own_summary.count:
@@ -3858,7 +3939,9 @@ class Campaign:
         if bounds is None:
             return False
         t0, t1 = bounds
-        summary = self._range_summary(server, t0, t1, capacity)
+        summary = self._range_summary(
+            server, t0, t1, capacity, include_settled=self.mvp
+        )
         length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
         d22 = length + WAGE_SCOPE_EXTRA_BYTES
         if self.wage:
@@ -3968,9 +4051,17 @@ class Campaign:
         if bounds is None:
             return
         if self.mvp:
-            t0, t1, local, matched = self._match_quantum_advert(
+            t0, t1, local, matched, shift = self._match_quantum_advert(
                 server, payload, capacity
             )
+            self.peer_advert[(server.index, peer)] = {
+                "count": int(payload["count"]),
+                "checksum": payload["checksum"],
+                "sketch": payload.get("sketch"),
+                "shift": shift,
+                "window_ms": self.window_ms,
+                "capacity": capacity,
+            }
         else:
             t0, t1 = bounds
             local = self._range_summary(server, t0, t1, capacity)
@@ -4041,7 +4132,9 @@ class Campaign:
                 return
             self._start_window_range(server, peer, t0, t1, capacity)
             return
-        local = self._range_summary(server, t0, t1, capacity)
+        local = self._range_summary(
+            server, t0, t1, capacity, include_settled=self.mvp
+        )
         matched = (
             local.count == payload["count"]
             and local.checksum == payload["checksum"]

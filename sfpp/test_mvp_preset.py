@@ -63,6 +63,7 @@ class Preset(unittest.TestCase):
                     "strike_decay_s": 3600,
                     "peer_loss": True,
                     "server_ranking": True,
+                    "quarantine_settle": True,
                 },
             )
         finally:
