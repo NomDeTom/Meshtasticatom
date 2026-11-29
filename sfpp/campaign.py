@@ -426,6 +426,7 @@ class Counters:
         "advert_bytes_d22",
         "serve_once_skipped",
         "serve_once_broadcasts",
+        "frame_filing_refused",
     )
 
     def __init__(self):
@@ -1070,10 +1071,23 @@ class Campaign:
         self.ledger_salt = {}
         self.ledger_inflight = {}
         self.ledger_tick_ms = 10_000.0
-        self.ledger_progress_ms = 300_000.0
-        if self.hole_ledger and not self.frame_ids_per_request:
-            # The firmware's per-frame ID limit, so a grouped request stays one frame.
-            self.frame_ids_per_request = 40
+        self.ledger_drain_s = 10.0
+        self.listing_cooldown_ms = 900_000.0
+        self.last_listing_ms = {}
+        self.ledger_listing_ids = {}
+        self.ledger_requests = {}
+        self.ledger_peer_difference = {}
+        if self.hole_ledger:
+            # The MVP defaults the firmware wiring turns on with the ledger.
+            if self.serve_once == "off":
+                self.serve_once = "skip"
+            self.advert_window_capacity_adaptive = True
+            self.listing_cooldown_ms = 1000.0 * float(
+                getattr(opts, "listing_cooldown_s", 900.0)
+            )
+            if not self.frame_ids_per_request:
+                # The firmware's per-frame ID limit, so a grouped request stays one frame.
+                self.frame_ids_per_request = 40
         self.duration_ms = opts.hours * 3600_000.0
 
         self.catch_up = None
@@ -1626,6 +1640,10 @@ class Campaign:
 
     # ---- hole ledger -------------------------------------------------------------------
 
+    def _ledger_progress_ms(self, ids):
+        """2 x (ids + 1) x drain interval + 30 s, the firmware's progress deadline."""
+        return (2 * (max(0, int(ids)) + 1) * self.ledger_drain_s + 30.0) * 1000.0
+
     def _ledger_for(self, observer):
         if not self.hole_ledger:
             return None
@@ -1641,7 +1659,7 @@ class Campaign:
         ledger = self._ledger_for(server.index)
         if ledger is None:
             return 0
-        now = self.mesh.now + delay_ms
+        now = self.mesh.now
         source = self.servers.get(peer)
         index = {}
         if source is not None:
@@ -1662,21 +1680,34 @@ class Campaign:
                         / 1000.0
                     ),
                 )
-            if ledger.note_hole(self.root_hash, sid, peer, age_s, now):
+            if ledger.note_hole(
+                self.root_hash, sid, peer, age_s, now, delay_ms=delay_ms
+            ):
                 if message_hash is not None:
                     ledger.note_hash(self.root_hash, sid, message_hash)
                 self.ledger_salt[(server.index, sid)] = salt
                 added += 1
         return added
 
-    def _ledger_note_listing(self, server, peer, delay_ms=0.0):
-        """An undecodable mismatch is a listing hole with short ID 0."""
+    def _ledger_note_listing(self, server, peer, ids=1, delay_ms=0.0):
+        """An undecodable mismatch is a listing hole with short ID 0, unless this peer is already
+        an open hole's source. A repeated listing waits out the listing cooldown."""
         ledger = self._ledger_for(server.index)
         if ledger is None:
             return
+        if ledger.has_holes_from(self.root_hash, peer):
+            return
+        now = self.mesh.now
         ledger.note_hole(
-            self.root_hash, 0, peer, 0, self.mesh.now + delay_ms
+            self.root_hash, 0, peer, 0, now, delay_ms=delay_ms
         )
+        self.ledger_listing_ids[(server.index, 0)] = max(1, int(ids))
+        hole = ledger.find(self.root_hash, 0)
+        sent_at = self.last_listing_ms.get(server.index)
+        if hole is not None and sent_at is not None:
+            hole.next_retry_ms = max(
+                hole.next_retry_ms, sent_at + self.listing_cooldown_ms
+            )
 
     def _ledger_filled(self, node_index, message_hash):
         ledger = self.hole_ledgers.get(node_index)
@@ -1703,9 +1734,22 @@ class Campaign:
                 self.root_hash, hole.sid, payload.get("src"), self.mesh.now
             )
 
+    def _ledger_strike_request(self, observer, source):
+        """An object that fails the channel filing check strikes its source for every ID."""
+        ledger = self.hole_ledgers.get(observer)
+        if ledger is None:
+            return
+        for sid in self.ledger_requests.get((observer, source), ()):
+            ledger.strike(self.root_hash, sid, source, self.mesh.now)
+
     def _ledger_deadline(self, observer, sid, peer):
         ledger = self.hole_ledgers.get(observer)
         if ledger is None:
+            return
+        entry = self.ledger_inflight.get((observer, sid))
+        if entry is None or entry["peer"] != peer:
+            return
+        if self.mesh.now < entry["deadline_ms"]:
             return
         hole = ledger.find(self.root_hash, sid)
         if (
@@ -1717,19 +1761,29 @@ class Campaign:
         now = self.mesh.now
         ledger.failed(self.root_hash, sid, now)
         self.ledger_inflight.pop((observer, sid), None)
-        row = hole.source(peer)
-        others = any(
-            source["peer"] != peer and not source["struck"]
-            for source in hole.sources
-        )
-        if row is not None and row["attempts"] >= 2 and others:
-            ledger.strike(self.root_hash, sid, peer, now)
 
-    def _ledger_track(self, server, peer, sids, deadline):
+    def _ledger_extend(self, observer, source):
+        """Every frame from the source extends the progress deadline of its in-flight holes."""
+        if not self.hole_ledger:
+            return
+        now = self.mesh.now
+        for (obs, sid), entry in list(self.ledger_inflight.items()):
+            if obs != observer or entry["peer"] != source:
+                continue
+            deadline = now + self._ledger_progress_ms(entry.get("ids", 1))
+            entry["deadline_ms"] = deadline
+            self.mesh.at(
+                deadline,
+                lambda o=obs, s=sid, p=source: self._ledger_deadline(o, s, p),
+            )
+
+    def _ledger_track(self, server, peer, sids, deadline, ids=None):
+        count = len(sids) if ids is None else ids
         for sid in sids:
             self.ledger_inflight[(server.index, sid)] = {
                 "peer": peer,
                 "deadline_ms": deadline,
+                "ids": count,
             }
             self.mesh.at(
                 deadline,
@@ -1745,6 +1799,7 @@ class Campaign:
             if bounds is not None:
                 t0, t1 = bounds
                 extra = {"t0": int(t0 // 1000.0), "t1": int(t1 // 1000.0)}
+        self.ledger_requests[(server.index, peer)] = list(sids)
         self._send_item_request(
             server,
             peer,
@@ -1754,8 +1809,13 @@ class Campaign:
             extra=extra,
             polite=True,
         )
+        ids = len(sids)
         self._ledger_track(
-            server, peer, sids, self.mesh.now + self.ledger_progress_ms
+            server,
+            peer,
+            sids,
+            self.mesh.now + self._ledger_progress_ms(ids),
+            ids,
         )
 
     def _ledger_send_listing(self, server, sid, peer):
@@ -1767,13 +1827,51 @@ class Campaign:
             return
         t0, t1 = bounds
         capacity = int(getattr(self, "advert_window_capacity", 48) or 48)
+        ids = self.ledger_listing_ids.get((server.index, sid), 1)
+        self.last_listing_ms[server.index] = self.mesh.now
         self._start_window_range(server, peer, t0, t1, capacity)
         self._ledger_track(
             server,
             peer,
             [sid],
-            self.mesh.now + self.window_exchange_idle_ms,
+            self.mesh.now + self._ledger_progress_ms(ids),
+            ids,
         )
+
+    def _ledger_overheard_listing(self, server, payload):
+        """A broadcast listing we did not ask for adds holes after one progress deadline."""
+        ledger = self._ledger_for(server.index)
+        if ledger is None:
+            return
+        peer = payload.get("src")
+        t0 = float(payload.get("t0", 0)) * 1000.0
+        t1 = float(payload.get("t1", 0)) * 1000.0
+        capacity = int(payload.get("c", 4))
+        peer_summary = payload.get("sketch")
+        if peer_summary is None or getattr(peer_summary, "collisions", 0):
+            return
+        local = self._range_summary(server, t0, t1, capacity)
+        difference = (
+            peer_summary.sketch().decode()
+            if local.count == 0
+            else local.difference(peer_summary.sketch())
+        )
+        if difference is None:
+            return
+        missing = [
+            sid
+            for sid in difference
+            if not ledger.quarantined(self.root_hash, sid)
+        ]
+        if missing:
+            self._ledger_note_difference(
+                server,
+                peer,
+                missing,
+                t0,
+                t1,
+                delay_ms=self._ledger_progress_ms(len(missing)),
+            )
 
     def _ledger_tick(self):
         """The firmware's runOnce: only the ledger launches requests, one in flight per hole."""
@@ -1787,26 +1885,34 @@ class Campaign:
             )
             if window_s > 0:
                 ledger.expire(now, window_s)
-            due = []
-            for _ in range(64):
-                item = ledger.next_due(now)
-                if item is None:
+            due = ledger.next_due(now)
+            if due is None:
+                continue
+            if due["sid"] == 0:
+                if due["peer"] not in self.servers:
+                    ledger.failed(self.root_hash, 0, now)
+                    continue
+                sent_at = self.last_listing_ms.get(observer)
+                if sent_at is not None:
+                    remaining = self.listing_cooldown_ms - (now - sent_at)
+                    if remaining > 0:
+                        ledger.defer(self.root_hash, 0, now, remaining)
+                        continue
+                self._ledger_send_listing(server, 0, due["peer"])
+                continue
+            if due["peer"] not in self.servers:
+                ledger.failed(self.root_hash, due["sid"], now)
+                continue
+            sids = [due["sid"]]
+            per_frame = self.frame_ids_per_request or 40
+            while len(sids) < per_frame:
+                more = ledger.next_due_from(
+                    self.root_hash, due["peer"], now
+                )
+                if more is None:
                     break
-                due.append(item)
-            listings = [row for row in due if row["sid"] == 0]
-            for row in listings:
-                if row["peer"] in self.servers:
-                    self._ledger_send_listing(server, row["sid"], row["peer"])
-            by_peer = {}
-            for row in due:
-                if row["sid"] == 0:
-                    continue
-                if row["peer"] not in self.servers:
-                    ledger.failed(self.root_hash, row["sid"], now)
-                    continue
-                by_peer.setdefault(row["peer"], []).append(row["sid"])
-            for peer, sids in by_peer.items():
-                self._ledger_send_items(server, peer, sids)
+                sids.append(more["sid"])
+            self._ledger_send_items(server, due["peer"], sids)
         self.mesh.at(now + self.ledger_tick_ms, self._ledger_tick)
 
     def _ledger_report(self):
@@ -1873,6 +1979,9 @@ class Campaign:
             # A directed item is the addressee's; a broadcast one is useful to every node that
             # overhears it, and an `addressed` one is readable on the channel by whoever runs the
             # filing logic. `dm` stays the counterfactual where only the addressee files.
+            if node.index in self.servers:
+                # A frame from the source, even one addressed elsewhere, is progress.
+                self._ledger_extend(node.index, packet.payload.get("src"))
             broadcast = packet.destination == M.BROADCAST
             requested = broadcast and packet.payload.get("dst") == node.index
             if packet.destination == node.index or requested:
@@ -2151,9 +2260,19 @@ class Campaign:
         )
 
     def _recv_range_reply(self, server, payload):
+        if self.hole_ledger:
+            self._ledger_extend(server.index, payload.get("src"))
         requester = payload.get("requester")
         state = self.range_state.get(requester) if requester is not None else None
         if state is None or state["node"] != server.index:
+            if (
+                self.hole_ledger
+                and state is None
+                and payload.get("dst") is None
+                and requester != server.index
+            ):
+                # A broadcast listing is overheard; its holes wait one progress deadline.
+                self._ledger_overheard_listing(server, payload)
             return
         outstanding = state["outstanding"]
         if outstanding is None or outstanding["range_id"] != payload.get("range_id"):
@@ -2344,6 +2463,20 @@ class Campaign:
             # only a reply that arrived corrupt or collided is a loss signal.
             self._shrink_failure(self.servers.get(state.get("node")), decode=True)
         target = outstanding["target"]
+        if (
+            self.hole_ledger
+            and mode == "checksum"
+            and outstanding.get("probe")
+        ):
+            # A collision probe that leaves the checksum different quarantines the listing hole.
+            ledger = self.hole_ledgers.get(state["node"])
+            if ledger is not None:
+                hole = ledger.find(self.root_hash, 0)
+                if hole is None:
+                    ledger.note_hole(
+                        self.root_hash, 0, target, 0, self.mesh.now
+                    )
+                ledger.strike(self.root_hash, 0, target, self.mesh.now)
         if not state["retried"]:
             state["retried"] = True
             capacity = self._range_capacity(
@@ -3237,15 +3370,27 @@ class Campaign:
         ledger = self._ledger_for(server.index)
         if ledger is None:
             return
-        if abs(int(payload["count"]) - local.count) > capacity:
+        last = self.ledger_peer_difference.get((server.index, peer), 0)
+        known_over = local.count > capacity and last > capacity
+        if known_over or abs(int(payload["count"]) - local.count) > capacity:
             self.counters.whole_window_skips += 1
-            self._ledger_note_listing(server, peer)
+            self._ledger_note_listing(
+                server,
+                peer,
+                ids=max(
+                    1, abs(int(payload["count"]) - local.count)
+                ),
+            )
             return
         peer_summary = payload.get("sketch")
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._ledger_note_listing(server, peer)
+            self._ledger_note_listing(
+                server,
+                peer,
+                ids=max(1, abs(int(payload["count"]) - local.count)),
+            )
             return
         difference = (
             peer_summary.sketch().decode()
@@ -3255,8 +3400,13 @@ class Campaign:
         if difference is None:
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._ledger_note_listing(server, peer)
+            self._ledger_note_listing(
+                server,
+                peer,
+                ids=max(1, abs(int(payload["count"]) - local.count)),
+            )
             return
+        self.ledger_peer_difference[(server.index, peer)] = len(difference)
         # A quarantined ID counts as matched and starts nothing.
         difference = [
             sid
@@ -3338,7 +3488,9 @@ class Campaign:
         if peer_window > own_window:
             self.counters.wage_scope_requests += 1
             if self.hole_ledger:
-                self._ledger_note_listing(server, peer)
+                self._ledger_note_listing(
+                    server, peer, ids=max(1, int(payload.get("count", 1)))
+                )
                 return
             self._start_window_range(server, peer, t0, t1, capacity)
             return
@@ -4268,6 +4420,12 @@ class Campaign:
             return
 
         meta = slot["meta"]
+        if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
+            # Not what live capture takes: refuse it and strike the source for the whole request.
+            self.counters.frame_filing_refused += 1
+            self._ledger_strike_request(node_index, meta.get("src"))
+            self.frame_slots[node_index].pop(key, None)
+            return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
         full = T.message_hash_of(
             ciphertext,
@@ -4643,6 +4801,8 @@ class Campaign:
         every object carrying the shared IDs, and suppress the bucket if that does not close it
         (enum plan review, change 5).
         """
+        if self.hole_ledger:
+            self._ledger_extend(server.index, payload.get("src"))
         bucket = payload["bucket"]
         peer = payload["src"]
         salt = int(payload.get("salt", 0))
@@ -7135,6 +7295,12 @@ def build_parser():
         type=float,
         default=900.0,
         help="serve-once cooldown; 0 is off, the firmware's ServeCooldownS default is 900 s",
+    )
+    ap.add_argument(
+        "--listing-cooldown-s",
+        type=float,
+        default=900.0,
+        help="with --hole-ledger, one whole-window listing per this cooldown",
     )
     ap.add_argument(
         "--hole-ledger",

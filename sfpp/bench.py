@@ -721,6 +721,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "advert_bytes_d22",
                 "serve_once_skipped",
                 "serve_once_broadcasts",
+                "frame_filing_refused",
             )
         },
         "coordination": c.coordination,

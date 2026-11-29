@@ -884,6 +884,21 @@ HISTORY = [
         "reproduces today's pull scheduling.",
         None,
     ),
+    (
+        "1.56.6",
+        "The hole ledger matches the firmware wiring on `sfpp-step12` (`2435b1fa0`). An undecodable "
+        "mismatch notes a listing hole unless the peer is already an open or in-flight hole's "
+        "source. A listing adds holes with no delay when it answered us and after one progress "
+        "deadline (`2 x (ids + 1) x drain + 30 s`) when overheard; a new hole's delay never moves "
+        "its first-seen age. An in-flight request fails at that deadline, every frame from its "
+        "source extends it, `failed` doubles the backoff and strikes a source after two attempts "
+        "while another remains, and a listing cooldown defers a second listing without spending "
+        "an attempt. An object that fails the broadcast filing check strikes its source for every "
+        "ID of the request. With `--hole-ledger` the MVP defaults turn on serve-once skip, "
+        "window-aware advert capacity and the known-over-capacity skip; `--listing-cooldown-s` "
+        "sets the listing cooldown.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
