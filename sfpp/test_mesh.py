@@ -3696,6 +3696,7 @@ print(",".join(failed))
                 "--from-raw",
                 "--recorded-snr-db",
                 "--summary",
+                "--largest-component",
                 # native_sketch.py's, building the decoder once before a campaign.
                 "--build",
                 # native_sketch.py's, scaling its per-capacity case counts - see §9.3.
