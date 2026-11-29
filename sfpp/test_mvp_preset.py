@@ -1,0 +1,99 @@
+"""The MVP preset: one switch for the mechanics the firmware ships, and what it set."""
+
+import unittest
+
+from . import bench
+from .campaign import Campaign, build_parser
+
+
+def _campaign(*flags):
+    return bench._campaign(
+        "enum",
+        "SHORT_FAST",
+        1.0,
+        3,
+        60,
+        extra=["--window-hours", "24", "--object-time", "stamped", *flags],
+    )
+
+
+class Preset(unittest.TestCase):
+    def test_the_switch_turns_on_each_shipped_mechanic(self):
+        c = _campaign("--mvp")
+        try:
+            self.assertTrue(c.hole_ledger)
+            self.assertEqual(c.serve_once, "skip")
+            self.assertAlmostEqual(c.serve_cooldown_ms, 900_000.0)
+            self.assertAlmostEqual(c.listing_cooldown_ms, 900_000.0)
+            self.assertTrue(c.advert_window_capacity_adaptive)
+            self.assertTrue(c.window_aware_capacity)
+            self.assertEqual(c.opts.provide_transport, "addressed")
+        finally:
+            c.close()
+
+    def test_the_result_records_what_the_preset_meant(self):
+        c = _campaign("--mvp")
+        try:
+            report = c.run()
+            self.assertEqual(
+                report["mvp"],
+                {
+                    "hole_ledger": True,
+                    "serve_once": "skip",
+                    "serve_cooldown_s": 900.0,
+                    "listing_cooldown_s": 900.0,
+                    "window_aware_capacity": True,
+                    "known_over_capacity_skip": True,
+                    "provide_transport": "addressed",
+                },
+            )
+        finally:
+            c.close()
+
+    def test_off_by_default(self):
+        opts = build_parser().parse_args(
+            ["--nodes", "8", "--area", "1000", "--servers", "1",
+             "--protocol", "enum", "--hours", "0.2", "--no-charts"]
+        )
+        c = Campaign(opts, 5)
+        try:
+            self.assertFalse(c.mvp)
+            self.assertFalse(c.hole_ledger)
+            self.assertFalse(c.window_aware_capacity)
+            self.assertEqual(c.serve_once, "off")
+            self.assertEqual(c.opts.provide_transport, "dm")
+            self.assertIsNone(c._mvp_report())
+        finally:
+            c.close()
+
+
+class WindowCapacity(unittest.TestCase):
+    """max(writes, min(window count, 48)), clamped to 4..48, as advertCapacity does."""
+
+    def setUp(self):
+        self.c = _campaign("--mvp")
+        self.server = next(iter(self.c.servers.values()))
+
+    def tearDown(self):
+        self.c.close()
+
+    def _capacity(self, writes, count):
+        self.server.write_count = writes
+        self.server.last_advert_write_count = 0
+        return self.c._whole_window_capacity(self.server, window_count=count)
+
+    def test_the_window_count_carries_a_larger_difference(self):
+        self.assertEqual(self._capacity(10, 30), 30)
+        self.assertEqual(self._capacity(10, 100), 48)
+        self.assertEqual(self._capacity(10, 5), 10)
+
+    def test_the_floor_and_the_sketch_cap(self):
+        self.assertEqual(self._capacity(1, 0), 4)
+        self.assertEqual(self._capacity(60, 10), 48)
+
+    def test_the_writes_still_count(self):
+        self.assertEqual(self._capacity(20, 14), 20)
+
+
+if __name__ == "__main__":
+    unittest.main()
