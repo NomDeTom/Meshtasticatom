@@ -30,6 +30,13 @@ class Inbound(unittest.TestCase):
         _seen(links, 10, [1_200_000, 1_500_000, 2_400_000, 2_700_000, 3_000_000, 3_300_000])
         self.assertEqual(links.find(10).base_interval_ms, 300_000)
 
+    def test_a_float_clock_still_counts_integer_gaps(self):
+        links = PeerLinks()
+        _seen(links, 10, [0.0, 300_000.0, 600_000.0, 900_000.0])
+        links.note_advert(10, 1_800_000.0)
+        self.assertEqual(links.find(10).inbound_samples, 4)
+        self.assertAlmostEqual(links.find(10).inbound_loss, 0.5, places=6)
+
     def test_a_gap_counts_misses_and_an_extra_advert_is_no_sample(self):
         links = PeerLinks()
         _seen(links, 10, [0, 300_000, 600_000, 900_000])

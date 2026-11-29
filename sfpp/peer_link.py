@@ -55,7 +55,7 @@ class PeerLinks:
         """A running mean until eight samples, then each new one moves the average by an eighth."""
         result = average
         count = samples
-        for _ in range(weight):
+        for _ in range(int(weight)):
             if count < 0xFFFF:
                 count += 1
             w = max(MIN_WEIGHT, 1.0 / count)
@@ -70,7 +70,7 @@ class PeerLinks:
     def note_advert(self, peer, now_ms):
         link = self.entry(peer)
         if link.heard:
-            gap = now_ms - link.last_advert_ms
+            gap = int(now_ms - link.last_advert_ms)
             if gap >= MIN_GAP_MS:
                 link.gaps_ms[link.gap_next] = gap
                 link.gap_next = (link.gap_next + 1) % GAP_HISTORY
@@ -81,9 +81,15 @@ class PeerLinks:
                 )
             if link.base_interval_ms > 0 and gap >= MIN_GAP_MS:
                 # An extra advert is no sample either way.
-                intervals = min(
-                    MAX_MISSES_PER_GAP + 1,
-                    max(1, (gap + link.base_interval_ms // 2) // link.base_interval_ms),
+                intervals = int(
+                    min(
+                        MAX_MISSES_PER_GAP + 1,
+                        max(
+                            1,
+                            (gap + link.base_interval_ms // 2)
+                            // link.base_interval_ms,
+                        ),
+                    )
                 )
                 link.inbound_loss, link.inbound_samples = self.fold(
                     link.inbound_loss, link.inbound_samples, 0.0, 1
