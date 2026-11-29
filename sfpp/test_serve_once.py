@@ -47,9 +47,10 @@ class ServeOnce(unittest.TestCase):
         )
         return c, obj.message_hash
 
-    def _ask(self, c, requester, sid=1):
+    def _ask(self, c, requester, sid=1, ids=None):
+        named = [sid] if ids is None else list(ids)
         c._recv_item_request(
-            c.servers[SERVER], {"src": requester, "bucket": 0, "ids": [sid]}, hops=1
+            c.servers[SERVER], {"src": requester, "bucket": 0, "ids": named}, hops=1
         )
 
     def test_off_serves_every_requester(self):
@@ -80,7 +81,7 @@ class ServeOnce(unittest.TestCase):
         finally:
             c.close()
 
-    def test_a_refused_requester_is_served_when_it_asks_again_inside_the_cooldown(self):
+    def test_a_refused_requester_is_served_once_more_then_refused(self):
         c, message_hash = self._world("--serve-once", "skip")
         try:
             third = 0  # an ordinary node, not one of the three archives
@@ -88,15 +89,35 @@ class ServeOnce(unittest.TestCase):
             self._ask(c, SECOND)
             self.assertEqual(c.sent, [(message_hash, FIRST)])
             self.assertEqual(c.counters.serve_once_skipped, 1)
-            # It asked again: it missed the overheard copy, so the archive serves it.
+            # It asked again: it missed the overheard copy, so the archive serves it once more.
             self._ask(c, SECOND)
             self.assertEqual(c.sent[-1], (message_hash, SECOND))
             self.assertEqual(c.counters.serve_once_skipped, 1)
-            # A requester not yet refused is still refused once, then served on its second ask.
+            # That retry was the one extra serve; a later ask is refused again, no new mark.
+            before = len(c.sent)
+            self._ask(c, SECOND)
+            self.assertEqual(len(c.sent), before)
+            self.assertEqual(c.counters.serve_once_skipped, 2)
+            # A requester not yet refused is still refused once, then served once more.
             self._ask(c, third)
-            self.assertEqual(c.sent[-1], (message_hash, SECOND))
+            self.assertEqual(len(c.sent), before)
             self._ask(c, third)
             self.assertEqual(c.sent[-1], (message_hash, third))
+            before = len(c.sent)
+            self._ask(c, third)
+            self.assertEqual(len(c.sent), before)
+        finally:
+            c.close()
+
+    def test_a_duplicate_id_in_one_request_does_not_spend_its_own_refusal(self):
+        c, message_hash = self._world("--serve-once", "skip")
+        try:
+            self._ask(c, FIRST)
+            self._ask(c, SECOND, ids=[1, 1])
+            self.assertEqual(c.sent, [(message_hash, FIRST)])
+            self.assertEqual(c.counters.serve_once_skipped, 1)
+            self._ask(c, SECOND)
+            self.assertEqual(c.sent[-1], (message_hash, SECOND))
         finally:
             c.close()
 
@@ -111,6 +132,8 @@ class ServeOnce(unittest.TestCase):
             self.assertEqual(c.counters.serve_once_skipped, 1)
             self._ask(c, SECOND)
             self.assertEqual(c.sent[-1], (message_hash, None))
+            self.assertEqual(len(c.sent), 2)
+            self._ask(c, SECOND)
             self.assertEqual(len(c.sent), 2)
         finally:
             c.close()
