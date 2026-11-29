@@ -980,6 +980,15 @@ HISTORY = [
         "returning archive repaired almost nothing. Adds a test for the request's scope.",
         "Changes runs with `--hole-ledger`/`--mvp`; a run without them is unchanged.",
     ),
+    (
+        "1.57.5",
+        "Serve-once records a refusal. In `skip`, a requester refused for a short ID and window "
+        "inside `--serve-cooldown-s` is served when it asks again, because it evidently missed "
+        "the overheard copy; a requester not yet refused is still refused once, and a broadcast "
+        "serve follows the same one-refusal rule. `broadcast-once` is unchanged. This follows "
+        "the firmware's `servedToAnother`/`noteServed` on `sfpp-serve-once-retry`.",
+        "Changes `--serve-once skip` runs only; every other arm is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

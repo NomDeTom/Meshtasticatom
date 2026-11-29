@@ -1636,18 +1636,40 @@ class Campaign:
     def _served_to_another(self, server, sid, window_s, requester):
         """The firmware's servedToAnother: a recent entry for this object sent to someone else.
 
-        A broadcast serve blocks every requester; an addressed one leaves its own requester free
-        to re-ask, and `cooldown_s` 0 is off.
+        In `skip`, a requester refused once is served if it asks again inside the cooldown: it
+        evidently missed the overheard copy. A requester not yet refused is still refused once.
+        `broadcast-once` keeps its own rule; `cooldown_s` 0 is off.
         """
         if self.serve_once == "off" or self.serve_cooldown_ms <= 0:
             return None
         now = self.mesh.now
+        rows = [
+            entry
+            for entry in self.recent_serves.get(server.index, ())
+            if entry["sid"] == sid
+            and entry["window_s"] == window_s
+            and now - entry["at_ms"] < self.serve_cooldown_ms
+        ]
+        if self.serve_once == "skip":
+            served_elsewhere = next(
+                (
+                    entry
+                    for entry in rows
+                    if not entry.get("skipped") and entry["to"] != requester
+                ),
+                None,
+            )
+            refused_before = any(
+                entry.get("skipped") and entry["to"] == requester
+                for entry in rows
+            )
+            if served_elsewhere is None or refused_before:
+                return None
+            # Record the refusal so this requester's next ask is served.
+            self._note_served(server, sid, window_s, requester, skipped=True)
+            return served_elsewhere
         blocking = None
-        for entry in self.recent_serves.get(server.index, ()):
-            if entry["sid"] != sid or entry["window_s"] != window_s:
-                continue
-            if now - entry["at_ms"] >= self.serve_cooldown_ms:
-                continue
+        for entry in rows:
             if entry["broadcast"]:
                 # A broadcast went to everyone, so it blocks this requester too.
                 return entry
@@ -1664,8 +1686,8 @@ class Campaign:
             return "broadcast"
         return "skip"
 
-    def _note_served(self, server, sid, window_s, requester, broadcast=False):
-        """The firmware's noteServed, called when a short ID is queued for serving."""
+    def _note_served(self, server, sid, window_s, requester, broadcast=False, skipped=False):
+        """The firmware's noteServed: queued for serving, or refused because another had it."""
         if self.serve_once == "off" or self.serve_cooldown_ms <= 0:
             return
         rows = self.recent_serves.setdefault(server.index, [])
@@ -1677,8 +1699,13 @@ class Campaign:
                 "window_s": window_s,
                 "to": requester,
                 "at_ms": self.mesh.now,
-                "broadcast": broadcast
-                or self.opts.provide_transport == "broadcast",
+                "broadcast": False
+                if skipped
+                else (
+                    broadcast
+                    or self.opts.provide_transport == "broadcast"
+                ),
+                "skipped": skipped,
             }
         )
         del rows[:-256]
