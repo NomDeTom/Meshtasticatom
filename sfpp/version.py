@@ -1062,6 +1062,16 @@ HISTORY = [
         "preference to an idle record. A ledger run without the preset is unchanged.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.57.14",
+        "Quarantined holes settle into the comparison under `--mvp`: when a source peer's advert "
+        "proves the hole is the only remaining difference over that advert's matched quantum "
+        "shift, the hole is folded into the summary as a settled row with its checksum "
+        "contribution, so the summaries match and neither side chases it. A new source revives "
+        "the hole and removes the settled row; an object that arrives removes it too. A ledger "
+        "run without the preset is unchanged.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
