@@ -862,6 +862,13 @@ HISTORY = [
         "No measurement moves. A dirty-tree campaign or a swept result now carries the stamp and "
         "is refused by the pooler if invalid.",
     ),
+    (
+        "1.56.4",
+        "`scorecard.load_results` reads a run's JSON, not every file with a `sim_version`: a "
+        "campaign manifest or another metadata file beside the results is skipped, so it can no "
+        "longer be pooled as an unstamped cell. Output only; no measurement moves.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
