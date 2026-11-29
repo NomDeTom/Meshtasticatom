@@ -490,7 +490,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--hole-ledger` |
-| `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip and addressed items |
+| `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip, addressed items, and the 20 s / 30-per-10-min serve pacer drained round-robin with a fair share |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive; 0 is off                         |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
@@ -675,9 +675,11 @@ the known-over-capacity skip are the model's MVP defaults.
 meant as a `mvp` block in the result: `--hole-ledger`, `--serve-once skip`, `--serve-cooldown-s
 900`, `--listing-cooldown-s 900`, `--window-aware-capacity` (which also turns on the
 known-over-capacity decode skip), and `--provide-transport addressed`. The utilisation gate is part
-of the same preset. With `--hole-ledger`, the sketch is sized from the window it covers,
-`max(writes, min(window count, 48))`, rather than from writes alone (the firmware's
-`sfpp_window_capacity`).
+of the same preset. It also sets the serve pacer to 20 s with 30 frames in any rolling 10
+minutes, and serves queued requesters round-robin, each capped at 30 divided by the number of active
+requesters in its own 10-minute window; a frame is charged only when it is sent. With
+`--hole-ledger`, the sketch is sized from the window it covers, `max(writes, min(window count, 48))`,
+rather than from writes alone (the firmware's `sfpp_window_capacity`).
 
 The bench result carries `bystander_pickups`, `per_node_pickups` and
 `follower_airtime_percent` for every non-authority node, which is how the behind-follower sweep is read.

@@ -1,0 +1,128 @@
+"""The firmware's serve budget: 30 frames in 10 min, shared round-robin with a fair share.
+
+Hand-computed from SfppServe.cpp's serveBudgetAvailable and drainOneEnumFrame.
+"""
+
+import unittest
+
+from . import bench
+
+
+def _campaign(*flags):
+    return bench._campaign(
+        "enum",
+        "SHORT_FAST",
+        0.1,
+        1,
+        60,
+        extra=["--window-hours", "24", "--mvp", *flags],
+    )
+
+
+class Budget(unittest.TestCase):
+    def setUp(self):
+        self.c = _campaign()
+        self.server = next(iter(self.c.servers.values()))
+        self.c._tx_allowed = lambda *args, **kwargs: True
+        self.sent = []
+
+        def emit(src, kind, payload, length, dst=None, hop_limit=None, **kwargs):
+            self.sent.append((kind, dst))
+            return True
+
+        self.c._emit_sr = emit
+        self.c.mesh.now = 0.0
+
+    def tearDown(self):
+        self.c.close()
+
+    def _enqueue(self, requester, count=1):
+        for _ in range(count):
+            self.c._queue_served_frame(
+                self.server,
+                requester,
+                "sr:item_frame",
+                {"src": self.server.index, "dst": requester},
+                80,
+                requester,
+                None,
+            )
+
+    def _drain(self, now):
+        self.c.mesh.now = now
+        self.server.serve_drain_scheduled = False
+        self.c._drain_serve_frame(self.server)
+
+    def test_a_requester_gets_the_round_robin_or_its_fair_share_whichever_is_slower(self):
+        self.assertEqual(self.c._per_requester_interval_ms(self.server), 20_000.0)
+        self._enqueue(100)
+        # Two requesters: 20 s x 2 = 40 s; fair share 15, so 600 s / 15 = 40 s.
+        self.assertEqual(self.c._per_requester_interval_ms(self.server), 40_000.0)
+        self._enqueue(200)
+        # Three requesters: 20 s x 3 = 60 s; fair share 10, so 600 s / 10 = 60 s.
+        self.assertEqual(self.c._per_requester_interval_ms(self.server), 60_000.0)
+
+    def test_the_drain_round_robins_and_caps_each_requester_at_its_fair_share(self):
+        self._enqueue(100, 20)
+        self._enqueue(200, 20)
+        for step in range(30):
+            self._drain(step * 20_000.0)
+        self.assertEqual(
+            [dst for _, dst in self.sent], [100, 200] * 15
+        )
+        self.assertEqual(self.server.enum_serve_sent[100], 15)
+        self.assertEqual(self.server.enum_serve_sent[200], 15)
+        # A new 10-minute window gives each requester its share again.
+        self._drain(600_000.0)
+        self.assertEqual(self.sent[-1][1], 100)
+        self.assertEqual(self.server.enum_serve_sent[100], 1)
+
+    def test_thirty_frames_is_the_archive_ceiling_in_ten_minutes(self):
+        self._enqueue(100, 40)
+        for step in range(30):
+            self._drain(step * 20_000.0)
+        self.assertEqual(len(self.sent), 30)
+        self.assertEqual(len(self.server.pacer.times), 30)
+        # At 590 s the frame sent at 0 s is still inside the rolling window.
+        self._drain(590_000.0)
+        self.assertEqual(len(self.sent), 30)
+        self.assertEqual(self.server.pacer.next_ready(590_000.0), 600_000.0)
+        # At 600 s it has aged out, so one more may go.
+        self._drain(600_000.0)
+        self.assertEqual(len(self.sent), 31)
+
+    def test_a_refused_frame_spends_neither_the_budget_nor_the_fair_share(self):
+        self.c._tx_allowed = lambda *args, **kwargs: False
+        self._enqueue(100)
+        self._drain(0.0)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(len(self.server.enum_tx_queues[100]), 1)
+        self.assertEqual(self.server.enum_serve_sent.get(100, 0), 0)
+        self.assertEqual(self.server.pacer.times, [])
+        # The refusal spent the drain slot, so the retry waits one interval.
+        self.c._tx_allowed = lambda *args, **kwargs: True
+        self._drain(0.0)
+        self.assertEqual(self.sent, [])
+        self._drain(20_000.0)
+        self.assertEqual([dst for _, dst in self.sent], [100])
+        self.assertEqual(len(self.server.pacer.times), 1)
+
+    def test_the_queue_and_budget_stay_off_without_the_preset(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            0.1,
+            1,
+            60,
+            extra=["--window-hours", "24"],
+        )
+        try:
+            server = next(iter(c.servers.values()))
+            self.assertEqual(server.pacer.max_frames, 0)
+            self.assertEqual(server.enum_tx_queues, {})
+        finally:
+            c.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

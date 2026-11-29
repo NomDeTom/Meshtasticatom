@@ -50,6 +50,11 @@ class Preset(unittest.TestCase):
                     "known_over_capacity_skip": True,
                     "provide_transport": "addressed",
                     "util_gate": True,
+                    "pacer_interval_s": 20.0,
+                    "pacer_window_s": 600.0,
+                    "pacer_max_frames": 30,
+                    "serve_fair_share": True,
+                    "serve_round_robin": True,
                 },
             )
         finally:
