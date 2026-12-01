@@ -1049,6 +1049,20 @@ def _attach_terrain(samples, terrain, heights=TERRAIN_ANTENNA_HEIGHTS_M):
         sample["terrain_loss_by_height"] = _terrain_losses(sample, terrain, heights)
 
 
+def antenna_height_m(node, mast_height):
+    """Antenna height above ground: the companion height, else the fitted mast.
+
+    A source record's `elevation_m` is the site's altitude above sea level, not the antenna's
+    height above ground (2026-12-01: it matched the ground to a median 0.03 m), so it never
+    becomes `height_m`; the builder keeps it as `site_elevation_m`. The mast is the two-ray
+    fit's own value, already held to its 0.5-150 m range before it reaches here, so it is not
+    capped again.
+    """
+    if node.get("kind") == "companion":
+        return COMPANION_HEIGHT_M
+    return float(mast_height)
+
+
 def _terrain_loss(sample, height_m):
     table = sample.get("terrain_loss_by_height") or {}
     if not table:
@@ -1319,17 +1333,13 @@ def build_topology(links, core, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
         mast_height = REPEATER_MAST_DEFAULT_M
 
     for node in ordered:
-        if node.get("kind") == "companion":
-            node["height_m"] = COMPANION_HEIGHT_M
-            node["gain_db"] = COMPANION_GAIN_DBI
-        else:
-            elevation = node.get("elevation_m")
-            node["height_m"] = (
-                float(elevation)
-                if isinstance(elevation, (int, float)) and elevation > 0
-                else float(mast_height)
-            )
-            node["gain_db"] = ANTENNA_GAIN_DBI
+        node["height_m"] = antenna_height_m(node, mast_height)
+        node["gain_db"] = (
+            COMPANION_GAIN_DBI if node.get("kind") == "companion" else ANTENNA_GAIN_DBI
+        )
+        elevation = node.get("elevation_m")
+        if isinstance(elevation, (int, float)):
+            node["site_elevation_m"] = float(elevation)
 
     noise_values = [node["noise_dbm"] for node in ordered]
     known_noise = sum(
@@ -1533,6 +1543,11 @@ def write_topology(path, built, floor_db=FLOOR_DB, correction_db=CODING_CORRECTI
                 "role": node["role"],
                 "archive": index in archives,
                 "height_m": round(float(node["height_m"]), 2),
+                **(
+                    {"site_elevation_m": round(float(node["site_elevation_m"]), 2)}
+                    if node.get("site_elevation_m") is not None
+                    else {}
+                ),
                 "gain_db": round(float(node["gain_db"]), 2),
                 "noise_dbm": round(float(node["noise_dbm"]), 2),
             }

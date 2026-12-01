@@ -485,6 +485,7 @@ def build_observed(cal4c_path, links_path, segments_path):
                         "role",
                         "archive",
                         "height_m",
+                        "site_elevation_m",
                         "gain_db",
                         "noise_dbm",
                     )
@@ -775,6 +776,7 @@ def build_observed_raw(
                         "role",
                         "archive",
                         "height_m",
+                        "site_elevation_m",
                         "gain_db",
                         "noise_dbm",
                     )
