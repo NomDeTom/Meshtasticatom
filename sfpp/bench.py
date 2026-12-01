@@ -932,6 +932,11 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
             "peer_expiry_s": c.peer_expiry_ms / 1000.0,
             "peer_archives": c.peer_archive_report(),
         }
+    counts = getattr(c, "reply_hop_limit_counts", None)
+    if counts:
+        out["reply_hop_limits_used"] = {
+            str(limit): count for limit, count in sorted(counts.items())
+        }
     if getattr(c, "serve_once", "off") != "off":
         out["serve_once"] = {
             "mode": c.serve_once,

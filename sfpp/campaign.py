@@ -1228,6 +1228,8 @@ class Campaign:
         # hop limit. The others size replies from the request's hops and adverts from the peer table.
         self.reply_hop_limit = getattr(opts, "reply_hop_limit", "fixed")
         self.advert_hop_limit = getattr(opts, "advert_hop_limit", "fixed")
+        # The hop limit each item frame actually went out with, for the run's arm report.
+        self.reply_hop_limit_counts = {}
         self.peer_expiry_ms = 1000.0 * float(
             getattr(opts, "peer_expiry_s", PEER_EXPIRY_S)
         )
@@ -5624,6 +5626,12 @@ class Campaign:
         self.counters.provide_bytes += length
         if peer_index in self.client_requests:
             self.client_metrics["reply_bytes"] += length
+        hop_limit = self._reply_hop_limit(server, reply_hops, reply_hop_start)
+        if hop_limit is None:
+            hop_limit = self.mesh.hop_limit_for(server.index)
+        self.reply_hop_limit_counts[hop_limit] = (
+            self.reply_hop_limit_counts.get(hop_limit, 0) + 1
+        )
         if self.opts.provide_transport == "broadcast" or force_broadcast:
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
@@ -5632,14 +5640,18 @@ class Campaign:
                 "sr:item_frame",
                 payload,
                 length,
-                hop_limit=self._reply_hop_limit(
-                    server, reply_hops, reply_hop_start
-                ),
+                hop_limit=hop_limit,
                 requester=peer_index,
             )
             return
         self._send_served(
-            server, "sr:item_frame", payload, length, dst=peer_index, requester=peer_index
+            server,
+            "sr:item_frame",
+            payload,
+            length,
+            dst=peer_index,
+            hop_limit=hop_limit,
+            requester=peer_index,
         )
 
     def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, reply_hop_start=None, force_broadcast=False):

@@ -111,7 +111,7 @@ class ReplyHopLimit(unittest.TestCase):
             c.close()
 
     def test_fixed_is_the_operator_limit(self):
-        self.assertIsNone(self._served_limit("fixed", 2))
+        self.assertEqual(self._served_limit("fixed", 2), 3)
 
     def test_the_request_hops_plus_one_and_plus_two(self):
         self.assertEqual(self._served_limit("request-plus-1", 2), 3)

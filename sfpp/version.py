@@ -1241,6 +1241,14 @@ HISTORY = [
         "passes the arm through, and `sfpp/run-hop-limits.sh` runs the planned cells.",
         "Changes only a run that sets `--reply-hop-limit`; the default fixed path is unchanged.",
     ),
+    (
+        "1.58.19",
+        "The reply hop limit reaches an addressed item frame too. Under `--mvp` the reply is sent "
+        "addressed, and that branch dropped the arm's limit and used the operator default, so the "
+        "arms produced identical runs. The send path now resolves the limit once (arm or operator) "
+        "and records how many item frames went out at each hop limit.",
+        "Changes only a run that sets `--reply-hop-limit`; the fixed arm's on-air limit is still the operator's.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
