@@ -416,23 +416,15 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         finally:
             c.close()
 
-    def test_a_filing_check_failure_strikes_every_id_of_the_request(self):
-        c, made = self._world(objects=2)
+    def test_a_refusal_without_an_active_pull_strikes_nothing(self):
+        c, made = self._world(objects=1)
         try:
             c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
             ledger = c.hole_ledgers[OBSERVER]
-            c._send_item_request = lambda *args, **kwargs: None
-            c._ledger_tick()
-            self.assertEqual(
-                len(c.ledger_requests[(OBSERVER, PEER)]), 2
-            )
-            c._ledger_strike_request(OBSERVER, PEER)
-            self.assertTrue(
-                all(
-                    hole.source(PEER)["struck"]
-                    for hole in ledger.holes
-                )
-            )
+            hole = ledger.find_by_hash(made[0])
+            c.ledger_inflight.clear()
+            c._ledger_strike_frame(OBSERVER, PEER, OBSERVER, made[0])
+            self.assertFalse(hole.source(PEER)["struck"])
         finally:
             c.close()
 
@@ -458,22 +450,39 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         finally:
             c.close()
 
-    def test_a_non_broadcast_object_strikes_every_id_of_the_request(self):
-        from . import mesh as M
+    def test_a_non_broadcast_object_strikes_only_the_frames_id(self):
         from . import traffic as T
 
-        c, made = self._world(objects=1)
+        c, _ = self._world(objects=0)
         try:
-            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
-            ledger = c.hole_ledgers[OBSERVER]
-            hole = ledger.find_by_hash(made[0])
-            c.ledger_requests[(OBSERVER, PEER)] = [hole.sid]
-            obj = c.generator.objects[made[0]]
+            named_obj = c.generator._make_object(
+                0, c.mesh.new_packet_id(), 10, destination=1234
+            )
+            other_obj = c.generator._make_object(
+                0, c.mesh.new_packet_id(), 10, destination=5678
+            )
+            ledger = c._ledger_for(OBSERVER)
+            for obj in (named_obj, other_obj):
+                c.generator.objects[obj.message_hash] = obj
+                sid = c._sid(obj.message_hash)
+                ledger.note_hole(c.root_hash, sid, PEER, 0, c.mesh.now)
+                ledger.note_hash(c.root_hash, sid, obj.message_hash)
+                c.ledger_inflight[(OBSERVER, sid)] = {
+                    "peer": PEER,
+                    "deadline_ms": c.mesh.now + 60_000,
+                    "ids": 1,
+                    "pull": None,
+                }
             index, total, part, meta = c._split_object(
-                obj, c.frame_body_max
+                named_obj, c.frame_body_max
             )[0]
-            encap_to = 1234
-            full = T.message_hash_of(part, encap_to, obj.sender, obj.packet_id)
+            full = T.message_hash_of(
+                part,
+                named_obj.destination,
+                named_obj.sender,
+                named_obj.packet_id,
+            )
+            self.assertEqual(full, named_obj.message_hash)
             c._offer_frame(
                 OBSERVER,
                 {
@@ -484,14 +493,17 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
                     "total": total,
                     "part": part,
                     "meta": meta,
-                    "encap_to": encap_to,
-                    "encap_from": obj.sender,
-                    "packet_id": obj.packet_id,
+                    "encap_to": named_obj.destination,
+                    "encap_from": named_obj.sender,
+                    "packet_id": named_obj.packet_id,
                     "bucket": 0,
                 },
             )
             self.assertEqual(c.counters.frame_filing_refused, 1)
-            self.assertTrue(hole.source(PEER)["struck"])
+            named = ledger.find_by_hash(named_obj.message_hash)
+            other = ledger.find_by_hash(other_obj.message_hash)
+            self.assertTrue(named.source(PEER)["struck"])
+            self.assertFalse(other.source(PEER)["struck"])
         finally:
             c.close()
 
