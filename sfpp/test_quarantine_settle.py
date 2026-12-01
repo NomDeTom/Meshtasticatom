@@ -121,7 +121,7 @@ class Settle(unittest.TestCase):
         finally:
             c.close()
 
-    def test_the_advert_carries_the_peer_declared_window(self):
+    def test_the_settle_uses_the_matched_candidate_window(self):
         c, server, peer = self._world()
         try:
             capacity = 48
@@ -130,10 +130,11 @@ class Settle(unittest.TestCase):
             advert = self._advert(peer, summary, t0, t1, capacity)
             advert["window_ms"] = c.window_ms // 2
             c._recv_whole_window_advert(server, advert)
-            # A settle builds its window bounds from the peer's declared window.
+            # The summary matches our own window, so that is the candidate the settle uses; the
+            # peer's declared window is only another candidate.
             self.assertEqual(
                 c.peer_advert[(server.index, peer)]["window_ms"],
-                c.window_ms // 2,
+                c.window_ms,
             )
         finally:
             c.close()

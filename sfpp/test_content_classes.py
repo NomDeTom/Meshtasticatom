@@ -115,3 +115,84 @@ class Requests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdvertRequestAndNotHeld(unittest.TestCase):
+    """The two receive paths this firmware guards on the text class (SfppExchange.cpp:650,784)."""
+
+    def setUp(self):
+        self.c = _campaign("--advert-arm", "W", "--hole-ledger")
+        self.c.mesh.now = NOW_MS
+        self.server = next(iter(self.c.servers.values()))
+        self.peer = next(i for i in self.c.servers if i != self.server.index)
+
+    def tearDown(self):
+        self.c.close()
+
+    def _answer(self, request):
+        scheduled = []
+        original = self.c.mesh.at
+        self.c.mesh.at = lambda when, fn: scheduled.append(fn)
+        try:
+            self.c._recv_advert_request(self.server, request)
+        finally:
+            self.c.mesh.at = original
+        return scheduled
+
+    def test_an_advert_request_for_another_class_is_ignored(self):
+        scheduled = self._answer(
+            {"src": self.peer, "dst": None, "content_class": 2}
+        )
+        self.assertEqual(scheduled, [])
+        self.assertIsNone(self.server.last_advert_answer_ms)
+
+    def test_a_text_advert_request_is_answered_once_per_cooldown(self):
+        scheduled = self._answer(
+            {"src": self.peer, "dst": None, "content_class": CONTENT_CLASS_TEXT}
+        )
+        self.assertEqual(len(scheduled), 1)
+        before = self.c.counters.whole_window_adverts
+        scheduled[0]()
+        self.assertEqual(self.c.counters.whole_window_adverts, before + 1)
+        again = self._answer(
+            {"src": self.peer, "dst": None, "content_class": CONTENT_CLASS_TEXT}
+        )
+        self.assertEqual(again, [])
+
+    def test_a_not_held_for_another_class_is_ignored(self):
+        ledger = self.c._ledger_for(self.server.index)
+        ledger.note_hole(self.c.root_hash, 7, self.peer, 0, self.c.mesh.now)
+        self.c._recv_not_held(
+            self.server,
+            {
+                "src": self.peer,
+                "dst": self.server.index,
+                "content_class": 2,
+                "ids": [7],
+            },
+        )
+        self.assertFalse(
+            ledger.find(self.c.root_hash, 7).source(self.peer)["struck"]
+        )
+
+    def test_a_text_not_held_strikes_only_the_ids_it_names(self):
+        ledger = self.c._ledger_for(self.server.index)
+        for sid in (7, 8):
+            ledger.note_hole(
+                self.c.root_hash, sid, self.peer, 0, self.c.mesh.now
+            )
+        self.c._recv_not_held(
+            self.server,
+            {
+                "src": self.peer,
+                "dst": self.server.index,
+                "content_class": CONTENT_CLASS_TEXT,
+                "ids": [7],
+            },
+        )
+        self.assertTrue(
+            ledger.find(self.c.root_hash, 7).source(self.peer)["struck"]
+        )
+        self.assertFalse(
+            ledger.find(self.c.root_hash, 8).source(self.peer)["struck"]
+        )

@@ -4,10 +4,12 @@ import unittest
 
 from .hole_ledger import (
     BASE_BACKOFF_MS,
+    IN_FLIGHT,
     MAX_BACKOFF_MS,
     OPEN,
     QUARANTINED,
     HoleLedger,
+    LedgerStore,
 )
 
 ROOT = b"root"
@@ -414,23 +416,15 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         finally:
             c.close()
 
-    def test_a_filing_check_failure_strikes_every_id_of_the_request(self):
-        c, made = self._world(objects=2)
+    def test_a_refusal_without_an_active_pull_strikes_nothing(self):
+        c, made = self._world(objects=1)
         try:
             c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
             ledger = c.hole_ledgers[OBSERVER]
-            c._send_item_request = lambda *args, **kwargs: None
-            c._ledger_tick()
-            self.assertEqual(
-                len(c.ledger_requests[(OBSERVER, PEER)]), 2
-            )
-            c._ledger_strike_request(OBSERVER, PEER)
-            self.assertTrue(
-                all(
-                    hole.source(PEER)["struck"]
-                    for hole in ledger.holes
-                )
-            )
+            hole = ledger.find_by_hash(made[0])
+            c.ledger_inflight.clear()
+            c._ledger_strike_frame(OBSERVER, PEER, OBSERVER, made[0])
+            self.assertFalse(hole.source(PEER)["struck"])
         finally:
             c.close()
 
@@ -456,22 +450,39 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         finally:
             c.close()
 
-    def test_a_non_broadcast_object_strikes_every_id_of_the_request(self):
-        from . import mesh as M
+    def test_a_non_broadcast_object_strikes_only_the_frames_id(self):
         from . import traffic as T
 
-        c, made = self._world(objects=1)
+        c, _ = self._world(objects=0)
         try:
-            c._recv_whole_window_advert(c.servers[OBSERVER], self._advert(c))
-            ledger = c.hole_ledgers[OBSERVER]
-            hole = ledger.find_by_hash(made[0])
-            c.ledger_requests[(OBSERVER, PEER)] = [hole.sid]
-            obj = c.generator.objects[made[0]]
+            named_obj = c.generator._make_object(
+                0, c.mesh.new_packet_id(), 10, destination=1234
+            )
+            other_obj = c.generator._make_object(
+                0, c.mesh.new_packet_id(), 10, destination=5678
+            )
+            ledger = c._ledger_for(OBSERVER)
+            for obj in (named_obj, other_obj):
+                c.generator.objects[obj.message_hash] = obj
+                sid = c._sid(obj.message_hash)
+                ledger.note_hole(c.root_hash, sid, PEER, 0, c.mesh.now)
+                ledger.note_hash(c.root_hash, sid, obj.message_hash)
+                c.ledger_inflight[(OBSERVER, sid)] = {
+                    "peer": PEER,
+                    "deadline_ms": c.mesh.now + 60_000,
+                    "ids": 1,
+                    "pull": None,
+                }
             index, total, part, meta = c._split_object(
-                obj, c.frame_body_max
+                named_obj, c.frame_body_max
             )[0]
-            encap_to = 1234
-            full = T.message_hash_of(part, encap_to, obj.sender, obj.packet_id)
+            full = T.message_hash_of(
+                part,
+                named_obj.destination,
+                named_obj.sender,
+                named_obj.packet_id,
+            )
+            self.assertEqual(full, named_obj.message_hash)
             c._offer_frame(
                 OBSERVER,
                 {
@@ -482,14 +493,17 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
                     "total": total,
                     "part": part,
                     "meta": meta,
-                    "encap_to": encap_to,
-                    "encap_from": obj.sender,
-                    "packet_id": obj.packet_id,
+                    "encap_to": named_obj.destination,
+                    "encap_from": named_obj.sender,
+                    "packet_id": named_obj.packet_id,
                     "bucket": 0,
                 },
             )
             self.assertEqual(c.counters.frame_filing_refused, 1)
-            self.assertTrue(hole.source(PEER)["struck"])
+            named = ledger.find_by_hash(named_obj.message_hash)
+            other = ledger.find_by_hash(other_obj.message_hash)
+            self.assertTrue(named.source(PEER)["struck"])
+            self.assertFalse(other.source(PEER)["struck"])
         finally:
             c.close()
 
@@ -587,3 +601,105 @@ class WindowScopedItemRequests(HoleLedgerInTheCampaign):
             self.assertTrue((seen.get("extra") or {}).get("window"))
         finally:
             c.close()
+
+
+class HoleLedgerPersistence(unittest.TestCase):
+    """Fix 20: a hole and its sources persist on good time and return on a clockless boot."""
+
+    def test_a_hole_and_its_sources_persist_and_restore(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(store, now_mono_ms=1_000, now_wall_s=500_000)
+        led.note_hole(ROOT, 7, 10, 5, 1_000)
+        led.note_hole(ROOT, 7, 20, 5, 1_000)
+        self.assertEqual(store.saves, 2)
+        restarted = HoleLedger(mvp=True)
+        restarted.attach_store(store, now_mono_ms=61_000, now_wall_s=500_060)
+        hole = restarted.find(ROOT, 7)
+        self.assertIsNotNone(hole)
+        self.assertEqual([row["peer"] for row in hole.sources], [10, 20])
+        self.assertEqual(hole.age_at_seen_s, 5)
+        self.assertEqual(hole.first_seen_ms, 1_000)
+        self.assertEqual(hole.age_s(61_000), 65)
+
+    def test_a_failed_transaction_rolls_back_the_source(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(store, now_mono_ms=1_000, now_wall_s=500_000)
+        led.note_hole(ROOT, 7, 10, 0, 1_000)
+        store.fail_save = True
+        led.note_hole(ROOT, 7, 20, 0, 1_000)
+        self.assertEqual(len(led.find(ROOT, 7).sources), 2)
+        restarted = HoleLedger(mvp=True)
+        restarted.attach_store(store, now_mono_ms=1_000, now_wall_s=500_000)
+        self.assertEqual(
+            [row["peer"] for row in restarted.find(ROOT, 7).sources], [10]
+        )
+
+    def test_a_clockless_archive_never_writes_a_hole(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(
+            store, now_mono_ms=0, now_wall_s=0, time_basis="age"
+        )
+        led.note_hole(ROOT, 7, 10, 0, 0)
+        self.assertEqual(store.rows, {})
+        self.assertEqual(store.saves, 0)
+
+    def test_a_clockless_boot_restores_from_the_last_epoch(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(store, now_mono_ms=0, now_wall_s=1_000_000)
+        led.note_hole(ROOT, 7, 10, 5, 0)
+        restarted = HoleLedger(mvp=True)
+        restarted.attach_store(
+            store,
+            now_mono_ms=50_000,
+            now_wall_s=0,
+            time_basis="age",
+            now_uptime_s=50,
+        )
+        hole = restarted.find(ROOT, 7)
+        self.assertIsNotNone(hole)
+        self.assertEqual(hole.first_seen_ms, 0)
+        self.assertEqual(hole.age_s(50_000), 55)
+
+    def test_without_an_epoch_a_clockless_boot_starts_empty(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(store, now_mono_ms=0, now_wall_s=1_000_000)
+        led.note_hole(ROOT, 7, 10, 0, 0)
+        store.last_epoch = 0
+        restarted = HoleLedger(mvp=True)
+        restarted.attach_store(
+            store,
+            now_mono_ms=50_000,
+            now_wall_s=0,
+            time_basis="age",
+            now_uptime_s=50,
+        )
+        self.assertEqual(restarted.size(), 0)
+
+    def test_a_first_seen_stamp_from_the_future_is_clamped_to_this_boot(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(store, now_mono_ms=1_000, now_wall_s=1_000)
+        led.note_hole(ROOT, 7, 10, 9, 1_000)
+        restarted = HoleLedger(mvp=True)
+        restarted.attach_store(store, now_mono_ms=400, now_wall_s=999)
+        hole = restarted.find(ROOT, 7)
+        self.assertEqual(hole.first_seen_ms, 400)
+        self.assertEqual(hole.age_s(400), 9)
+
+    def test_an_in_flight_hole_restores_open(self):
+        store = LedgerStore()
+        led = HoleLedger(mvp=True)
+        led.attach_store(store, now_mono_ms=1_000, now_wall_s=500_000)
+        led.note_hole(ROOT, 7, 10, 0, 1_000)
+        self.assertEqual(led.next_due(1_000)["sid"], 7)
+        self.assertEqual(led.find(ROOT, 7).state, IN_FLIGHT)
+        restarted = HoleLedger(mvp=True)
+        restarted.attach_store(store, now_mono_ms=1_000, now_wall_s=500_000)
+        hole = restarted.find(ROOT, 7)
+        self.assertEqual(hole.state, OPEN)
+        self.assertIsNone(hole.in_flight_peer)

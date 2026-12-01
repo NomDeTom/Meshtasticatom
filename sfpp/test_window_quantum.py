@@ -113,7 +113,9 @@ class Match(unittest.TestCase):
         try:
             payload = self._payload(c, server, 0)
             payload["checksum"] = 0xDEAD
-            t0, t1, local, matched, _shift = c._match_quantum_advert(server, payload, 48)
+            t0, t1, local, matched, _shift, _window = c._match_quantum_advert(
+                server, payload, 48
+            )
             self.assertFalse(matched)
             self.assertEqual(
                 (t0, t1),
@@ -139,3 +141,79 @@ class Match(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PeerAndSharedCandidates(unittest.TestCase):
+    """SfppExchange.cpp:204-232 tests ownW, peerW and sharedW, each one quantum either side."""
+
+    def setUp(self):
+        self.c = _campaign("--mvp", "--advert-arm", "W")
+        self.c.mesh.now = NOW_MS
+        self.server = next(iter(self.c.servers.values()))
+        self.peer = next(i for i in self.c.servers if i != self.server.index)
+        # One object inside both windows, one inside the own window only.
+        for index, offset_h in enumerate((6, 18)):
+            obj = self.c.generator._make_object(
+                0, self.c.mesh.new_packet_id(), 10
+            )
+            obj.stamp_ms = NOW_MS - offset_h * 3600_000.0
+            self.c.generator.objects[obj.message_hash] = obj
+            self.server.held[obj.message_hash] = index + 1
+            self.server.bucket[obj.message_hash] = 0
+
+    def tearDown(self):
+        self.c.close()
+
+    def _peer_payload(self, window_ms, shift=0):
+        t0, t1 = self.c._quantum_window_bounds(
+            window_ms, MARGIN_MS, shift
+        )
+        local = self.c._range_summary(self.server, t0, t1, 48)
+        return {
+            "src": self.peer,
+            "whole_window": True,
+            "count": local.count,
+            "checksum": local.checksum,
+            "c": 48,
+            "sketch": local.sketch(),
+            "t0": int(t0 // 1000.0),
+            "t1": int(t1 // 1000.0),
+            "window_ms": int(window_ms),
+        }
+
+    def test_a_peer_window_match_returns_that_candidates_far_edge(self):
+        peer_window = 12 * 3600_000.0
+        payload = self._peer_payload(peer_window)
+        self.assertEqual(payload["count"], 1)
+        (
+            t0,
+            t1,
+            local,
+            matched,
+            shift,
+            window,
+        ) = self.c._match_quantum_advert(self.server, payload, 48)
+        self.assertTrue(matched)
+        self.assertEqual(shift, 0)
+        self.assertEqual(window, peer_window)
+        self.assertEqual(local.count, 1)
+        self.assertEqual(
+            (t0, t1),
+            self.c._quantum_window_bounds(peer_window, MARGIN_MS, 0),
+        )
+        # The own 24 h window contains the second, older object.
+        own_t0, own_t1 = self.c._quantum_window_bounds(
+            self.c.window_ms, MARGIN_MS, 0
+        )
+        self.assertEqual(
+            self.c._range_summary(self.server, own_t0, own_t1, 48).count, 2
+        )
+
+    def test_a_matched_advert_records_the_matched_window_for_the_settle(self):
+        peer_window = 12 * 3600_000.0
+        self.c._recv_whole_window_advert(
+            self.server, self._peer_payload(peer_window)
+        )
+        recorded = self.c.peer_advert[(self.server.index, self.peer)]
+        self.assertEqual(recorded["window_ms"], peer_window)
+        self.assertEqual(recorded["shift"], 0)
