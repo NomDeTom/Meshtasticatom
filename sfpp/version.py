@@ -1250,6 +1250,12 @@ HISTORY = [
         "--opaque-hop-cost pr12459 and --zero-hop-relay pr12289.",
         "Each arm is opt-in; the default path keeps the develop formulas.",
     ),
+    (
+        "1.58.21",
+        "Under `--mvp` every SF++ frame is queued at BACKGROUND, as SfppExchange.cpp:85 does; a "
+        "non-preset run keeps the default priority.",
+        "Changes `--mvp` runs only; the SF++ queue order and therefore pacing move.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
