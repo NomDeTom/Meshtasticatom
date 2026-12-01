@@ -2043,6 +2043,13 @@ def main(argv=None):
     )
     ap.add_argument("--region", default="EU_868")
     ap.add_argument(
+        "--conf",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="set a Config attribute for the cell, repeatable; forwarded to the campaign",
+    )
+    ap.add_argument(
         "--util-gate",
         action="store_true",
         help="apply the firmware's SF++ utilisation gate (25%% polite, 40%% send, half duty)",
@@ -2118,6 +2125,8 @@ def main(argv=None):
                 f"the campaign manifest stamp does not match this tree: {mismatch}"
             )
     extra = []
+    for override in args.conf:
+        extra += ["--conf", override]
     if args.short_id_salt != "none":
         extra += ["--short-id-salt", args.short_id_salt]
     if args.ground_collision:

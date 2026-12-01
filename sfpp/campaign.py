@@ -36,6 +36,7 @@ from . import hole_ledger as HL
 from . import mesh as M
 from . import peer_link as PL
 from . import terrain as TR
+from . import setup as SETUP
 from . import traffic as T
 from . import utilgate as UG
 from .sketchindex import BUCKET_OBJECTS, bucket_of, checksum_contribution, short_id
@@ -1063,6 +1064,12 @@ class Campaign:
             clutter=not getattr(opts, "no_clutter", False),
             link_calibration=not getattr(opts, "no_link_calibration", False),
         )
+        # Last, so a named switch or --conf beats both make_config's defaults and a scenario's own
+        # measurements. One code path for every switch; the applied set is what the run records.
+        self.conf_overrides = SETUP.apply_overrides(
+            self.conf, SETUP.collect(self.opts)
+        )
+        self.conf_fingerprint = SETUP.fingerprint(self.conf_overrides)
         if self.scenario is not None and self.scenario.fixed_geometry:
             # The place decides the count. Overwritten rather than ignored: every per-node
             # structure is sized from it, and the report records opts as the run. MODEL.md.
@@ -7246,6 +7253,16 @@ class Campaign:
             # Which models produced this row. A JSON that does not name them cannot be compared with
             # one measured under different physics, and every one of these has a weaker default.
             "models": self._models_report(),
+            # The setup switches this run applied, and an identity for them. The code stamp is the
+            # same for two runs of one tree; without this a same-seed pair differing only by a
+            # switch would look interchangeable.
+            "setup": {
+                "overrides": {
+                    name: self.conf_overrides[name]
+                    for name in sorted(self.conf_overrides)
+                },
+                "fingerprint": self.conf_fingerprint,
+            },
             # Behaviour no release ships. Empty on an unmodified profile; non-empty means this run
             # measured a proposal, and no reading of it is a statement about firmware.
             "proposals": sorted(self.mesh.profile.engaged_proposals()),
@@ -8906,12 +8923,6 @@ def build_parser():
         default="US",
         help="regulatory region; sets the frequency plan, power ceiling and default duty cycle",
     )
-    ap.add_argument("--no-phy-loss", action="store_true")
-    ap.add_argument(
-        "--no-link-shadowing",
-        action="store_true",
-        help="decide the link graph by distance alone: no per-pair shadowing, no radio skew",
-    )
     ap.add_argument(
         "--extra-loss",
         type=float,
@@ -9462,6 +9473,7 @@ def build_parser():
         "the links a little fading would remove. Off by default because it is one file per run and "
         "a swept round is hundreds; needs --out",
     )
+    SETUP.add_arguments(ap)
     return ap
 
 
