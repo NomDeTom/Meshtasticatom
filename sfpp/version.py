@@ -1284,6 +1284,22 @@ HISTORY = [
         "cooldown only when the advert actually sends.",
         "Changes `--mvp` runs with item pulls and advert requests.",
     ),
+    (
+        "1.59.0",
+        "A campaign that names no world stands on a committed synthetic reference world shaped "
+        "like the observed north-east mesh (132 nodes, the same undirected degree histogram and "
+        "hop diameter 6, 10 archives, 47 measured of 606 pairs, the modelled role census), with "
+        "a synthetic text schedule generated from the observed schedule's hourly and length "
+        "statistics. `sfpp.reference_world` regenerates both files. A plain `sfpp.campaign` now "
+        "simulates a Meshtastic mesh with SF++ off unless a protocol or --mvp is named. Every "
+        "report records `world` (name and sha256) and `sfpp_enabled`. `--text-per-hour` and "
+        "`--position-interval-s`, `--telemetry-interval-s` and `--nodeinfo-interval-s` scale one "
+        "traffic class each, so the default campaign can step the offered load.",
+        "INVALIDATES every bare `python -m sfpp.campaign` run: it now uses the reference world "
+        "rather than a generated uniform mesh, and SF++ is off rather than the sketch. Runs that "
+        "name their world and their protocol are unchanged; the rate switches default to the "
+        "existing mix and move nothing on their own.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
