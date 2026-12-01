@@ -1118,6 +1118,10 @@ class Campaign:
             client_base_fraction=getattr(opts, "client_base_fraction", 0.0),
             favourite_routers=getattr(opts, "favourite_routers", False),
             rebroadcast_mode=getattr(opts, "rebroadcast_mode", None),
+            client_base_mode=getattr(opts, "client_base_mode", "develop"),
+            rebroadcast_timing=getattr(opts, "rebroadcast_timing", "current"),
+            opaque_hop_cost=getattr(opts, "opaque_hop_cost", "current"),
+            zero_hop_relay=getattr(opts, "zero_hop_relay", "current"),
             max_num_nodes=_hot_store_size(opts),
             warm_num_nodes=getattr(opts, "warm_num_nodes", None),
             hop_target_nodes=getattr(opts, "hop_target_nodes", None),
@@ -8102,6 +8106,32 @@ def build_parser():
             M.REBROADCAST_CORE_PORTNUMS_ONLY,
             M.REBROADCAST_NONE,
         ),
+    )
+    ap.add_argument(
+        "--client-base-mode",
+        default="develop",
+        choices=("current", "develop", "pr12545"),
+        help="CLIENT_BASE duplicate/timing rules: current is the release-profile model, develop is "
+        "the merged favourite-heard rule, pr12545 is the in-flight favourites-free direct/indirect "
+        "fill-in",
+    )
+    ap.add_argument(
+        "--rebroadcast-timing",
+        default="current",
+        choices=("current", "pr12544"),
+        help="current SNR slots give high-SNR receivers the larger window; pr12544 reverses the rings",
+    )
+    ap.add_argument(
+        "--opaque-hop-cost",
+        default="current",
+        choices=("current", "pr12459"),
+        help="current always decrements an opaque relay's hop limit; pr12459 keeps it for a favourite router relay",
+    )
+    ap.add_argument(
+        "--zero-hop-relay",
+        default="current",
+        choices=("current", "pr12289"),
+        help="current drops a relay at hop limit 0; pr12289 lets a zero-cost eligible packet relay once more",
     )
     ap.add_argument(
         "--profile",

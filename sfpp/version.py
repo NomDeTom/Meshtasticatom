@@ -1233,6 +1233,23 @@ HISTORY = [
         "and retention drops a row at or past its retention age.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.58.19",
+        "Node roles match upstream develop where the sim had drifted: CLIENT_HIDDEN installs "
+        "LOCAL_ONLY and LOCAL_ONLY is split from KNOWN_ONLY, so a hidden node relays decoded "
+        "traffic on its own channel; CLIENT_BASE relays early only for a favourite heard from the "
+        "sender and fills in late when a favourite direct neighbour may have missed a broadcast.",
+        "Roles from the world and the default role mix are unchanged; a CLIENT_BASE or "
+        "CLIENT_HIDDEN world moves to the develop rule.",
+    ),
+    (
+        "1.58.20",
+        "Switches for the in-flight rebroadcast changes, all defaulting to current develop: "
+        "--client-base-mode pr12545 (favourites-free direct/indirect late fill-in, -6 dB and "
+        "hop_limit 0), --rebroadcast-timing pr12544 (reversed rings and the PR's delay formulas), "
+        "--opaque-hop-cost pr12459 and --zero-hop-relay pr12289.",
+        "Each arm is opt-in; the default path keeps the develop formulas.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

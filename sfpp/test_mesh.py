@@ -4561,11 +4561,16 @@ class FirmwareVersions(unittest.TestCase):
         self.assertFalse(mesh._rebroadcasts_early(0, mine))
         mesh.nodes[0].favourites = {2}
         self.assertTrue(mesh._rebroadcasts_early(0, mine))
-        # 2.8 took the branch out, so a CLIENT_BASE waits behind the offset whoever sent it.
+        # Merge 12401 gives 2.8+ a favourite heard from the sender the early window; the release
+        # profile's own rule stays available as client_base_mode=current.
         modern = small_mesh(profile="2.8", nodes=6)
         modern.nodes[0].role = M.CLIENT_BASE
         modern.nodes[0].favourites = {2}
-        self.assertFalse(modern._rebroadcasts_early(0, mine))
+        self.assertTrue(modern._rebroadcasts_early(0, mine))
+        release = small_mesh(profile="2.8", nodes=6, client_base_mode="current")
+        release.nodes[0].role = M.CLIENT_BASE
+        release.nodes[0].favourites = {2}
+        self.assertFalse(release._rebroadcasts_early(0, mine))
 
     def test_roles_fall_back_when_the_series_lacks_them(self):
         """ROUTER_LATE arrived in v2.5.18 and CLIENT_BASE in v2.7.9."""
