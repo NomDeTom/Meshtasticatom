@@ -277,6 +277,19 @@ def _cmd_verify(args):
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # A spec path, or no argument at all, runs a campaign. The named subcommands below are the
+    # claim/verify helpers the shell campaigns call, and keep working unchanged.
+    if not argv or (argv[0] not in {"claim", "release", "valid", "verify"}
+                    and not argv[0].startswith("-")):
+        from .campaign_runner import run_main
+
+        return run_main(argv)
+    if argv[0] in ("run", "campaign"):
+        from .campaign_runner import run_main
+
+        return run_main(argv[1:])
+
     parser = argparse.ArgumentParser(prog="sfpp.runner")
     sub = parser.add_subparsers(dest="command", required=True)
 

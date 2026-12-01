@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Superseded by sfpp/campaigns/d1-arms.json and `python -m sfpp.runner`; kept as the historical
+# tier sweep. The spec is the maintained path and reports a manifest, a summary and paired files.
+#
 # D1 arms campaign: bench scenarios T2/T6/T16/T17/T7 for arms A/B/C/D/E, both presets, 10 seeds
 # (M13/T17 get 20), plus D18, salt and window variants. Each cell is one memory-capped process,
 # with a paired SF++-off run. Results are JSON under d1-arms-<sha>/ (OUT default) and each cell is
