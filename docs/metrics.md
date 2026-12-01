@@ -2,7 +2,8 @@
 
 Nine counters over populations that are deliberately not interchangeable. A report that mixes any
 two of them produces a rate with no stable meaning - which is what "reach" and "usefulness" used to
-be.
+be. Where each counter appears in a run's JSON, and how to compare two runs, is in
+[the simulator user guide](sim-user-guide.md).
 
 | key | population | counts |
 | --- | --- | --- |
