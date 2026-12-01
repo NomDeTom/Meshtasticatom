@@ -68,6 +68,12 @@ class Preset(unittest.TestCase):
                     "quarantine_settle": True,
                     "hold_unattested": True,
                     "frame_body_max": 166,
+                    "legacy_only_paths": [
+                        "per-bucket members and (peer, bucket) exchanges",
+                        "per-bucket short-ID salt path",
+                        "archive_dms",
+                        "dm_sent",
+                    ],
                     "signature_overhead_bytes": 3,
                 },
             )

@@ -150,6 +150,21 @@ FRAME_DEADLINE_MS = 120_000.0
 FRAME_REQUEST_DELAY_MS = 5_000.0
 FRAME_SLOTS_ARCHIVE = 2  # the firmware's archive reassembler default
 FRAME_SLOTS_EMBEDDED = 2
+# SfppInternal.h:124-126: one bounded maintenance slice per tick, ten minutes apart unless a sweep
+# is still advancing; the host clock is probed at most this often while below NTP.
+MAINTENANCE_INTERVAL_MS = 10 * 60 * 1000.0
+MAINTENANCE_SLICE_MS = 100.0
+MAINTENANCE_SLICE_ROWS = 32
+HOST_CLOCK_PROBE_MS = 10 * 60 * 1000.0
+# Refactor step 9 deleted the firmware's scratch, direct-message, bucket and retired S&F paths. The
+# sim keeps these older-arm paths, but they have no firmware counterpart at dfeda13d9. They are
+# legacy and must not be read as parity.
+LEGACY_ONLY_PATHS = (
+    "per-bucket members and (peer, bucket) exchanges",
+    "per-bucket short-ID salt path",
+    "archive_dms",
+    "dm_sent",
+)
 RETENTION_ROWS_DEFAULT = 1000
 STORE_FORWARD_PLUSPLUS_APP = 35
 # An AdminMessage request and its reply. Both small; the multi-packet config payloads a real session
@@ -540,6 +555,20 @@ class Server:
         self.index = index
         self.store = store
         self.opts = opts
+        node_caps = dict(getattr(opts, "frame_body_max_node", None) or [])
+        # The sender's own body cap, as each Portduino process reads its own sfpp_item_body_max.
+        self.item_body_max = max(
+            48,
+            min(
+                166,
+                int(
+                    node_caps.get(
+                        index,
+                        getattr(opts, "frame_body_max", FRAME_BODY_MAX),
+                    )
+                ),
+            ),
+        )
         self.held = {}  # message_hash -> counter as this server numbered it
         self.bucket = {}  # message_hash -> bucket as this server assigns it
         self.next_counter = 0
@@ -633,6 +662,24 @@ class Server:
             getattr(opts, "retention_rows", RETENTION_ROWS_DEFAULT)
         )
         self.insert_order = []
+        # SfppScheduler's maintenance state: a bounded time slice, then a row-cap batch.
+        self.maintenance_queue = []
+        self.maintenance_index = 0
+        self.maintenance_phase = "idle"
+        self.sweep_active = False
+        self.sweep_heals = False
+        self.heal_pending = False
+        self.cap_candidates = []
+        self.cap_cursor = 0
+        self.cap_excess = 0
+        self.next_maintenance_ms = 0.0
+        self.clock_good = True
+        self.probe_scheduled = False
+        self.next_probe_ms = 0.0
+        self.clock_probes = 0
+        # A healed row's time reference, overriding the one drawn from its hash.
+        self.row_reference = {}
+        self.last_advert_answer_ms = None
         # A deliberately wrong per-archive clock, for D3/M9 (the plan's archives are NTP-synced).
         self.clock_offset_ms = 0.0
         self.liar = False
@@ -645,6 +692,7 @@ class Server:
         self.bystander_coded = {}
 
     def members(self, bucket):
+        """LEGACY: the firmware deleted its per-bucket paths at dfeda13d9 (refactor step 9)."""
         return {h for h, b in self.bucket.items() if b == bucket}
 
     def window(self, size):
@@ -1418,7 +1466,7 @@ class Campaign:
         return float(value)
 
     def _sid(self, message_hash, salt=0):
-        """A short ID, optionally salted; the ground-collision arm maps two objects to one."""
+        """A short ID; the per-bucket salt path is LEGACY (no firmware counterpart at dfeda13d9)."""
         if (
             self.ground_collision
             and self.collision_sid is not None
@@ -1547,6 +1595,8 @@ class Campaign:
         if liars > 0:
             for i in self.rng.sample(sorted(self.servers), min(liars, len(self.servers))):
                 self.servers[i].liar = True
+        if self.mvp:
+            self._schedule_maintenance()
 
     def _place_observers(self):
         """Pick ordinary nodes spread through the mesh, preferring the middle over the fringe."""
@@ -2074,13 +2124,24 @@ class Campaign:
                 self.root_hash, hole.sid, payload.get("src"), self.mesh.now
             )
 
-    def _ledger_strike_request(self, observer, source):
-        """An object that fails the channel filing check strikes its source for every ID."""
+    def _ledger_strike_frame(self, observer, source, dst, message_hash):
+        """A refused object strikes only the ID it names, and only an answer we asked for.
+
+        SfppExchange.cpp:431-441 strikes the frame's own short ID, gated on a pull from that peer
+        being active and the frame being addressed to us.
+        """
         ledger = self.hole_ledgers.get(observer)
-        if ledger is None:
+        if ledger is None or message_hash is None or dst != observer:
             return
-        for sid in self.ledger_requests.get((observer, source), ()):
-            ledger.strike(self.root_hash, sid, source, self.mesh.now)
+        pulling = any(
+            obs == observer and entry["peer"] == source
+            for (obs, _sid), entry in self.ledger_inflight.items()
+        )
+        if not pulling:
+            return
+        ledger.strike(
+            self.root_hash, self._sid(message_hash), source, self.mesh.now
+        )
 
     def _ledger_deadline(self, observer, sid, peer):
         ledger = self.hole_ledgers.get(observer)
@@ -2283,8 +2344,7 @@ class Campaign:
                 if advert is None or advert.get("sketch") is None:
                     continue
                 window_ms = advert.get("window_ms") or self.window_ms
-                own_window = self.window_ms or 0.0
-                if not window_ms or window_ms <= 0 or window_ms > own_window:
+                if not window_ms or window_ms <= 0:
                     continue
                 t0, t1 = self._quantum_window_bounds(
                     window_ms, self.window_margin_ms, advert.get("shift", 0)
@@ -2396,6 +2456,7 @@ class Campaign:
             "quarantine_settle": True,
             "hold_unattested": self.hold_unattested,
             "frame_body_max": int(self.frame_body_max),
+            "legacy_only_paths": list(LEGACY_ONLY_PATHS),
             "signature_overhead_bytes": SIGNATURE_OVERHEAD_BYTES,
         }
 
@@ -2611,38 +2672,55 @@ class Campaign:
         return now - self.window_ms, now - self.window_margin_ms
 
     def _match_quantum_advert(self, server, payload, capacity):
-        """Try this archive's window one quantum either side before decoding, as the firmware does.
+        """Try the own, peer and shared windows one quantum either side, as SfppExchange does.
 
-        A count and checksum that agree at any shift means the peer's set is ours. Otherwise the
-        shift whose count is nearest the advert's is the one to decode, preferring no shift.
+        A count and checksum that agree at any candidate and shift means the peer's set is ours;
+        the matched candidate's far edge is then the one a quarantined settle uses. Otherwise the
+        candidate and shift whose count is nearest the advert's is the one to decode.
         """
+        own_window = float(self.window_ms or 0.0)
+        peer_window = float(payload.get("window_ms") or own_window)
+        candidates = []
+        for window in (
+            own_window,
+            peer_window,
+            min(own_window, peer_window) if own_window and peer_window else 0.0,
+        ):
+            if window and (window, self.window_margin_ms) not in candidates:
+                candidates.append((window, self.window_margin_ms))
         best = None
         best_gap = None
         best_shift = 0
-        matched_shift = None
+        best_window = peer_window
         for shift in (0, -1, 1):
-            bounds = self._quantum_window_bounds(
-                self.window_ms, self.window_margin_ms, shift
-            )
-            local = self._range_summary(
-                server,
-                bounds[0],
-                bounds[1],
-                capacity,
-                include_settled=self.mvp,
-            )
-            if (
-                local.count == int(payload["count"])
-                and local.checksum == payload["checksum"]
-            ):
-                matched_shift = shift
-            gap = abs(local.count - int(payload["count"]))
-            if best is None or gap < best_gap:
-                best = (bounds[0], bounds[1], local)
-                best_gap = gap
-                best_shift = shift
-        shift = matched_shift if matched_shift is not None else best_shift
-        return best[0], best[1], best[2], matched_shift is not None, shift
+            for window, margin in candidates:
+                bounds = self._quantum_window_bounds(window, margin, shift)
+                local = self._range_summary(
+                    server,
+                    bounds[0],
+                    bounds[1],
+                    capacity,
+                    include_settled=self.mvp,
+                )
+                if (
+                    local.count == int(payload["count"])
+                    and local.checksum == payload["checksum"]
+                ):
+                    return (
+                        bounds[0],
+                        bounds[1],
+                        local,
+                        True,
+                        shift,
+                        window,
+                    )
+                gap = abs(local.count - int(payload["count"]))
+                if best is None or gap < best_gap:
+                    best = (bounds[0], bounds[1], local)
+                    best_gap = gap
+                    best_shift = shift
+                    best_window = window
+        return best[0], best[1], best[2], False, best_shift, best_window
 
     def _window_bucket_digests(self, server):
         bounds = self._window_bounds()
@@ -2766,6 +2844,9 @@ class Campaign:
         return self.window_margin_ms + extra
 
     def _row_has_reference(self, server, message_hash):
+        healed = server.row_reference.get(message_hash)
+        if healed is not None:
+            return bool(healed)
         obj = self.generator.objects.get(message_hash)
         return bool(getattr(obj, "has_reference", True))
 
@@ -3565,8 +3646,191 @@ class Campaign:
                     return message_hash
         return server.insert_order[0]
 
+    def _schedule_maintenance(self):
+        now = self.mesh.now
+        rise = getattr(self.opts, "clock_rise_h", None)
+        for server in self.servers.values():
+            # SfppScheduler's maintenanceScheduled_ starts false: the first tick sweeps.
+            server.next_maintenance_ms = now
+            # clockChangePending_ starts true, so the first sweep is a boot heal.
+            server.heal_pending = True
+            self.mesh.at(
+                server.next_maintenance_ms,
+                lambda s=server: self._maintenance_tick(s),
+            )
+            if rise is not None:
+                server.clock_good = now >= float(rise) * 3600_000.0
+                if not server.clock_good:
+                    server.next_probe_ms = now
+                    self.mesh.at(
+                        server.next_probe_ms,
+                        lambda s=server: self._clock_probe_tick(s),
+                    )
+
+    def _clock_probe_tick(self, server):
+        """Probe the host clock at most every ten minutes while below NTP.
+
+        A rise to NTP starts a heal sweep at once, as SfppScheduler's clockChangePending does.
+        """
+        if server.clock_good:
+            return
+        now = self.mesh.now
+        server.clock_probes += 1
+        server.probe_scheduled = True
+        server.next_probe_ms = now + HOST_CLOCK_PROBE_MS
+        rise = getattr(self.opts, "clock_rise_h", None)
+        if rise is not None and now >= float(rise) * 3600_000.0:
+            server.clock_good = True
+            server.heal_pending = True
+            self.mesh.at(now, lambda s=server: self._maintenance_tick(s))
+            return
+        self.mesh.at(
+            server.next_probe_ms,
+            lambda s=server: self._clock_probe_tick(s),
+        )
+
+    def _maintenance_tick(self, server):
+        """One bounded slice per tick: retention and healing, then the row-cap batch."""
+        now = self.mesh.now
+        if not server.sweep_active:
+            server.sweep_active = True
+            server.maintenance_queue = list(server.insert_order)
+            server.maintenance_index = 0
+            server.maintenance_phase = "time"
+            server.sweep_heals = server.heal_pending
+            server.cap_candidates = []
+            server.cap_cursor = 0
+            server.cap_excess = 0
+        if server.maintenance_phase == "time":
+            if not self._maintenance_time_slice(
+                server, now, MAINTENANCE_SLICE_ROWS
+            ):
+                self.mesh.at(
+                    now + MAINTENANCE_SLICE_MS,
+                    lambda s=server: self._maintenance_tick(s),
+                )
+                return
+            server.maintenance_phase = "cap"
+        if not self._maintenance_cap_slice(server, now, MAINTENANCE_SLICE_ROWS):
+            self.mesh.at(
+                now + MAINTENANCE_SLICE_MS,
+                lambda s=server: self._maintenance_tick(s),
+            )
+            return
+        server.sweep_active = False
+        if server.sweep_heals:
+            server.heal_pending = False
+        server.sweep_heals = False
+        server.maintenance_phase = "idle"
+        server.next_maintenance_ms = now + MAINTENANCE_INTERVAL_MS
+        self.mesh.at(
+            server.next_maintenance_ms,
+            lambda s=server: self._maintenance_tick(s),
+        )
+
+    def _maintenance_time_slice(self, server, now, budget):
+        retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
+        scanned = 0
+        queue = server.maintenance_queue
+        while server.maintenance_index < len(queue) and scanned < budget:
+            message_hash = queue[server.maintenance_index]
+            server.maintenance_index += 1
+            scanned += 1
+            if message_hash not in server.held:
+                continue
+            if (
+                retention > 0
+                and now - self._object_time_ms(server, message_hash) >= retention
+            ):
+                self._remove_row(server, message_hash, now)
+                continue
+            if (
+                server.sweep_heals
+                and server.clock_good
+                and not self._row_has_reference(server, message_hash)
+            ):
+                server.row_reference[message_hash] = True
+                server.sid_cache.clear()
+        if server.maintenance_index < len(queue):
+            return False
+        # The time pass has reached the end: prune the settled set by retention, then heal its
+        # pre-epoch entries once the clock is good, as maintenanceTimeSlice does.
+        if retention > 0:
+            server.settled_quarantined = [
+                row
+                for row in server.settled_quarantined
+                if now - float(row["stamp_ms"]) < retention
+            ]
+        if server.sweep_heals and server.clock_good:
+            for row in server.settled_quarantined:
+                if not row.get("has_reference", True):
+                    row["has_reference"] = True
+        return True
+
+    def _maintenance_cap_slice(self, server, now, budget):
+        cap = int(server.retention_rows)
+        if cap <= 0:
+            return True
+        self._expire_tombstones(server, now)
+        if not server.cap_candidates and server.cap_excess == 0:
+            if len(server.held) <= cap:
+                return True
+            order = {
+                message_hash: position
+                for position, message_hash in enumerate(server.insert_order)
+            }
+
+            def rank(message_hash):
+                dateless = 0 if not self._row_has_reference(server, message_hash) else 1
+                age = now - self._object_time_ms(server, message_hash)
+                return (dateless, -age, order.get(message_hash, 0))
+
+            server.cap_candidates = sorted(server.held, key=rank)
+            server.cap_cursor = 0
+            server.cap_excess = len(server.cap_candidates) - cap
+        removed = 0
+        while (
+            server.cap_cursor < len(server.cap_candidates)
+            and removed < budget
+            and server.cap_excess > 0
+        ):
+            message_hash = server.cap_candidates[server.cap_cursor]
+            server.cap_cursor += 1
+            if message_hash not in server.held:
+                server.cap_excess -= 1
+                continue
+            self._remove_row(server, message_hash, now)
+            server.cap_excess -= 1
+            removed += 1
+        if server.cap_excess == 0 or server.cap_cursor >= len(
+            server.cap_candidates
+        ):
+            server.cap_candidates = []
+            server.cap_cursor = 0
+            server.cap_excess = 0
+            return True
+        return False
+
+    def _remove_row(self, server, message_hash, now):
+        if message_hash in server.insert_order:
+            server.insert_order.remove(message_hash)
+        server.held.pop(message_hash, None)
+        server.bucket.pop(message_hash, None)
+        server.provenance.pop(message_hash, None)
+        server.row_reference.pop(message_hash, None)
+        server.store.delete(message_hash)
+        server.evicted_ids.add(message_hash)
+        if self.wage_tomb:
+            server.tombstones[message_hash] = now
+            self._bound_tombstones(server)
+        self.counters.retention_evicted += 1
+        server.sid_cache.clear()
+
     def _trim_server(self, server):
         """Row cap and time retention, dropping the oldest insertion first (G17)."""
+        if self.mvp:
+            # SfppStore's maintenance sweep owns retention and the row cap at this firmware.
+            return
         cap = server.retention_rows
         retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
         if (cap <= 0 and retention <= 0) or self.arm == "chain":
@@ -3872,6 +4136,8 @@ class Campaign:
             "sr:window_digest": self._recv_window_digest,
             "sr:range_request": self._recv_range_request,
             "sr:range_reply": self._recv_range_reply,
+            "sr:advert_request": self._recv_advert_request,
+            "sr:not_held": self._recv_not_held,
         }[kind]
         if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
             handler(server, payload, hops=hops)
@@ -4148,6 +4414,43 @@ class Campaign:
             server.shrink_last_step = server.shrink_interval
             self.shrink_step_ups += 1
 
+    def _recv_advert_request(self, server, payload):
+        """Answer an advert request for the text class, at most once per listing cooldown.
+
+        SfppExchange.cpp:650 ignores a request for another class; an addressed request only the
+        archive it names answers.
+        """
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return
+        dst = payload.get("dst")
+        if dst is not None and dst != server.index:
+            return
+        last = server.last_advert_answer_ms
+        if last is not None and self.mesh.now - last < self.listing_cooldown_ms:
+            return
+        server.last_advert_answer_ms = self.mesh.now
+        # The answer goes out through runOnce, meeting the same pull guard as any advert.
+        self.mesh.at(self.mesh.now, lambda s=server: self._advertise_whole_window(s))
+
+    def _recv_not_held(self, server, payload):
+        """A not-held reply strikes only the IDs it names, and only for the text class.
+
+        SfppExchange.cpp:784 ignores a not-held list naming another class.
+        """
+        if payload.get("dst") != server.index:
+            return
+        ids = payload.get("ids") or []
+        if not ids:
+            return
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is None:
+            return
+        source = payload.get("src")
+        for sid in dict.fromkeys(int(value) for value in ids):
+            ledger.strike(self.root_hash, sid, source, self.mesh.now)
+
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
             self.counters.adverts_deferred += 1
@@ -4302,15 +4605,20 @@ class Campaign:
         if bounds is None:
             return
         if self.mvp:
-            t0, t1, local, matched, shift = self._match_quantum_advert(
-                server, payload, capacity
-            )
+            (
+                t0,
+                t1,
+                local,
+                matched,
+                shift,
+                matched_window_ms,
+            ) = self._match_quantum_advert(server, payload, capacity)
             self.peer_advert[(server.index, peer)] = {
                 "count": int(payload["count"]),
                 "checksum": payload["checksum"],
                 "sketch": payload.get("sketch"),
                 "shift": shift,
-                "window_ms": float(payload.get("window_ms") or self.window_ms),
+                "window_ms": float(matched_window_ms),
                 "capacity": capacity,
             }
         else:
@@ -5323,10 +5631,17 @@ class Campaign:
         if not self._may_serve_row(server, message_hash, peer_index):
             return
         obj = self.generator.objects[message_hash]
-        body_max = (
-            self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
-        )
-        body_max = min(body_max, self.frame_body_max)
+        if self.mvp:
+            # Each archive splits to its own item-body cap, not one campaign-wide value.
+            body_max = (
+                self._shrink_body_max(server) if self.shrink_on_loss else server.item_body_max
+            )
+            body_max = min(body_max, server.item_body_max)
+        else:
+            body_max = (
+                self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
+            )
+            body_max = min(body_max, self.frame_body_max)
         frames = self._split_object(obj, body_max)
         if frames is None:
             self.counters.frames_oversize += 1
@@ -5422,7 +5737,7 @@ class Campaign:
     def _frame_key(self, message_hash):
         return bytes(message_hash)[:FRAME_HASH_BYTES]
 
-    def _frame_slot(self, node_index, key, total=None, now=None):
+    def _frame_slot(self, node_index, key, total=None, now=None, owner=None):
         slots = self.frame_slots.setdefault(node_index, {})
         now = self.mesh.now if now is None else now
         # Expire first, so a stale partial set cannot complete with a new frame.
@@ -5438,7 +5753,19 @@ class Campaign:
                 else FRAME_SLOTS_EMBEDDED
             )
             if len(slots) >= limit:
-                oldest = min(slots, key=lambda k: slots[k]["last_used"])
+                # SfppFrame.cpp:251-276: a peer may hold only its share of the slots, and at that
+                # share it recycles its own oldest rather than flushing another's completing set.
+                per_peer = max(1, limit // 2)
+                held = {}
+                for entry in slots.values():
+                    held[entry.get("owner")] = held.get(entry.get("owner"), 0) + 1
+                at_share = [
+                    k
+                    for k, entry in slots.items()
+                    if held.get(entry.get("owner"), 0) >= per_peer
+                ]
+                pool = at_share or list(slots)
+                oldest = min(pool, key=lambda k: slots[k]["last_used"])
                 slots.pop(oldest, None)
             slot = {
                 "total": total or 0,
@@ -5448,6 +5775,7 @@ class Campaign:
                 "last_used": now,
                 "requested": False,
                 "sender": None,
+                "owner": owner,
                 "full_hash": None,
                 "bucket": None,
             }
@@ -5468,7 +5796,9 @@ class Campaign:
         if message_hash is None or part is None or not (0 <= index < total <= FRAME_MAX):
             return
         key = self._frame_key(message_hash)
-        slot = self._frame_slot(node_index, key, total)
+        slot = self._frame_slot(
+            node_index, key, total, owner=payload.get("src")
+        )
         if slot["total"] != total:
             return
         if slot["sender"] is None:
@@ -5492,9 +5822,14 @@ class Campaign:
 
         meta = slot["meta"]
         if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
-            # Not what live capture takes: refuse it and strike the source for the whole request.
+            # Not what live capture takes: refuse it and strike only the ID this frame names.
             self.counters.frame_filing_refused += 1
-            self._ledger_strike_request(node_index, meta.get("src"))
+            self._ledger_strike_frame(
+                node_index,
+                meta.get("src"),
+                payload.get("dst"),
+                slot.get("full_hash") or message_hash,
+            )
             self.frame_slots[node_index].pop(key, None)
             return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
@@ -7724,6 +8059,12 @@ def _hot_store_size(opts):
     return getattr(opts, "max_num_nodes", None)
 
 
+def _index_bytes(text):
+    """Parse `INDEX:BYTES` for a per-node item-frame body cap."""
+    index, _, value = text.partition(":")
+    return int(index), int(value)
+
+
 def build_parser():
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
@@ -8717,6 +9058,14 @@ def build_parser():
         help="fixed item-frame body cap; the shipped size is 168 B",
     )
     ap.add_argument(
+        "--frame-body-max-node",
+        type=_index_bytes,
+        action="append",
+        default=None,
+        metavar="INDEX:BYTES",
+        help="per-node item-frame body cap, as PortduinoGlue's sfpp_item_body_max is per process",
+    )
+    ap.add_argument(
         "--frame-ids-per-listing",
         type=int,
         default=None,
@@ -8934,6 +9283,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="standard deviation of a deliberate per-archive clock offset, for D3/M9",
+    )
+    ap.add_argument(
+        "--clock-rise-h",
+        type=float,
+        default=None,
+        help="hour the host clock first reaches NTP, so a heal sweep starts then; unset is good from the start",
     )
     ap.add_argument(
         "--enum-advert-sketch",
