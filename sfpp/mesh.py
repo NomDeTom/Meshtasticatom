@@ -922,15 +922,18 @@ class SeenRecord:
         "next_hop",
         "rx_time",
         "sender",
+        "heard_from_sender",
     )
 
-    def __init__(self, sender, hop_limit, next_hop, rx_time):
+    def __init__(self, sender, hop_limit, next_hop, rx_time, heard_from_sender=False):
         self.sender = sender
         self.highest_hop_limit = hop_limit
         self.our_tx_hop_limit = 0
         self.relayed_by = []
         self.next_hop = next_hop
         self.rx_time = rx_time
+        # PacketHistory's HEARD_FROM_SENDER bit: the first copy came straight from the originator.
+        self.heard_from_sender = bool(heard_from_sender)
 
     def note_relayer(self, relay_byte):
         if relay_byte and relay_byte not in self.relayed_by:
@@ -2307,6 +2310,10 @@ class Mesh:
         tm_rate_max_packets=0,
         duty_cycle_percent=None,
         region_name="US",
+        client_base_mode="develop",
+        rebroadcast_timing="current",
+        opaque_hop_cost="current",
+        zero_hop_relay="current",
         fixed_links=None,
         node_noise_dbm=None,
         link_spread=None,
@@ -2355,6 +2362,12 @@ class Mesh:
             None if duty_cycle_percent is None else float(duty_cycle_percent)
         )
         self.region_name = region_name
+        # Role and rebroadcast arms; each defaults to current develop, with an older sim path or an
+        # in-flight PR selectable so one run can compare them.
+        self.client_base_mode = client_base_mode
+        self.rebroadcast_timing = rebroadcast_timing
+        self.opaque_hop_cost = opaque_hop_cost
+        self.zero_hop_relay = zero_hop_relay
         for node in nodes:
             if node.profile is None:
                 node.profile = self.profile
@@ -2447,6 +2460,8 @@ class Mesh:
             "hop_upgrades": 0,
             "late_window_clamps": 0,
             "cancel_refused_by_role": 0,
+            "client_base_dupes_direct": 0,
+            "client_base_fillins": 0,
             "favourite_late_clamps": 0,
             "hop_limit_preserved": 0,
             "next_hop_unicast": 0,
@@ -3030,9 +3045,20 @@ class Mesh:
     def cw_size(self, node, snr):
         """RadioInterface::getCWsize. Integer map, and no clamp - see arduino_map()."""
         profile = self.nodes[node].profile
-        cw = arduino_map(
-            snr, profile.snr_min, profile.snr_max, profile.cw_min, profile.cw_max
-        )
+        if self.rebroadcast_timing == "pr12544":
+            # Reversed rings and a clamped SNR, as getCWsize does in the PR.
+            clamped = min(profile.snr_max, max(profile.snr_min, snr))
+            cw = arduino_map(
+                clamped,
+                profile.snr_min,
+                profile.snr_max,
+                profile.cw_max,
+                profile.cw_min,
+            )
+        else:
+            cw = arduino_map(
+                snr, profile.snr_min, profile.snr_max, profile.cw_min, profile.cw_max
+            )
         if profile.clamp_cw:
             cw = min(profile.cw_max, max(profile.cw_min, cw))
         return cw
@@ -3069,13 +3095,20 @@ class Mesh:
         if me.role == ROUTER:
             return True
         if me.role == CLIENT_BASE and me.profile.client_base_role:
-            # RadioInterface.cpp:914-919: a favourite heard from the sender, not merely from or to
-            # one. `hops_taken() == 0` is the direct-hearing bit here.
-            return (
-                packet is not None
-                and packet.origin in me.favourites
-                and packet.hops_taken() == 0
-            )
+            if self.client_base_mode == "pr12545":
+                # The PR removes the favourite-only early branch.
+                return False
+            if self.client_base_mode == "develop":
+                # RadioInterface.cpp:914-919: a favourite heard from the sender, not merely from
+                # or to one. `hops_taken() == 0` is the direct-hearing bit here.
+                return (
+                    packet is not None
+                    and packet.origin in me.favourites
+                    and packet.hops_taken() == 0
+                )
+            if mode == "router_repeater_favourite_base" and packet is not None:
+                return self._favourite_traffic(node, packet)
+            return False
         if mode == "router":
             return False
         if me.role == REPEATER:
@@ -3091,10 +3124,18 @@ class Mesh:
         cw = self.cw_size(node, snr)
         slot = self.slot_time_ms(node)
         if self._rebroadcasts_early(node, packet):
+            if self.rebroadcast_timing == "pr12544":
+                # random(2*(CWmax-CWsize), 2*CWmax)
+                low = 2 * (profile.cw_max - cw)
+                return (low + self._draw_slots(node, 2 * cw)) * slot
             if profile.router_cw_floor:
                 return self._draw_slots(node, 2**profile.cw_min) * slot
             return self._draw_slots(node, 2 * cw) * slot
         offset = 2 * profile.cw_max * slot if profile.router_offset else 0.0
+        if self.rebroadcast_timing == "pr12544":
+            # random(2^CWmax - 2^CWsize, 2^CWmax)
+            low = 2**profile.cw_max - 2**cw
+            return offset + (low + self._draw_slots(node, 2**cw)) * slot
         return offset + self._draw_slots(node, 2**cw) * slot
 
     def tx_delay_weighted_worst(self, node, snr):
@@ -3103,7 +3144,10 @@ class Mesh:
         The whole definition of "late": ROUTER_LATE relays where everyone else has given up.
         """
         profile = self.nodes[node].profile
-        return (2 * profile.cw_max + 2 ** self.cw_size(node, snr)) * self.slot_time_ms(node)
+        slot = self.slot_time_ms(node)
+        if self.rebroadcast_timing == "pr12544":
+            return (2 * profile.cw_max + 2**profile.cw_max) * slot
+        return (2 * profile.cw_max + 2 ** self.cw_size(node, snr)) * slot
 
     def retransmission_msec(self, node, packet):
         """RadioInterface::getRetransmissionMsec - long enough for a send and an ACK to come back.
@@ -3115,6 +3159,12 @@ class Mesh:
         profile = self.nodes[node].profile
         cw = arduino_map(util, 0, 100, profile.cw_min, profile.cw_max)
         slot = self.slot_time_ms(node)
+        if self.rebroadcast_timing == "pr12544":
+            return (
+                2 * airtime
+                + 2 * (2**profile.cw_max + profile.cw_max) * slot
+                + PROCESSING_TIME_MSEC
+            )
         return (
             2 * airtime
             + (
@@ -3996,6 +4046,8 @@ class Mesh:
         if role in (ROUTER, ROUTER_LATE):
             return False
         if role == CLIENT_BASE:
+            if self.client_base_mode == "pr12545":
+                return False  # never cancel a CLIENT_BASE duplicate
             return not self._favourite_traffic(rx, packet)
         return True
 
@@ -4213,7 +4265,11 @@ class Mesh:
             # Marked seen without going through originate(), as the campaign's DM walk does.
             # Treated as history, or we would relay our own packet back on overhearing it.
             record = SeenRecord(
-                packet.origin, packet.hop_limit, packet.next_hop, node.seen[packet.id]
+                packet.origin,
+                packet.hop_limit,
+                packet.next_hop,
+                node.seen[packet.id],
+                heard_from_sender=packet.hops_taken() == 0,
             )
             node.remember(packet.id, record)
 
@@ -4249,7 +4305,13 @@ class Mesh:
             # keeps a non-authoritative copy, so an evicted peer can still be read.
             record.has_key = True
             self._cache_cold_key(rx, packet.origin)
-        fresh = SeenRecord(packet.origin, packet.hop_limit, packet.next_hop, self.now)
+        fresh = SeenRecord(
+            packet.origin,
+            packet.hop_limit,
+            packet.next_hop,
+            self.now,
+            heard_from_sender=packet.hops_taken() == 0,
+        )
         fresh.note_relayer(packet.relay_node)
         node.remember(packet.id, fresh)
 
@@ -4335,7 +4397,11 @@ class Mesh:
         of the relayer's range, so a CLIENT_BASE fills in late instead of cancelling.
         """
         node = self.nodes[rx]
-        if node.role != CLIENT_BASE or packet.destination != BROADCAST:
+        if (
+            self.client_base_mode != "develop"
+            or node.role != CLIENT_BASE
+            or packet.destination != BROADCAST
+        ):
             return False
         record = node.history.get(packet.id)
         if record is None:
@@ -4347,6 +4413,36 @@ class Mesh:
             if not record.was_relayer(self.nodes[peer].relay_byte):
                 return True
         return False
+
+    def _client_base_late_duplicate(self, rx, packet):
+        """pr12545: a duplicate CLIENT_BASE was already queueing never cancels.
+
+        A direct copy moves to the late window at full power and normal hops. An indirect copy
+        becomes a late -6 dB fill-in with hop_limit 0 and hop_start set to the hops it took.
+        """
+        node = self.nodes[rx]
+        if not node.profile.late_window:
+            return False
+        record = node.history.get(packet.id)
+        direct = bool(record and record.heard_from_sender)
+        entry = self._cancel_sending(rx, packet.id, only_ready=True)
+        if entry is None:
+            return False
+        if direct:
+            entry.packet.tx_power_delta = 0.0
+            self.stats["client_base_dupes_direct"] += 1
+        else:
+            taken = max(0, entry.packet.hops_taken())
+            entry.packet.tx_power_delta = -6.0
+            entry.packet.hop_start = taken
+            entry.packet.hop_limit = 0
+            self.stats["client_base_fillins"] += 1
+        entry.tx_after = self.now + self.tx_delay_weighted_worst(
+            rx, entry.packet.rx_snr
+        )
+        self._enqueue(node, entry)
+        self._arm(rx, node.queue[0].tx_after or self.now)
+        return True
 
     def _handle_dupe(self, rx, packet, we_were_next_hop):
         """FloodingRouter / NextHopRouter::shouldFilterReceived, the seen-recently branch."""
@@ -4365,6 +4461,8 @@ class Mesh:
 
         if not self.role_allows_canceling_dupe(rx, packet):
             self.stats["cancel_refused_by_role"] += 1
+            if node.role == CLIENT_BASE and self.client_base_mode == "pr12545":
+                self._client_base_late_duplicate(rx, packet)
         elif self._should_cancel_dupe(rx, packet):
             if node.role == CLIENT_BASE and self._favourite_may_have_missed(
                 rx, packet
@@ -4391,7 +4489,11 @@ class Mesh:
 
         if node.profile.late_window and (
             node.role == ROUTER_LATE
-            or (node.role == CLIENT_BASE and self._favourite_traffic(rx, packet))
+            or (
+                node.role == CLIENT_BASE
+                and self.client_base_mode != "pr12545"
+                and self._favourite_traffic(rx, packet)
+            )
         ):
             self.clamp_to_late_rebroadcast_window(rx, packet)
 
@@ -4453,7 +4555,11 @@ class Mesh:
             ):
                 return
         relay = packet.copy()
-        relay.hop_limit -= 1
+        if not (
+            self.opaque_hop_cost == "pr12459"
+            and not self.should_decrement_hop_limit(rx, packet)
+        ):
+            relay.hop_limit -= 1
         self._cap_event_hops(relay)
         self.stats["opaque_relays"] += 1
         self.send(rx, relay)
@@ -4479,7 +4585,12 @@ class Mesh:
         )
         if packet.destination == rx or rx == packet.origin:
             return False
-        if packet.hop_limit <= 0 and not exhaust:
+        zero_cost_relay = (
+            self.zero_hop_relay == "pr12289"
+            and packet.hop_limit <= 0
+            and not self.should_decrement_hop_limit(rx, packet)
+        )
+        if packet.hop_limit <= 0 and not exhaust and not zero_cost_relay:
             return False
         if not self.is_rebroadcaster(rx, packet):
             return False
@@ -5252,6 +5363,10 @@ def build(
     tm_rate_max_packets=0,
     duty_cycle_percent=None,
     region_name="US",
+    client_base_mode="develop",
+    rebroadcast_timing="current",
+    opaque_hop_cost="current",
+    zero_hop_relay="current",
     link_spread=None,
     snr_jitter=False,
     snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
@@ -5372,6 +5487,10 @@ def build(
         tm_rate_max_packets=tm_rate_max_packets,
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
+        client_base_mode=client_base_mode,
+        rebroadcast_timing=rebroadcast_timing,
+        opaque_hop_cost=opaque_hop_cost,
+        zero_hop_relay=zero_hop_relay,
         fixed_links=fixed_links,
         node_noise_dbm=node_noise,
         link_spread=(
@@ -5494,7 +5613,7 @@ def build(
         elif node.role == ROUTER and node.profile.core_portnums_mode:
             node.rebroadcast_mode = REBROADCAST_CORE_PORTNUMS_ONLY
         elif node.role == CLIENT_HIDDEN:
-            # NodeDB.cpp:1951-1952 installs LOCAL_ONLY for CLIENT_HIDDEN.
+            # NodeDB.cpp:1951-1962 installs LOCAL_ONLY for CLIENT_HIDDEN.
             node.rebroadcast_mode = REBROADCAST_LOCAL_ONLY
         else:
             node.rebroadcast_mode = REBROADCAST_ALL
