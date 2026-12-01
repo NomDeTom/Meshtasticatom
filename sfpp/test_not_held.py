@@ -100,6 +100,58 @@ class NotHeld(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_not_held_id_leaves_the_peers_loss_sample(self):
+        # SfppPuller.cpp:687-696 erases the ID from the pull and counts it in byOthers.
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            ledger = c._ledger_for(OBSERVER)
+            for sid in (7, 8):
+                ledger.note_hole(c.root_hash, sid, PEER, 0, c.mesh.now)
+            token = 41
+            c.ledger_pulls[token] = {
+                "observer": OBSERVER,
+                "peer": PEER,
+                "listing": False,
+                "expected": 2,
+                "by_peer": 0,
+                "by_others": 0,
+                "rx": False,
+                "remaining": {7, 8},
+                "deadline_ms": c.mesh.now + 60_000.0,
+            }
+            for sid in (7, 8):
+                c.ledger_inflight[(OBSERVER, sid)] = {
+                    "peer": PEER,
+                    "deadline_ms": c.mesh.now + 60_000.0,
+                    "ids": 2,
+                    "pull": token,
+                }
+            c._recv_not_held(
+                c.servers[OBSERVER],
+                {
+                    "src": PEER,
+                    "dst": OBSERVER,
+                    "content_class": CONTENT_CLASS_TEXT,
+                    "ids": [7],
+                },
+            )
+            record = c.ledger_pulls[token]
+            self.assertEqual(record["by_others"], 1)
+            self.assertEqual(record["remaining"], {8})
+            c._recv_not_held(
+                c.servers[OBSERVER],
+                {
+                    "src": PEER,
+                    "dst": OBSERVER,
+                    "content_class": CONTENT_CLASS_TEXT,
+                    "ids": [8],
+                },
+            )
+            self.assertNotIn(token, c.ledger_pulls)
+        finally:
+            c.close()
+
 
 class AdvertAnswerCooldown(unittest.TestCase):
     def test_the_cooldown_is_spent_only_when_the_answer_sends(self):
