@@ -2105,6 +2105,12 @@ def main(argv=None):
         help="fall back to the Python sketch decoder when the native one cannot be built or "
         "loaded; without it that failure stops the run",
     )
+    ap.add_argument(
+        "--decoder",
+        choices=("native", "python"),
+        default=None,
+        help="which PinSketch decoder to use; native is the default",
+    )
     args = ap.parse_args(argv)
     commit, dirty = _git_state()
     if dirty and not args.allow_dirty:
@@ -2114,7 +2120,10 @@ def main(argv=None):
     # Build/ensure the decoder before the start stamp: the stamp covers the oracle.
     from . import native_sketch
 
-    decoder = native_sketch.activate(allow_fallback=args.allow_python_decoder)
+    decoder = native_sketch.activate(
+        allow_fallback=args.allow_python_decoder and args.decoder != "native",
+        force_python=args.decoder == "python",
+    )
     global _STAMP_START
     _STAMP_START = ST.compute()
     manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")

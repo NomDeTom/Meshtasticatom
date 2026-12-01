@@ -147,6 +147,25 @@ class Flags(unittest.TestCase):
     def test_a_default_run_applies_no_overrides(self):
         self.assertEqual(S.collect(opts("--hours", "1", "--nodes", "8")), [])
 
+    def test_every_sfpp_switch_is_in_the_sfpp_help_group(self):
+        from .campaign import build_parser
+
+        parser = build_parser()
+        group = next(g for g in parser._action_groups if g.title == "SF++ protocol")
+        shown = {o for action in group._group_actions for o in action.option_strings}
+        self.assertEqual(
+            [option for option in S.SFPP_OPTIONS if option not in shown],
+            [],
+            "SF++ switches that --help does not group",
+        )
+
+    def test_the_decoder_is_a_choice_between_the_two_real_decoders(self):
+        self.assertIsNone(opts("--hours", "1").decoder)
+        self.assertEqual(opts("--decoder", "python").decoder, "python")
+        self.assertEqual(opts("--decoder", "native").decoder, "native")
+        with self.assertRaises(SystemExit):
+            opts("--decoder", "other")
+
 
 def _conf():
     from lib.config import Config
