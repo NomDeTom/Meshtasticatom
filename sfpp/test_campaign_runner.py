@@ -10,6 +10,7 @@ from unittest import mock
 
 from . import campaign_runner as CR
 from . import reference_world as RW
+from . import setup as S
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,6 +63,15 @@ class Specs(unittest.TestCase):
         self.assertEqual(sorted(spec["arms"]), ["fixed", "scaled"])
         self.assertEqual(spec["rule"]["baseline"], "fixed")
         self.assertEqual(spec["rule"]["default"], "fixed")
+
+    def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
+        spec = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
+        )
+        named = {switch.option.lstrip("-") for switch in S.SWITCHES}
+        self.assertEqual(set(spec["arms"]) - {"baseline"}, named)
+        self.assertEqual(sorted(spec["cells"]), ["mesh", "mvp"])
+        self.assertIn("--mvp", spec["cells"]["mvp"])
 
     def test_json_and_yaml_parse_to_the_same_spec(self):
         with tempfile.TemporaryDirectory() as tmp:
