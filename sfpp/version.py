@@ -1233,6 +1233,14 @@ HISTORY = [
         "and retention drops a row at or past its retention age.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.58.18",
+        "Reply hop limit arms for the reply-flood run: `--reply-hop-limit request-plus-1` and "
+        "`request-plus-2` use the request's hops taken plus one or two, capped at the operator's "
+        "hop limit, and a request with hop_start 0 is answered at hop 0. The `sfpp.bench` command "
+        "passes the arm through, and `sfpp/run-hop-limits.sh` runs the planned cells.",
+        "Changes only a run that sets `--reply-hop-limit`; the default fixed path is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

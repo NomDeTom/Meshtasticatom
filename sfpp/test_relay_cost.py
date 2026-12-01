@@ -115,7 +115,7 @@ class ReplyHopLimit(unittest.TestCase):
 
     def test_the_request_hops_plus_one_and_plus_two(self):
         self.assertEqual(self._served_limit("request-plus-1", 2), 3)
-        self.assertEqual(self._served_limit("request-plus-2", 2), 4)
+        self.assertEqual(self._served_limit("request-plus-2", 2), 3)
         self.assertEqual(self._served_limit("request-plus-2", 0), 2)
 
     def test_the_request_hops_reach_the_serve(self):

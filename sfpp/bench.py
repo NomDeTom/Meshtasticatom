@@ -1929,6 +1929,12 @@ def main(argv=None):
     ap.add_argument("--second-n", type=int, default=0)
     ap.add_argument("--text-lengths-csv", default=None)
     ap.add_argument("--frame-body-max", type=int, default=168, choices=(168, 128, 96, 64))
+    ap.add_argument(
+        "--reply-hop-limit",
+        default="fixed",
+        choices=("fixed", "request-plus-1", "request-plus-2"),
+        help="broadcast reply hop limit: the operator's fixed limit or the request's hops plus one or two",
+    )
     ap.add_argument("--frame-ids-per-listing", type=int, default=None, choices=(40, 20, 10))
     ap.add_argument("--frame-ids-per-request", type=int, default=None, choices=(40, 20, 10))
     ap.add_argument("--length-loss-model", default="sim", choices=("sim", "none", "steep"))
@@ -2128,6 +2134,8 @@ def main(argv=None):
         extra += ["--snr-jitter-default-sd", str(args.snr_jitter_default_sd)]
     if args.frame_body_max != 168:
         extra += ["--frame-body-max", str(args.frame_body_max)]
+    if args.reply_hop_limit != "fixed":
+        extra += ["--reply-hop-limit", args.reply_hop_limit]
     if args.frame_ids_per_listing is not None:
         extra += ["--frame-ids-per-listing", str(args.frame_ids_per_listing)]
     if args.frame_ids_per_request is not None:

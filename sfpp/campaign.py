@@ -1790,16 +1790,24 @@ class Campaign:
             kwargs["hop_limit"] = limit
         return self._sr_send(server.index, "sr:advert", payload, length, **kwargs)
 
-    def _reply_hop_limit(self, hops):
-        """A broadcast reply's hop limit from the request's hops taken, or None for today's fixed."""
+    def _reply_hop_limit(self, server, hops, hop_start=None):
+        """A reply's hop limit from the request's distance, or None for today's fixed.
+
+        SfppExchange's reply rule: a request with hop_start 0 is answered hop 0, otherwise the
+        hops used plus one or two, capped at this node's operator limit.
+        """
         if self.reply_hop_limit == "fixed" or hops is None:
             return None
+        if hop_start is not None and int(hop_start) == 0:
+            return 0
         taken = max(0, int(hops))
         if self.reply_hop_limit == "request-plus-1":
-            return taken + 1
-        if self.reply_hop_limit == "request-plus-2":
-            return taken + 2
-        return None
+            margin = 1
+        elif self.reply_hop_limit == "request-plus-2":
+            margin = 2
+        else:
+            return None
+        return min(self.mesh.hop_limit_for(server.index), taken + margin)
 
     def _served_to_another(self, server, sid, window_s, requester):
         """The firmware's servedToAnother: a recent entry for this object sent to someone else.
@@ -4087,9 +4095,15 @@ class Campaign:
         self._handle_sr(node, kind, payload, hops=hops)
 
     def _on_sr(self, node, packet):
-        self._handle_sr(node, packet.kind, packet.payload, hops=packet.hops_taken())
+        self._handle_sr(
+            node,
+            packet.kind,
+            packet.payload,
+            hops=packet.hops_taken(),
+            hop_start=packet.hop_start,
+        )
 
-    def _handle_sr(self, node, kind, payload, hops=None):
+    def _handle_sr(self, node, kind, payload, hops=None, hop_start=None):
         server = self.servers.get(node.index)
         if payload is None:
             return
@@ -4140,7 +4154,7 @@ class Campaign:
             "sr:not_held": self._recv_not_held,
         }[kind]
         if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
-            handler(server, payload, hops=hops)
+            handler(server, payload, hops=hops, hop_start=hop_start)
         else:
             handler(server, payload)
 
@@ -5273,7 +5287,7 @@ class Campaign:
         self.counters.enum_on_demand += 1
         self._start_enum_pull(server, peer, bucket, salt, on_demand=True)
 
-    def _recv_advert(self, server, payload, hops=None):
+    def _recv_advert(self, server, payload, hops=None, hop_start=None):
         self._peer_note_advert(server.index, payload, hops)
         if payload.get("whole_window"):
             self._recv_whole_window_advert(server, payload)
@@ -5573,7 +5587,7 @@ class Campaign:
             src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False):
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, reply_hop_start=None, force_broadcast=False):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -5618,7 +5632,9 @@ class Campaign:
                 "sr:item_frame",
                 payload,
                 length,
-                hop_limit=self._reply_hop_limit(reply_hops),
+                hop_limit=self._reply_hop_limit(
+                    server, reply_hops, reply_hop_start
+                ),
                 requester=peer_index,
             )
             return
@@ -5626,7 +5642,7 @@ class Campaign:
             server, "sr:item_frame", payload, length, dst=peer_index, requester=peer_index
         )
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, reply_hop_start=None, force_broadcast=False):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         if not self._may_serve_row(server, message_hash, peer_index):
             return
@@ -5672,6 +5688,7 @@ class Campaign:
                 meta,
                 bucket=bucket,
                 reply_hops=reply_hops,
+                reply_hop_start=reply_hop_start,
                 force_broadcast=force_broadcast,
             )
 
@@ -5690,7 +5707,7 @@ class Campaign:
                 return False
         return True
 
-    def _recv_item_request(self, server, payload, hops=None):
+    def _recv_item_request(self, server, payload, hops=None, hop_start=None):
         if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
             return  # only text is archived so far
         peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
@@ -5726,6 +5743,7 @@ class Campaign:
                     message_hash,
                     bucket=payload.get("bucket"),
                     reply_hops=hops,
+                    reply_hop_start=hop_start,
                     force_broadcast=force,
                 )
                 served = True
@@ -5894,7 +5912,7 @@ class Campaign:
             dst=sender,
         )
 
-    def _recv_frame_request(self, server, payload, hops=None):
+    def _recv_frame_request(self, server, payload, hops=None, hop_start=None):
         message_hash = payload.get("hash")
         if message_hash is None or len(message_hash) < 16:
             return
@@ -5908,6 +5926,7 @@ class Campaign:
             only_indexes=set(payload.get("ids") or []),
             bucket=payload.get("bucket"),
             reply_hops=hops,
+            reply_hop_start=hop_start,
         )
 
     def _promote_scratch(self, server, bucket, sids=None, salt=0):

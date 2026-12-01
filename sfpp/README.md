@@ -488,7 +488,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-transport`  | `broadcast` | or `dm` to each known peer                                                                                             |
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
-| `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a broadcast item-frame reply from the request's hops taken; `fixed` keeps the operator limit |
+| `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a reply from the request's hops taken plus one or two, capped at the operator limit; a hop_start-0 request is answered at 0; `fixed` keeps the operator limit |
 | `--advert-hop-limit`  | `fixed`     | `peer-table` sizes a broadcast advert from the farthest known peer archive's hops plus one; `fixed` keeps the operator limit |
 | `--advert-cadence`    | `fixed`     | `scaled` doubles the advert interval after a matching, hole-free interval up to 8x and resets on a mismatch, an open hole or a new peer |
 | `--track-detection`   | off         | record time from an object appearing at one archive to another first asking for it                 |
@@ -635,11 +635,13 @@ leaves a run unchanged). `broadcast` sends the frame to everyone and lets every 
 requester suppresses its own pending exchange when a broadcast answer arrives. New tiers use
 `broadcast`; the uk-mesh-region tier runs it as the standard arm, with `addressed` and `dm` beside it.
 
-**The relay-cost hop arms.** Off by default. `--reply-hop-limit` applies to a broadcast item-frame
-reply to an item or frame request: `fixed` keeps the operator's limit, while `request-plus-1` and
+**The relay-cost hop arms.** Off by default. `--reply-hop-limit` applies to an item-frame reply to
+an item or frame request: `fixed` keeps the operator's limit, while `request-plus-1` and
 `request-plus-2` use the request's hops taken plus one or two (the received packet's
 `hop_start - hop_limit`; on the addressed hop-by-hop request path, the length of the path it
-walked). `--advert-hop-limit peer-table` gives each archive a table of the peer archives it hears:
+walked), capped at the operator limit. A request with `hop_start` 0 is answered at hop 0.
+
+`--advert-hop-limit peer-table` gives each archive a table of the peer archives it hears:
 hops away from their adverts, an advert-loss estimate from gaps in their sequence byte (the
 buddy-push loss rule), and last heard. The advert then goes out at the farthest peer's hops plus
 one; before any peer is heard, or after every peer has been silent for `--peer-expiry-s`, it falls
