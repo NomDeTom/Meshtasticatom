@@ -1,0 +1,18 @@
+{
+  "schema": "sfpp-replay-schedule-v1",
+  "topology": {
+    "path": "sfpp/worlds/reference/ne-reference-topology.json",
+    "bytes": 308840,
+    "sha256": "59b622660e23c60fa9ada697d897ff872daec72632754af3c3de0bdf824c72db"
+  },
+  "world": {
+    "schema": "sfpp-topology-v3",
+    "node_count": 132,
+    "component_size": 132,
+    "components": [
+      132
+    ]
+  },
+  "rows": 551,
+  "schedule_sha256": "2fc16d86e11de6c9f60b6e2e53ab167e486a0bd75c68459154cbf582c6e6127e"
+}

@@ -724,6 +724,10 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "region": c.region,
         "nodes": len(c.mesh.nodes),
         "servers": len(c.servers),
+        # The world this cell stood on and whether SF++ ran at all, so a bench JSON can be
+        # compared with another without reading its opts.
+        "world": c.world_identity(),
+        "sfpp_enabled": c.arm != "none" and not getattr(c.opts, "baseline", False),
         "audit_mismatches": _bucket_audit(c),
         "final_audit_failures": c.final_audit_failures,
         "sfpp": {
@@ -2066,6 +2070,13 @@ def main(argv=None):
         help="schedule repair from the firmware's hole ledger",
     )
     ap.add_argument(
+        "--reply-hop-limit",
+        default="fixed",
+        choices=("fixed", "request-plus-1", "request-plus-2"),
+        help="broadcast item-frame replies at the operator's fixed hop limit, or at the request's "
+        "hops taken plus one or two (SfppExchange.cpp:201-202 against the routing rule)",
+    )
+    ap.add_argument(
         "--window-aware-capacity",
         action="store_true",
         help="size the sketch from the window it covers; also the over-capacity skip",
@@ -2292,6 +2303,8 @@ def main(argv=None):
         extra.append("--mvp")
     if args.hole_ledger:
         extra.append("--hole-ledger")
+    if args.reply_hop_limit != "fixed":
+        extra += ["--reply-hop-limit", args.reply_hop_limit]
     if args.window_aware_capacity:
         extra.append("--window-aware-capacity")
     if args.serve_once != "off":

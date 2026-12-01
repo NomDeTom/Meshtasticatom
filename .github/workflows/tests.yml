@@ -71,6 +71,7 @@ jobs:
           set -euo pipefail
           for i in 1 2; do
             python3 -m sfpp.campaign --hours 2 --nodes 30 --seed 4242 --protocol sr \
+              --topology uniform \
               --no-charts --out "/tmp/det$i/run.json" >/dev/null
           done
           python3 - <<'PY'

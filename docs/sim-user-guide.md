@@ -25,8 +25,13 @@ its stamp, and uses the same settings as the run it is compared with.
 
 A run needs a world: node positions, links and optionally ground.
 
-- **A generated world (the default).** `--topology uniform|clustered|corridor|hub|chain|line|mixed`
-  places `--nodes` nodes in `--area`, with `--min-dist` spacing. `--scenario` puts ground under it:
+- **The synthetic reference world (the default).** With no world flag, the campaign command stands
+  on the committed 132-node reference world in `sfpp/worlds/reference/`, generated from a fixed
+  seed by `python3 -m sfpp.reference_world --write`. It has no real positions or IDs, and every
+  report names it and its hash. Use it when the question is about the protocol or the preset, not
+  about one place.
+- **A generated world.** `--topology uniform|clustered|corridor|hub|chain|line|mixed` places
+  `--nodes` nodes in `--area`, with `--min-dist` spacing. `--scenario` puts ground under it:
   a landform (`flat`, `rolling`, `ridge`, `valleys`, `coastal`, `alpine`) or a packaged real place
   (`batumi`). The scenario decides terrain, clutter and any fitted calibration.
 - **A topology-file world (`--topology-file PATH`).** A JSON file from `sfpp.topology_real` or
@@ -69,10 +74,10 @@ python3 -m sfpp.campaign --protocol none --hours 1 --nodes 20 --seed 1 --no-char
     --out /home/user/Meshtasticatom-sim-results/plain-1h.json
 ```
 
-SF++ is opt-in. On the branch that merges the reference runner the default protocol is `none`; on
-older branches pass `--protocol none` explicitly as above. The shipped firmware's SF++ mechanics are
-one more opt-in, `--mvp` (hole ledger, serve-once, listing and serve cooldowns, window-aware
-capacity, the over-capacity skip, addressed items):
+SF++ is opt-in. The default protocol is `none` - a plain Meshtastic mesh on the reference world -
+and the plain run above names it explicitly so it reads as a choice. The shipped firmware's SF++
+mechanics are one more opt-in, `--mvp` (hole ledger, serve-once, listing and serve cooldowns,
+window-aware capacity, the over-capacity skip, addressed items):
 
 ```bash
 python3 -m sfpp.campaign --protocol sr --mvp --hours 2 --nodes 40 --seed 1 --no-charts \
@@ -458,8 +463,8 @@ Traps:
 - **Do not edit `sfpp/*.py` while a job runs.** The content stamp changes and the run is invalid.
 - **Do not use `--hours` or `--area` as an arm.** They change exposure and geometry; use `--stretch`
   or a same-world switch instead.
-- **A plain run is not an SF++ run.** Without `--protocol`/`--mvp` on an older branch you get the
-  default protocol, which is not the shipped firmware; state which you ran.
+- **A plain run is not an SF++ run.** Without `--protocol`/`--mvp` you get a plain Meshtastic mesh
+  on the reference world, not the shipped firmware's SF++ mechanics; state which you ran.
 - **The uk-mesh-region and replays are not in git.** They are under `/home/user/mesh-corpus/uk-mesh-region/`;
   a run on one names the file by path, size and hash.
 - **One sim job at a time.** Two on this box will contend for memory and one may be OOM-killed

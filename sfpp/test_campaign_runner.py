@@ -1,0 +1,366 @@
+"""The campaign runner: spec parsing, resume, the identical-arms check, the rule and the manifest."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from . import campaign_runner as CR
+from . import reference_world as RW
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _spec(**extra):
+    spec = {
+        "name": "test",
+        "tool": "bench",
+        "base": ["--scenario", "T2", "--arm", "enum"],
+        "arms": {"a": [], "b": ["--reply-hop-limit", "request-plus-1"]},
+        "cells": {"standard": [], "damaged": ["--preload-drop", "0.25"]},
+        "seeds": [1, 2],
+        "paired": True,
+        "world": "none",
+    }
+    spec.update(extra)
+    return CR.normalize(spec)
+
+
+def _row(**extra):
+    row = {
+        "sim_version": "test",
+        "scenario": "T2",
+        "cell": "standard",
+        "sfpp": {"item_requests": 2},
+        "scorecard": {"airtime": {"per_node": {"sfpp_s": [1.0, 2.0]}}},
+        "traffic": {"channel_utilisation": 0.2, "lost_to_collision": 3, "rebroadcasts": 10},
+        "baseline": {"text_on_air_mean": 0.5},
+        "d19": {"busiest_node_channel_util_p90": 40.0},
+    }
+    row.update(extra)
+    return row
+
+
+class Specs(unittest.TestCase):
+    def test_json_and_yaml_parse_to_the_same_spec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = _spec()
+            json_path = Path(tmp) / "spec.json"
+            yaml_path = Path(tmp) / "spec.yaml"
+            json_path.write_text(json.dumps(data), encoding="utf-8")
+            yaml_path.write_text(
+                "name: test\n"
+                "tool: bench\n"
+                "base: ['--scenario', T2]\n"
+                "arms: {a: [], b: ['--reply-hop-limit', request-plus-1]}\n"
+                "cells: {standard: []}\n"
+                "seeds: 1-2\n"
+                "paired: true\n"
+                "world: none\n",
+                encoding="utf-8",
+            )
+            left = CR.normalize(CR.load_spec(json_path))
+            right = CR.normalize(CR.load_spec(yaml_path))
+            self.assertEqual(left["arms"], right["arms"])
+            self.assertEqual(left["seeds"], right["seeds"])
+
+    def test_seeds_expand_ranges_and_lists(self):
+        self.assertEqual(CR.expand_seeds("1-3"), [1, 2, 3])
+        self.assertEqual(CR.expand_seeds([1, "4-5"]), [1, 4, 5])
+        self.assertEqual(CR.expand_seeds("7 11,13"), [7, 11, 13])
+
+    def test_arguments_accept_a_string_or_a_list(self):
+        self.assertEqual(CR.args_of("--n 5 --x 'a b'"), ["--n", "5", "--x", "a b"])
+        self.assertEqual(CR.args_of(["--n", 5]), ["--n", "5"])
+
+    def test_a_missing_tool_is_refused(self):
+        with self.assertRaises(CR.SpecError):
+            CR.normalize({"tool": "nope", "arms": {"a": []}, "cells": {"c": []}})
+
+    def test_an_empty_arm_or_cell_set_is_refused(self):
+        with self.assertRaises(CR.SpecError):
+            CR.normalize({"arms": {}, "cells": {"c": []}})
+        with self.assertRaises(CR.SpecError):
+            CR.normalize({"arms": {"a": []}, "cells": {}})
+
+
+class Dispatch(unittest.TestCase):
+    def test_options_before_a_spec_reach_the_campaign_runner(self):
+        from . import runner
+
+        calls = []
+
+        def fake(argv):
+            calls.append(argv)
+            return 0
+
+        with mock.patch.object(CR, "run_main", fake):
+            self.assertEqual(runner.main(["--plan"]), 0)
+            self.assertEqual(runner.main(["run", "spec.json"]), 0)
+        self.assertEqual(calls, [["--plan"], ["spec.json"]])
+
+
+class BenchSwitch(unittest.TestCase):
+    def test_bench_accepts_the_reply_hop_limit_switch(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "sfpp.bench", "--help"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--reply-hop-limit", result.stdout)
+
+
+class Planning(unittest.TestCase):
+    def test_every_arm_cell_seed_is_planned_and_paired_adds_one_off(self):
+        spec = _spec()
+        out = Path("/tmp/out")
+        jobs = CR.plan(spec, out, "c" * 40, ["--topology-file", "/w.json"])
+        self.assertEqual(sum(1 for job in jobs if job["kind"] == "on"), 2 * 2 * 2)
+        self.assertEqual(sum(1 for job in jobs if job["kind"] == "off"), 2 * 2)
+        off = next(job for job in jobs if job["kind"] == "off")
+        self.assertEqual(off["path"].name, "standard__s01__off.json")
+        self.assertTrue(off["path"].parent.name == "off")
+        self.assertIn("--baseline", off["args"])
+        self.assertIn("--topology-file", off["args"])
+
+    def test_an_arm_that_changes_protocol_gets_its_own_off_control(self):
+        spec = _spec(arms={"sketch": ["--arm", "sketch"], "enum": ["--arm", "enum"]})
+        jobs = CR.plan(spec, Path("/tmp/out"), "c" * 40, [])
+        offs = [job for job in jobs if job["kind"] == "off"]
+        self.assertEqual(len(offs), 2 * 2 * 2)
+        self.assertTrue(all(job["path"].parent.name in ("sketch", "enum") for job in offs))
+
+    def test_no_absence_controls_are_planned_per_arm(self):
+        spec = _spec(no_absence=True)
+        jobs = CR.plan(spec, Path("/tmp/out"), "c" * 40, [])
+        self.assertEqual(sum(1 for job in jobs if job["kind"] == "noabs"), 2 * 2 * 2)
+
+    def test_a_campaign_command_has_no_bench_scenario_requirement(self):
+        spec = _spec(tool="campaign", base=["--hours", "1"], paired=False)
+        out = Path("/tmp/out")
+        job = CR.plan(spec, out, "c" * 40, [])[0]
+        command = CR.command_for(spec, Path("/snap"), "python", job)
+        self.assertIn("sfpp.campaign", command)
+        self.assertIn("--no-charts", command)
+
+
+class Resume(unittest.TestCase):
+    def test_a_finished_output_is_not_pending_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = _spec(paired=False, tool="campaign", base=["--hours", "1"])
+            out = Path(tmp)
+            jobs = CR.plan(spec, out, "c" * 40, [])
+            first = jobs[0]
+            first["path"].parent.mkdir(parents=True, exist_ok=True)
+            first["path"].write_text(
+                json.dumps(_row(world={"name": "x"}, mesh={"nodes": 1})), encoding="utf-8"
+            )
+            left = CR.pending(spec, jobs)
+            self.assertNotIn(first, left)
+            self.assertEqual(len(left), len(jobs) - 1)
+
+    def test_an_invalid_output_is_pending_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = _spec(paired=False)
+            out = Path(tmp)
+            jobs = CR.plan(spec, out, "c" * 40, [])
+            first = jobs[0]
+            first["path"].parent.mkdir(parents=True, exist_ok=True)
+            first["path"].write_text(json.dumps(_row(invalid=True, invalid_reason="moved")), encoding="utf-8")
+            self.assertIn(first, CR.pending(spec, jobs))
+
+
+class IdenticalArms(unittest.TestCase):
+    def test_two_arms_with_the_same_outcome_are_flagged(self):
+        results = {"fixed": _row(), "plus-one": _row(arm="plus-one")}
+        self.assertEqual(CR.identical_arms(results), [["fixed", "plus-one"]])
+
+    def test_a_wired_arm_is_not_flagged(self):
+        results = {
+            "fixed": _row(),
+            "plus-one": _row(sfpp={"item_requests": 5}),
+        }
+        self.assertEqual(CR.identical_arms(results), [])
+
+
+class Rule(unittest.TestCase):
+    def _means(self):
+        return {
+            "standard": {
+                "fixed": {
+                    "sfpp_airtime_s": 100.0,
+                    "m13_tau90_s": 10.0,
+                    "m16_p90_s": 20.0,
+                    "m22_p50_nodes_per_text": 5.0,
+                    "m11_busiest_node_channel_util_p90": 50.0,
+                },
+                "request-plus-1": {
+                    "sfpp_airtime_s": 70.0,
+                    "m13_tau90_s": 10.5,
+                    "m16_p90_s": 20.5,
+                    "m22_p50_nodes_per_text": 5.1,
+                    "m11_busiest_node_channel_util_p90": 45.0,
+                },
+                "request-plus-2": {
+                    "sfpp_airtime_s": 95.0,
+                    "m13_tau90_s": 10.0,
+                    "m16_p90_s": 21.0,
+                    "m22_p50_nodes_per_text": 5.0,
+                    "m11_busiest_node_channel_util_p90": 49.0,
+                },
+            }
+        }
+
+    def _rule(self):
+        return {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "when": {
+                        "sfpp_airtime_s": {"drop_at_least": 0.20},
+                        "m13_tau90_s": {"within": 0.10},
+                        "m16_p90_s": {"within": 0.10},
+                        "m22_p50_nodes_per_text": {"within": 0.10},
+                    },
+                },
+                {"choose": "request-plus-2", "when": {"no_worse": ["sfpp_airtime_s"]}},
+            ],
+        }
+
+    def test_the_first_passing_step_decides(self):
+        decisions = CR.apply_rule(self._rule(), self._means())
+        self.assertEqual(decisions[0]["decision"], "request-plus-1")
+
+    def test_a_guard_outside_ten_percent_falls_through(self):
+        means = self._means()
+        means["standard"]["request-plus-1"]["m13_tau90_s"] = 12.0
+        decisions = CR.apply_rule(self._rule(), means)
+        self.assertEqual(decisions[0]["decision"], "request-plus-2")
+
+    def test_no_arm_passing_falls_back_to_the_baseline(self):
+        rule = {"baseline": "fixed", "default": "fixed", "decisions": [
+            {"choose": "request-plus-1", "when": {"sfpp_airtime_s": {"drop_at_least": 5.0}}}
+        ]}
+        decisions = CR.apply_rule(rule, self._means())
+        self.assertEqual(decisions[0]["decision"], "fixed")
+
+
+class Manifest(unittest.TestCase):
+    def test_the_manifest_names_commit_content_world_spec_and_host(self):
+        spec = _spec()
+        world = {"name": "reference:test", "path": "/w", "sha256": "abc"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            payload = CR.write_manifest(path, spec, "d" * 40, world, Path("/snap"))
+            row = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(row["commit"], "d" * 40)
+            self.assertEqual(row["short_sha"], "ddddddd")
+            self.assertEqual(row["world"], world)
+            self.assertEqual(row["spec_sha256"], CR.spec_hash(spec))
+            self.assertTrue(row["content_sha256"])
+            self.assertTrue(row["host"])
+            self.assertEqual(payload["schema"], CR.MANIFEST_SCHEMA)
+
+    def test_spec_hash_ignores_key_order(self):
+        left = CR.normalize({"name": "t", "arms": {"a": []}, "cells": {"c": []}})
+        right = CR.normalize({"cells": {"c": []}, "name": "t", "arms": {"a": []}})
+        self.assertEqual(CR.spec_hash(left), CR.spec_hash(right))
+
+    def test_the_output_template_expands_the_short_sha(self):
+        spec = _spec(output="/tmp/sim-{sha}")
+        self.assertEqual(str(CR._out_dir(spec, "e" * 40)), "/tmp/sim-eeeeeee")
+
+
+class World(unittest.TestCase):
+    def test_reference_resolves_inside_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            topology = Path(tmp) / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
+            topology.parent.mkdir(parents=True)
+            topology.write_text("{}", encoding="utf-8")
+            spec = _spec(world="reference", schedule=True, base=[])
+            identity, args = CR.world_identity(spec, Path(tmp))
+            self.assertEqual(identity["sha256"], CR.hashlib.sha256(b"{}").hexdigest())
+            self.assertIn("--topology-file", args)
+            self.assertIn("--replay-texts", args)
+
+    def test_reference_without_a_snapshot_uses_the_repo_copy(self):
+        identity, args = CR.world_identity(_spec(world="reference", base=[]))
+        self.assertEqual(Path(identity["path"]).resolve(), RW.TOPOLOGY_PATH.resolve())
+        self.assertEqual(
+            identity["sha256"], RW.identity(RW.TOPOLOGY_PATH)["sha256"]
+        )
+        self.assertIn("ne-reference-topology.json", args[1])
+
+    def test_a_base_that_names_its_world_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            topology = Path(tmp) / "world.json"
+            topology.write_text("{}", encoding="utf-8")
+            spec = _spec(world="reference", base=["--topology-file", str(topology)])
+            identity, args = CR.world_identity(spec)
+            self.assertEqual(args, [])
+            self.assertEqual(identity["name"], "topology:world")
+
+
+class Snapshot(unittest.TestCase):
+    def _repo(self, tmp):
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+        (repo / "a.txt").write_text("a\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "one"], check=True)
+        return repo
+
+    def test_a_clean_repo_makes_and_reuses_one_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(tmp)
+            root = Path(tmp) / "snaps"
+            first, commit = CR.snapshot_repo(repo, "HEAD", root)
+            second, again = CR.snapshot_repo(repo, "HEAD", root)
+            self.assertEqual(first, second)
+            self.assertEqual(commit, again)
+            self.assertTrue(first.name.startswith("sim-snap-"))
+
+    def test_a_dirty_repo_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(tmp)
+            (repo / "b.txt").write_text("dirty\n", encoding="utf-8")
+            with self.assertRaises(CR.SpecError):
+                CR.snapshot_repo(repo, "HEAD", Path(tmp) / "snaps")
+
+
+class Charts(unittest.TestCase):
+    def test_one_svg_per_headline_metric_with_a_line_per_arm(self):
+        spec = _spec(tool="campaign")
+        means = {
+            "standard": {
+                "a": {"delivery_ratio": 0.5, "collisions": 1, "relays": 3},
+                "b": {"delivery_ratio": 0.4, "collisions": 2, "relays": 4},
+            },
+            "damaged": {
+                "a": {"delivery_ratio": 0.3, "collisions": 5, "relays": 7},
+                "b": {"delivery_ratio": 0.2, "collisions": 6, "relays": 8},
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = CR.render_charts(spec, means, tmp)
+            names = {path.name for path in paths}
+            self.assertIn("delivery_ratio.svg", names)
+            self.assertIn("collisions.svg", names)
+            text = (Path(tmp) / "figures" / "delivery_ratio.svg").read_text(encoding="utf-8")
+            self.assertIn("Text delivery ratio", text)
+            self.assertIn("standard", text)
+            self.assertIn("damaged", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
