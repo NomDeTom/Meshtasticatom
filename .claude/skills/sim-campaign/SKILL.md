@@ -82,6 +82,7 @@ and `summary.md` are rewritten from what is on disk, so a resumed campaign repor
 # the answer: decisions, paired changes, the sweep, and the drill-down, in one page
 xdg-open OUT/view.html
 python -m sfpp.results_view OUT          # rebuild it from the results alone
+python -m sfpp.results_view OUT --png    # also PNGs from the same SVGs (pip install resvg-py)
 ls OUT/figures/                          # the same figures as standalone SVG
 jq '.metrics, .decision, .failures' OUT/summary.json
 jq '{commit, world, spec_sha256, host}' OUT/manifest.json

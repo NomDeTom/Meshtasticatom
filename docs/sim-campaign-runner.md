@@ -192,7 +192,12 @@ results directory after the raw runs are pruned:
 
 ```
 python3 -m sfpp.results_view /home/user/Meshtasticatom-sim-results/sim-load-<sha>
+python3 -m sfpp.results_view /home/user/Meshtasticatom-sim-results/sim-load-<sha> --png
 ```
+
+`--png` renders the same SVG figures to PNG with `resvg-py` (install it with
+`python3 -m pip install resvg-py`), so the hand-over screenshots are the page's own figures rather
+than a second chart implementation.
 
 The page reads top to bottom in the order the question is asked:
 
