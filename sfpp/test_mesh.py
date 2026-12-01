@@ -3740,6 +3740,8 @@ print(",".join(failed))
             "see §5",
             "region limit",
             "per role",
+            "unset",
+            "derived",
         }
         wrong = []
         for line in section.splitlines():
