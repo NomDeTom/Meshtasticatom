@@ -9,7 +9,9 @@
     "--hours",
     "2",
     "--region",
-    "EU_N_868"
+    "EU_N_868",
+    "--preset",
+    "NARROW_SLOW"
   ],
   "arms": {
     "baseline": [],
@@ -304,5 +306,6 @@
     "baseline": "baseline",
     "default": "baseline",
     "decisions": []
-  }
+  },
+  "note": "The dry run is expected to list identical arms: that is the inert set. The full run writes the per-switch deltas and INERT flags."
 }
