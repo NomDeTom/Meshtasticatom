@@ -361,24 +361,24 @@ the model detail.
 | ---- | ------- | ------- |
 | `--conf NAME=VALUE` | empty | set any `Config` attribute, repeatable. The value is coerced to the attribute's own bool/int/float/str type; dicts, lists and methods are refused. `none` resets an unset attribute |
 | `--configured-tx-power` | region limit | the `Config`'s own `PTX` after `make_config`; `--tx-power` is the usual way to reach the same ceiling |
- `--channel-num` | unset  | frequency slot, 1-based as the firmware's `channel_num`; 0 takes the region default |
- `--antenna-gain-dbi` | unset  | antenna gain of every node |
- `--antenna-height-m` | unset  | antenna height of every node |
+| `--channel-num` | unset  | frequency slot, 1-based as the firmware's `channel_num`; 0 takes the region default |
+| `--antenna-gain-dbi` | unset  | antenna gain of every node |
+| `--antenna-height-m` | unset  | antenna height of every node |
 
 **Collisions and the PHY loss curve.**
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--capture-collision` / `--no-capture-collision` | off | same-SF capture: a stronger overlapping frame survives, a weaker one is lost |
- `--capture-threshold-db` | unset  | how many dB stronger a frame must be to capture the receiver |
- `--payload-overlap-loss` | unset  | share of a payload-scoped collision still lost when capture applies |
+| `--capture-threshold-db` | unset  | how many dB stronger a frame must be to capture the receiver |
+| `--payload-overlap-loss` | unset  | share of a payload-scoped collision still lost when capture applies |
 | `--phy-loss` / `--no-phy-loss` | on | the empirical SNR-to-PER payload-loss curve. `--no-phy-loss` is the control |
- `--phy-loss-model` | unset  | the payload-loss curve's own name |
- `--phy-loss-transition-db` | unset  | width of the curve's transition around its half-way point |
- `--phy-loss-reference-bytes` | unset  | packet size the half-way point is quoted at |
- `--phy-loss-long-packet-db-per-100b` | unset  | extra loss per 100 bytes over the reference |
- `--phy-loss-min-success` | unset  | floor on the curve's success probability |
- `--phy-loss-max-success` | unset  | ceiling on the curve's success probability |
+| `--phy-loss-model` | unset  | the payload-loss curve's own name |
+| `--phy-loss-transition-db` | unset  | width of the curve's transition around its half-way point |
+| `--phy-loss-reference-bytes` | unset  | packet size the half-way point is quoted at |
+| `--phy-loss-long-packet-db-per-100b` | unset  | extra loss per 100 bytes over the reference |
+| `--phy-loss-min-success` | unset  | floor on the curve's success probability |
+| `--phy-loss-max-success` | unset  | ceiling on the curve's success probability |
 
 **Noise and interference.** `--noise-model thermal` derives the floor from kTB for the preset's
 bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` and
@@ -388,9 +388,9 @@ bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` an
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--noise-floor-dbm` | derived | median noise floor in dBm; unset derives it from kTB for the preset's bandwidth |
- `--noise-floor-sigma-db` | unset  | spread of the per-node static noise floor, in dB |
- `--noise-floor-tau-ms` | unset  | coherence time of the static floor, in ms |
- `--interference-level` | unset  | long-run share of time a foreign transmitter holds a node's channel, in [0, 1] |
+| `--noise-floor-sigma-db` | unset  | spread of the per-node static noise floor, in dB |
+| `--noise-floor-tau-ms` | unset  | coherence time of the static floor, in ms |
+| `--interference-level` | unset  | long-run share of time a foreign transmitter holds a node's channel, in [0, 1] |
 | `--interference-busy-ms` | derived | mean length of one foreign busy stretch in ms; unset derives it from a full frame |
 
 **Links, shadowing and path loss.**
@@ -398,16 +398,16 @@ bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` an
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--link-shadowing` / `--no-link-shadowing` | on | per-pair shadowing and per-node radio skew; the negative is distance alone |
- `--shadowing-mean-db` | unset  | mean of the per-link log-normal shadowing |
- `--shadowing-stddev-db` | unset  | standard deviation of the per-link shadowing |
- `--radio-asymmetry-db` | unset  | per-node per-direction radio offset |
- `--path-loss-gamma` | unset  | path-loss exponent of the `GAMMA`/`D0`/`LPLD0` model |
- `--path-loss-d0-m` | unset  | reference distance of that model, in m |
- `--path-loss-lpld0-db` | unset  | reference path loss at `D0` |
- `--path-loss-distance-floor-m` | unset  | shortest distance any path-loss model uses |
- `--fspl-excess-n` | unset  | exponent of the `fspl-excess` model |
- `--fspl-excess-db` | unset  | fitted level of the `fspl-excess` model |
- `--fspl-excess-sigma-db` | unset  | shadowing drawn by the `fspl-excess` model |
+| `--shadowing-mean-db` | unset  | mean of the per-link log-normal shadowing |
+| `--shadowing-stddev-db` | unset  | standard deviation of the per-link shadowing |
+| `--radio-asymmetry-db` | unset  | per-node per-direction radio offset |
+| `--path-loss-gamma` | unset  | path-loss exponent of the `GAMMA`/`D0`/`LPLD0` model |
+| `--path-loss-d0-m` | unset  | reference distance of that model, in m |
+| `--path-loss-lpld0-db` | unset  | reference path loss at `D0` |
+| `--path-loss-distance-floor-m` | unset  | shortest distance any path-loss model uses |
+| `--fspl-excess-n` | unset  | exponent of the `fspl-excess` model |
+| `--fspl-excess-db` | unset  | fitted level of the `fspl-excess` model |
+| `--fspl-excess-sigma-db` | unset  | shadowing drawn by the `fspl-excess` model |
 | `--reported-snr-min-db` | unset | lower clamp on a reported SNR |
 | `--reported-snr-max-db` | unset | upper clamp on a reported SNR |
 
@@ -415,31 +415,31 @@ bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` an
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
- `--preamble-symbols` | unset  | LoRa preamble symbols |
+| `--preamble-symbols` | unset  | LoRa preamble symbols |
 | `--connectivity-map` / `--no-connectivity-map` | on | the reachability optimisation |
- `--connectivity-map-margin-db` | unset  | RSSI margin the map keeps over sensitivity |
- `--channel-util-tx-limit-percent` | unset  | utilisation above which periodic traffic is not originated |
- `--channel-util-polite-limit-percent` | unset  | the polite share of that gate |
+| `--connectivity-map-margin-db` | unset  | RSSI margin the map keeps over sensitivity |
+| `--channel-util-tx-limit-percent` | unset  | utilisation above which periodic traffic is not originated |
+| `--channel-util-polite-limit-percent` | unset  | the polite share of that gate |
 | `--channel-util-gate` / `--no-channel-util-gate` | on | the firmware's channel-utilisation transmit gate |
- `--channel-util-retry-ms` | unset  | how long a gated module waits before trying again |
+| `--channel-util-retry-ms` | unset  | how long a gated module waits before trying again |
 | `--channel-util-gate-polite` / `--no-channel-util-gate-polite` | on | use the polite limit rather than the hard one |
- `--channel-utilization-periods` | unset  | ten-second buckets in the audible-air window |
- `--utilization-tx-periods` | unset  | one-minute buckets in the own-transmission window |
- `--packet-history-max` | unset  | `PacketHistory` capacity, the duplicate-suppression ring |
+| `--channel-utilization-periods` | unset  | ten-second buckets in the audible-air window |
+| `--utilization-tx-periods` | unset  | one-minute buckets in the own-transmission window |
+| `--packet-history-max` | unset  | `PacketHistory` capacity, the duplicate-suppression ring |
 
 **World: terrain and clutter.** The scenario or topology file decides whether these run; the
 switches tune the models when it does.
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
- `--terrain-max-loss-db` | unset  | largest excess loss terrain may add |
- `--terrain-profile-samples` | unset  | samples along a terrain profile |
- `--terrain-fresnel-clearance` | unset  | Fresnel radius fraction required for a clear link |
- `--clutter-urban-loss-db-per-km` | unset  | urban land-cover excess loss per km |
- `--clutter-suburban-loss-db-per-km` | unset  | suburban land-cover excess loss per km |
- `--clutter-forest-loss-db-per-km` | unset  | forest land-cover excess loss per km |
- `--clutter-open-loss-db-per-km` | unset  | open land-cover excess loss per km |
- `--clutter-max-loss-db` | unset  | largest excess loss land cover may add |
+| `--terrain-max-loss-db` | unset  | largest excess loss terrain may add |
+| `--terrain-profile-samples` | unset  | samples along a terrain profile |
+| `--terrain-fresnel-clearance` | unset  | Fresnel radius fraction required for a clear link |
+| `--clutter-urban-loss-db-per-km` | unset  | urban land-cover excess loss per km |
+| `--clutter-suburban-loss-db-per-km` | unset  | suburban land-cover excess loss per km |
+| `--clutter-forest-loss-db-per-km` | unset  | forest land-cover excess loss per km |
+| `--clutter-open-loss-db-per-km` | unset  | open land-cover excess loss per km |
+| `--clutter-max-loss-db` | unset  | largest excess loss land cover may add |
 
 **SF++ protocol and the coded/power proposals.** `--dcr` and `--dtp` turn on behaviour no release
 ships; the report lists them under `proposals`.
@@ -447,21 +447,21 @@ ships; the report lists them under `proposals`.
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--dcr` / `--no-dcr` | off | Dynamic Coding Rate: choose the CR per packet from local pressure |
- `--dcr-min-cr` | unset  | lowest CR the policy may use |
- `--dcr-max-cr` | unset  | highest CR the policy may use |
- `--dcr-user-min-cr` | unset  | operator's own CR floor |
- `--dcr-cr8-airtime-limit-percent` | unset  | CR8 airtime share above which DCR backs off |
- `--dcr-idle-util-percent` | unset  | utilisation at or below which the channel counts idle |
- `--dcr-busy-util-percent` | unset  | utilisation at or above which the channel counts busy |
- `--dcr-congested-util-percent` | unset  | utilisation at or above which it counts congested |
- `--dcr-busy-queue-depth` | unset  | queue depth at which the node counts busy |
- `--dcr-congested-queue-depth` | unset  | queue depth at which the node counts congested |
+| `--dcr-min-cr` | unset  | lowest CR the policy may use |
+| `--dcr-max-cr` | unset  | highest CR the policy may use |
+| `--dcr-user-min-cr` | unset  | operator's own CR floor |
+| `--dcr-cr8-airtime-limit-percent` | unset  | CR8 airtime share above which DCR backs off |
+| `--dcr-idle-util-percent` | unset  | utilisation at or below which the channel counts idle |
+| `--dcr-busy-util-percent` | unset  | utilisation at or above which the channel counts busy |
+| `--dcr-congested-util-percent` | unset  | utilisation at or above which it counts congested |
+| `--dcr-busy-queue-depth` | unset  | queue depth at which the node counts busy |
+| `--dcr-congested-queue-depth` | unset  | queue depth at which the node counts congested |
 | `--dtp` / `--no-dtp` | off | Dynamic TX Power: lower power per addressed packet, never above the ceiling |
- `--dtp-max-power-drop-db` | unset  | largest drop DTP may apply |
- `--dtp-power-step-db` | unset  | one DTP power step |
+| `--dtp-max-power-drop-db` | unset  | largest drop DTP may apply |
+| `--dtp-power-step-db` | unset  | one DTP power step |
 | `--dtp-min-tx-power-dbm` | unset | lowest power DTP may choose |
- `--dtp-strong-link-margin-db` | unset  | margin over sensitivity at which a link counts strong |
- `--dtp-very-strong-link-margin-db` | unset  | margin over sensitivity at which a link counts very strong |
+| `--dtp-strong-link-margin-db` | unset  | margin over sensitivity at which a link counts strong |
+| `--dtp-very-strong-link-margin-db` | unset  | margin over sensitivity at which a link counts very strong |
 ### 4.4 Offered load
 
 | Flag                                          | Default       | Meaning                                                                                                                                      |
