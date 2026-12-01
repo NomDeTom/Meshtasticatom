@@ -268,7 +268,7 @@ block sweep for mechanism and the cross for deployment advice.
 | `--area`                 | 8000             | side of the placement square, metres                                                                                  |
 | `--min-dist`             | 300              | minimum spacing when placing nodes; lower it for a bench's short links                                                |
 | `--scale-area`           | off              | grow the area as √(n/60) so **density is held constant**. Without it, a size sweep measures density and calls it size |
-| `--topology`             | `uniform`        | see §5                                                                                                                |
+| `--topology`             | see §5           | omitted: the committed synthetic reference world. `uniform` is the generated control; §5 has every shape              |
 | `--stretch`              | 1.0              | scale every distance by this factor, about the centroid, **after** placement. Unlike `--area` it keeps the same nodes in the same arrangement, so an arm is paired with its own control. Read `report["stretch"]` and see §5.7 |
 | `--router-fraction`      | 0.1              | share promoted to ROUTER, chosen by degree                                                                            |
 | `--router-late-fraction` | 0.0              | share as ROUTER_LATE                                                                                                  |
@@ -467,6 +467,10 @@ ships; the report lists them under `proposals`.
 | Flag                                          | Default       | Meaning                                                                                                                                      |
 | --------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--broadcast-interval-s`                      | per-class mix | one interval for every device class. **This is the denominator every airtime share is quoted against**                                       |
+| `--text-per-hour`                            | unset         | texts per eligible node per hour; unset keeps the mix's 1.2. The default campaign's load axis moves this with the device intervals |
+| `--position-interval-s`                      | unset         | a device's position broadcast interval; unset keeps 900 s (4 per hour)                                                           |
+| `--telemetry-interval-s`                     | unset         | a device's telemetry broadcast interval; unset keeps 1800 s (2 per hour)                                                          |
+| `--nodeinfo-interval-s`                      | unset         | a device's NodeInfo interval; unset keeps 10800 s (3 hours), the firmware default                                                |
 | `--diurnal`                                   | `commuter`    | `flat`, `sinusoid`, `commuter` (17:1 peak-to-trough). Applies to text, position and DMs - human traffic - not to telemetry or nodeinfo, which a device reports on a timer regardless of the hour. **Nearly inert on a run shorter than a day**: a 2 h run samples two hours of a 24 h curve |
 | `--dm-per-hour`                               | 0.0           | direct messages per originating node per hour. Both ends drawn from CLIENT and CLIENT_MUTE only - a router is infrastructure, and the addressed traffic it sees in the field is an admin session. PKI, `want_ack`, so they exercise next-hop routing and the retry ladder rather than the flood |
 | `--dm-originator-fraction`                    | 1.0           | share of nodes anyone ever types on. Below 1.0 sprinkles unattended nodes - a solar repeater, a sensor, an owner who reads and never writes - which still relay and are still valid destinations, but never start a conversation |
@@ -574,7 +578,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 
 | Flag                  | Default     | Meaning                                                                                                                |
 | --------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `--protocol`          | `sr`        | arms: `sketch`/`sr` (A), `detector` (B, sketch on demand), `enum` (C), `chain` (D), `coded` (E, random linear combinations); `none` is the paired baseline |
+| `--protocol`          | off         | arms: `sketch`/`sr` (A), `detector` (B, sketch on demand), `enum` (C), `chain` (D), `coded` (E, random linear combinations); `none`/off is a plain mesh and the command's default |
 | `--baseline`          | off         | no servers **and no observers** - a plain mesh. `--protocol none` is the paired control; this is the unpaired one     |
 | `--servers`           | 3           | archive count                                                                                                          |
 | `--place`             | `spread`    | see §5.11. Placement draws from its own RNG stream, so a randomised strategy carries the same offered load as the control - it did not before 1.1.0 (TRAPS.md #12) |
@@ -917,6 +921,11 @@ archive off-air for the whole run.
 ## 5. Topologies and placements
 
 ### 5.1 Mesh shapes - `--topology`
+
+Omitted, the campaign command stands on the committed synthetic reference world
+(`sfpp/worlds/reference/`, generated by `python -m sfpp.reference_world`): 132 nodes shaped like
+the observed uk-mesh-region mesh, with no real positions. `--topology uniform` is the old generated
+control; every explicit shape below needs `--nodes` and `--area`.
 
 At 60 nodes, seed 990001, 8 km:
 

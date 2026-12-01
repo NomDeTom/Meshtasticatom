@@ -134,6 +134,13 @@ finished while measuring exactly the control. The comparison is over `sfpp`, `sc
 `traffic`, `baseline`, `d19`, the delivery latency and the mesh counters, never over the flag
 echoes, so two arms are identical only when the simulation is.
 
+One cell and one seed can be genuinely unable to tell two wired arms apart. The hop-limits spec's
+standard cell at its first seed is the known case: `fixed`, `+2` and `+1` flood the same way there,
+so a dry run names all three even though a direct run reproduces the same equality. The failure is
+still the right one to start from - read it as "this cell does not exercise the flag" - and the
+campaign's later cells and seeds are where the arms separate. A distinguishing cell can be named in
+the spec when one is known.
+
 The identical-arms check is also useful outside a dry run: `identical_arms()` and
 `outcome_signature()` in `sfpp/campaign_runner.py` are the same functions the runner uses.
 
