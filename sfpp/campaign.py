@@ -3650,7 +3650,10 @@ class Campaign:
         now = self.mesh.now
         rise = getattr(self.opts, "clock_rise_h", None)
         for server in self.servers.values():
-            server.next_maintenance_ms = now + MAINTENANCE_INTERVAL_MS
+            # SfppScheduler's maintenanceScheduled_ starts false: the first tick sweeps.
+            server.next_maintenance_ms = now
+            # clockChangePending_ starts true, so the first sweep is a boot heal.
+            server.heal_pending = True
             self.mesh.at(
                 server.next_maintenance_ms,
                 lambda s=server: self._maintenance_tick(s),
@@ -3737,16 +3740,32 @@ class Campaign:
                 continue
             if (
                 retention > 0
-                and now - self._object_time_ms(server, message_hash) > retention
+                and now - self._object_time_ms(server, message_hash) >= retention
             ):
                 self._remove_row(server, message_hash, now)
                 continue
-            if server.sweep_heals and not self._row_has_reference(
-                server, message_hash
+            if (
+                server.sweep_heals
+                and server.clock_good
+                and not self._row_has_reference(server, message_hash)
             ):
                 server.row_reference[message_hash] = True
                 server.sid_cache.clear()
-        return server.maintenance_index >= len(queue)
+        if server.maintenance_index < len(queue):
+            return False
+        # The time pass has reached the end: prune the settled set by retention, then heal its
+        # pre-epoch entries once the clock is good, as maintenanceTimeSlice does.
+        if retention > 0:
+            server.settled_quarantined = [
+                row
+                for row in server.settled_quarantined
+                if now - float(row["stamp_ms"]) < retention
+            ]
+        if server.sweep_heals and server.clock_good:
+            for row in server.settled_quarantined:
+                if not row.get("has_reference", True):
+                    row["has_reference"] = True
+        return True
 
     def _maintenance_cap_slice(self, server, now, budget):
         cap = int(server.retention_rows)

@@ -122,5 +122,63 @@ class MaintenanceSlice(unittest.TestCase):
             c.close()
 
 
+    def test_the_first_sweep_runs_on_the_first_tick_and_heals_a_boot_row(self):
+        c = _campaign("--retention-rows", "0")
+        try:
+            server = c.servers[OBSERVER]
+            hashes = self._fill(c, server, 1)
+            server.row_reference[hashes[0]] = False
+            self.assertEqual(server.next_maintenance_ms, c.mesh.now)
+            self.assertTrue(server.heal_pending)
+            c.mesh.run(c.mesh.now)
+            self.assertTrue(server.row_reference.get(hashes[0]))
+        finally:
+            c.close()
+
+    def test_retention_drops_a_row_at_exactly_the_retention_age(self):
+        c = _campaign("--retention-rows", "0")
+        try:
+            server = c.servers[OBSERVER]
+            server.retention_ms = 1_000.0
+            hashes = self._fill(c, server, 1)
+            c.mesh.now = 1_000.0
+            c._maintenance_tick(server)
+            self.assertNotIn(hashes[0], server.held)
+        finally:
+            c.close()
+
+    def test_a_clock_rise_heals_and_prunes_the_settled_set(self):
+        c = _campaign("--retention-rows", "0", "--clock-rise-h", "2")
+        try:
+            server = c.servers[OBSERVER]
+            server.retention_ms = 3_600_000.0
+            c.mesh.now = 2 * HOUR
+            server.settled_quarantined = [
+                {
+                    "sid": 1,
+                    "checksum": 1,
+                    "stamp_ms": c.mesh.now - 1_000.0,
+                    "has_reference": False,
+                    "reason": "quarantined",
+                },
+                {
+                    "sid": 2,
+                    "checksum": 2,
+                    "stamp_ms": c.mesh.now - 3_600_000.0,
+                    "has_reference": True,
+                    "reason": "evicted",
+                },
+            ]
+            server.clock_good = True
+            server.heal_pending = True
+            c._maintenance_tick(server)
+            sids = [row["sid"] for row in server.settled_quarantined]
+            self.assertNotIn(2, sids)
+            self.assertEqual(sids, [1])
+            self.assertTrue(server.settled_quarantined[0]["has_reference"])
+        finally:
+            c.close()
+
+
 if __name__ == "__main__":
     unittest.main()
