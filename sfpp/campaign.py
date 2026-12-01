@@ -4249,6 +4249,7 @@ class Campaign:
             payload["seq"] = seq
             length += ADVERT_SEQ_BYTES
         sent = self._advert_send(server, payload, length, polite=True)
+        self._whole_window_sent = bool(sent)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -4471,9 +4472,17 @@ class Campaign:
         last = server.last_advert_answer_ms
         if last is not None and self.mesh.now - last < self.listing_cooldown_ms:
             return
-        server.last_advert_answer_ms = self.mesh.now
-        # The answer goes out through runOnce, meeting the same pull guard as any advert.
-        self.mesh.at(self.mesh.now, lambda s=server: self._advertise_whole_window(s))
+        # The answer goes out through runOnce, meeting the same pull guard as any advert. The
+        # cooldown is spent only when the answer actually leaves (AdminModule/Exchange).
+        self.mesh.at(
+            self.mesh.now, lambda s=server: self._answer_advert_request(s)
+        )
+
+    def _answer_advert_request(self, server):
+        self._whole_window_sent = False
+        self._advertise_whole_window(server)
+        if self._whole_window_sent:
+            server.last_advert_answer_ms = self.mesh.now
 
     def _recv_not_held(self, server, payload):
         """A not-held reply strikes only the IDs it names, and only for the text class.
@@ -4483,16 +4492,25 @@ class Campaign:
         if payload.get("dst") != server.index:
             return
         ids = payload.get("ids") or []
-        if not ids:
-            return
         if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
             return
         ledger = self.hole_ledgers.get(server.index)
         if ledger is None:
             return
         source = payload.get("src")
+        if not ids:
+            # A refusal with no IDs means the listing is too large: release that listing pull.
+            if (server.index, 0) in self.ledger_inflight:
+                self.ledger_inflight.pop((server.index, 0), None)
+                ledger.filled(self.root_hash, 0)
+            return
         for sid in dict.fromkeys(int(value) for value in ids):
-            ledger.strike(self.root_hash, sid, source, self.mesh.now)
+            entry = self.ledger_inflight.get((server.index, sid))
+            if entry is None or entry.get("peer") != source:
+                continue  # SfppPuller::noteNotHeld only touches IDs in this peer's pull
+            ledger.strike(
+                self.root_hash, sid, source, self.mesh.now, against_peer=False
+            )
 
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
@@ -4563,6 +4581,7 @@ class Campaign:
             length += SIGNATURE_OVERHEAD_BYTES
             d22 += SIGNATURE_OVERHEAD_BYTES
         sent = self._advert_send(server, payload, length, polite=True)
+        self._whole_window_sent = bool(sent)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -4989,6 +5008,7 @@ class Campaign:
             ),
         }
         sent = self._advert_send(server, payload, length, polite=True)
+        self._whole_window_sent = bool(sent)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length

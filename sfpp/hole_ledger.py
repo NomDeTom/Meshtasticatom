@@ -568,7 +568,7 @@ class HoleLedger:
                 self.note_peer_strike(peer, now_ms)
         self._persist_hole(hole, now_ms)
 
-    def strike(self, root, sid, peer, now_ms):
+    def strike(self, root, sid, peer, now_ms, against_peer=True):
         hole = self._find(root, sid)
         if hole is None:
             return
@@ -576,7 +576,7 @@ class HoleLedger:
         for row in hole.sources:
             if row["peer"] == peer and not row["struck"]:
                 row["struck"] = True
-                if self.mvp:
+                if self.mvp and against_peer:
                     self.note_peer_strike(peer, now_ms)
             any_left = any_left or not row["struck"]
         if hole.state == IN_FLIGHT and hole.in_flight_peer == peer:

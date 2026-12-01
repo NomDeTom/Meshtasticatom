@@ -181,6 +181,12 @@ class AdvertRequestAndNotHeld(unittest.TestCase):
             ledger.note_hole(
                 self.c.root_hash, sid, self.peer, 0, self.c.mesh.now
             )
+        self.c.ledger_inflight[(self.server.index, 7)] = {
+            "peer": self.peer,
+            "deadline_ms": self.c.mesh.now + 60_000.0,
+            "ids": 2,
+            "pull": None,
+        }
         self.c._recv_not_held(
             self.server,
             {
