@@ -90,6 +90,26 @@ class ScaleAndExtent(unittest.TestCase):
             self.assertGreaterEqual(min(xs), RV.DIFF_LEFT - 0.6)
             self.assertLessEqual(max(xs), RV.DIFF_WIDTH - RV.DIFF_RIGHT + 0.6)
 
+    def test_the_change_axis_is_percent_and_the_rule_is_a_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "results"
+            shutil.copytree(FIXTURE, campaign)
+            spec = json.loads((campaign / "spec.json").read_text(encoding="utf-8"))
+            spec["rule"] = {
+                "baseline": "A",
+                "decisions": [{"choose": "B", "when": {"delivery_ratio": {"within": 0.1}}}],
+            }
+            (campaign / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
+            RV.write(campaign, Path(tmp) / "out")
+            svg = (Path(tmp) / "out" / "figures" / "changes-delivery_ratio.svg").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("percent change from the baseline", svg)
+            self.assertIn('%', svg)
+            self.assertGreaterEqual(svg.count('class="threshold"'), 2)
+            self.assertIn("+10.0%", svg)
+            self.assertIn("-10.0%", svg)
+
     def test_every_change_chart_has_a_symlog_twin(self):
         with tempfile.TemporaryDirectory() as tmp:
             page, figures = RV.write(FIXTURE, Path(tmp) / "out")
