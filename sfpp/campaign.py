@@ -2700,10 +2700,8 @@ class Campaign:
         ):
             if window and (window, self.window_margin_ms) not in candidates:
                 candidates.append((window, self.window_margin_ms))
-        best = None
-        best_gap = None
-        best_shift = 0
-        best_window = peer_window
+        decode_gap = None
+        decode_shift = 0
         for shift in (0, -1, 1):
             for window, margin in candidates:
                 bounds = self._quantum_window_bounds(window, margin, shift)
@@ -2726,13 +2724,33 @@ class Campaign:
                         shift,
                         window,
                     )
-                gap = abs(local.count - int(payload["count"]))
-                if best is None or gap < best_gap:
-                    best = (bounds[0], bounds[1], local)
-                    best_gap = gap
-                    best_shift = shift
-                    best_window = window
-        return best[0], best[1], best[2], False, best_shift, best_window
+                if window == peer_window:
+                    # SfppExchange.cpp:235-240 tracks decodeShift on the peer window only.
+                    gap = abs(local.count - int(payload["count"]))
+                    if decode_gap is None or gap < decode_gap:
+                        decode_gap = gap
+                        decode_shift = shift
+        if peer_window <= own_window:
+            bounds = self._quantum_window_bounds(
+                peer_window, self.window_margin_ms, decode_shift
+            )
+            local = self._range_summary(
+                server,
+                bounds[0],
+                bounds[1],
+                capacity,
+                include_settled=self.mvp,
+            )
+            return (
+                bounds[0],
+                bounds[1],
+                local,
+                False,
+                decode_shift,
+                peer_window,
+            )
+        # The peer's window reaches past ours: the sketch cannot be decoded, so list the shared set.
+        return None, None, None, False, decode_shift, peer_window
 
     def _window_bucket_digests(self, server):
         bounds = self._window_bounds()
@@ -4656,6 +4674,15 @@ class Campaign:
         self._cadence_peer_heard(server, peer, matched)
         if matched:
             return
+        if local is None:
+            # peerW > ownW: do not decode; the shared set is listed instead (SfppExchange.cpp:242-244).
+            if self.hole_ledger:
+                self._ledger_note_listing(
+                    server, peer, ids=max(1, int(payload["count"]))
+                )
+            else:
+                self._start_window_range(server, peer, *bounds, capacity)
+            return
         if self.hole_ledger:
             self._ledger_from_whole_window(
                 server, peer, payload, local, capacity, t0, t1
@@ -4729,6 +4756,15 @@ class Campaign:
         )
         self._cadence_peer_heard(server, peer, matched)
         if matched:
+            return
+        if local is None:
+            # peerW > ownW: do not decode; the shared set is listed instead (SfppExchange.cpp:242-244).
+            if self.hole_ledger:
+                self._ledger_note_listing(
+                    server, peer, ids=max(1, int(payload["count"]))
+                )
+            else:
+                self._start_window_range(server, peer, *bounds, capacity)
             return
         if self.hole_ledger:
             self._ledger_from_whole_window(

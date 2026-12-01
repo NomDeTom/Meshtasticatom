@@ -1270,6 +1270,13 @@ HISTORY = [
         "not count as a filled item.",
         "Changes `--mvp` runs when a source serves a second requester; reliability is unchanged.",
     ),
+    (
+        "1.58.24",
+        "A non-matching advert decodes only on the peer's declared window, with the shift whose "
+        "peer-window count is nearest the advert's, and only when the peer's window is no wider "
+        "than ours; a wider peer window lists the shared set instead.",
+        "Changes `--mvp` runs against a peer with a different window.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
