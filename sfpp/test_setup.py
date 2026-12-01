@@ -16,6 +16,15 @@ def opts(*args):
 
 
 class OverrideRefusal(unittest.TestCase):
+    def test_a_bad_conf_is_one_clean_line(self):
+        from .campaign import Campaign
+
+        with self.assertRaises(SystemExit) as caught:
+            Campaign(opts("--hours", "0.1", "--nodes", "4", "--conf", "NOT_A_SETTING=1"), 1)
+        message = str(caught.exception)
+        self.assertIn("unknown Config attribute", message)
+        self.assertNotIn("Traceback", message)
+
     def test_an_unknown_setting_is_refused(self):
         with self.assertRaises(S.OverrideError):
             S.apply_overrides(_conf(), [("NOT_A_SETTING", "1")])
