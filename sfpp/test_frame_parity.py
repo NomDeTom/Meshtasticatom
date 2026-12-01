@@ -146,6 +146,34 @@ class RefusedFrameStrike(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_frame_older_than_the_window_is_dropped_before_the_refusal(self):
+        # SfppExchange.cpp:427-429 returns on heardAgoS before the text refusal and its strike.
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000
+            c.servers[OBSERVER].window_ms = 24 * 3600_000.0
+            ledger = c._ledger_for(OBSERVER)
+            obj = self._object(c, 1234)
+            sid = c._sid(obj.message_hash)
+            ledger.note_hole(c.root_hash, sid, PEER, 0, c.mesh.now)
+            c.ledger_inflight[(OBSERVER, sid)] = {
+                "peer": PEER,
+                "deadline_ms": c.mesh.now + 60_000,
+                "ids": 1,
+                "pull": None,
+            }
+            payload = self._payload(obj, OBSERVER)
+            payload["heard_ago_s"] = 25 * 3600
+            refused = c.counters.frame_filing_refused
+            c._offer_frame(OBSERVER, payload)
+            self.assertFalse(
+                ledger.find(c.root_hash, sid).source(PEER)["struck"]
+            )
+            self.assertEqual(c.counters.frame_filing_refused, refused)
+            self.assertEqual(c.frame_slots[OBSERVER], {})
+        finally:
+            c.close()
+
 
 class PerPeerSlots(unittest.TestCase):
     def test_a_peer_at_its_share_recycles_its_own_slot_not_the_oldest(self):
