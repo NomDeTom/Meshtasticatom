@@ -70,7 +70,12 @@ class NativeDecoder(unittest.TestCase):
         import unittest.mock
 
         with unittest.mock.patch.dict(os.environ, {"SFPP_NATIVE_SKETCH": "0"}):
-            self.assertEqual(native_sketch.activate(), "python (SFPP_NATIVE_SKETCH=0)")
+            with self.assertRaises(SystemExit) as refused:
+                native_sketch.activate()
+            self.assertIn("--allow-python-decoder", str(refused.exception))
+            self.assertEqual(
+                native_sketch.activate(allow_fallback=True), "python (SFPP_NATIVE_SKETCH=0)"
+            )
         native_sketch.disable()
 
         with unittest.mock.patch.object(
