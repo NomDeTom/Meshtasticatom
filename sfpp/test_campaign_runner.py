@@ -314,6 +314,24 @@ class Manifest(unittest.TestCase):
 
 
 class World(unittest.TestCase):
+    def test_a_bench_cell_scenario_does_not_hide_the_topology_file(self):
+        """T2 is the cell; the observed world is the --topology-file that follows it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            topology = Path(tmp) / "topology-ne-observed-v4.json"
+            topology.write_text('{"node_count": 1}', encoding="utf-8")
+            spec = _spec(
+                base=[
+                    "--scenario", "T2",
+                    "--topology-file", str(topology),
+                    "--replay-texts", "replay.csv",
+                ]
+            )
+            world, args = CR.world_identity(spec)
+        self.assertEqual(world["name"], "topology:topology-ne-observed-v4")
+        self.assertEqual(world["path"], str(topology))
+        self.assertTrue(world["sha256"])
+        self.assertEqual(args, [])
+
     def test_reference_resolves_inside_the_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             topology = Path(tmp) / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"

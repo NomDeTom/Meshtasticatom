@@ -244,7 +244,14 @@ def world_identity(spec, snapshot=None):
                     "path": str(path),
                     "sha256": hashlib.sha256(data).hexdigest(),
                 }, []
-            if arg == "--scenario" and index + 1 < len(base):
+            # For a bench spec `--scenario` is the T2/T6 cell, not a place. Only a campaign
+            # treats it as the world, so a bench base that also names a topology file must not
+            # have the cell win the identity.
+            if (
+                arg == "--scenario"
+                and spec.get("tool") != "bench"
+                and index + 1 < len(base)
+            ):
                 return {"name": f"scenario:{base[index + 1]}", "path": None, "sha256": None}, []
         return {"name": "named in base", "path": None, "sha256": None}, []
     if world in (None, "none", False):
