@@ -1219,6 +1219,13 @@ HISTORY = [
         "The preset report lists them so an older arm cannot be read as parity.",
         "No measurement moves; the preset report gains a legacy_only_paths list.",
     ),
+    (
+        "1.58.15",
+        "An advert is matched against the own, peer-declared and shared windows, each one quantum "
+        "either side, and the matched candidate's far edge is what a quarantined settle uses, not "
+        "only the receiver's own window.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
