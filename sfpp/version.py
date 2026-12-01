@@ -1250,6 +1250,40 @@ HISTORY = [
         "--opaque-hop-cost pr12459 and --zero-hop-relay pr12289.",
         "Each arm is opt-in; the default path keeps the develop formulas.",
     ),
+    (
+        "1.58.21",
+        "Under `--mvp` every SF++ frame is queued at BACKGROUND, as SfppExchange.cpp:85 does; a "
+        "non-preset run keeps the default priority.",
+        "Changes `--mvp` runs only; the SF++ queue order and therefore pacing move.",
+    ),
+    (
+        "1.58.22",
+        "The frame-slot share and the refusal strike are preset-only; the strike counts only an "
+        "item pull (not a listing pull) and uses the hash recomputed from the reassembled "
+        "ciphertext, and a hole keeps at most eight sources.",
+        "Changes `--mvp` runs with item frames; the non-preset baseline keeps the old strike.",
+    ),
+    (
+        "1.58.23",
+        "A listing page or range reply from a peer we are pulling items from counts as progress on "
+        "that item pull even when it answers another requester, extending the deadline; it does "
+        "not count as a filled item.",
+        "Changes `--mvp` runs when a source serves a second requester; reliability is unchanged.",
+    ),
+    (
+        "1.58.24",
+        "A non-matching advert decodes only on the peer's declared window, with the shift whose "
+        "peer-window count is nearest the advert's, and only when the peer's window is no wider "
+        "than ours; a wider peer window lists the shared set instead.",
+        "Changes `--mvp` runs against a peer with a different window.",
+    ),
+    (
+        "1.58.25",
+        "The not-held reply touches only IDs in that peer's item pull and does not count against "
+        "the peer; a refusal with no IDs releases the listing; an advert request spends the answer "
+        "cooldown only when the advert actually sends.",
+        "Changes `--mvp` runs with item pulls and advert requests.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

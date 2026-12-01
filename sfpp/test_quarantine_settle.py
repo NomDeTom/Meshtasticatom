@@ -126,7 +126,10 @@ class Settle(unittest.TestCase):
         try:
             capacity = 48
             t0, t1 = c._window_bounds()
-            summary = self._peer_summary(c, server, t0, t1, capacity)
+            # A real match: the advert is exactly our own window, with no extra difference.
+            summary = self._peer_summary(
+                c, server, t0, t1, capacity, extra=False
+            )
             advert = self._advert(peer, summary, t0, t1, capacity)
             advert["window_ms"] = c.window_ms // 2
             c._recv_whole_window_advert(server, advert)
