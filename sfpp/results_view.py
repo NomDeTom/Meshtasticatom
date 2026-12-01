@@ -44,6 +44,7 @@ FAMILY_TITLES = {
     "protocol": "Protocol cost",
 }
 LOAD_ORDER = ("quiet", "light", "steady", "busy", "heavy", "saturated")
+DIFF_WIDTH, DIFF_LEFT, DIFF_RIGHT = 940, 300, 92
 
 
 @dataclass(frozen=True)
@@ -251,11 +252,12 @@ def _signed(value, unit, places=3):
     return f"{sign}{text} {unit}".strip()
 
 
-def _svg_open(width, height, title, extra_class=""):
+def _svg_open(width, height, title, extra_class="", hidden=False):
+    hidden_attr = " hidden" if hidden else ""
     return (
         f'<svg class="chart {extra_class}" xmlns="http://www.w3.org/2000/svg" '
         f'width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
-        f'role="img" aria-label="{html.escape(title)}">'
+        f'role="img" aria-label="{html.escape(title)}"{hidden_attr}>'
         f"<title>{html.escape(title)}</title>"
         f"<style>{SVG_STYLE}</style>"
     )
@@ -280,71 +282,176 @@ text { font-family: ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica,
 """
 
 
-def _difference_svg(metric, cells, by_cell, baseline, condition):
-    """One dot-and-interval row per (cell, arm), zero marked, thresholds and units named."""
+def _truncate(text, limit):
+    text = str(text)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _extent(values, margin=0.08):
+    values = [value for value in values if value is not None]
+    if not values:
+        return 0.0, 1.0
+    lo, hi = min(values), max(values)
+    span = hi - lo
+    pad = span * margin if span else max(abs(lo), abs(hi), 1.0) * margin
+    lo, hi = lo - pad, hi + pad
+    if hi <= lo:
+        hi = lo + 1.0
+    return lo, hi
+
+
+def _symlog(value, threshold):
+    if value == 0:
+        return 0.0
+    return math.copysign(math.log10(1.0 + abs(value) / threshold), value)
+
+
+def _symlog_ticks(lo, hi):
+    m = max(abs(lo), abs(hi), 1e-12)
+    values = {0.0}
+    for decade in (1.0, 0.1, 0.01, 0.001):
+        for sign in (-1.0, 1.0):
+            value = sign * m * decade
+            if lo <= value <= hi:
+                values.add(value)
+    return sorted(values)
+
+
+def _linear_ticks(lo, hi, count=5):
+    return [lo + (hi - lo) * index / (count - 1) for index in range(count)]
+
+
+def _log_ticks(lo, hi):
+    if lo <= 0 or hi <= 0:
+        return []
+    values = set()
+    low = math.floor(math.log10(lo))
+    high = math.ceil(math.log10(hi))
+    for exponent in range(low, high + 1):
+        for factor in (1.0, 2.0, 5.0):
+            value = factor * 10.0 ** exponent
+            if lo <= value <= hi:
+                values.add(value)
+    return sorted(values)[:8]
+
+
+def _signed_pct(mean, base, unit):
+    text = _signed(mean, unit)
+    if base:
+        text += f" ({mean / base * 100:+.1f}%)"
+    return text
+
+
+def _difference_rows(cells, by_cell):
     rows = []
     for cell in cells:
         for arm in sorted(by_cell.get(cell, {})):
             diffs = by_cell[cell][arm]
             interval = _interval([row["diff"] for row in diffs])
-            if interval:
-                rows.append((cell, arm, interval, diffs))
+            if not interval:
+                continue
+            base = statistics.mean([row["base"] for row in diffs])
+            rows.append(
+                {"cell": cell, "arm": arm, "interval": interval, "diffs": diffs, "base": base}
+            )
+    return rows
+
+
+def _threshold_values(condition, rows):
+    values = set()
+    for row in rows:
+        for mark in _row_thresholds(None, condition, row["base"]):
+            values.add(round(mark, 10))
+    return sorted(values)
+
+
+def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale="linear", hidden=False):
+    """One dot-and-interval row per (cell, arm), zero marked, thresholds and units named."""
     if not rows:
         return None
-    lo = min(min(row["diff"] for row in diffs) for _, _, _, diffs in rows)
-    hi = max(max(row["diff"] for row in diffs) for _, _, _, diffs in rows)
-    threshold_marks = _threshold_marks(metric, condition, rows)
-    if threshold_marks:
-        lo = min(lo, min(threshold_marks))
-        hi = max(hi, max(threshold_marks))
-    span = hi - lo
-    pad = span * 0.08 if span else max(abs(lo), abs(hi), 1.0) * 0.1
-    lo, hi = min(lo, 0) - pad, max(hi, 0) + pad
-    if hi <= lo:
-        hi = lo + 1.0
-    width = 940
-    left, right = 300, 24
-    top, row_h = 34, 24
-    height = top + row_h * len(rows) + 34
-    scale = (width - left - right) / (hi - lo)
+    data = []
+    for row in rows:
+        interval = row["interval"]
+        data.extend([interval["mean"], row["base"]])
+        data.extend(item["diff"] for item in row["diffs"])
+        if interval["lo"] is not None:
+            data.extend([interval["lo"], interval["hi"]])
+    thresholds = _threshold_values(condition, rows)
+    data.extend(thresholds)
+    lo, hi = _extent(data)
+    lo, hi = min(lo, 0.0), max(hi, 0.0)
+    if scale == "symlog":
+        threshold = max(abs(lo), abs(hi), 1e-12) / 100.0
+        mapped = lambda value: _symlog(value, threshold)
+        ticks = _symlog_ticks(lo, hi)
+    else:
+        mapped = lambda value: value
+        ticks = _linear_ticks(lo, hi)
+    mlo, mhi = mapped(lo), mapped(hi)
+    if mhi <= mlo:
+        mhi = mlo + 1.0
+    width = DIFF_WIDTH
+    left, right = DIFF_LEFT, DIFF_RIGHT
+    top, row_h, bottom = 46, 24, 46
+    height = top + row_h * len(rows) + bottom
 
     def x(value):
-        return left + (value - lo) * scale
+        return left + (mapped(value) - mlo) / (mhi - mlo) * (width - left - right)
 
-    parts = [_svg_open(width, height, f"{metric.label}: change from {baseline}")]
-    parts.append(f'<text class="label" x="{left}" y="18" font-size="11" font-weight="600">'
-                 f'{html.escape(metric.label)}</text>')
+    parts = [_svg_open(width, height, f"{metric.label}: change from {baseline}", hidden=hidden)]
+    parts.append(f'<text class="label" x="{left}" y="19" font-size="11" font-weight="600">'
+                 f'{html.escape(_truncate(metric.label, 64))}</text>')
     direction = "higher is better" if metric.higher_better else "lower is better"
-    threshold_note = " · rule threshold dashed" if threshold_marks else ""
+    scale_note = " · symmetric log" if scale == "symlog" else ""
+    threshold_note = " · rule threshold dashed" if thresholds else ""
     parts.append(
-        f'<text class="small" x="{width - right}" y="18" text-anchor="end">'
+        f'<text class="small" x="{left}" y="33" font-size="8.5">'
         f'{direction} · change from {html.escape(str(baseline))}, per-seed mean and 95% CI · '
-        f'{html.escape(_unit_label(metric.unit))}{threshold_note}</text>'
+        f'{html.escape(_unit_label(metric.unit))}{scale_note}{threshold_note}</text>'
     )
-    parts.append(f'<line class="axis" x1="{left}" y1="{top - 4}" x2="{left}" y2="{height - 26}" />')
-    parts.append(f'<line class="zero" x1="{x(0):.1f}" y1="{top - 4}" x2="{x(0):.1f}" y2="{height - 26}" />')
-    for index, (cell, arm, interval, diffs) in enumerate(rows):
+    # A colour key, because the same arm must read the same in every panel and every cell.
+    legend_x = left
+    for arm in arms:
+        colour = arm_colours.get(arm, PALETTE[0])
+        parts.append(f'<rect x="{legend_x}" y="38" width="8" height="8" fill="{colour}" />')
+        parts.append(f'<text class="small" x="{legend_x + 12}" y="46" font-size="8.5">{html.escape(arm)}</text>')
+        legend_x += 16 + max(30, len(arm) * 5)
+    parts.append(f'<line class="axis" x1="{left}" y1="{top - 2}" x2="{left}" y2="{height - bottom + 4}" />')
+    parts.append(f'<line class="zero" x1="{x(0):.1f}" y1="{top - 2}" x2="{x(0):.1f}" y2="{height - bottom + 4}" />')
+    for mark in thresholds:
+        if lo <= mark <= hi:
+            parts.append(f'<line class="threshold" x1="{x(mark):.1f}" y1="{top - 2}" '
+                         f'x2="{x(mark):.1f}" y2="{height - bottom + 4}" />')
+            parts.append(f'<text class="tick" x="{x(mark):.1f}" y="{top - 6}" text-anchor="middle">'
+                         f'{html.escape(_signed(mark, metric.unit, 2))}</text>')
+    for index, row in enumerate(rows):
         y = top + index * row_h + row_h / 2
+        colour = arm_colours.get(row["arm"], PALETTE[0])
+        interval = row["interval"]
         parts.append(f'<text class="label" x="{left - 8}" y="{y + 3:.1f}" text-anchor="end">'
-                     f'{html.escape(cell)} · {html.escape(arm)}</text>')
+                     f'{html.escape(row["cell"])} · {html.escape(row["arm"])}</text>')
         parts.append(f'<line class="axis" x1="{left}" y1="{y:.1f}" x2="{width - right}" y2="{y:.1f}" />')
         if interval["lo"] is not None:
             parts.append(f'<line class="bar" x1="{x(interval["lo"]):.1f}" y1="{y:.1f}" '
-                         f'x2="{x(interval["hi"]):.1f}" y2="{y:.1f}" />')
-        parts.append(f'<circle class="dot" cx="{x(interval["mean"]):.1f}" cy="{y:.1f}" r="3.4" />')
-        base = statistics.mean([row["base"] for row in diffs])
-        for mark in _row_thresholds(metric, condition, base):
-            parts.append(f'<line class="threshold" x1="{x(mark):.1f}" y1="{y - 7:.1f}" '
-                         f'x2="{x(mark):.1f}" y2="{y + 7:.1f}" />')
-        parts.append(f'<title>{html.escape(cell)} {html.escape(arm)}: '
+                         f'x2="{x(interval["hi"]):.1f}" y2="{y:.1f}" style="stroke:{colour}" />')
+        parts.append(f'<circle class="dot" cx="{x(interval["mean"]):.1f}" cy="{y:.1f}" r="3.4" '
+                     f'style="fill:{colour}" />')
+        parts.append(f'<title>{html.escape(row["cell"])} {html.escape(row["arm"])}: '
                      f'{html.escape(_signed(interval["mean"], metric.unit))}, '
-                     f'{interval["n"]} seed(s)</title>')
-        parts.append(f'<text class="tick" x="{width - right}" y="{y + 3:.1f}" text-anchor="end">'
-                     f'{html.escape(_signed(interval["mean"], metric.unit))}</text>')
-    for index in range(5):
-        value = lo + (hi - lo) * index / 4
-        parts.append(f'<text class="tick" x="{x(value):.1f}" y="{height - 12}" text-anchor="middle">'
-                     f'{html.escape(_signed(value, metric.unit, 2))}</text>')
+                     f'95% CI {html.escape(_signed(interval["lo"], metric.unit))} to '
+                     f'{html.escape(_signed(interval["hi"], metric.unit))}, {interval["n"]} seed(s); '
+                     f'{html.escape(_signed_pct(interval["mean"], row["base"], metric.unit))}</title>')
+        parts.append(f'<text class="tick" x="{width - right + 4}" y="{y + 3:.1f}" text-anchor="start">'
+                     f'{html.escape(_signed_pct(interval["mean"], row["base"], metric.unit))}</text>')
+    for value in ticks:
+        if not (lo - 1e-12 <= value <= hi + 1e-12):
+            continue
+        parts.append(f'<text class="tick" x="{x(value):.1f}" y="{height - bottom + 18}" '
+                     f'text-anchor="middle">{html.escape(_signed(value, metric.unit, 2))}</text>')
+    worse_left = metric.higher_better
+    left_note, right_note = ("worse ←", "better →") if worse_left else ("better ←", "worse →")
+    parts.append(f'<text class="small" x="{left}" y="{height - 4}" text-anchor="start">{left_note}</text>')
+    parts.append(f'<text class="small" x="{width - right}" y="{height - 4}" text-anchor="end">{right_note}</text>')
     parts.append("</svg>")
     return "".join(parts)
 
@@ -363,12 +470,89 @@ def _row_thresholds(metric, condition, baseline_value):
     return marks
 
 
-def _threshold_marks(metric, condition, rows):
-    marks = []
-    for _cell, _arm, _interval, diffs in rows:
-        base = statistics.mean([row["base"] for row in diffs])
-        marks.extend(_row_thresholds(metric, condition, base))
-    return marks
+def _band_line_svg(campaign, metric, values, scale="linear", hidden=False):
+    """One panel: cells on x, a line per arm, the per-seed min/max shaded."""
+    cells = campaign["cells"]
+    arms = [arm for arm in campaign["arms"] if any(arm in values.get(cell, {}) for cell in cells)]
+    if not cells or not arms:
+        return None
+    all_values = [value for cell in cells for arm in values.get(cell, {}) for value in values[cell][arm]]
+    if not all_values:
+        return None
+    if scale == "log":
+        if any(value <= 0 for value in all_values):
+            return None
+        lo = min(all_values) * 0.9
+        hi = max(all_values) * 1.1
+        mapped = lambda value: math.log10(value)
+        ticks = _log_ticks(lo, hi)
+    else:
+        lo = min(0.0, min(all_values))
+        hi = max(all_values)
+        if hi <= lo:
+            hi = lo + 1.0
+        pad = (hi - lo) * 0.06
+        lo, hi = lo - pad, hi + pad
+        mapped = lambda value: value
+        ticks = _linear_ticks(lo, hi, 4)
+    mlo, mhi = mapped(lo), mapped(hi)
+    width, height = 420, 280
+    left, right, top, bottom = 58, 16, 52, 52
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+
+    def x(index):
+        return left + plot_w * (index + 0.5) / max(1, len(cells))
+
+    def y(value):
+        return top + plot_h * (1 - (mapped(value) - mlo) / (mhi - mlo))
+
+    title = campaign["manifest"].get("campaign") or "campaign"
+    parts = [_svg_open(width, height, f"{metric.label}: {title}", hidden=hidden)]
+    parts.append(f'<text class="label" x="10" y="18" font-size="10.5" font-weight="600">'
+                 f'{html.escape(_truncate(metric.label, 44))}</text>')
+    direction = "higher is better" if metric.higher_better else "lower is better"
+    scale_note = " · log" if scale == "log" else ""
+    parts.append(f'<text class="small" x="10" y="32" font-size="8.5">'
+                 f'{direction} · {html.escape(_unit_label(metric.unit))}{scale_note}</text>')
+    for value in ticks:
+        if not (lo - 1e-12 <= value <= hi + 1e-12):
+            continue
+        yy = y(value)
+        parts.append(f'<line class="axis" x1="{left}" y1="{yy:.1f}" x2="{width - right}" y2="{yy:.1f}" />')
+        parts.append(f'<text class="tick" x="{left - 6}" y="{yy + 3:.1f}" text-anchor="end">'
+                     f'{html.escape(_fmt(value, 2))}</text>')
+    if lo < 0 < hi:
+        parts.append(f'<line class="zero" x1="{left}" y1="{y(0):.1f}" x2="{width - right}" y2="{y(0):.1f}" />')
+    for index, cell in enumerate(cells):
+        parts.append(f'<text class="tick" x="{x(index):.1f}" y="{height - 28}" text-anchor="middle">'
+                     f'{html.escape(cell)}</text>')
+    for arm_index, arm in enumerate(arms):
+        colour = PALETTE[arm_index % len(PALETTE)]
+        points = []
+        for index, cell in enumerate(cells):
+            seeds = values.get(cell, {}).get(arm) or []
+            if scale == "log":
+                seeds = [value for value in seeds if value > 0]
+            if not seeds:
+                continue
+            points.append((index, statistics.mean(seeds), min(seeds), max(seeds)))
+        if not points:
+            continue
+        band = [f'{x(index):.1f},{y(_high):.1f}' for index, _mean, _low, _high in points]
+        band += [f'{x(index):.1f},{y(_low):.1f}' for index, _mean, _low, _high in reversed(points)]
+        parts.append(f'<polygon class="band" style="fill:{colour}" points="{" ".join(band)}" />')
+        path = " ".join(
+            f'{"M" if i == 0 else "L"}{x(index):.1f},{y(mean):.1f}'
+            for i, (index, mean, _low, _high) in enumerate(points)
+        )
+        parts.append(f'<path class="line" style="stroke:{colour}" d="{path}" />')
+        for index, mean, _low, _high in points:
+            parts.append(f'<circle cx="{x(index):.1f}" cy="{y(mean):.1f}" r="2.8" fill="{colour}" />')
+        parts.append(f'<text class="tick" x="{width - right}" y="{top + 8 + arm_index * 11}" '
+                     f'text-anchor="end" fill="{colour}">{html.escape(arm)}</text>')
+    parts.append("</svg>")
+    return "".join(parts)
 
 
 def _unit_label(unit):
@@ -383,74 +567,6 @@ def _unit_label(unit):
         "refusals": "refusals",
         "retries": "retries",
     }.get(unit, unit)
-
-
-def _band_line_svg(campaign, metric, values):
-    """One panel: cells on x, a line per arm, the per-seed min/max shaded."""
-    cells = campaign["cells"]
-    arms = [arm for arm in campaign["arms"] if any(arm in values.get(cell, {}) for cell in cells)]
-    if not cells or not arms:
-        return None
-    all_values = [value for cell in cells for arm in values.get(cell, {}) for value in values[cell][arm]]
-    if not all_values:
-        return None
-    hi = max(all_values)
-    lo = min(0.0, min(all_values))
-    if hi <= lo:
-        hi = lo + 1.0
-    width, height = 420, 250
-    left, right, top, bottom = 52, 12, 28, 42
-    plot_w = width - left - right
-    plot_h = height - top - bottom
-
-    def x(index):
-        return left + plot_w * (index + 0.5) / max(1, len(cells))
-
-    def y(value):
-        return top + plot_h * (1 - (value - lo) / (hi - lo))
-
-    parts = [_svg_open(width, height, f"{metric.label}: {campaign['manifest'].get('campaign') or 'campaign'}")]
-    parts.append(f'<text class="label" x="10" y="16" font-size="10.5" font-weight="600">'
-                 f'{html.escape(metric.label)}</text>')
-    parts.append(f'<text class="small" x="{width - right}" y="16" text-anchor="end">'
-                 f'{"higher is better" if metric.higher_better else "lower is better"} · '
-                 f'{html.escape(_unit_label(metric.unit))}</text>')
-    for tick in range(4):
-        value = lo + (hi - lo) * tick / 3
-        yy = y(value)
-        parts.append(f'<line class="axis" x1="{left}" y1="{yy:.1f}" x2="{width - right}" y2="{yy:.1f}" />')
-        parts.append(f'<text class="tick" x="{left - 6}" y="{yy + 3:.1f}" text-anchor="end">'
-                     f'{html.escape(_fmt(value, 2))}</text>')
-    for index, cell in enumerate(cells):
-        parts.append(f'<text class="tick" x="{x(index):.1f}" y="{height - 22}" text-anchor="middle">'
-                     f'{html.escape(cell)}</text>')
-    for arm_index, arm in enumerate(arms):
-        colour = PALETTE[arm_index % len(PALETTE)]
-        points = []
-        for index, cell in enumerate(cells):
-            seeds = values.get(cell, {}).get(arm) or []
-            if not seeds:
-                continue
-            points.append((index, statistics.mean(seeds), min(seeds), max(seeds)))
-        if not points:
-            continue
-        band = []
-        for index, _mean, _low, _high in points:
-            band.append(f'{x(index):.1f},{y(_high):.1f}')
-        for index, _mean, _low, _high in reversed(points):
-            band.append(f'{x(index):.1f},{y(_low):.1f}')
-        parts.append(f'<polygon class="band" style="fill:{colour}" points="{" ".join(band)}" />')
-        path = " ".join(
-            f'{"M" if i == 0 else "L"}{x(index):.1f},{y(mean):.1f}'
-            for i, (index, mean, _low, _high) in enumerate(points)
-        )
-        parts.append(f'<path class="line" style="stroke:{colour}" d="{path}" />')
-        for index, mean, _low, _high in points:
-            parts.append(f'<circle cx="{x(index):.1f}" cy="{y(mean):.1f}" r="2.8" fill="{colour}" />')
-        parts.append(f'<text class="tick" x="{width - right}" y="{top + 10 + arm_index * 11}" '
-                     f'text-anchor="end" fill="{colour}">{html.escape(arm)}</text>')
-    parts.append("</svg>")
-    return "".join(parts)
 
 
 def _arm_mean(campaign, key, cell, arm):
@@ -560,11 +676,29 @@ def _per_seed_table(campaign):
     return f"<table><thead><tr><th>cell</th><th>arm</th><th>seed</th>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
 
 
+def _figure(linear, log, caption, log_available=True):
+    """A figure with the two scales, and the checkbox that swaps them without a network."""
+    if log:
+        body = (f'<div class="scale-lin">{linear}</div>'
+                f'<div class="scale-log" hidden>{log}</div>')
+        control = ('<label class="scale-toggle"><input type="checkbox" class="log-toggle"> '
+                   'log scale</label>')
+    else:
+        body = f'<div class="scale-lin">{linear}</div>'
+        control = ('<label class="scale-toggle" title="log needs strictly positive values">'
+                   '<input type="checkbox" class="log-toggle" disabled> log scale</label>')
+    return f'<figure>{body}<figcaption>{caption} {control}</figcaption></figure>'
+
+
 def render(campaign):
     """The page as one string, and the figures as name -> SVG."""
     diffs = differences(campaign)
     figures = {}
     headline = _headline(campaign, diffs)
+    arm_colours = {
+        arm: PALETTE[index % len(PALETTE)] for index, arm in enumerate(campaign["arms"])
+    }
+    rule = campaign.get("rule") or {}
 
     # Changes against the baseline.
     change_sections = []
@@ -573,7 +707,6 @@ def render(campaign):
         if not metrics:
             continue
         blocks = []
-        rule = campaign.get("rule") or {}
         for metric in metrics:
             condition = None
             for step in rule.get("decisions") or []:
@@ -581,15 +714,23 @@ def render(campaign):
                 if isinstance(candidate, dict):
                     condition = candidate
                     break
-            svg = _difference_svg(
-                metric, campaign["cells"], diffs[metric.key], campaign["baseline"], condition
+            rows = _difference_rows(campaign["cells"], diffs[metric.key])
+            linear = _difference_svg(
+                metric, rows, campaign["arms"], arm_colours, campaign["baseline"], condition, "linear"
             )
-            if svg:
-                name = f"changes-{metric.key}.svg"
-                figures[name] = svg
-                blocks.append(f'<figure>{svg}<figcaption>{html.escape(metric.label)} · per-seed '
-                              f'difference from {html.escape(str(campaign["baseline"]))}; the bar is the '
-                              f'95% CI, the dot the mean. n is in the tooltip.</figcaption></figure>')
+            if not linear:
+                continue
+            log = _difference_svg(
+                metric, rows, campaign["arms"], arm_colours, campaign["baseline"], condition, "symlog"
+            )
+            figures[f"changes-{metric.key}.svg"] = linear
+            if log:
+                figures[f"changes-{metric.key}-log.svg"] = log
+            caption = (f"{html.escape(metric.label)} · per-seed difference from "
+                       f"{html.escape(str(campaign['baseline']))}; the bar is the 95% CI, the dot the "
+                       f"mean, and the parenthesised value is the change as a percent of the baseline. "
+                       f"Rule thresholds are dashed. n is in the tooltip.")
+            blocks.append(_figure(linear, log, caption))
         if blocks:
             change_sections.append(
                 f'<section><h2>{html.escape(FAMILY_TITLES[family])}</h2>{"".join(blocks)}</section>'
@@ -610,14 +751,19 @@ def render(campaign):
                 values.setdefault(entry["cell"], {}).setdefault(entry["arm"], []).append(value)
         if not any(cell in values for cell in campaign["cells"]):
             continue
-        svg = _band_line_svg(campaign, metric, values)
-        if svg:
-            name = f"sweep-{key}.svg"
-            figures[name] = svg
-            sweep_sections.append(
-                f'<figure>{svg}<figcaption>{html.escape(metric.label)} by load; the line is the '
-                f'mean and the band the per-seed min and max.</figcaption></figure>'
-            )
+        all_values = [value for cell in values.values() for seeds in cell.values() for value in seeds]
+        linear = _band_line_svg(campaign, metric, values, "linear")
+        if not linear:
+            continue
+        log = _band_line_svg(campaign, metric, values, "log") if all(
+            value > 0 for value in all_values
+        ) else None
+        figures[f"sweep-{key}.svg"] = linear
+        if log:
+            figures[f"sweep-{key}-log.svg"] = log
+        caption = (f"{html.escape(metric.label)} by load; the line is the mean and the band the "
+                   f"per-seed min and max. Log is offered for strictly positive quantities.")
+        sweep_sections.append(_figure(linear, log, caption))
 
     metadata = "".join(f"<tr><th>{html.escape(k)}</th><td>{html.escape(v)}</td></tr>"
                        for k, v in _metadata_table(campaign))
@@ -654,6 +800,8 @@ p, li {{ color: var(--ink); }}
 figure {{ margin: 0 0 16px; }}
 figcaption {{ color: var(--muted); font-size: 12px; margin-top: 3px; }}
 .chart {{ width: 100%; height: auto; display: block; }}
+.chart[hidden], .scale-lin[hidden], .scale-log[hidden] {{ display: none; }}
+.scale-toggle {{ margin-left: 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }}
 .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }}
 details {{ margin: 10px 0; }}
 summary {{ cursor: pointer; font-weight: 600; }}
@@ -678,6 +826,21 @@ footer {{ color: var(--muted); font-size: 11px; margin-top: 36px; }}
 <footer>Generated by sfpp.results_view from {html.escape(str(campaign["directory"]))}. Regenerate with
 <code>python3 -m sfpp.results_view {html.escape(str(campaign["directory"]))}</code>.</footer>
 </main>
+<script>
+(() => {{
+  for (const box of document.querySelectorAll("input.log-toggle")) {{
+    box.addEventListener("change", () => {{
+      const figure = box.closest("figure");
+      if (!figure) return;
+      const lin = figure.querySelector(".scale-lin");
+      const log = figure.querySelector(".scale-log");
+      if (!lin || !log) return;
+      lin.hidden = box.checked;
+      log.hidden = !box.checked;
+    }});
+  }}
+}})();
+</script>
 </body>
 </html>
 """
