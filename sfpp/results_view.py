@@ -335,6 +335,47 @@ def _log_ticks(lo, hi):
     return sorted(values)[:8]
 
 
+def _spaced_ticks(values, x_func, min_px=26.0):
+    """Drop tick labels whose projected positions are too close, always keeping zero."""
+    ordered = sorted(set(values))
+    if not ordered:
+        return []
+    kept = [ordered[0]]
+    for value in ordered[1:]:
+        if abs(x_func(value) - x_func(kept[-1])) >= min_px:
+            kept.append(value)
+    if ordered[-1] not in kept:
+        if abs(x_func(ordered[-1]) - x_func(kept[-1])) < min_px and len(kept) > 1:
+            kept[-1] = ordered[-1]
+        else:
+            kept.append(ordered[-1])
+    if 0.0 in ordered and 0.0 not in kept:
+        nearest = min(range(len(kept)), key=lambda i: abs(x_func(kept[i]) - x_func(0.0)))
+        if abs(x_func(kept[nearest]) - x_func(0.0)) < min_px:
+            kept.pop(nearest)
+        kept.append(0.0)
+        kept.sort()
+    return kept
+
+
+def _stagger(values, x_func, min_px=58.0, max_rows=4):
+    """Assign close labels to alternating rows so their text does not overlap."""
+    rows = {}
+    last = [-1e18] * max_rows
+    for value in sorted(values):
+        xv = x_func(value)
+        placed = False
+        for row in range(max_rows):
+            if xv - last[row] >= min_px:
+                rows[value] = row
+                last[row] = xv
+                placed = True
+                break
+        if not placed:
+            rows[value] = max_rows - 1
+    return rows
+
+
 def _signed_pct(mean, base, unit):
     text = _signed(mean, unit)
     if base:
@@ -410,21 +451,30 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
         mhi = mlo + 1.0
     width = DIFF_WIDTH
     left, right = DIFF_LEFT, DIFF_RIGHT
-    top, row_h, bottom = 46, 24, 46
-    height = top + row_h * len(rows) + bottom
+    row_h, bottom = 24, 46
 
     def x(value):
         return left + (mapped(value) - mlo) / (mhi - mlo) * (width - left - right)
 
+    ticks = _spaced_ticks(ticks, x)
+    visible_thresholds = [mark for mark in thresholds if lo <= mark <= hi]
+    threshold_rows = _stagger(visible_thresholds, x)
+    max_rows = max(threshold_rows.values(), default=-1) + 1
+    title_y = 14 + max_rows * 11
+    subtitle_y = title_y + 14
+    legend_y = subtitle_y + 4
+    top = legend_y + 16
+    height = top + row_h * len(rows) + bottom
+
     parts = [_svg_open(width, height, f"{metric.label}: change from {baseline}", hidden=hidden)]
-    parts.append(f'<text class="label" x="{left}" y="19" font-size="11" font-weight="600">'
+    parts.append(f'<text class="label" x="{left}" y="{title_y}" font-size="11" font-weight="600">'
                  f'{html.escape(_truncate(metric.label, 64))}</text>')
     direction = "higher is better" if metric.higher_better else "lower is better"
     scale_note = " · symmetric log" if scale == "symlog" else ""
     threshold_note = " · rule threshold dashed" if thresholds else ""
     unit_text = "percent change from the baseline" if percent else _unit_label(metric.unit)
     parts.append(
-        f'<text class="small" x="{left}" y="33" font-size="8.5">'
+        f'<text class="small" x="{left}" y="{subtitle_y}" font-size="8.5">'
         f'{direction} · per-seed mean and 95% CI · '
         f'{html.escape(unit_text)}{scale_note}{threshold_note}</text>'
     )
@@ -432,18 +482,19 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
     legend_x = left
     for arm in arms:
         colour = arm_colours.get(arm, PALETTE[0])
-        parts.append(f'<rect x="{legend_x}" y="38" width="8" height="8" fill="{colour}" />')
-        parts.append(f'<text class="small" x="{legend_x + 12}" y="46" font-size="8.5">{html.escape(arm)}</text>')
+        parts.append(f'<rect x="{legend_x}" y="{legend_y}" width="8" height="8" fill="{colour}" />')
+        parts.append(f'<text class="small" x="{legend_x + 12}" y="{legend_y + 8}" font-size="8.5">'
+                     f'{html.escape(arm)}</text>')
         legend_x += 16 + max(30, len(arm) * 5)
     parts.append(f'<line class="axis" x1="{left}" y1="{top - 2}" x2="{left}" y2="{height - bottom + 4}" />')
     parts.append(f'<line class="zero" x1="{x(0):.1f}" y1="{top - 2}" x2="{x(0):.1f}" y2="{height - bottom + 4}" />')
-    for mark in thresholds:
-        if lo <= mark <= hi:
-            parts.append(f'<line class="threshold" x1="{x(mark):.1f}" y1="{top - 2}" '
-                         f'x2="{x(mark):.1f}" y2="{height - bottom + 4}" />')
-            label = f"{mark:+.1f}%" if percent else _signed(mark, metric.unit, 2)
-            parts.append(f'<text class="tick" x="{x(mark):.1f}" y="12" text-anchor="middle">'
-                         f'{html.escape(label)}</text>')
+    for mark in visible_thresholds:
+        parts.append(f'<line class="threshold" x1="{x(mark):.1f}" y1="{top - 2}" '
+                     f'x2="{x(mark):.1f}" y2="{height - bottom + 4}" />')
+        label = f"{mark:+.1f}%" if percent else _signed(mark, metric.unit, 2)
+        parts.append(f'<text class="tick" x="{x(mark):.1f}" '
+                     f'y="{10 + threshold_rows[mark] * 11}" text-anchor="middle">'
+                     f'{html.escape(label)}</text>')
     for index, row in enumerate(rows):
         y = top + index * row_h + row_h / 2
         colour = arm_colours.get(row["arm"], PALETTE[0])
