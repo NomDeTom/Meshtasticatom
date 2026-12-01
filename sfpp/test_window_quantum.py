@@ -217,3 +217,46 @@ class PeerAndSharedCandidates(unittest.TestCase):
         recorded = self.c.peer_advert[(self.server.index, self.peer)]
         self.assertEqual(recorded["window_ms"], peer_window)
         self.assertEqual(recorded["shift"], 0)
+
+
+class DecodeWindow(unittest.TestCase):
+    """SfppExchange.cpp:235-244: decodeShift is the peer window's, and a wider peer window lists."""
+
+    def setUp(self):
+        self.c = _campaign("--mvp", "--hole-ledger", "--advert-arm", "W")
+        self.c.mesh.now = NOW_MS
+        self.server = next(iter(self.c.servers.values()))
+
+    def tearDown(self):
+        self.c.close()
+
+    def _payload(self, window_ms, count=5, checksum=123):
+        return {
+            "count": count,
+            "checksum": checksum,
+            "window_ms": int(window_ms),
+            "sketch": None,
+        }
+
+    def test_a_wider_peer_window_is_not_decoded(self):
+        peer = 48 * 3600_000.0
+        t0, t1, local, matched, shift, window = self.c._match_quantum_advert(
+            self.server, self._payload(peer), 48
+        )
+        self.assertIsNone(local)
+        self.assertFalse(matched)
+        self.assertEqual(window, peer)
+        self.assertEqual(shift, 0)
+
+    def test_a_narrower_peer_window_decodes_on_the_peer_bounds(self):
+        peer = 12 * 3600_000.0
+        t0, t1, local, matched, shift, window = self.c._match_quantum_advert(
+            self.server, self._payload(peer), 48
+        )
+        self.assertIsNotNone(local)
+        self.assertFalse(matched)
+        self.assertEqual(window, peer)
+        self.assertEqual(
+            (t0, t1),
+            self.c._quantum_window_bounds(peer, MARGIN_MS, shift),
+        )

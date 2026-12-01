@@ -454,6 +454,7 @@ class HoleLedgerInTheCampaign(unittest.TestCase):
         from . import traffic as T
 
         c, _ = self._world(objects=0)
+        c.mvp = True
         try:
             named_obj = c.generator._make_object(
                 0, c.mesh.new_packet_id(), 10, destination=1234
@@ -703,3 +704,11 @@ class HoleLedgerPersistence(unittest.TestCase):
         hole = restarted.find(ROOT, 7)
         self.assertEqual(hole.state, OPEN)
         self.assertIsNone(hole.in_flight_peer)
+
+
+class SourceCap(unittest.TestCase):
+    def test_a_hole_keeps_at_most_eight_sources(self):
+        led = HoleLedger()
+        for peer in range(10):
+            led.note_hole(ROOT, 1, peer, 0, 0)
+        self.assertEqual(len(led.find(ROOT, 1).sources), 8)

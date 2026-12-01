@@ -17,23 +17,30 @@ def _campaign(*flags):
         1.0,
         1,
         60,
-        extra=["--hole-ledger", "--window-hours", "24", *flags],
+        extra=["--hole-ledger", "--window-hours", "24", "--mvp", *flags],
     )
 
 
 class RefusedFrameStrike(unittest.TestCase):
-    def _payload(self, message_hash, dst):
+    def _object(self, c, destination):
+        obj = c.generator._make_object(
+            0, c.mesh.new_packet_id(), 10, destination=destination
+        )
+        c.generator.objects[obj.message_hash] = obj
+        return obj
+
+    def _payload(self, obj, dst, declared=None):
         return {
             "src": PEER,
             "dst": dst,
-            "hash": message_hash,
+            "hash": obj.message_hash if declared is None else declared,
             "index": 0,
             "total": 1,
-            "part": b"x",
+            "part": obj.encrypted_bytes,
             "meta": True,
-            "encap_to": OBSERVER,
-            "encap_from": OTHER,
-            "packet_id": 1,
+            "encap_to": obj.destination,
+            "encap_from": obj.sender,
+            "packet_id": obj.packet_id,
             "heard_ago_s": 0,
             "stamp": None,
         }
@@ -43,10 +50,10 @@ class RefusedFrameStrike(unittest.TestCase):
         try:
             c.mesh.now = 1_000
             ledger = c._ledger_for(OBSERVER)
-            named = b"A" * 16
-            other = b"B" * 16
-            named_sid = c._sid(named)
-            other_sid = c._sid(other)
+            named = self._object(c, 1234)
+            other = self._object(c, 5678)
+            named_sid = c._sid(named.message_hash)
+            other_sid = c._sid(other.message_hash)
             ledger.note_hole(c.root_hash, named_sid, PEER, 0, c.mesh.now)
             ledger.note_hole(c.root_hash, other_sid, PEER, 0, c.mesh.now)
 
@@ -62,7 +69,7 @@ class RefusedFrameStrike(unittest.TestCase):
                 ledger.find(c.root_hash, named_sid).source(PEER)["struck"]
             )
 
-            # Addressed to us while the pull is live: only the frame's own ID is struck.
+            # Addressed to us while the item pull is live: only the frame's own ID is struck.
             c.ledger_inflight[(OBSERVER, named_sid)] = {
                 "peer": PEER,
                 "deadline_ms": c.mesh.now + 60_000,
@@ -75,6 +82,66 @@ class RefusedFrameStrike(unittest.TestCase):
             )
             self.assertFalse(
                 ledger.find(c.root_hash, other_sid).source(PEER)["struck"]
+            )
+        finally:
+            c.close()
+
+    def test_a_refusal_strikes_the_recomputed_not_the_declared_hash(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000
+            ledger = c._ledger_for(OBSERVER)
+            right = self._object(c, 1234)
+            declared = b"X" * 16
+            right_sid = c._sid(right.message_hash)
+            declared_sid = c._sid(declared)
+            ledger.note_hole(c.root_hash, right_sid, PEER, 0, c.mesh.now)
+            ledger.note_hole(c.root_hash, declared_sid, PEER, 0, c.mesh.now)
+            c.ledger_inflight[(OBSERVER, right_sid)] = {
+                "peer": PEER,
+                "deadline_ms": c.mesh.now + 60_000,
+                "ids": 1,
+                "pull": None,
+            }
+            c._offer_frame(
+                OBSERVER, self._payload(right, OBSERVER, declared=declared)
+            )
+            self.assertTrue(
+                ledger.find(c.root_hash, right_sid).source(PEER)["struck"]
+            )
+            self.assertFalse(
+                ledger.find(c.root_hash, declared_sid).source(PEER)["struck"]
+            )
+        finally:
+            c.close()
+
+    def test_a_listing_pull_alone_does_not_gate_a_refusal(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000
+            ledger = c._ledger_for(OBSERVER)
+            obj = self._object(c, 1234)
+            sid = c._sid(obj.message_hash)
+            ledger.note_hole(c.root_hash, sid, PEER, 0, c.mesh.now)
+            c.ledger_inflight[(OBSERVER, 0)] = {
+                "peer": PEER,
+                "deadline_ms": c.mesh.now + 60_000,
+                "ids": 1,
+                "pull": None,
+            }
+            c._ledger_strike_frame(OBSERVER, PEER, OBSERVER, obj.message_hash)
+            self.assertFalse(
+                ledger.find(c.root_hash, sid).source(PEER)["struck"]
+            )
+            c.ledger_inflight[(OBSERVER, sid)] = {
+                "peer": PEER,
+                "deadline_ms": c.mesh.now + 60_000,
+                "ids": 1,
+                "pull": None,
+            }
+            c._ledger_strike_frame(OBSERVER, PEER, OBSERVER, obj.message_hash)
+            self.assertTrue(
+                ledger.find(c.root_hash, sid).source(PEER)["struck"]
             )
         finally:
             c.close()

@@ -2131,15 +2131,23 @@ class Campaign:
     def _ledger_strike_frame(self, observer, source, dst, message_hash):
         """A refused object strikes only the ID it names, and only an answer we asked for.
 
-        SfppExchange.cpp:431-441 strikes the frame's own short ID, gated on a pull from that peer
-        being active and the frame being addressed to us.
+        SfppExchange.cpp:431-441 strikes the frame's own short ID, gated on an item pull from that
+        peer being active and the frame being addressed to us. The whole gate is preset-only; the
+        non-preset baseline keeps the old strike-every-ID behaviour.
         """
         ledger = self.hole_ledgers.get(observer)
-        if ledger is None or message_hash is None or dst != observer:
+        if ledger is None:
             return
+        if not self.mvp:
+            for sid in self.ledger_requests.get((observer, source), ()):
+                ledger.strike(self.root_hash, sid, source, self.mesh.now)
+            return
+        if message_hash is None or dst != observer:
+            return
+        # A listing pull is not an item pull (SfppPuller's pullFrom(listing=false)).
         pulling = any(
-            obs == observer and entry["peer"] == source
-            for (obs, _sid), entry in self.ledger_inflight.items()
+            obs == observer and entry["peer"] == source and sid != 0
+            for (obs, sid), entry in self.ledger_inflight.items()
         )
         if not pulling:
             return
@@ -2692,10 +2700,8 @@ class Campaign:
         ):
             if window and (window, self.window_margin_ms) not in candidates:
                 candidates.append((window, self.window_margin_ms))
-        best = None
-        best_gap = None
-        best_shift = 0
-        best_window = peer_window
+        decode_gap = None
+        decode_shift = 0
         for shift in (0, -1, 1):
             for window, margin in candidates:
                 bounds = self._quantum_window_bounds(window, margin, shift)
@@ -2718,13 +2724,33 @@ class Campaign:
                         shift,
                         window,
                     )
-                gap = abs(local.count - int(payload["count"]))
-                if best is None or gap < best_gap:
-                    best = (bounds[0], bounds[1], local)
-                    best_gap = gap
-                    best_shift = shift
-                    best_window = window
-        return best[0], best[1], best[2], False, best_shift, best_window
+                if window == peer_window:
+                    # SfppExchange.cpp:235-240 tracks decodeShift on the peer window only.
+                    gap = abs(local.count - int(payload["count"]))
+                    if decode_gap is None or gap < decode_gap:
+                        decode_gap = gap
+                        decode_shift = shift
+        if peer_window <= own_window:
+            bounds = self._quantum_window_bounds(
+                peer_window, self.window_margin_ms, decode_shift
+            )
+            local = self._range_summary(
+                server,
+                bounds[0],
+                bounds[1],
+                capacity,
+                include_settled=self.mvp,
+            )
+            return (
+                bounds[0],
+                bounds[1],
+                local,
+                False,
+                decode_shift,
+                peer_window,
+            )
+        # The peer's window reaches past ours: the sketch cannot be decoded, so list the shared set.
+        return None, None, None, False, decode_shift, peer_window
 
     def _window_bucket_digests(self, server):
         bounds = self._window_bounds()
@@ -3967,6 +3993,8 @@ class Campaign:
             return False
         if check and not self._tx_allowed(src, kind, polite):
             return False
+        # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
+        priority = M.PRIORITY_BACKGROUND if self.mvp else None
         if dst is None:
             self.mesh.originate(
                 src,
@@ -3975,12 +4003,17 @@ class Campaign:
                 kind=kind,
                 payload=payload,
                 hop_limit=hop_limit,
+                priority=priority,
             )
         else:
-            self._unicast(src, dst, kind, payload, length, hop_limit=hop_limit)
+            self._unicast(
+                src, dst, kind, payload, length, hop_limit=hop_limit, priority=priority
+            )
         return True
 
-    def _unicast(self, src, dst, kind, payload, length, attempt=0, hop_limit=None):
+    def _unicast(
+        self, src, dst, kind, payload, length, attempt=0, hop_limit=None, priority=None
+    ):
         """An addressed SR message, by one of three routes.
 
         `flood` is what the firmware sends: an addressed frame with no want_ack and no request_id,
@@ -3998,6 +4031,7 @@ class Campaign:
                 destination=dst,
                 want_ack=False,
                 hop_limit=hop_limit,
+                priority=priority,
             )
         if self.dm_transport == "transport":
             packet = self.mesh.originate(
@@ -4008,6 +4042,7 @@ class Campaign:
                 payload=payload,
                 destination=dst,
                 want_ack=True,
+                priority=priority,
             )
             if packet is not None:
                 self.counters.dm_via_transport += 1
@@ -4107,6 +4142,10 @@ class Campaign:
             and payload["dst"] != node.index
             and kind not in ("sr:item_frame",)
         ):
+            # A listing page from a peer we are pulling items from still shows it is busy, even
+            # when it answers another requester (SfppPuller.cpp noteListingPage, 156fc9a6e).
+            if kind in ("sr:enum_provide", "sr:range_reply"):
+                self._ledger_extend(node.index, payload.get("src"))
             # A replay is the one thing that is not a two-party conversation: a server should
             # keep one addressed elsewhere, which is most of the argument for broadcasting them.
             return
@@ -4210,6 +4249,7 @@ class Campaign:
             payload["seq"] = seq
             length += ADVERT_SEQ_BYTES
         sent = self._advert_send(server, payload, length, polite=True)
+        self._whole_window_sent = bool(sent)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -4432,9 +4472,17 @@ class Campaign:
         last = server.last_advert_answer_ms
         if last is not None and self.mesh.now - last < self.listing_cooldown_ms:
             return
-        server.last_advert_answer_ms = self.mesh.now
-        # The answer goes out through runOnce, meeting the same pull guard as any advert.
-        self.mesh.at(self.mesh.now, lambda s=server: self._advertise_whole_window(s))
+        # The answer goes out through runOnce, meeting the same pull guard as any advert. The
+        # cooldown is spent only when the answer actually leaves (AdminModule/Exchange).
+        self.mesh.at(
+            self.mesh.now, lambda s=server: self._answer_advert_request(s)
+        )
+
+    def _answer_advert_request(self, server):
+        self._whole_window_sent = False
+        self._advertise_whole_window(server)
+        if self._whole_window_sent:
+            server.last_advert_answer_ms = self.mesh.now
 
     def _recv_not_held(self, server, payload):
         """A not-held reply strikes only the IDs it names, and only for the text class.
@@ -4444,16 +4492,25 @@ class Campaign:
         if payload.get("dst") != server.index:
             return
         ids = payload.get("ids") or []
-        if not ids:
-            return
         if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
             return
         ledger = self.hole_ledgers.get(server.index)
         if ledger is None:
             return
         source = payload.get("src")
+        if not ids:
+            # A refusal with no IDs means the listing is too large: release that listing pull.
+            if (server.index, 0) in self.ledger_inflight:
+                self.ledger_inflight.pop((server.index, 0), None)
+                ledger.filled(self.root_hash, 0)
+            return
         for sid in dict.fromkeys(int(value) for value in ids):
-            ledger.strike(self.root_hash, sid, source, self.mesh.now)
+            entry = self.ledger_inflight.get((server.index, sid))
+            if entry is None or entry.get("peer") != source:
+                continue  # SfppPuller::noteNotHeld only touches IDs in this peer's pull
+            ledger.strike(
+                self.root_hash, sid, source, self.mesh.now, against_peer=False
+            )
 
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
@@ -4524,6 +4581,7 @@ class Campaign:
             length += SIGNATURE_OVERHEAD_BYTES
             d22 += SIGNATURE_OVERHEAD_BYTES
         sent = self._advert_send(server, payload, length, polite=True)
+        self._whole_window_sent = bool(sent)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -4635,6 +4693,15 @@ class Campaign:
         self._cadence_peer_heard(server, peer, matched)
         if matched:
             return
+        if local is None:
+            # peerW > ownW: do not decode; the shared set is listed instead (SfppExchange.cpp:242-244).
+            if self.hole_ledger:
+                self._ledger_note_listing(
+                    server, peer, ids=max(1, int(payload["count"]))
+                )
+            else:
+                self._start_window_range(server, peer, *bounds, capacity)
+            return
         if self.hole_ledger:
             self._ledger_from_whole_window(
                 server, peer, payload, local, capacity, t0, t1
@@ -4708,6 +4775,15 @@ class Campaign:
         )
         self._cadence_peer_heard(server, peer, matched)
         if matched:
+            return
+        if local is None:
+            # peerW > ownW: do not decode; the shared set is listed instead (SfppExchange.cpp:242-244).
+            if self.hole_ledger:
+                self._ledger_note_listing(
+                    server, peer, ids=max(1, int(payload["count"]))
+                )
+            else:
+                self._start_window_range(server, peer, *bounds, capacity)
             return
         if self.hole_ledger:
             self._ledger_from_whole_window(
@@ -4932,6 +5008,7 @@ class Campaign:
             ),
         }
         sent = self._advert_send(server, payload, length, polite=True)
+        self._whole_window_sent = bool(sent)
         if sent or not self.util_gate:
             self.counters.adverts += 1
             self.counters.advert_bytes += length
@@ -5757,18 +5834,21 @@ class Campaign:
                 else FRAME_SLOTS_EMBEDDED
             )
             if len(slots) >= limit:
-                # SfppFrame.cpp:251-276: a peer may hold only its share of the slots, and at that
-                # share it recycles its own oldest rather than flushing another's completing set.
-                per_peer = max(1, limit // 2)
-                held = {}
-                for entry in slots.values():
-                    held[entry.get("owner")] = held.get(entry.get("owner"), 0) + 1
-                at_share = [
-                    k
-                    for k, entry in slots.items()
-                    if held.get(entry.get("owner"), 0) >= per_peer
-                ]
-                pool = at_share or list(slots)
+                if self.mvp:
+                    # SfppFrame.cpp:251-276: a peer may hold only its share of the slots, and at
+                    # that share it recycles its own oldest rather than flushing another's set.
+                    per_peer = max(1, limit // 2)
+                    held = {}
+                    for entry in slots.values():
+                        held[entry.get("owner")] = held.get(entry.get("owner"), 0) + 1
+                    at_share = [
+                        k
+                        for k, entry in slots.items()
+                        if held.get(entry.get("owner"), 0) >= per_peer
+                    ]
+                    pool = at_share or list(slots)
+                else:
+                    pool = list(slots)
                 oldest = min(pool, key=lambda k: slots[k]["last_used"])
                 slots.pop(oldest, None)
             slot = {
@@ -5825,17 +5905,6 @@ class Campaign:
             return
 
         meta = slot["meta"]
-        if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
-            # Not what live capture takes: refuse it and strike only the ID this frame names.
-            self.counters.frame_filing_refused += 1
-            self._ledger_strike_frame(
-                node_index,
-                meta.get("src"),
-                payload.get("dst"),
-                slot.get("full_hash") or message_hash,
-            )
-            self.frame_slots[node_index].pop(key, None)
-            return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
         full = T.message_hash_of(
             ciphertext,
@@ -5843,6 +5912,18 @@ class Campaign:
             int(meta["encap_from"]),
             int(meta["packet_id"]),
         )
+        if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
+            # Not what live capture takes: refuse it and strike the hash recomputed from the
+            # reassembled ciphertext, as SfppExchange.cpp:428-441 does.
+            self.counters.frame_filing_refused += 1
+            self._ledger_strike_frame(
+                node_index,
+                meta.get("src"),
+                payload.get("dst"),
+                full,
+            )
+            self.frame_slots[node_index].pop(key, None)
+            return
         self.frame_slots[node_index].pop(key, None)
         if self._frame_key(full) != key:
             self.counters.frame_hash_mismatches += 1
