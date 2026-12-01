@@ -1136,6 +1136,50 @@ HISTORY = [
         "and `held_share_possible` are recorded; `scorecard paired` reports the paired on-minus-off "
         "as `m1_possible` beside the existing all-node `m1`. The all-node cuts are unchanged.",
         None,
+        "1.58.6",
+        "Row age under `--mvp`: a row's own clock margin narrows the window's far edge, as "
+        "SfppStore::rowWithinWindow applies it, and both archives draw the margin from the "
+        "object's hash so they compute the same set. A row no clock can date is excluded from "
+        "every comparison and evicted before a dated row; a settled row with no reference stops "
+        "matching, and a quarantined settled row is dropped only past the bare window, not its "
+        "margin-narrowed edge. A quarantined settle now compares over the peer's declared window "
+        "rather than the receiver's.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged. Adds "
+        "`--row-age-uncertainty-s` and `--no-time-reference-fraction`.",
+    ),
+    (
+        "1.58.7",
+        "Authentication classes under `--mvp`. Every live capture is classed as the router sees "
+        "it (verified, AEAD, unsigned, too long, unverifiable), and a recovered object is classed "
+        "from the receiver's own decrypt and signature evidence rather than the sending archive's "
+        "claim. A Strict archive keeps an unattested object as `held_undispensable` (the default) "
+        "or discards the content as `verified_hole`; a later verified copy promotes either to "
+        "active. A held row is served only to a requester that declared zero signature overhead, "
+        "and never a hole. A Strict sender refuses a broadcast it cannot sign, and the signed item "
+        "frame body cap is 166 B. The advert carries the sender's signature overhead so peers "
+        "cache a requester's declaration.",
+        "Changes `--mvp` runs, and a `--signature-policy STRICT` sender's refusal of an unsignable "
+        "broadcast; every other run without the preset is unchanged. Adds "
+        "`--signing-policy-map` and `--discard-unattested`.",
+    ),
+    (
+        "1.58.8",
+        "Content classes at the firmware's current behaviour: text only. An advert, listing, enum "
+        "or item request naming another content class is ignored, and an item frame carrying an "
+        "advert-only field (`archived_classes` or `signature_overhead`) is refused. The advert "
+        "declares the text class and the text-only archived-class mask, which are the absent "
+        "fields on the wire and add no bytes. Archiving another class, advertising one by setting "
+        "or by request, and per-class summaries/listings/item requests are not in this firmware "
+        "and are not modelled.",
+        "No measurement moves; the class fields are text-only and add no bytes. Runs without "
+        "`--mvp` are unchanged.",
+    ),
+    (
+        "1.58.9",
+        "A quarantined settled row is dropped at the window's far edge, as SfppStore's summary loop "
+        "compares its age to the passed window, not at the bare window. The far edge is the "
+        "quantum-anchored bound already inset by the global margin.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
 ]
 

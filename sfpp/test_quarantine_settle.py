@@ -121,6 +121,23 @@ class Settle(unittest.TestCase):
         finally:
             c.close()
 
+    def test_the_advert_carries_the_peer_declared_window(self):
+        c, server, peer = self._world()
+        try:
+            capacity = 48
+            t0, t1 = c._window_bounds()
+            summary = self._peer_summary(c, server, t0, t1, capacity)
+            advert = self._advert(peer, summary, t0, t1, capacity)
+            advert["window_ms"] = c.window_ms // 2
+            c._recv_whole_window_advert(server, advert)
+            # A settle builds its window bounds from the peer's declared window.
+            self.assertEqual(
+                c.peer_advert[(server.index, peer)]["window_ms"],
+                c.window_ms // 2,
+            )
+        finally:
+            c.close()
+
     def test_a_revived_hole_is_no_longer_settled(self):
         c, server, peer = self._world()
         try:

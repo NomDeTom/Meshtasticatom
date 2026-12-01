@@ -3202,6 +3202,8 @@ class ToolingContract(unittest.TestCase):
         """A missing chart library must not stop a module loading, whatever the module is for.
 
         In a subprocess: blocking an import here would leave sys.modules poisoned for other tests.
+        This job installs PyYAML and nothing else, so a module that also needs numpy, scipy or jax
+        cannot load here for that reason; only an ImportError naming matplotlib is this test's.
         """
         import subprocess
 
@@ -3212,7 +3214,7 @@ class Blocked:
         if name == "matplotlib" or name.startswith("matplotlib."):
             return self
     def load_module(self, name):
-        raise ImportError("matplotlib blocked")
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
 sys.meta_path.insert(0, Blocked())
 import sfpp
 failed = []
@@ -3220,7 +3222,9 @@ for m in sorted(x.name for x in pkgutil.iter_modules(sfpp.__path__)):
     try:
         importlib.import_module("sfpp." + m)
     except ImportError as exc:
-        failed.append(m)
+        name = getattr(exc, "name", None) or ""
+        if name == "matplotlib" or name.startswith("matplotlib."):
+            failed.append(m)
 print(",".join(failed))
 """
         sim = pathlib.Path(__file__).resolve().parents[1]

@@ -43,6 +43,10 @@ from .version import SIM_VERSION
 from .store import SfppStore
 
 CONTENT_PREFIX_BYTES = 1
+# SketchWire's content class. Text is class 1 and travels as the absent field; archived_classes bit
+# 0 is text. At this firmware only text is archived, and the mask is absent for a text-only store.
+CONTENT_CLASS_TEXT = 1
+ARCHIVED_CLASS_TEXT_MASK = 1
 
 
 def _xor(values):
@@ -65,6 +69,8 @@ MAX_PAYLOAD = 233
 # encoded body is held to 168 B so an XEdDSA signature still fits (R-sign); the key is the first
 # eight bytes of the message hash, up to four frames are allowed, and reassembly is all or nothing.
 FRAME_BODY_MAX = 168
+# With the corrected signed-Data envelope the item-frame body cap is 166 B, not 168.
+FRAME_BODY_MAX_SIGNED = 166
 FRAME_MAX = 4
 FRAME_HASH_BYTES = 8
 # Body overhead for the first frame (type, key, frame field, to/from/id, heard_ago_s, verified) and
@@ -79,6 +85,9 @@ AGE_MINIFLOAT_BYTES = 2
 # Peer-archive table: an advert sequence byte for the loss rule, and the loss estimate's decay and
 # sample floor. Ported from sim-buddy-push's buddy table, which measures advert gaps the same way.
 ADVERT_SEQ_BYTES = 1
+# SketchWire's signature_overhead field: a 2-byte tag plus a 1-byte value for 0 or 66.
+SIGNATURE_OVERHEAD_BYTES = 3
+SIGNATURE_OVERHEAD_XEDDSA = 66
 BUDDY_LOSS_ALPHA = 0.1
 BUDDY_MIN_SAMPLES = 6
 # A peer archive not heard for this long is gone from the table and cannot set an advert hop limit.
@@ -452,6 +461,15 @@ class Counters:
         "serve_once_skipped",
         "serve_once_broadcasts",
         "frame_filing_refused",
+        "auth_verified",
+        "auth_aead",
+        "auth_unsigned",
+        "auth_too_long",
+        "auth_unverifiable",
+        "held_undispensable",
+        "verified_hole",
+        "serve_withheld",
+        "auth_upgrades",
     )
 
     def __init__(self):
@@ -587,6 +605,13 @@ class Server:
         self.serve_drain_scheduled = False
         # Quarantined holes the peer's advert proves are its only difference, settled as matched.
         self.settled_quarantined = []
+        # Per-row authentication evidence and what the row may be used for (active/held/hole).
+        self.auth_class = {}
+        self.auth_state = {}
+        # peer -> the signature overhead that peer declared in its advert.
+        self.peer_signature_overhead = {}
+        # peer -> the archived-class mask it declared; at this firmware text-only is the empty mask.
+        self.peer_archived_classes = {}
         # (peer, bucket) -> expiry for an enumeration exchange already in flight.
         self.pending_exchanges = {}
         self.failed_pulls = {}
@@ -761,6 +786,9 @@ def apply_mvp(opts):
     opts.pacer_interval_s = 20.0
     opts.pacer_window_s = 600.0
     opts.pacer_max_frames = SERVE_WINDOW_FRAMES
+    # The corrected signed-Data envelope leaves a 166 B item-frame body, not 168.
+    if int(getattr(opts, "frame_body_max", FRAME_BODY_MAX)) == FRAME_BODY_MAX:
+        opts.frame_body_max = FRAME_BODY_MAX_SIGNED
     return opts
 
 
@@ -1008,6 +1036,9 @@ class Campaign:
             )
         self.signature_policy = signature_policy
         self.archive_signature_policy = archive_policy
+        # A Strict node keeps an unattested original (held_undispensable) by default; the owner may
+        # discard the content instead (verified_hole).
+        self.hold_unattested = bool(getattr(opts, "hold_unattested", True))
         # The firmware enforces the region's duty cycle by default (Router.cpp:492-514); an explicit
         # percentage overrides it and --no-duty-cycle turns enforcement off.
         if getattr(opts, "no_duty_cycle", False):
@@ -1121,6 +1152,12 @@ class Campaign:
             position_throttle=opts.position_throttle,
             telemetry_throttle=opts.telemetry_throttle,
             congestion_pivot=getattr(opts, "congestion_pivot", T.CONGESTION_PIVOT),
+            row_age_uncertainty_ms=int(
+                float(getattr(opts, "row_age_uncertainty_s", 0.0) or 0.0) * 1000.0
+            ),
+            no_time_reference_fraction=float(
+                getattr(opts, "no_time_reference_fraction", 0.0) or 0.0
+            ),
         )
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
@@ -1289,6 +1326,7 @@ class Campaign:
                 self.authority = int(authority) if authority is not None else self.designated[0]
                 self.servers_requested = len(self.designated)
                 self.servers_short = 0
+        self._apply_signing_policy_map()
         if self.passive_share != "0" and self.servers:
             online = sorted(self.servers)
             count = (
@@ -1302,6 +1340,24 @@ class Campaign:
         self.mesh.on_transmit = self._on_sr_transmit
 
     # ---- setup ------------------------------------------------------------------------
+
+    def _apply_signing_policy_map(self):
+        """Per-node signing policy overrides, e.g. ``3:STRICT,7:BALANCED``; unset keeps the mesh default."""
+        spec = str(getattr(self.opts, "signing_policy_map", "") or "")
+        for part in spec.replace(" ", "").split(","):
+            if not part:
+                continue
+            index, policy = part.split(":", 1)
+            policy = policy.upper()
+            if policy not in (
+                M.SIGNATURE_POLICY_COMPATIBLE,
+                M.SIGNATURE_POLICY_BALANCED,
+                M.SIGNATURE_POLICY_STRICT,
+            ):
+                raise SystemExit(f"unknown signing policy {policy!r}")
+            node = int(index)
+            if 0 <= node < len(self.mesh.nodes):
+                self.mesh.nodes[node].signature_policy = policy
 
     def server_count(self):
         """How many archives this run wants, as a count.
@@ -2184,7 +2240,11 @@ class Campaign:
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
             return
         local = self._range_summary(
-            server, t0, t1, capacity, include_settled=self.mvp
+            server,
+            t0,
+            t1,
+            capacity,
+            include_settled=self.mvp,
         )
         difference = (
             peer_summary.sketch().decode()
@@ -2334,6 +2394,9 @@ class Campaign:
             "peer_loss": True,
             "server_ranking": True,
             "quarantine_settle": True,
+            "hold_unattested": self.hold_unattested,
+            "frame_body_max": int(self.frame_body_max),
+            "signature_overhead_bytes": SIGNATURE_OVERHEAD_BYTES,
         }
 
     def _ledger_report(self):
@@ -2562,7 +2625,11 @@ class Campaign:
                 self.window_ms, self.window_margin_ms, shift
             )
             local = self._range_summary(
-                server, bounds[0], bounds[1], capacity, include_settled=self.mvp
+                server,
+                bounds[0],
+                bounds[1],
+                capacity,
+                include_settled=self.mvp,
             )
             if (
                 local.count == int(payload["count"])
@@ -2618,11 +2685,125 @@ class Campaign:
         t0 = now - span if last is None else last - 300_000.0
         return max(t0, now - span), now
 
+    def _signing_policy(self, server):
+        return self.mesh.nodes[server.index].signature_policy
+
+    def _strict(self, server):
+        return self._signing_policy(server) == M.SIGNATURE_POLICY_STRICT
+
+    def _own_signature_overhead(self, server):
+        """SketchWire's declaration: a Strict archive is signed-only, everyone else accepts 0."""
+        return SIGNATURE_OVERHEAD_XEDDSA if self._strict(server) else 0
+
+    def _live_auth_class(self, packet):
+        """The class of a live capture, from the router's own evidence at receive."""
+        if getattr(packet, "aead_channel", False):
+            return "aead"
+        if getattr(packet, "xeddsa_signed", False):
+            return "verified"
+        if M.signed_data_fits(packet.length):
+            return "unsigned"
+        return "too_long"
+
+    def _recovered_auth_class(self, obj):
+        """The receiver's own decrypt and signature check of a recovered original.
+
+        The sending archive's claim is never read: the ground truth here is the original's own
+        signature evidence.
+        """
+        return getattr(obj, "auth_class", "unsigned")
+
+    def _auth_state_for(self, server, auth_class):
+        if not self.mvp:
+            return "active"
+        if self._strict(server) and auth_class not in ("verified", "aead"):
+            return "held" if self.hold_unattested else "hole"
+        return "active"
+
+    def _note_auth(self, server, message_hash, auth_class, state):
+        if not self.mvp:
+            return
+        server.auth_class[message_hash] = auth_class
+        server.auth_state[message_hash] = state
+        field = {
+            "verified": "auth_verified",
+            "aead": "auth_aead",
+            "unsigned": "auth_unsigned",
+            "too_long": "auth_too_long",
+            "unverifiable": "auth_unverifiable",
+        }.get(auth_class, "auth_unverifiable")
+        setattr(self.counters, field, getattr(self.counters, field) + 1)
+        if state == "held":
+            self.counters.held_undispensable += 1
+        elif state == "hole":
+            self.counters.verified_hole += 1
+
+    def _peer_signature_overhead(self, server, peer):
+        """A peer that declared 0 can be served a held row; anything else, including silence, 66."""
+        value = server.peer_signature_overhead.get(peer)
+        return SIGNATURE_OVERHEAD_XEDDSA if value is None else int(value)
+
+    def _may_serve_row(self, server, message_hash, peer):
+        if not self.mvp:
+            return True
+        state = server.auth_state.get(message_hash, "active")
+        if state == "hole":
+            return False
+        if state == "held" and self._strict(server):
+            if self._peer_signature_overhead(server, peer) != 0:
+                self.counters.serve_withheld += 1
+                return False
+        return True
+
+    def _row_age_margin_ms(self, server, message_hash):
+        """The firmware's far-edge inset: the global margin plus this row's own stored margin.
+
+        windowAges already subtracts the global margin from the far edge, and rowWithinWindow
+        subtracts rowAge's margin (global + the row's) once more, so the far edge is inset twice.
+        """
+        obj = self.generator.objects.get(message_hash)
+        extra = float(getattr(obj, "age_margin_ms", 0) or 0)
+        return self.window_margin_ms + extra
+
+    def _row_has_reference(self, server, message_hash):
+        obj = self.generator.objects.get(message_hash)
+        return bool(getattr(obj, "has_reference", True))
+
+    def _row_in_window(self, server, message_hash, t0, t1):
+        """rowWithinWindow at this server: a per-row margin at the far edge, no dateless rows.
+
+        The preset applies the firmware's widened margin; without it the window stays the
+        relative bounds the earlier arms were measured with.
+        """
+        stamp = self._object_time_ms(server, message_hash)
+        if not (t0 <= stamp <= t1):
+            return False
+        if not self.mvp:
+            return True
+        if not self._row_has_reference(server, message_hash):
+            return False
+        return stamp >= t0 + self._row_age_margin_ms(server, message_hash)
+
+    def _settled_row_in_window(self, row, t0, t1):
+        """A settled row joins the summary while its own reason's edge still covers it.
+
+        A quarantined hole is young when it settles, so only the window's far edge drops it.
+        An evicted row is an ordinary row and obeys the margin; a row with no reference stops
+        matching at once because no comparison can date it.
+        """
+        stamp = float(row["stamp_ms"])
+        if row.get("reason", "quarantined") == "quarantined":
+            return stamp >= t0
+        if not row.get("has_reference", True):
+            return False
+        margin = self.window_margin_ms + float(row.get("age_margin_ms", 0) or 0)
+        return t0 + margin <= stamp <= t1
+
     def _range_members(self, server, t0, t1):
         members = {
             h
             for h in server.held
-            if t0 <= self._object_time_ms(server, h) <= t1
+            if self._row_in_window(server, h, t0, t1)
         }
         if self.wage_tomb:
             for h in server.tombstones:
@@ -2637,9 +2818,9 @@ class Campaign:
         for message_hash in self._range_members(server, t0, t1):
             summary.add(self._sid(message_hash), checksum_contribution(message_hash))
         if include_settled:
-            # A quarantined hole settles as matched. Only the far edge can drop it.
+            # A quarantined hole settles as matched. Only its own far edge can drop it.
             for row in getattr(server, "settled_quarantined", ()):
-                if row["stamp_ms"] >= t0:
+                if self._settled_row_in_window(row, t0, t1):
                     summary.add(row["sid"], row["checksum"])
         return summary
 
@@ -3227,7 +3408,7 @@ class Campaign:
         self._note_collision(packet.payload)
         server = self.servers.get(node)
         if server is not None:
-            self._archive_text(server, packet.payload, path="own")
+            self._archive_text(server, packet.payload, path="own", packet=packet)
 
     def _on_text(self, node, packet):
         message_hash = packet.payload
@@ -3241,9 +3422,9 @@ class Campaign:
             watch["direct"].add(message_hash)
         server = self.servers.get(node.index)
         if server is not None:
-            self._archive_text(server, message_hash)
+            self._archive_text(server, message_hash, packet=packet)
 
-    def _archive_text(self, server, message_hash, path="live"):
+    def _archive_text(self, server, message_hash, path="live", packet=None):
         if (
             not self.leaderless
             and self.arm in ("enum", "sketch", "detector")
@@ -3270,6 +3451,17 @@ class Campaign:
             server.insert_order.append(message_hash)
             self._note_held(server.index, message_hash, path)
             server.write_count += 1
+            auth_class = (
+                self._live_auth_class(packet)
+                if packet is not None
+                else self._recovered_auth_class(self.generator.objects[message_hash])
+            )
+            self._note_auth(
+                server,
+                message_hash,
+                auth_class,
+                self._auth_state_for(server, auth_class),
+            )
             if message_hash in server.evicted_ids:
                 self.counters.resurrections += 1
                 server.evicted_ids.discard(message_hash)
@@ -3365,6 +3557,14 @@ class Campaign:
             server.tombstones.pop(h, None)
             self.counters.tombstones_expired += 1
 
+    def _eviction_candidate(self, server):
+        """A row no clock can date goes before any row that still has an age."""
+        if self.mvp:
+            for message_hash in server.insert_order:
+                if not self._row_has_reference(server, message_hash):
+                    return message_hash
+        return server.insert_order[0]
+
     def _trim_server(self, server):
         """Row cap and time retention, dropping the oldest insertion first (G17)."""
         cap = server.retention_rows
@@ -3375,7 +3575,7 @@ class Campaign:
         now = self.mesh.now
         self._expire_tombstones(server, now)
         while server.insert_order:
-            old = server.insert_order[0]
+            old = self._eviction_candidate(server)
             too_many = cap > 0 and len(server.held) > cap
             too_old = (
                 retention > 0
@@ -3383,7 +3583,7 @@ class Campaign:
             )
             if not too_many and not too_old:
                 break
-            server.insert_order.pop(0)
+            server.insert_order.remove(old)
             server.held.pop(old, None)
             server.bucket.pop(old, None)
             server.provenance.pop(old, None)
@@ -3968,8 +4168,13 @@ class Campaign:
         if bounds is None:
             return False
         t0, t1 = bounds
+        span = (server.window_ms or self.window_ms) if self.wage else self.window_ms
         summary = self._range_summary(
-            server, t0, t1, capacity, include_settled=self.mvp
+            server,
+            t0,
+            t1,
+            capacity,
+            include_settled=self.mvp,
         )
         length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
         d22 = length + WAGE_SCOPE_EXTRA_BYTES
@@ -3993,6 +4198,9 @@ class Campaign:
         }
         if seq is not None:
             payload["seq"] = seq
+        # Text-only is the absent field on the wire, so these add no bytes at this firmware.
+        payload["content_class"] = CONTENT_CLASS_TEXT
+        payload["archived_classes"] = ARCHIVED_CLASS_TEXT_MASK
         if self.wage:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
@@ -4002,6 +4210,12 @@ class Campaign:
             payload["pacing"] = drain_to_pacing_code(
                 self._per_requester_interval_ms(server)
             )
+            # The sender's own declared window, so a quarantined settle uses the peer's, not ours.
+            payload["window_ms"] = int(span)
+            # SketchWire's signature overhead, which tells a holder whether a requester is signed-only.
+            payload["signature_overhead"] = self._own_signature_overhead(server)
+            length += SIGNATURE_OVERHEAD_BYTES
+            d22 += SIGNATURE_OVERHEAD_BYTES
         sent = self._advert_send(server, payload, length, polite=True)
         if sent or not self.util_gate:
             self.counters.adverts += 1
@@ -4064,6 +4278,10 @@ class Campaign:
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
         self._note_peer_advert(server.index, peer)
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
+        if "archived_classes" in payload:
+            server.peer_archived_classes[peer] = int(payload["archived_classes"])
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
         if self._window_busy(server, peer):
@@ -4073,6 +4291,10 @@ class Campaign:
         capacity = int(payload.get("c", 48))
         if self.mvp and payload.get("pacing") is not None:
             self.peer_pacing[(server.index, peer)] = int(payload["pacing"])
+        if "signature_overhead" in payload:
+            server.peer_signature_overhead[peer] = int(
+                payload.get("signature_overhead") or 0
+            )
         if self.wage:
             self._recv_wage_advert(server, payload, peer, capacity)
             return
@@ -4088,7 +4310,7 @@ class Campaign:
                 "checksum": payload["checksum"],
                 "sketch": payload.get("sketch"),
                 "shift": shift,
-                "window_ms": self.window_ms,
+                "window_ms": float(payload.get("window_ms") or self.window_ms),
                 "capacity": capacity,
             }
         else:
@@ -4162,7 +4384,11 @@ class Campaign:
             self._start_window_range(server, peer, t0, t1, capacity)
             return
         local = self._range_summary(
-            server, t0, t1, capacity, include_settled=self.mvp
+            server,
+            t0,
+            t1,
+            capacity,
+            include_settled=self.mvp,
         )
         matched = (
             local.count == payload["count"]
@@ -5094,6 +5320,8 @@ class Campaign:
 
     def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
+        if not self._may_serve_row(server, message_hash, peer_index):
+            return
         obj = self.generator.objects[message_hash]
         body_max = (
             self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
@@ -5148,6 +5376,8 @@ class Campaign:
         return True
 
     def _recv_item_request(self, server, payload, hops=None):
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
         peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
         requester = payload["src"]
         salt = int(payload.get("salt", 0))
@@ -5227,6 +5457,10 @@ class Campaign:
 
     def _offer_frame(self, node_index, payload):
         """One ITEM_FRAME at one node. Completes only a hash-verified, all-or-nothing set."""
+        if int(payload.get("archived_classes") or 0) != 0 or int(
+            payload.get("signature_overhead") or 0
+        ) != 0:
+            return  # advert-only fields; a frame carrying one is from another shape
         message_hash = payload.get("hash")
         part = payload.get("part")
         index = int(payload.get("index", 0))
@@ -5402,7 +5636,15 @@ class Campaign:
         server.note_replay(message_hash, claimed_ms)
         if stamp is not None:
             self._apply_stamp(server, message_hash, int(stamp))
+        obj = self.generator.objects[message_hash]
+        auth_class = self._recovered_auth_class(obj)
+        state = self._auth_state_for(server, auth_class)
         if message_hash in server.held:
+            previous = server.auth_state.get(message_hash, "active")
+            if previous in ("held", "hole") and state == "active":
+                server.auth_state[message_hash] = "active"
+                server.auth_class[message_hash] = auth_class
+                self.counters.auth_upgrades += 1
             return
         if self.wage:
             if int(heard_ago_s) * 1000.0 > server.window_ms:
@@ -5434,10 +5676,11 @@ class Campaign:
                     self.counters.replays_backfiled += 1
             if bucket is None:
                 bucket = assigned_bucket
-        if server.store.insert(self.generator.objects[message_hash], counter):
+        if server.store.insert(obj, counter):
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._note_auth(server, message_hash, auth_class, state)
             self._note_held(server.index, message_hash, getattr(self, "_frame_path", "requested"))
             server.item_request_inflight.pop(message_hash, None)
             self._mark_bucket_changed(server, bucket)
@@ -5600,6 +5843,8 @@ class Campaign:
         return per_frame
 
     def _recv_enum_request(self, server, payload):
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
         members = sorted(server.members(bucket))
@@ -5643,6 +5888,8 @@ class Campaign:
         """
         if self.hole_ledger:
             self._ledger_extend(server.index, payload.get("src"))
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return  # only text is archived so far
         bucket = payload["bucket"]
         peer = payload["src"]
         salt = int(payload.get("salt", 0))
@@ -7681,6 +7928,19 @@ def build_parser():
         "and --signed is the shorthand for BALANCED archives",
     )
     ap.add_argument(
+        "--signing-policy-map",
+        default="",
+        help="per-node signing policy overrides, e.g. 3:STRICT,7:BALANCED; unset keeps the mesh default",
+    )
+    ap.add_argument(
+        "--discard-unattested",
+        action="store_false",
+        dest="hold_unattested",
+        default=True,
+        help="a Strict archive discards an unattested recovered object's content (verified_hole) "
+        "instead of holding it (held_undispensable, the default)",
+    )
+    ap.add_argument(
         "--warm-num-nodes",
         type=int,
         default=None,
@@ -8345,6 +8605,20 @@ def build_parser():
         type=float,
         default=300.0,
         help="Q2b: newest in-flight margin excluded from W",
+    )
+    ap.add_argument(
+        "--row-age-uncertainty-s",
+        type=float,
+        default=0.0,
+        help="under --mvp, the largest extra per-row clock margin in seconds; the same object has "
+        "the same margin at every archive, so both compute the same window set",
+    )
+    ap.add_argument(
+        "--no-time-reference-fraction",
+        type=float,
+        default=0.0,
+        help="under --mvp, the share of rows no clock can date; they take part in no window "
+        "comparison and are evicted first",
     )
     ap.add_argument(
         "--pull-retry",

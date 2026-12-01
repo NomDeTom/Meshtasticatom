@@ -309,6 +309,8 @@ block sweep for mechanism and the cross for deployment advice.
 | `--warm-num-nodes`          | from board   | `WARM_NODE_COUNT`: identities kept for peers evicted from hot, so a DM still encrypts. 0 disables |
 | `--signature-policy`        | `COMPATIBLE` | `config.security.packet_signature_policy`, sending and receiving: `COMPATIBLE` (never signs), `BALANCED`, `STRICT` |
 | `--archive-signature-policy`| -            | signing policy for the designated archives only; unset follows `--signature-policy`, and `--signed` is the shorthand for BALANCED archives |
+| `--signing-policy-map`      | empty        | per-node signing policy overrides, e.g. `3:STRICT,7:BALANCED`; unset keeps the mesh default                            |
+| `--discard-unattested`      | off          | under a Strict archive, discard an unattested recovered object's content (`verified_hole`) instead of holding it (`held_undispensable`) |
 | `--tm-rate-window-s`        | 0            | TrafficManagementModule's per-sender rate window in seconds; 0 is off                           |
 | `--tm-rate-max-packets`     | 0            | packets per sender per window before the rest are consumed and not relayed; 0 is off            |
 | `--duty-cycle-percent`      | region limit | override the region's duty cycle for every node                                                 |
@@ -362,7 +364,7 @@ thirds of rebroadcast attempts.
 | `--item-dedupe`                                | off           | Q2h: one in-flight item request per hash across peers; splits/fallbacks skip requested or held items                     |
 | `--util-gate`                                  | off           | the firmware's SF++ utilisation gate: adverts and exchange starts need channel utilisation under 25%, every send under 40%, and both the last hour's TX under half the region duty cycle. A refusal is decided at the send, retried one drain interval later, does not spend the serve budget and does not count as a failed pull (M19) |
 | `--shrink-on-loss`                             | off           | Q2i Wsf: step the advert cap and item-frame body through (48,168)->(32,128)->(16,96)->(8,64) on recent loss          |
-| `--frame-body-max`                             | 168           | fixed item-frame body cap, one of 168, 128, 96 or 64 bytes                                                       |
+| `--frame-body-max`                             | 168           | fixed item-frame body cap, one of 168, 128, 96 or 64 bytes; `--mvp` uses the corrected signed cap of 166 B         |
 | `--frame-ids-per-listing`                      | empty         | short IDs per ENUM_PROVIDE listing frame (40, 20 or 10); empty keeps the firmware's 40                           |
 | `--frame-ids-per-request`                      | empty         | short IDs per ITEM_REQUEST frame (40, 20 or 10); empty keeps one unsplit request                                  |
 | `--length-loss-model`                          | `sim`         | `sim` keeps the shipped length penalty, `none` removes it, `steep` adds a crystal-drift loss in airtime           |
@@ -376,6 +378,8 @@ thirds of rebroadcast attempts.
 | `--wage-window-hours`                          | `from-retention` | declared window: `from-retention` or a fixed number of hours                                                       |
 | `--tomb-margin-s`                              | empty         | how long an evicted hash stays a tombstone; empty follows `--window-margin-s`                                          |
 | `--stamp-noise-s`                              | 0             | fixed per-object, per-archive age error, drawn in +/- this many seconds                                                |
+| `--row-age-uncertainty-s`                      | 0             | under `--mvp`: largest extra per-row clock margin; drawn from the object hash, so both archives compute the same set     |
+| `--no-time-reference-fraction`                 | 0             | under `--mvp`: share of rows no clock can date; excluded from every window and evicted before a dated row              |
 | `--joiner-after-h`                             | off           | the last archive joins this many hours in, with `--joiner-old-h`, `--joiner-past-w-h`, `--joiner-objects`, `--joiner-window-h` |
 | `--joiner-retention-h`                         | -             | the joiner's retention, when it differs from its window (default: its window) |
 | `--passive-share`                              | 0             | Q2c: archives that never send range/enum/item requests: 0, 50 (half) or most (all but one)                             |
@@ -563,7 +567,14 @@ decodes it, promotes what it already heard live, and closes with no enum request
 missing. `--no-enum-advert-sketch` is the sketch-less comparison; `--sketch-capacity 4|8|16` prices the
 advert sketch. `--object-time stamped` carries a first-hearer stamp and re-files on a lower one,
 `--retention-hours 24,48,72` sets per-archive time retention, and `--window-hours`/`--window-margin-s`
-add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. `--pull-retry`
+add the W-scoped bucket/window/hole-age metrics; `TIER=retention` is the Q2b matrix. Under `--mvp`
+each row also carries the firmware's own clock margin, which narrows the window's far edge; a row
+no clock can date is left out of every comparison and evicted first (`--row-age-uncertainty-s`,
+`--no-time-reference-fraction`). At this firmware SF++ archives text only: `content_class` and
+`archived_classes` are the absent fields for text, an advert/listing/request naming another class is
+ignored, and an item frame carrying an advert-only field is refused. Archiving other classes,
+advertising a class by setting or by request, and per-class summaries/listing/item requests are in
+the plan but not in this firmware, so the simulator does not model them. `--pull-retry`
 remembers a failed enum pull and retries it at 30 s doubling to 5 min, eight attempts, on the timer
 and on the next advert from that peer, giving up past W. It is refused with `--advert-arm W`: the
 window exchange has no failed-pull backoff in this simulator, and a silent no-op would let a

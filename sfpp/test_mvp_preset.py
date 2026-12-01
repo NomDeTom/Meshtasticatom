@@ -66,6 +66,9 @@ class Preset(unittest.TestCase):
                     "peer_loss": True,
                     "server_ranking": True,
                     "quarantine_settle": True,
+                    "hold_unattested": True,
+                    "frame_body_max": 166,
+                    "signature_overhead_bytes": 3,
                 },
             )
         finally:
