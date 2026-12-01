@@ -342,41 +342,59 @@ def _signed_pct(mean, base, unit):
     return text
 
 
-def _difference_rows(cells, by_cell):
+def _difference_rows(cells, by_cell, percent=False):
     rows = []
     for cell in cells:
         for arm in sorted(by_cell.get(cell, {})):
             diffs = by_cell[cell][arm]
-            interval = _interval([row["diff"] for row in diffs])
+            if percent:
+                values = [row["diff"] / row["base"] * 100 for row in diffs if row["base"]]
+            else:
+                values = [row["diff"] for row in diffs]
+            interval = _interval(values)
             if not interval:
                 continue
             base = statistics.mean([row["base"] for row in diffs])
+            absolute = statistics.mean([row["diff"] for row in diffs])
             rows.append(
-                {"cell": cell, "arm": arm, "interval": interval, "diffs": diffs, "base": base}
+                {
+                    "cell": cell,
+                    "arm": arm,
+                    "interval": interval,
+                    "diffs": diffs,
+                    "base": base,
+                    "absolute": absolute,
+                    "percent": percent,
+                }
             )
     return rows
 
 
-def _threshold_values(condition, rows):
+def _threshold_values(condition, rows, percent=False):
     values = set()
     for row in rows:
-        for mark in _row_thresholds(None, condition, row["base"]):
+        for mark in _row_thresholds(None, condition, row["base"], percent=percent):
             values.add(round(mark, 10))
     return sorted(values)
 
 
-def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale="linear", hidden=False):
+def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale="linear", hidden=False, percent=False):
     """One dot-and-interval row per (cell, arm), zero marked, thresholds and units named."""
     if not rows:
         return None
     data = []
     for row in rows:
         interval = row["interval"]
-        data.extend([interval["mean"], row["base"]])
-        data.extend(item["diff"] for item in row["diffs"])
+        data.extend([interval["mean"]])
+        if percent:
+            data.extend(
+                item["diff"] / item["base"] * 100 for item in row["diffs"] if item["base"]
+            )
+        else:
+            data.extend(item["diff"] for item in row["diffs"])
         if interval["lo"] is not None:
             data.extend([interval["lo"], interval["hi"]])
-    thresholds = _threshold_values(condition, rows)
+    thresholds = _threshold_values(condition, rows, percent)
     data.extend(thresholds)
     lo, hi = _extent(data)
     lo, hi = min(lo, 0.0), max(hi, 0.0)
@@ -404,10 +422,11 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
     direction = "higher is better" if metric.higher_better else "lower is better"
     scale_note = " · symmetric log" if scale == "symlog" else ""
     threshold_note = " · rule threshold dashed" if thresholds else ""
+    unit_text = "percent change from the baseline" if percent else _unit_label(metric.unit)
     parts.append(
         f'<text class="small" x="{left}" y="33" font-size="8.5">'
-        f'{direction} · change from {html.escape(str(baseline))}, per-seed mean and 95% CI · '
-        f'{html.escape(_unit_label(metric.unit))}{scale_note}{threshold_note}</text>'
+        f'{direction} · per-seed mean and 95% CI · '
+        f'{html.escape(unit_text)}{scale_note}{threshold_note}</text>'
     )
     # A colour key, because the same arm must read the same in every panel and every cell.
     legend_x = left
@@ -422,8 +441,9 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
         if lo <= mark <= hi:
             parts.append(f'<line class="threshold" x1="{x(mark):.1f}" y1="{top - 2}" '
                          f'x2="{x(mark):.1f}" y2="{height - bottom + 4}" />')
+            label = f"{mark:+.1f}%" if percent else _signed(mark, metric.unit, 2)
             parts.append(f'<text class="tick" x="{x(mark):.1f}" y="{top - 6}" text-anchor="middle">'
-                         f'{html.escape(_signed(mark, metric.unit, 2))}</text>')
+                         f'{html.escape(label)}</text>')
     for index, row in enumerate(rows):
         y = top + index * row_h + row_h / 2
         colour = arm_colours.get(row["arm"], PALETTE[0])
@@ -436,18 +456,28 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
                          f'x2="{x(interval["hi"]):.1f}" y2="{y:.1f}" style="stroke:{colour}" />')
         parts.append(f'<circle class="dot" cx="{x(interval["mean"]):.1f}" cy="{y:.1f}" r="3.4" '
                      f'style="fill:{colour}" />')
+        if percent:
+            shown = f"{interval['mean']:+.1f}%"
+            if interval["lo"] is None:
+                spread = "one seed"
+            else:
+                spread = f"95% CI {interval['lo']:+.1f}% to {interval['hi']:+.1f}%"
+            tooltip = (f"{shown} of {row['base']:.3g} {metric.unit} "
+                       f"({_signed(row['absolute'], metric.unit)}); {spread}")
+        else:
+            shown = _signed(interval["mean"], metric.unit)
+            tooltip = (f"{shown}; 95% CI {_signed(interval['lo'], metric.unit)} to "
+                       f"{_signed(interval['hi'], metric.unit)}")
         parts.append(f'<title>{html.escape(row["cell"])} {html.escape(row["arm"])}: '
-                     f'{html.escape(_signed(interval["mean"], metric.unit))}, '
-                     f'95% CI {html.escape(_signed(interval["lo"], metric.unit))} to '
-                     f'{html.escape(_signed(interval["hi"], metric.unit))}, {interval["n"]} seed(s); '
-                     f'{html.escape(_signed_pct(interval["mean"], row["base"], metric.unit))}</title>')
+                     f'{html.escape(tooltip)}, {interval["n"]} seed(s)</title>')
         parts.append(f'<text class="tick" x="{width - right + 4}" y="{y + 3:.1f}" text-anchor="start">'
-                     f'{html.escape(_signed_pct(interval["mean"], row["base"], metric.unit))}</text>')
+                     f'{html.escape(shown)}</text>')
     for value in ticks:
         if not (lo - 1e-12 <= value <= hi + 1e-12):
             continue
+        label = f"{value:+.1f}%" if percent else _signed(value, metric.unit, 2)
         parts.append(f'<text class="tick" x="{x(value):.1f}" y="{height - bottom + 18}" '
-                     f'text-anchor="middle">{html.escape(_signed(value, metric.unit, 2))}</text>')
+                     f'text-anchor="middle">{html.escape(label)}</text>')
     worse_left = metric.higher_better
     left_note, right_note = ("worse ←", "better →") if worse_left else ("better ←", "worse →")
     parts.append(f'<text class="small" x="{left}" y="{height - 4}" text-anchor="start">{left_note}</text>')
@@ -456,17 +486,18 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
     return "".join(parts)
 
 
-def _row_thresholds(metric, condition, baseline_value):
+def _row_thresholds(metric, condition, baseline_value, percent=False):
     """The rule's marks for one row, in the metric's own difference units."""
     if not condition or baseline_value is None:
         return []
+    factor = 100.0 if percent else baseline_value
     marks = []
     for name in ("within", "drop_at_least"):
         value = condition.get(name)
         if isinstance(value, (int, float)):
-            marks.append(-float(value) * baseline_value)
+            marks.append(-float(value) * factor)
             if name == "within":
-                marks.append(float(value) * baseline_value)
+                marks.append(float(value) * factor)
     return marks
 
 
@@ -714,21 +745,27 @@ def render(campaign):
                 if isinstance(candidate, dict):
                     condition = candidate
                     break
-            rows = _difference_rows(campaign["cells"], diffs[metric.key])
+            raw_rows = _difference_rows(campaign["cells"], diffs[metric.key])
+            percent = bool(raw_rows) and all(row["base"] for row in raw_rows)
+            rows = _difference_rows(campaign["cells"], diffs[metric.key], percent)
             linear = _difference_svg(
-                metric, rows, campaign["arms"], arm_colours, campaign["baseline"], condition, "linear"
+                metric, rows, campaign["arms"], arm_colours, campaign["baseline"], condition,
+                "linear", percent=percent,
             )
             if not linear:
                 continue
             log = _difference_svg(
-                metric, rows, campaign["arms"], arm_colours, campaign["baseline"], condition, "symlog"
+                metric, rows, campaign["arms"], arm_colours, campaign["baseline"], condition,
+                "symlog", percent=percent,
             )
             figures[f"changes-{metric.key}.svg"] = linear
             if log:
                 figures[f"changes-{metric.key}-log.svg"] = log
-            caption = (f"{html.escape(metric.label)} · per-seed difference from "
-                       f"{html.escape(str(campaign['baseline']))}; the bar is the 95% CI, the dot the "
-                       f"mean, and the parenthesised value is the change as a percent of the baseline. "
+            basis = ("percent of the baseline" if percent else
+                     "the metric's own units, because a baseline is zero")
+            caption = (f"{html.escape(metric.label)} · per-seed change from "
+                       f"{html.escape(str(campaign['baseline']))} as {basis}; the bar is the 95% CI, "
+                       f"the dot the mean, and the absolute value is in the tooltip and the table. "
                        f"Rule thresholds are dashed. n is in the tooltip.")
             blocks.append(_figure(linear, log, caption))
         if blocks:
@@ -847,7 +884,44 @@ footer {{ color: var(--muted); font-size: 11px; margin-top: 36px; }}
     return page, figures
 
 
-def write(directory, out=None, title=None):
+PNG_STYLE = """<style>
+text { font-family: DejaVu Sans, sans-serif; }
+.axis { stroke: #d9d9d6; stroke-width: 1; }
+.zero { stroke: #1b1b1b; stroke-width: 1.2; stroke-dasharray: 3 2; }
+.threshold { stroke: #B8860B; stroke-width: 1; stroke-dasharray: 2 3; }
+.dot { fill: #0072B2; }
+.bar { stroke: #0072B2; stroke-width: 1.6; stroke-linecap: round; }
+.band { fill: #0072B2; opacity: 0.16; }
+.tick { fill: #666; font-size: 9px; }
+.label { fill: #1b1b1b; font-size: 9.5px; }
+.small { fill: #666; font-size: 8.5px; }
+.line { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+</style>"""
+
+
+def _png_bytes(svg, width=1400):
+    """Render the page's own SVG to PNG, with concrete light-mode colours and a bundled font."""
+    try:
+        import resvg_py
+    except ImportError as exc:
+        raise SystemExit(
+            "PNG output needs resvg-py: python3 -m pip install resvg-py"
+        ) from exc
+    svg = re.sub(r"<style>.*?</style>", PNG_STYLE, svg, count=1, flags=re.S)
+    options = {"svg_string": svg, "background": "#fcfcfa", "width": width}
+    try:
+        import matplotlib
+
+        fonts = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+        if fonts.is_dir():
+            options["font_dirs"] = [str(fonts)]
+            options["font_family"] = "DejaVu Sans"
+    except ImportError:
+        pass
+    return bytes(resvg_py.svg_to_bytes(**options))
+
+
+def write(directory, out=None, title=None, png=False):
     """Read a campaign directory and write PAGE plus FIGURES beside the results (or to `out`)."""
     directory = Path(directory)
     out = Path(out) if out else directory
@@ -866,6 +940,8 @@ def write(directory, out=None, title=None):
             stale.unlink()
     for name, svg in figures.items():
         (figure_dir / name).write_text(svg + "\n", encoding="utf-8")
+        if png:
+            (figure_dir / name.replace(".svg", ".png")).write_bytes(_png_bytes(svg))
     path = out / PAGE
     path.write_text(page, encoding="utf-8")
     return path, sorted(figure_dir.glob("*.svg"))
@@ -876,8 +952,9 @@ def main(argv=None):
     parser.add_argument("directory", help="a campaign results directory")
     parser.add_argument("--out", help="write the page here instead of beside the results")
     parser.add_argument("--title", help="override the campaign name")
+    parser.add_argument("--png", action="store_true", help="also render each SVG to PNG (needs resvg-py)")
     args = parser.parse_args(argv)
-    page, figures = write(args.directory, args.out, args.title)
+    page, figures = write(args.directory, args.out, args.title, png=args.png)
     print(f"wrote {page}")
     for figure in figures:
         print(f"wrote {figure}")
