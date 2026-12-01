@@ -540,6 +540,20 @@ class Server:
         self.index = index
         self.store = store
         self.opts = opts
+        node_caps = dict(getattr(opts, "frame_body_max_node", None) or [])
+        # The sender's own body cap, as each Portduino process reads its own sfpp_item_body_max.
+        self.item_body_max = max(
+            48,
+            min(
+                166,
+                int(
+                    node_caps.get(
+                        index,
+                        getattr(opts, "frame_body_max", FRAME_BODY_MAX),
+                    )
+                ),
+            ),
+        )
         self.held = {}  # message_hash -> counter as this server numbered it
         self.bucket = {}  # message_hash -> bucket as this server assigns it
         self.next_counter = 0
@@ -2074,13 +2088,24 @@ class Campaign:
                 self.root_hash, hole.sid, payload.get("src"), self.mesh.now
             )
 
-    def _ledger_strike_request(self, observer, source):
-        """An object that fails the channel filing check strikes its source for every ID."""
+    def _ledger_strike_frame(self, observer, source, dst, message_hash):
+        """A refused object strikes only the ID it names, and only an answer we asked for.
+
+        SfppExchange.cpp:431-441 strikes the frame's own short ID, gated on a pull from that peer
+        being active and the frame being addressed to us.
+        """
         ledger = self.hole_ledgers.get(observer)
-        if ledger is None:
+        if ledger is None or message_hash is None or dst != observer:
             return
-        for sid in self.ledger_requests.get((observer, source), ()):
-            ledger.strike(self.root_hash, sid, source, self.mesh.now)
+        pulling = any(
+            obs == observer and entry["peer"] == source
+            for (obs, _sid), entry in self.ledger_inflight.items()
+        )
+        if not pulling:
+            return
+        ledger.strike(
+            self.root_hash, self._sid(message_hash), source, self.mesh.now
+        )
 
     def _ledger_deadline(self, observer, sid, peer):
         ledger = self.hole_ledgers.get(observer)
@@ -5323,10 +5348,17 @@ class Campaign:
         if not self._may_serve_row(server, message_hash, peer_index):
             return
         obj = self.generator.objects[message_hash]
-        body_max = (
-            self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
-        )
-        body_max = min(body_max, self.frame_body_max)
+        if self.mvp:
+            # Each archive splits to its own item-body cap, not one campaign-wide value.
+            body_max = (
+                self._shrink_body_max(server) if self.shrink_on_loss else server.item_body_max
+            )
+            body_max = min(body_max, server.item_body_max)
+        else:
+            body_max = (
+                self._shrink_body_max(server) if self.shrink_on_loss else self.frame_body_max
+            )
+            body_max = min(body_max, self.frame_body_max)
         frames = self._split_object(obj, body_max)
         if frames is None:
             self.counters.frames_oversize += 1
@@ -5422,7 +5454,7 @@ class Campaign:
     def _frame_key(self, message_hash):
         return bytes(message_hash)[:FRAME_HASH_BYTES]
 
-    def _frame_slot(self, node_index, key, total=None, now=None):
+    def _frame_slot(self, node_index, key, total=None, now=None, owner=None):
         slots = self.frame_slots.setdefault(node_index, {})
         now = self.mesh.now if now is None else now
         # Expire first, so a stale partial set cannot complete with a new frame.
@@ -5438,7 +5470,19 @@ class Campaign:
                 else FRAME_SLOTS_EMBEDDED
             )
             if len(slots) >= limit:
-                oldest = min(slots, key=lambda k: slots[k]["last_used"])
+                # SfppFrame.cpp:251-276: a peer may hold only its share of the slots, and at that
+                # share it recycles its own oldest rather than flushing another's completing set.
+                per_peer = max(1, limit // 2)
+                held = {}
+                for entry in slots.values():
+                    held[entry.get("owner")] = held.get(entry.get("owner"), 0) + 1
+                at_share = [
+                    k
+                    for k, entry in slots.items()
+                    if held.get(entry.get("owner"), 0) >= per_peer
+                ]
+                pool = at_share or list(slots)
+                oldest = min(pool, key=lambda k: slots[k]["last_used"])
                 slots.pop(oldest, None)
             slot = {
                 "total": total or 0,
@@ -5448,6 +5492,7 @@ class Campaign:
                 "last_used": now,
                 "requested": False,
                 "sender": None,
+                "owner": owner,
                 "full_hash": None,
                 "bucket": None,
             }
@@ -5468,7 +5513,9 @@ class Campaign:
         if message_hash is None or part is None or not (0 <= index < total <= FRAME_MAX):
             return
         key = self._frame_key(message_hash)
-        slot = self._frame_slot(node_index, key, total)
+        slot = self._frame_slot(
+            node_index, key, total, owner=payload.get("src")
+        )
         if slot["total"] != total:
             return
         if slot["sender"] is None:
@@ -5492,9 +5539,14 @@ class Campaign:
 
         meta = slot["meta"]
         if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
-            # Not what live capture takes: refuse it and strike the source for the whole request.
+            # Not what live capture takes: refuse it and strike only the ID this frame names.
             self.counters.frame_filing_refused += 1
-            self._ledger_strike_request(node_index, meta.get("src"))
+            self._ledger_strike_frame(
+                node_index,
+                meta.get("src"),
+                payload.get("dst"),
+                slot.get("full_hash") or message_hash,
+            )
             self.frame_slots[node_index].pop(key, None)
             return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
@@ -7724,6 +7776,12 @@ def _hot_store_size(opts):
     return getattr(opts, "max_num_nodes", None)
 
 
+def _index_bytes(text):
+    """Parse `INDEX:BYTES` for a per-node item-frame body cap."""
+    index, _, value = text.partition(":")
+    return int(index), int(value)
+
+
 def build_parser():
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
@@ -8715,6 +8773,14 @@ def build_parser():
         default=FRAME_BODY_MAX,
         choices=(168, 128, 96, 64),
         help="fixed item-frame body cap; the shipped size is 168 B",
+    )
+    ap.add_argument(
+        "--frame-body-max-node",
+        type=_index_bytes,
+        action="append",
+        default=None,
+        metavar="INDEX:BYTES",
+        help="per-node item-frame body cap, as PortduinoGlue's sfpp_item_body_max is per process",
     )
     ap.add_argument(
         "--frame-ids-per-listing",

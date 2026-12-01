@@ -1189,6 +1189,14 @@ HISTORY = [
         "table stays in memory unless a store is attached.",
         "No measurement moves; no run attaches a store.",
     ),
+    (
+        "1.58.11",
+        "Item frames at the firmware's current limits: a refused object strikes only the ID its "
+        "frame names, and only when the frame answers a live pull from that peer and is addressed "
+        "to us; a peer may hold only its share of the reassembly slots and recycles its own oldest "
+        "at that share; each archive splits to its own item-body cap.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
