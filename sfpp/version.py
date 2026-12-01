@@ -1263,6 +1263,13 @@ HISTORY = [
         "ciphertext, and a hole keeps at most eight sources.",
         "Changes `--mvp` runs with item frames; the non-preset baseline keeps the old strike.",
     ),
+    (
+        "1.58.23",
+        "A listing page or range reply from a peer we are pulling items from counts as progress on "
+        "that item pull even when it answers another requester, extending the deadline; it does "
+        "not count as a filled item.",
+        "Changes `--mvp` runs when a source serves a second requester; reliability is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
