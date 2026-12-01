@@ -28,6 +28,17 @@ class ContentHash(unittest.TestCase):
         self.assertEqual(len(stamp["content_sha256"]), 64)
         self.assertIsInstance(stamp["dirty"], bool)
 
+    def test_the_stamp_says_when_it_was_taken_without_changing_its_identity(self):
+        from datetime import datetime, timezone
+        root = Path(__file__).resolve().parents[1]
+        before = datetime.now(timezone.utc).replace(microsecond=0)
+        first = ST.compute(root)
+        taken = datetime.fromisoformat(first["at_utc"])
+        self.assertEqual(taken.utcoffset().total_seconds(), 0)
+        self.assertGreaterEqual(taken, before)
+        self.assertNotIn(first["at_utc"], first["stamp"])
+        self.assertEqual(ST.compute(root)["stamp"], first["stamp"])
+
 
 class Manifest(unittest.TestCase):
     def test_a_manifest_round_trips_and_a_changed_stamp_is_a_mismatch(self):

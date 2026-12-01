@@ -470,6 +470,37 @@ class RunnerScript(unittest.TestCase):
             "--provide-transport dm", by_name["T2__enum__NARROW_SLOW__s01__ne-dm.json"]
         )
 
+    def test_the_northeast_tier_defaults_to_the_v4_world_and_replay(self):
+        finished = self.run_script(
+            TIER="ne",
+            NE_SEEDS="1",
+            NE_UNIQUE_SEEDS="1",
+            NE_TOPOLOGY="",
+            NE_REPLAY="",
+            NE_REPLAY_UNIQUE="",
+            DUP_MIN_HOURS="999",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("VERIFY tier=ne expected=7 missing=0 failed=0", finished.stdout)
+        by_name = {name: args for name, args in self._logged()}
+        base = by_name["T2__enum__NARROW_SLOW__s01__ne-base.json"]
+        self.assertIn(
+            "--topology-file /home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v4.json",
+            base,
+        )
+        self.assertIn(
+            "--replay-texts /home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/"
+            "nyc-replay-busiest24h-unique.csv",
+            base,
+        )
+        uniq = by_name["T2__enum__NARROW_SLOW__s01__ne-base-uniq.json"]
+        self.assertIn(
+            "--replay-texts /home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/"
+            "nyc-replay-busiest24h-unique.csv",
+            uniq,
+        )
+        self.assertNotIn("observed-v3", base)
+
     def test_the_unique_replay_cells_are_only_there_when_asked_for(self):
         finished = self.run_script(
             TIER="ne",

@@ -122,6 +122,13 @@ class Duplicates(unittest.TestCase):
         self.assertEqual(len(groups), 1)
         self.assertEqual({name for name, _ in groups[0]}, {"base", "variant"})
 
+    def test_a_stamp_taken_at_a_different_time_is_the_same_outcome(self):
+        self._write("base", _row(stamp_start={"commit": "c", "at_utc": "2026-12-01T00:00:00+00:00"}))
+        self._write("variant", _row(stamp_start={"commit": "c", "at_utc": "2026-12-01T00:00:05+00:00"}))
+        groups = runner.duplicate_outcomes(self.dir)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual({name for name, _ in groups[0]}, {"base", "variant"})
+
     def test_different_outcomes_are_not_a_duplicate(self):
         self._write("base", _row())
         self._write("variant", _row(sr_bytes=999))

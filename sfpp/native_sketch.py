@@ -132,10 +132,16 @@ def activate(allow_fallback=False):
     `--allow-python-decoder` flag); the reason is printed and `decoder` goes into the report.
 
     SFPP_NATIVE_SKETCH=0 forces the transcription - the only way to run it once a compiler exists,
-    and what the paired job uses for its Python arm.
+    and what the paired job uses for its Python arm. It counts only with `allow_fallback`, so a
+    stray variable cannot put a real run on the slow decoder.
     """
     asked = os.environ.get("SFPP_NATIVE_SKETCH", "").strip()
     if asked == "0":
+        if not allow_fallback:
+            raise SystemExit(
+                "SFPP_NATIVE_SKETCH=0 asks for the slow Python decoder; pass "
+                "--allow-python-decoder as well if that is meant, or unset it."
+            )
         return "python (SFPP_NATIVE_SKETCH=0)"
     try:
         start()

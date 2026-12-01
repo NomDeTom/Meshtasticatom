@@ -88,7 +88,8 @@ jobs:
               start = time.time()
               run = subprocess.run(
                   [sys.executable, "-m", "sfpp.campaign", "--nodes", nodes, "--hours", hours,
-                   "--seed", "4242", *base, "--out", out],
+                   "--seed", "4242", *base, "--out", out,
+                   *(["--allow-python-decoder"] if forced else [])],
                   capture_output=True, text=True, env=env)
               if run.returncode:
                   sys.exit(f"{label} run failed:\n{run.stderr[-2000:]}")
