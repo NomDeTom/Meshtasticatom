@@ -13,12 +13,16 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-import matplotlib
+import numpy as np
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib import animation  # noqa: E402
+
+def _pyplot():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    return plt
 
 KIND_LABEL = {
     "sr:advert": "adverts", "sr:range_request": "range requests", "sr:range_reply": "range replies",
@@ -58,6 +62,7 @@ def absences(events):
 
 
 def plot_catchup(meta, held, events, out):
+    plt = _pyplot()
     fig, ax = plt.subplots(figsize=(10, 4.2))
     t = np.array([h["t"] for h in held]) / 3.6e6
     away = {n for n, _, _ in absences(events)}
@@ -85,6 +90,7 @@ def plot_catchup(meta, held, events, out):
 
 
 def plot_traffic(meta, tx, events, out, bin_min=10):
+    plt = _pyplot()
     hours = meta["duration_ms"] / 3.6e6
     nbin = int(np.ceil(hours * 60 / bin_min))
     by_kind = defaultdict(lambda: np.zeros(nbin))
@@ -162,6 +168,7 @@ def _draw_state(ax, topo, xy, air, snap, away, vmax, title):
 
 
 def plot_phases(meta, topo, tx, held, events, out):
+    plt = _pyplot()
     spans = absences(events)
     away = {n for n, _, _ in spans}
     if spans:
@@ -188,6 +195,9 @@ def plot_phases(meta, topo, tx, held, events, out):
 
 
 def animate(meta, topo, tx, held, events, out, step_min=10):
+    from matplotlib import animation
+
+    plt = _pyplot()
     spans = absences(events)
     away = {n for n, _, _ in spans}
     t_start = max(0.0, spans[0][1] - 1) if spans else 0.0
