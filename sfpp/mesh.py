@@ -35,6 +35,7 @@ CLIENT = "CLIENT"
 ROUTER = "ROUTER"
 ROUTER_LATE = "ROUTER_LATE"
 CLIENT_BASE = "CLIENT_BASE"
+CLIENT_HIDDEN = "CLIENT_HIDDEN"
 CLIENT_MUTE = "CLIENT_MUTE"
 REPEATER = "REPEATER"
 
@@ -2446,6 +2447,7 @@ class Mesh:
             "hop_upgrades": 0,
             "late_window_clamps": 0,
             "cancel_refused_by_role": 0,
+            "favourite_late_clamps": 0,
             "hop_limit_preserved": 0,
             "next_hop_unicast": 0,
             "next_hop_learned": 0,
@@ -3066,12 +3068,18 @@ class Mesh:
         mode = me.profile.early_rebroadcast
         if me.role == ROUTER:
             return True
+        if me.role == CLIENT_BASE and me.profile.client_base_role:
+            # RadioInterface.cpp:914-919: a favourite heard from the sender, not merely from or to
+            # one. `hops_taken() == 0` is the direct-hearing bit here.
+            return (
+                packet is not None
+                and packet.origin in me.favourites
+                and packet.hops_taken() == 0
+            )
         if mode == "router":
             return False
         if me.role == REPEATER:
             return True
-        if mode == "router_repeater_favourite_base" and me.role == CLIENT_BASE:
-            return packet is not None and self._favourite_traffic(node, packet)
         return False
 
     def tx_delay_weighted(self, node, snr, packet=None):
@@ -3965,12 +3973,9 @@ class Mesh:
         if packet is not None and not self.core_portnum_allowed(node, packet):
             self.stats["rebroadcast_suppressed_by_mode"] += 1
             return False
-        if packet is not None and node.rebroadcast_mode in (
-            REBROADCAST_KNOWN_ONLY,
-            REBROADCAST_LOCAL_ONLY,
-        ):
-            # Both modes need the originator in our NodeDB - now literally that, and so subject to
-            # eviction: forgetting a node stops us relaying for it until we hear it again.
+        if packet is not None and node.rebroadcast_mode == REBROADCAST_KNOWN_ONLY:
+            # KNOWN_ONLY is the identity gate on decoded traffic (Router.cpp:988). LOCAL_ONLY
+            # relays decoded traffic on the node's own channels and only gates opaque unicast.
             if not node.knows(packet.origin):
                 self.stats["rebroadcast_suppressed_by_mode"] += 1
                 return False
@@ -4323,6 +4328,26 @@ class Mesh:
         self.stats["extra_repeats_tolerated"] += 1
         return False
 
+    def _favourite_may_have_missed(self, rx, packet):
+        """FloodingRouter::favoriteMayHaveMissedBroadcast.
+
+        A favourite direct neighbour that has not been heard relaying this broadcast may be out
+        of the relayer's range, so a CLIENT_BASE fills in late instead of cancelling.
+        """
+        node = self.nodes[rx]
+        if node.role != CLIENT_BASE or packet.destination != BROADCAST:
+            return False
+        record = node.history.get(packet.id)
+        if record is None:
+            return False
+        for peer in node.favourites:
+            known = node.nodedb.get(peer)
+            if known is None or known.hops_away != 0:
+                continue
+            if not record.was_relayer(self.nodes[peer].relay_byte):
+                return True
+        return False
+
     def _handle_dupe(self, rx, packet, we_were_next_hop):
         """FloodingRouter / NextHopRouter::shouldFilterReceived, the seen-recently branch."""
         node = self.nodes[rx]
@@ -4341,6 +4366,13 @@ class Mesh:
         if not self.role_allows_canceling_dupe(rx, packet):
             self.stats["cancel_refused_by_role"] += 1
         elif self._should_cancel_dupe(rx, packet):
+            if node.role == CLIENT_BASE and self._favourite_may_have_missed(
+                rx, packet
+            ):
+                # A favourite direct neighbour may not have heard it; fill in late rather than cancel.
+                self.stats["favourite_late_clamps"] += 1
+                self.clamp_to_late_rebroadcast_window(rx, packet)
+                return
             entry = self._cancel_sending(rx, packet.id)
             if entry is not None:
                 node.pending.pop(packet.id, None)
@@ -4392,9 +4424,13 @@ class Mesh:
         node = self.nodes[rx]
         if not node.profile.opaque_relay:
             return
-        if node.rebroadcast_mode not in (
+        mode = node.rebroadcast_mode
+        if mode not in (
             REBROADCAST_ALL,
             REBROADCAST_ALL_SKIP_DECODING,
+            REBROADCAST_CORE_PORTNUMS_ONLY,
+            REBROADCAST_LOCAL_ONLY,
+            REBROADCAST_KNOWN_ONLY,
         ):
             return
         if (
@@ -4406,6 +4442,16 @@ class Mesh:
             return
         if packet.next_hop not in (NO_NEXT_HOP_PREFERENCE, node.relay_byte):
             return
+        if mode in (REBROADCAST_LOCAL_ONLY, REBROADCAST_KNOWN_ONLY):
+            # The only opaque frame carrying its parties in the header is a PKI-shaped unicast;
+            # relay one only when a party is known (NextHopRouter.cpp:44-50). The sim has one
+            # primary channel, so the channel==0 part is always true.
+            if packet.destination == BROADCAST:
+                return
+            if not (
+                node.knows(packet.origin) or node.knows(packet.destination)
+            ):
+                return
         relay = packet.copy()
         relay.hop_limit -= 1
         self._cap_event_hops(relay)
@@ -5447,6 +5493,9 @@ def build(
             node.rebroadcast_mode = rebroadcast_mode
         elif node.role == ROUTER and node.profile.core_portnums_mode:
             node.rebroadcast_mode = REBROADCAST_CORE_PORTNUMS_ONLY
+        elif node.role == CLIENT_HIDDEN:
+            # NodeDB.cpp:1951-1952 installs LOCAL_ONLY for CLIENT_HIDDEN.
+            node.rebroadcast_mode = REBROADCAST_LOCAL_ONLY
         else:
             node.rebroadcast_mode = REBROADCAST_ALL
 
