@@ -210,12 +210,19 @@ class Metrics(unittest.TestCase):
     def test_detection_latency_is_a_named_metric(self):
         """A cadence rule must be able to bound the latency a quieter advert spends."""
         result = _row(
-            detection_latency={"pairs": 41, "p50_s": 120.0, "p90_s": 900.0, "mean_s": 180.0}
+            detection_latency={"pairs": 41, "p50_s": 120.0, "p90_s": 900.0, "mean_s": 180.0},
+            scorecard={
+                "airtime": {
+                    "per_node": {"sfpp_s": [1.0, 2.0]},
+                    "by_kind_s": {"sr:advert": 312.5, "sr:item_frame": 9000.0},
+                }
+            },
         )
         metrics = CR.metrics_of(result)
         self.assertEqual(metrics["detection_pairs"], 41)
         self.assertEqual(metrics["detection_p50_s"], 120.0)
         self.assertEqual(metrics["detection_p90_s"], 900.0)
+        self.assertEqual(metrics["advert_airtime_s"], 312.5)
 
     def test_an_untracked_run_has_no_detection_metric(self):
         metrics = CR.metrics_of(_row())

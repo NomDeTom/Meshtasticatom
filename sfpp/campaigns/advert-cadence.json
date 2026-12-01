@@ -58,12 +58,14 @@
       {
         "choose": "scaled",
         "when": {
-          "sfpp_airtime_s": {"drop_at_least": 0.10},
+          "advert_airtime_s": {"drop_at_least": 0.20},
+          "sfpp_airtime_s": {"within": 0.0},
           "detection_p50_s": {"within": 0.10},
           "detection_p90_s": {"within": 0.10},
           "m13_tau90_s": {"within": 0.10},
           "m16_p90_s": {"within": 0.10},
           "reach_per_text": {"within": 0.02, "lower_is_better": false},
+          "m22_p50_nodes_per_text": {"within": 0.02, "lower_is_better": false},
           "m14_texts_reached": {"within": 0.02, "lower_is_better": false}
         }
       }
