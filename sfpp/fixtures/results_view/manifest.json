@@ -1,0 +1,36 @@
+{
+  "schema": "sfpp-campaign-manifest-v1",
+  "campaign": "fixture-load",
+  "question": "Does B deliver better than A as load rises?",
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "short_sha": "aaaaaaa",
+  "content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "stamp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "world": {
+    "name": "reference:fixture",
+    "path": null,
+    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "spec_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "host": "fixture",
+  "python": "python3",
+  "tool": "campaign",
+  "snapshot": "/tmp/fixture",
+  "parallel": 1,
+  "memory_max": "1500M",
+  "seeds": [
+    1,
+    2
+  ],
+  "arms": [
+    "A",
+    "B"
+  ],
+  "cells": [
+    "quiet",
+    "busy"
+  ],
+  "rule": null,
+  "baseline": "A",
+  "started_utc": "2026-12-01T00:00:00+00:00"
+}

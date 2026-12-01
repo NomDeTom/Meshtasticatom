@@ -1,0 +1,111 @@
+"""The campaign results page: fixed numbers from a fixed directory, and the same bytes twice."""
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from . import results_view as RV
+from .campaign_runner import metrics_of
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "sfpp" / "fixtures" / "results_view"
+
+
+def _text(path):
+    import re
+
+    page = Path(path).read_text(encoding="utf-8")
+    page = re.sub(r"<style.*?</style>", "", page, flags=re.S)
+    page = re.sub(r"<svg.*?</svg>", "[SVG]", page, flags=re.S)
+    page = re.sub(r"<[^>]+>", " ", page)
+    return re.sub(r"\s+", " ", page)
+
+
+class FixedFixture(unittest.TestCase):
+    def test_the_decision_and_its_numbers_are_the_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page, figures = RV.write(FIXTURE, Path(tmp) / "out")
+            text = _text(page)
+            self.assertIn("busy : B", text)
+            self.assertIn("-10 pp", text)
+            self.assertIn("Text delivery ratio", text)
+            names = {path.name for path in figures}
+            self.assertIn("changes-delivery_ratio.svg", names)
+            self.assertNotIn("sweep-delivery_ratio.svg", names)
+
+    def test_the_manifest_travels_with_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page, _ = RV.write(FIXTURE, Path(tmp) / "out")
+            text = _text(page)
+            self.assertIn("a" * 40, text)
+            self.assertIn("reference:fixture", text)
+            self.assertIn("d" * 64, text)
+
+    def test_regenerating_gives_the_same_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, figures = RV.write(FIXTURE, Path(tmp) / "one")
+            second, _ = RV.write(FIXTURE, Path(tmp) / "two")
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            for path in figures:
+                other = Path(tmp) / "two" / "figures" / path.name
+                self.assertEqual(path.read_bytes(), other.read_bytes(), path.name)
+
+
+class Sweep(unittest.TestCase):
+    def test_a_campaign_without_a_decision_gets_small_multiples(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "results"
+            shutil.copytree(FIXTURE, campaign)
+            (campaign / "summary.json").unlink()
+            page, figures = RV.write(campaign, Path(tmp) / "out")
+            names = {path.name for path in figures}
+            self.assertIn("sweep-delivery_ratio.svg", names)
+            svg = (Path(tmp) / "out" / "figures" / "sweep-delivery_ratio.svg").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("quiet", svg)
+            self.assertIn("busy", svg)
+            self.assertIn("A", svg)
+            self.assertIn("B", svg)
+            self.assertIn("By load", _text(page))
+
+
+class Metrics(unittest.TestCase):
+    def test_a_bench_result_with_a_boolean_baseline_does_not_crash(self):
+        row = {
+            "sim_version": "1.59.0",
+            "seed": 1,
+            "scenario": "T2",
+            "baseline": True,
+            "sfpp": {},
+            "sfpp_enabled": False,
+            "d19": {"busiest_node_channel_util_p90": 12.0},
+        }
+        metrics = metrics_of(row)
+        self.assertIsNone(metrics["sfpp_airtime_s"])
+        self.assertEqual(metrics["busiest_node_util_p90"], 12.0)
+
+    def test_a_boolean_baseline_is_not_read_as_a_mapping(self):
+        row = json.loads((FIXTURE / "A" / "quiet__s01.json").read_text(encoding="utf-8"))
+        row["baseline"] = True
+        row["sfpp_enabled"] = False
+        self.assertIsNone(metrics_of(row)["delivery_ratio"])
+
+
+class Metadata(unittest.TestCase):
+    def test_the_spec_order_is_kept_for_the_axis(self):
+        campaign = RV.load_campaign(FIXTURE)
+        self.assertEqual(campaign["cells"], ["quiet", "busy"])
+        self.assertEqual(campaign["arms"], ["A", "B"])
+        self.assertEqual(campaign["baseline"], "A")
+        diffs = RV.differences(campaign)
+        values = sorted(row["diff"] for row in diffs["delivery_ratio"]["busy"]["B"])
+        self.assertEqual(len(values), 2)
+        for value in values:
+            self.assertAlmostEqual(value, -0.10)
+
+
+if __name__ == "__main__":
+    unittest.main()
