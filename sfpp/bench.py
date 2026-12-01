@@ -2054,6 +2054,23 @@ def main(argv=None):
         help="set a Config attribute for the cell, repeatable; forwarded to the campaign",
     )
     ap.add_argument(
+        "--capture-collision",
+        action="store_true",
+        help="use the capture-aware collision model; forwarded to the campaign",
+    )
+    ap.add_argument(
+        "--capture-threshold-db",
+        type=float,
+        default=None,
+        help="capture margin in dB; forwarded to the campaign",
+    )
+    ap.add_argument(
+        "--payload-overlap-loss",
+        type=float,
+        default=None,
+        help="payload-tail overlap loss under capture; forwarded to the campaign",
+    )
+    ap.add_argument(
         "--util-gate",
         action="store_true",
         help="apply the firmware's SF++ utilisation gate (25%% polite, 40%% send, half duty)",
@@ -2147,6 +2164,12 @@ def main(argv=None):
     extra = []
     for override in args.conf:
         extra += ["--conf", override]
+    if args.capture_collision:
+        extra.append("--capture-collision")
+    if args.capture_threshold_db is not None:
+        extra += ["--capture-threshold-db", str(args.capture_threshold_db)]
+    if args.payload_overlap_loss is not None:
+        extra += ["--payload-overlap-loss", str(args.payload_overlap_loss)]
     if args.short_id_salt != "none":
         extra += ["--short-id-salt", args.short_id_salt]
     if args.ground_collision:

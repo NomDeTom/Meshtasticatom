@@ -613,6 +613,12 @@ def metrics_of(result):
     out["latency_p90_s"] = (
         round(latency["p90"] / 1000.0, 3) if _number(latency.get("p90")) else None
     )
+    # When an object reached one archive and another first asked for it. --track-detection
+    # records it; it is the metric a quieter advert cadence can spend.
+    detection = result.get("detection_latency") or {}
+    out["detection_pairs"] = detection.get("pairs")
+    out["detection_p50_s"] = detection.get("p50_s")
+    out["detection_p90_s"] = detection.get("p90_s")
     for key, value in by_kind.items():
         out.setdefault(f"airtime_{key}_s", value)
     return out
