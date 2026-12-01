@@ -79,14 +79,20 @@ and `summary.md` are rewritten from what is on disk, so a resumed campaign repor
 ## Read the result
 
 ```bash
+# the answer: decisions, paired changes, the sweep, and the drill-down, in one page
+xdg-open OUT/view.html
+python -m sfpp.results_view OUT          # rebuild it from the results alone
+python -m sfpp.results_view OUT --png    # also PNGs from the same SVGs (pip install resvg-py)
+ls OUT/figures/                          # the same figures as standalone SVG
 jq '.metrics, .decision, .failures' OUT/summary.json
-sed -n '1,40p' OUT/summary.md
-ls OUT/figures/            # one SVG per headline metric, load on x, a line per preset
 jq '{commit, world, spec_sha256, host}' OUT/manifest.json
 ```
 
-`paired.json` in each arm directory is the `sfpp.scorecard paired` summary. The rule's decision is
-per cell: the first passing `decisions` step wins, otherwise the rule's `default`.
+`view.html` is the human view: a headline decision per cell, per-seed differences from the baseline
+with CIs, percent change, rule thresholds and better-direction, small multiples for a load sweep,
+and the per-seed table and manifests one section below. Every chart has a lin/log checkbox: log for
+strictly positive quantities, symmetric log for a change chart that crosses zero. `paired.json` in each arm directory is the `sfpp.scorecard paired` summary. The
+rule's decision is per cell: the first passing `decisions` step wins, otherwise the rule's `default`.
 
 ## Reference world versus observed world
 

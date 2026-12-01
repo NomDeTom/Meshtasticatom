@@ -9,6 +9,9 @@ Only the digests are read, never the block JSONs, so the archive can drop the ra
 explorer losing its history. The page is a single self-contained file: no CDN, no fonts, no fetch,
 because it is served from a git branch and has to work as a local file too.
 
+For one campaign's results, use `sfpp.results_view`: this module is the archive-wide view across
+nights and answers a different question. The two are not pages of one another.
+
 Usage, from sim/:
     python3 -m sfpp.explorer --archive <dir of run dirs> --out <dir>
     python3 -m sfpp.explorer --archive runs --out . --window 30
