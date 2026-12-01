@@ -344,7 +344,9 @@ def build_decoder(snapshot, python, allow_python=False):
 def write_manifest(path, spec, commit, world, snapshot):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    stamp = ST.compute()
+    # The stamp is the code that will actually run, so it is taken in the snapshot, not in the
+    # tree that invoked the runner.
+    stamp = ST.compute(root=snapshot) if Path(snapshot).is_dir() else ST.compute()
     payload = {
         "schema": MANIFEST_SCHEMA,
         "campaign": spec["name"],
@@ -920,7 +922,11 @@ def run_main(argv=None):
 
     if not jobs and not (out / "summary.json").exists():
         print("everything is already finished")
-    build_decoder(snapshot, args.python, spec["allow_python_decoder"])
+    try:
+        build_decoder(snapshot, args.python, spec["allow_python_decoder"])
+    except SpecError as exc:
+        events_line(spec["events"], f"{spec['name']} FAILED decoder {exc}")
+        raise
     failures = []
     if jobs:
         outcomes = execute(
