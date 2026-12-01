@@ -5937,6 +5937,19 @@ class Campaign:
             return
 
         meta = slot["meta"]
+        if self.hole_ledger:
+            # An object older than this archive's own window is outside the set it compares.
+            # SfppExchange.cpp:427-429 returns before hashing, so the refusal never strikes it.
+            server = self.servers.get(node_index)
+            window_ms = float(
+                getattr(server, "window_ms", 0.0) or self.window_ms or 0.0
+            )
+            if (
+                window_ms
+                and int(meta.get("heard_ago_s", 0)) * 1000.0 > window_ms
+            ):
+                self.frame_slots[node_index].pop(key, None)
+                return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
         full = T.message_hash_of(
             ciphertext,
