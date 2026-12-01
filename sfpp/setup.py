@@ -218,6 +218,78 @@ SWITCHES = (
 )
 
 
+# Campaign options that change SF++ behaviour, or the firmware rules its packets travel under.
+# They are moved into the "SF++ protocol" argument group so --help presents one model rather than
+# two alphabetical lists. The guide catalogues each family with its default.
+SFPP_OPTIONS = (
+    # Arm and archive layout.
+    "--protocol", "--baseline", "--servers", "--place", "--hops-apart", "--place-stride",
+    "--bucket-mode", "--window-size", "--time-bucket-s", "--capacity", "--sketch-capacity",
+    "--short-id-bits", "--short-id-salt", "--scratch-promotion", "--ground-collision",
+    "--signed", "--trigger", "--resolve", "--chain-walk-cap", "--backlog-limit",
+    "--rebroadcast-timeout-s", "--chain-scratch", "--chain-link-bytes", "--coded-interval-s",
+    "--coordination", "--role-archives", "--role-authority", "--absent-busiest",
+    # Adverts and exchange.
+    "--advert-interval-s", "--advert-max-interval-s", "--advert-jitter-s", "--advert-cadence",
+    "--advert-hop-limit", "--peer-expiry-s", "--advert-transport", "--advert-arm",
+    "--advert-rotation", "--change-adverts", "--busy-adverts", "--bucket-slots",
+    "--enum-advert-sketch", "--window-exchange", "--window-summary", "--window-aware-capacity",
+    "--advert-window-capacity", "--elapsed-windows", "--pull-retry",
+    # Windows, time and retention.
+    "--object-time", "--retention-hours", "--retention-rows", "--window-hours",
+    "--window-margin-s", "--row-age-uncertainty-s", "--no-time-reference-fraction",
+    "--stamp-noise-s", "--tomb-margin-s", "--wage", "--wage-tomb", "--wage-standard-tiers",
+    "--wage-window-hours", "--liar-archives", "--liar-offset-s", "--clock-skew-ms",
+    "--clock-rise-h", "--track-detection", "--replay-ordering", "--joiner-after-h",
+    "--joiner-old-h", "--joiner-past-w-h", "--joiner-objects", "--joiner-window-h",
+    "--joiner-retention-h", "--preload-drop",
+    # Serving, pacing and frames.
+    "--serve-once", "--serve-cooldown-s", "--listing-cooldown-s", "--hole-ledger",
+    "--pacer-interval-s", "--pacer-window-s", "--pacer-max-frames", "--pacer-budget",
+    "--item-dedupe", "--shrink-on-loss", "--frame-body-max", "--frame-body-max-node",
+    "--frame-ids-per-listing", "--frame-ids-per-request", "--archive-frame-slots",
+    "--length-loss-model", "--steep-loss-tau-s", "--steep-loss-exponent",
+    "--text-lengths-csv", "--reorder-ms",
+    # Delivery and the client path.
+    "--provide-transport", "--overhear-fraction", "--reply-hop-limit", "--observers",
+    "--archive-dms", "--dm-transport", "--dm-mode", "--client-requests-per-hour",
+    "--client-fraction", "--client-request-selection", "--client-outage-hours",
+    "--client-outages", "--sr-retries", "--util-gate",
+    # Firmware rules and in-flight PR switches the packets travel under.
+    "--profile", "--old-profile", "--legacy-fraction", "--profile-flag", "--role-mix",
+    "--role-placement", "--router-late-fraction", "--client-base-fraction",
+    "--favourite-routers", "--client-base-mode", "--rebroadcast-mode", "--rebroadcast-timing",
+    "--opaque-hop-cost", "--zero-hop-relay", "--extra-repeats", "--coding-rate-ladder",
+    "--coding-rate-var", "--coding-rate-var-margin-db", "--tx-power-var",
+    "--tx-power-var-headroom-db", "--tx-power-var-broadcast", "--signature-policy",
+    "--archive-signature-policy", "--signing-policy-map", "--discard-unattested",
+    "--warm-num-nodes", "--max-num-nodes", "--platform-mix", "--congestion-mode",
+    "--no-congestion-scaling", "--hop-target-nodes", "--congestion-pivot",
+    "--congestion-input", "--no-adopt-hop-recommendation", "--hop-limit", "--hop-spread",
+    "--no-hop-spread", "--hop-assign",
+    # PinSketch decoding.
+    "--decoder",
+)
+
+
+def group_sfpp_arguments(parser):
+    """Move the SF++ campaign options into the one group --help shows for them."""
+    group = next(
+        (g for g in parser._action_groups if g.title == "SF++ protocol"), None
+    )
+    if group is None:
+        raise RuntimeError("the SF++ protocol argument group has not been created")
+    keep, moved = [], []
+    for action in list(parser._optionals._group_actions):
+        if any(option in SFPP_OPTIONS for option in action.option_strings):
+            group._group_actions.append(action)
+            moved.append(action)
+        else:
+            keep.append(action)
+    parser._optionals._group_actions[:] = keep
+    return moved
+
+
 def add_arguments(parser):
     """Add the named switches and --conf, grouped in --help."""
     groups = {}

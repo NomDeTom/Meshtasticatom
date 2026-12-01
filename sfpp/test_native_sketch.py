@@ -97,6 +97,19 @@ class NativeDecoder(unittest.TestCase):
         self.assertTrue(said.startswith("python (no native decoder:"), said)
         self.assertIn("g++ not found", said)
 
+    def test_python_can_be_forced_without_building_or_enabling_native(self):
+        """--decoder python must not depend on a compiler, and must not silently use native."""
+        import unittest.mock
+
+        native_sketch.disable()
+        with unittest.mock.patch.object(
+            native_sketch, "start", side_effect=AssertionError("built the native decoder")
+        ):
+            self.assertEqual(
+                native_sketch.activate(force_python=True), "python (--decoder python)"
+            )
+        native_sketch.disable()
+
     def test_the_oracle_is_built_to_a_temporary_file_and_renamed(self):
         """A run must never exec a half-written oracle, so the build lands by rename."""
         import os
