@@ -1277,6 +1277,13 @@ HISTORY = [
         "than ours; a wider peer window lists the shared set instead.",
         "Changes `--mvp` runs against a peer with a different window.",
     ),
+    (
+        "1.58.25",
+        "The not-held reply touches only IDs in that peer's item pull and does not count against "
+        "the peer; a refusal with no IDs releases the listing; an advert request spends the answer "
+        "cooldown only when the advert actually sends.",
+        "Changes `--mvp` runs with item pulls and advert requests.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
