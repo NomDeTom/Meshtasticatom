@@ -4535,8 +4535,10 @@ class Campaign:
             return
         source = payload.get("src")
         if not ids:
-            # A refusal with no IDs means the listing is too large: release that listing pull.
-            if (server.index, 0) in self.ledger_inflight:
+            # A refusal with no IDs means the listing is too large: release that listing pull,
+            # but only the one from this peer (SfppPuller.cpp:671-679).
+            entry = self.ledger_inflight.get((server.index, 0))
+            if entry is not None and entry.get("peer") == source:
                 self.ledger_inflight.pop((server.index, 0), None)
                 ledger.filled(self.root_hash, 0)
             return
@@ -4544,9 +4546,16 @@ class Campaign:
             entry = self.ledger_inflight.get((server.index, sid))
             if entry is None or entry.get("peer") != source:
                 continue  # SfppPuller::noteNotHeld only touches IDs in this peer's pull
+            record = self.ledger_pulls.get(entry.get("pull"))
+            if record is not None:
+                # Not the source's to deliver: its loss sample counts only what it could serve.
+                record["remaining"].discard(sid)
+                record["by_others"] += 1
             ledger.strike(
                 self.root_hash, sid, source, self.mesh.now, against_peer=False
             )
+            if record is not None and not record["remaining"]:
+                self._finish_pull(entry.get("pull"))
 
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
@@ -5941,6 +5950,19 @@ class Campaign:
             return
 
         meta = slot["meta"]
+        if self.hole_ledger:
+            # An object older than this archive's own window is outside the set it compares.
+            # SfppExchange.cpp:427-429 returns before hashing, so the refusal never strikes it.
+            server = self.servers.get(node_index)
+            window_ms = float(
+                getattr(server, "window_ms", 0.0) or self.window_ms or 0.0
+            )
+            if (
+                window_ms
+                and int(meta.get("heard_ago_s", 0)) * 1000.0 > window_ms
+            ):
+                self.frame_slots[node_index].pop(key, None)
+                return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
         full = T.message_hash_of(
             ciphertext,

@@ -4,7 +4,7 @@ import unittest
 
 from . import bench
 
-OBSERVER, PEER = 4, 6
+OBSERVER, PEER, OTHER = 4, 6, 9
 CONTENT_CLASS_TEXT = 1
 
 
@@ -70,6 +70,85 @@ class NotHeld(unittest.TestCase):
             )
             self.assertIsNone(ledger.find(c.root_hash, 0))
             self.assertNotIn((OBSERVER, 0), c.ledger_inflight)
+        finally:
+            c.close()
+
+    def test_a_refusal_from_another_peer_does_not_release_the_listing(self):
+        # SfppPuller.cpp:671-679 releases only the listing pull from the replying peer.
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            ledger = c._ledger_for(OBSERVER)
+            ledger.note_hole(c.root_hash, 0, PEER, 0, c.mesh.now)
+            c.ledger_inflight[(OBSERVER, 0)] = {
+                "peer": PEER,
+                "deadline_ms": c.mesh.now + 60_000.0,
+                "ids": 1,
+                "pull": None,
+            }
+            c._recv_not_held(
+                c.servers[OBSERVER],
+                {
+                    "src": OTHER,
+                    "dst": OBSERVER,
+                    "content_class": CONTENT_CLASS_TEXT,
+                    "ids": [],
+                },
+            )
+            self.assertIsNotNone(ledger.find(c.root_hash, 0))
+            self.assertIn((OBSERVER, 0), c.ledger_inflight)
+        finally:
+            c.close()
+
+    def test_a_not_held_id_leaves_the_peers_loss_sample(self):
+        # SfppPuller.cpp:687-696 erases the ID from the pull and counts it in byOthers.
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            ledger = c._ledger_for(OBSERVER)
+            for sid in (7, 8):
+                ledger.note_hole(c.root_hash, sid, PEER, 0, c.mesh.now)
+            token = 41
+            c.ledger_pulls[token] = {
+                "observer": OBSERVER,
+                "peer": PEER,
+                "listing": False,
+                "expected": 2,
+                "by_peer": 0,
+                "by_others": 0,
+                "rx": False,
+                "remaining": {7, 8},
+                "deadline_ms": c.mesh.now + 60_000.0,
+            }
+            for sid in (7, 8):
+                c.ledger_inflight[(OBSERVER, sid)] = {
+                    "peer": PEER,
+                    "deadline_ms": c.mesh.now + 60_000.0,
+                    "ids": 2,
+                    "pull": token,
+                }
+            c._recv_not_held(
+                c.servers[OBSERVER],
+                {
+                    "src": PEER,
+                    "dst": OBSERVER,
+                    "content_class": CONTENT_CLASS_TEXT,
+                    "ids": [7],
+                },
+            )
+            record = c.ledger_pulls[token]
+            self.assertEqual(record["by_others"], 1)
+            self.assertEqual(record["remaining"], {8})
+            c._recv_not_held(
+                c.servers[OBSERVER],
+                {
+                    "src": PEER,
+                    "dst": OBSERVER,
+                    "content_class": CONTENT_CLASS_TEXT,
+                    "ids": [8],
+                },
+            )
+            self.assertNotIn(token, c.ledger_pulls)
         finally:
             c.close()
 
