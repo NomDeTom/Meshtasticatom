@@ -51,7 +51,10 @@ python -m sfpp.runner sfpp/campaigns/hop-limits.json --dry-run
 ```
 
 One seed, one cell, every arm. It **fails if two arms give identical outcomes** — the arm that is
-not wired. Add `--plan` to print the job list without running anything.
+not wired. One cell can genuinely fail to separate two wired arms: the hop-limits standard cell at
+its first seed floods the same at all three limits, so that failure names a cell that does not
+exercise the flag, not necessarily an unwired arm. The campaign's later cells and seeds are where
+they separate. Add `--plan` to print the job list without running anything.
 
 ## Launch detached
 
