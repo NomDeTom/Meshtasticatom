@@ -12,6 +12,7 @@ PEER_REQUESTS_PER_WINDOW = 12
 PEER_WINDOW_MS = 10 * 60 * 1000
 STRIKE_DECAY_MS = 60 * 60 * 1000
 DEMOTE_STRIKES = 2
+MAX_SOURCES_PER_HOLE = 8
 
 OPEN = "open"
 IN_FLIGHT = "in_flight"
@@ -432,6 +433,8 @@ class HoleLedger:
             self.holes.append(hole)
         if hole.source(source) is not None:
             return True
+        if len(hole.sources) >= MAX_SOURCES_PER_HOLE:
+            return True  # a spoofed sender cannot grow the list without bound
         hole.sources.append({"peer": source, "attempts": 0, "struck": False})
         if hole.state == QUARANTINED and not hole.revived:
             # One more attempt, at the same backoff rather than a reset.
