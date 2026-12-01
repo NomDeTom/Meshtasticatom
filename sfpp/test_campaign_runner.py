@@ -70,8 +70,9 @@ class Specs(unittest.TestCase):
         )
         named = {switch.option.lstrip("-") for switch in S.SWITCHES}
         self.assertEqual(set(spec["arms"]) - {"baseline"}, named)
-        self.assertEqual(sorted(spec["cells"]), ["mesh", "mvp"])
+        self.assertEqual(sorted(spec["cells"]), ["capture", "mesh", "mvp"])
         self.assertIn("--mvp", spec["cells"]["mvp"])
+        self.assertIn("--capture-collision", spec["cells"]["capture"])
 
     def test_json_and_yaml_parse_to_the_same_spec(self):
         with tempfile.TemporaryDirectory() as tmp:

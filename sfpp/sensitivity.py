@@ -57,7 +57,10 @@ def results(out):
             continue
         if row.get("baseline") is True or path.name.endswith("-noabs.json"):
             continue
-        cell = row.get("cell") or path.parent.name
+        # A campaign result has no `cell` key; the runner writes the cell into the file name,
+        # `out/<arm>/<cell>__sNN.json`. Falling back to the arm directory made every arm its own
+        # cell, so only the arm literally named baseline had a baseline to compare with.
+        cell = row.get("cell") or path.stem.split("__", 1)[0]
         grouped.setdefault((cell, path.parent.name), []).append(row)
     tables = {}
     for (cell, arm), rows in grouped.items():

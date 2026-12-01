@@ -8,10 +8,10 @@ from pathlib import Path
 from . import sensitivity as S
 
 
-def _row(airtime, collision=3, cell="mesh"):
+def _row(airtime, collision=3):
+    # A campaign-tool result has no `cell`; the runner puts it in the file name.
     return {
         "sim_version": "test",
-        "cell": cell,
         "baseline": False,
         "scorecard": {"airtime": {"per_node": {"sfpp_s": [1.0]}}},
         "traffic": {
@@ -44,6 +44,26 @@ class Summary(unittest.TestCase):
         self.assertEqual(
             report["capture"]["mesh"]["moved"]["collisions"]["to"], 9.0
         )
+
+    def test_a_runner_file_with_no_cell_key_is_grouped_by_its_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for arm in ("baseline", "capture"):
+                directory = out / arm
+                directory.mkdir()
+                for seed, collision in ((1, 3), (2, 5)):
+                    row = _row(10.0, collision=collision)
+                    if arm == "capture":
+                        row["traffic"]["lost_to_collision"] = collision + 6
+                    (directory / f"mesh__s{seed:02d}.json").write_text(
+                        json.dumps(row), encoding="utf-8"
+                    )
+            tables = S.results(out)
+        self.assertEqual(sorted(tables), ["mesh"])
+        report = S.compare(tables)
+        self.assertEqual(sorted(report), ["capture"])
+        self.assertFalse(report["capture"]["mesh"]["inert"])
+        self.assertIn("collisions", report["capture"]["mesh"]["moved"])
 
     def test_it_writes_the_two_files(self):
         with tempfile.TemporaryDirectory() as tmp:
