@@ -140,6 +140,7 @@ the text. The full archive reference is `../sfpp/README.md` §4.6 and §5; `MODE
 #### Arm and archive layout
 
 Models the firmware archive roles and the D1 comparison arms. `--protocol sr`/`sketch` is arm A, `enum` C, `detector` B, `chain` D (retired) and `coded` E; `none` is the paired baseline. The chain, coded and placement options are arms, not shipped firmware.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
 | `--protocol` | none | the arm: `none` is a plain mesh and the default; `sr`/`sketch` (A), `detector` (B), `enum` (C), `chain` (D, retired), `coded` (E) turn SF++ on |
@@ -174,6 +175,7 @@ Models the firmware archive roles and the D1 comparison arms. `--protocol sr`/`s
 #### Adverts and exchange
 
 Models the advert and exchange state machine: content-bucket and whole-window sketches, the advert transport, listing and item frames, the exchange lock and the repull rules. Values named `8f`, `8g` are in-flight branches.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
 | `--advert-interval-s` | 3600 | advert tick for the sketch and enum arms, and the AIMD floor |
@@ -199,6 +201,7 @@ Models the advert and exchange state machine: content-bucket and whole-window sk
 #### Windows, time and retention
 
 Models archive retention, the service window W and the clocks a window is judged by. The liar, clock, joiner, stamp-noise and preload options are harness or scenario arms, not firmware.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
 | `--object-time` | rx | rx = obj.rx_time + server clock; stamped = first archive sets a carried stamp |
@@ -231,6 +234,7 @@ Models archive retention, the service window W and the clocks a window is judged
 #### Serving, pacing and frames
 
 Models the serving path: serve-once, both cooldowns, the hole ledger and its repair scheduling, the pacer, frame body/ID sizes and the shrink-on-loss arm.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
 | `--serve-once` | off | skip an object already served to another requester inside the cooldown, or answer the second requester with one broadcast serve and then the cooldown |
@@ -257,6 +261,7 @@ Models the serving path: serve-once, both cooldowns, the hole ledger and its rep
 #### Delivery and the client path
 
 Models how a recovered object reaches a node: broadcast, addressed or DM, overheard filing, the R1 client request path, and the addressed-message transport. `--dm-mode m4-early-flood` is written and compiled out in the firmware.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
 | `--provide-transport` | dm | item frames to the requester only (dm), to everyone (broadcast), or addressed and routed but readable and filed by overhearers on the channel (addressed) |
@@ -277,6 +282,7 @@ Models how a recovered object reaches a node: broadcast, addressed or DM, overhe
 #### Firmware rules and in-flight PR switches
 
 These choose the mesh rules an SF++ packet travels under: release profile, roles, rebroadcast, next-hop routing, congestion scaling and the PR arms. A value named after a PR or branch is not in the release the profile names; `--profile-flag` reaches one rule at a time.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
 | `--profile` | 2.8 | which firmware release series' MAC and routing rules to obey, each taken at the final release of that series; legacy is this transport's own pre-fold-in model, not a firmware version |
@@ -321,9 +327,10 @@ These choose the mesh rules an SF++ packet travels under: release profile, roles
 #### PinSketch decoding
 
 The wire sketch is the firmware's `PinSketch`; only the implementation that decodes it changes here.
+
 | Flag | Default | What it changes |
 | --- | --- | --- |
-| `--decoder` | unset | which PinSketch decoder to use |
+| `--decoder` | unset | `native` (default) is the firmware C++ PinSketch over a pipe; `python` is the transcribed decoder, the same answers by differential test |
 
 
 #### The PinSketch decoder
