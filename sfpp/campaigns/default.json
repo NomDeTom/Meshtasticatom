@@ -1,0 +1,63 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "default-load-by-preset",
+  "question": "How does each preset cope, in delivery, latency, channel utilisation and relay cost, as the mesh gets busier?",
+  "tool": "campaign",
+  "world": "reference",
+  "base": [
+    "--hours", "3",
+    "--region", "EU_N_868",
+    "--diurnal", "flat",
+    "--protocol", "none"
+  ],
+  "arms": {
+    "LONG_FAST": ["--preset", "LONG_FAST"],
+    "MEDIUM_SLOW": ["--preset", "MEDIUM_SLOW"],
+    "MEDIUM_FAST": ["--preset", "MEDIUM_FAST"],
+    "SHORT_FAST": ["--preset", "SHORT_FAST"]
+  },
+  "cells": {
+    "quiet": [
+      "--text-per-hour", "0.3",
+      "--position-interval-s", "7200",
+      "--telemetry-interval-s", "7200",
+      "--nodeinfo-interval-s", "21600"
+    ],
+    "light": [
+      "--text-per-hour", "1.2",
+      "--position-interval-s", "900",
+      "--telemetry-interval-s", "1800",
+      "--nodeinfo-interval-s", "10800"
+    ],
+    "steady": [
+      "--text-per-hour", "3",
+      "--position-interval-s", "600",
+      "--telemetry-interval-s", "900",
+      "--nodeinfo-interval-s", "10800"
+    ],
+    "busy": [
+      "--text-per-hour", "8",
+      "--position-interval-s", "300",
+      "--telemetry-interval-s", "600",
+      "--nodeinfo-interval-s", "10800"
+    ],
+    "heavy": [
+      "--text-per-hour", "20",
+      "--position-interval-s", "120",
+      "--telemetry-interval-s", "300",
+      "--nodeinfo-interval-s", "5400"
+    ],
+    "saturated": [
+      "--text-per-hour", "60",
+      "--position-interval-s", "60",
+      "--telemetry-interval-s", "120",
+      "--nodeinfo-interval-s", "3600"
+    ]
+  },
+  "seeds": [7, 11, 13, 17, 23],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "output": "/home/user/Meshtasticatom-sim-results/sim-load-{sha}",
+  "charts": true,
+  "paired": false
+}

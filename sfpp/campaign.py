@@ -28,6 +28,7 @@ from dataclasses import replace
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from . import autochart as AC
 from . import report as R
@@ -35,6 +36,7 @@ from . import chain as CH
 from . import hole_ledger as HL
 from . import mesh as M
 from . import peer_link as PL
+from . import reference_world as RW
 from . import terrain as TR
 from . import setup as SETUP
 from . import traffic as T
@@ -215,6 +217,26 @@ MIX = (
     # to every run made before they existed.
     T.Class("dm", T.TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True),
 )
+
+
+def _traffic_class(opts, cls):
+    """One mix entry with any command-line rate override applied, per class."""
+    if cls.directed:
+        return replace(cls, per_hour=float(getattr(opts, "dm_per_hour", 0.0)))
+    interval_option = {
+        "position": "position_interval_s",
+        "telemetry": "telemetry_interval_s",
+        "nodeinfo": "nodeinfo_interval_s",
+    }.get(cls.name)
+    if cls.name == "text":
+        rate = getattr(opts, "text_per_hour", None)
+        if rate is not None:
+            return replace(cls, per_hour=float(rate))
+    elif interval_option:
+        seconds = getattr(opts, interval_option, None)
+        if seconds is not None and float(seconds) > 0:
+            return replace(cls, per_hour=3600.0 / float(seconds))
+    return cls
 
 
 def sketch_bytes(capacity, width_bits):
@@ -846,6 +868,14 @@ class Campaign:
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
         self.opts = opts
+        # A direct constructor that never named a shape keeps the uniform mesh every stored run
+        # used; the campaign command resolves an omitted shape to the reference world instead.
+        if getattr(opts, "topology", None) is None:
+            opts.topology = "uniform"
+        # A direct constructor that never named a protocol keeps SF++, as every stored run did.
+        # The campaign command sets `none` when no SF++ flag was given.
+        if getattr(opts, "protocol", None) is None:
+            opts.protocol = "sr"
         self.seed = seed
         # D1's arms: A = sketch advert, C = detector + enumeration, D = chain. `sr` is the old name
         # for A and is kept for stored blocks; `none` is the paired baseline.
@@ -1194,12 +1224,7 @@ class Campaign:
             self.mesh,
             self.rng,
             self.root_hash,
-            mix=tuple(
-                replace(c, per_hour=float(getattr(opts, "dm_per_hour", 0.0)))
-                if c.directed
-                else c
-                for c in MIX
-            ),
+            mix=tuple(_traffic_class(opts, c) for c in MIX),
             congestion_scaling=not opts.no_congestion_scaling,
             congestion_mode=getattr(opts, "congestion_mode", "adaptive"),
             online_cap=opts.max_num_nodes,
@@ -7103,6 +7128,23 @@ class Campaign:
 
         mesh.at(0.0, snapshot)
 
+    def world_identity(self):
+        """The name and content hash of the world this run stood on, for the report."""
+        path = getattr(self.opts, "topology_file", None)
+        if path:
+            try:
+                data = Path(path).read_bytes()
+            except OSError:
+                return {"name": Path(path).stem, "path": str(path), "sha256": None}
+            return {
+                "name": RW.NAME if RW.is_reference(path) else f"topology:{Path(path).stem}",
+                "path": str(path),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        if self.scenario is not None:
+            return {"name": self.scenario.name, "path": None, "sha256": None}
+        return {"name": f"generated:{getattr(self.opts, 'topology', 'uniform')}", "path": None, "sha256": None}
+
     def run(self):
         started = time.time()
         if os.environ.get("SFPP_TRACE_OUT"):
@@ -7225,6 +7267,10 @@ class Campaign:
             # Two questions: whether this run is comparable with another, and exactly which code
             # made it. A commit does not order and does not survive a rebase.
             "sim_version": SIM_VERSION,
+            # Whether SF++ ran at all, and which world supplied the geometry and links. A report
+            # that does not name its world cannot be compared with one measured over another.
+            "sfpp_enabled": self.arm != "none" and not getattr(self.opts, "baseline", False),
+            "world": self.world_identity(),
             "wall_seconds": round(wall_seconds, 1),
             "opts": {
                 k: v
@@ -7377,6 +7423,18 @@ class Campaign:
                 ),
             },
         }
+
+        # How long an ordinary node took to hold a text for the first time, from when it was
+        # composed. Output only: no decision reads it, and a text no node held is not sampled.
+        latency_ms = []
+        for rows in self.first_held.values():
+            for message_hash, (held_at, _path) in rows.items():
+                obj = self.generator.objects.get(message_hash)
+                if obj is not None and obj.rx_time is not None:
+                    latency_ms.append(max(0.0, held_at - obj.rx_time))
+        report["delivery_latency_ms"] = (
+            self._dist(latency_ms) if latency_ms else None
+        )
 
         if self.designated and total:
             direct = [len(self.heard_text[i]) / total for i in self.designated]
@@ -8514,6 +8572,31 @@ def build_parser():
         help="one interval for every device class; 3600 is the firmware client default",
     )
     ap.add_argument(
+        "--text-per-hour",
+        type=float,
+        default=None,
+        help="texts each eligible node composes per hour (the mix's 1.2 by default). The load "
+        "axis of the default campaign moves this and the device intervals together",
+    )
+    ap.add_argument(
+        "--position-interval-s",
+        type=float,
+        default=None,
+        help="a device's position broadcast interval; 900 s is 4 per hour, the mix's default",
+    )
+    ap.add_argument(
+        "--telemetry-interval-s",
+        type=float,
+        default=None,
+        help="a device's telemetry broadcast interval; 1800 s is 2 per hour, the mix's default",
+    )
+    ap.add_argument(
+        "--nodeinfo-interval-s",
+        type=float,
+        default=None,
+        help="a device's NodeInfo interval; 10800 s is 3 hours, the firmware default",
+    )
+    ap.add_argument(
         "--max-num-nodes",
         type=int,
         default=120,
@@ -8806,9 +8889,11 @@ def build_parser():
     )
     ap.add_argument(
         "--topology",
-        default="uniform",
+        default=None,
         choices=("uniform", "clustered", "corridor", "hub", "chain", "line", "mixed"),
-        help="mesh shape; `mixed` draws the generator from the seed so a sweep samples shapes",
+        help="mesh shape; `mixed` draws the generator from the seed so a sweep samples shapes. "
+        "Omit to get the reference world from the campaign command (pass --topology uniform for "
+        "the old generated mesh); a direct Campaign() caller that names no shape gets uniform",
     )
     ap.add_argument(
         "--hop-assign",
@@ -8963,10 +9048,11 @@ def build_parser():
 
     ap.add_argument(
         "--protocol",
-        default="sr",
+        default=None,
         choices=("none", "chain", "sr", "sketch", "enum", "coded", "detector"),
         help="D1's arms: sketch (A, `sr` is the old name), enum (C), chain (D); none is the paired "
-        "baseline",
+        "baseline and the campaign command's default. A direct Campaign() caller that names no "
+        "protocol keeps the old `sr` default",
     )
     ap.add_argument(
         "--chain-walk-cap",
@@ -9553,8 +9639,22 @@ def run_once(opts, seed):
         campaign.close()
 
 
+def resolve_defaults(opts):
+    """The campaign command's defaults: the reference world, and SF++ off.
+
+    Both are opt-out. An explicit --topology, --topology-file or --scenario keeps that world; any
+    --protocol, --arm or --mvp keeps SF++. A direct Campaign() caller is not routed here, so its
+    historical uniform-world and sketch defaults stay put.
+    """
+    if not opts.topology_file and not opts.scenario and opts.topology is None:
+        opts.topology_file = str(RW.TOPOLOGY_PATH)
+    if opts.protocol is None:
+        opts.protocol = "sketch" if opts.mvp else "none"
+    return opts
+
+
 def main(argv=None):
-    opts = build_parser().parse_args(argv)
+    opts = resolve_defaults(build_parser().parse_args(argv))
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran
     # is printed and recorded rather than inferred: the two produce identical numbers, so the only
     # symptom of a lost compiler would be runs that quietly got slower.
