@@ -86,6 +86,10 @@ jobs:
               # are compared at all.
               report.pop("wall_seconds", None)
               report.get("opts", {}).pop("out", None)
+              # When the stamp was taken is not part of its identity (`stamp` is).
+              for key in ("stamp", "stamp_start", "stamp_end"):
+                  if isinstance(report.get(key), dict):
+                      report[key].pop("at_utc", None)
               return hashlib.sha256(
                   json.dumps(report, sort_keys=True).encode()
               ).hexdigest()

@@ -27,8 +27,18 @@ from . import pinsketch, sketchindex
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORACLE = os.path.join(HERE, "oracle")
 
-# Where the firmware's PinSketch lives inside a firmware checkout.
-FIRMWARE_SOURCE = os.path.join("src", "modules", "Native")
+# Where the firmware's PinSketch lives inside a firmware checkout: `src/sfpp` since the SF++
+# refactor moved the portable code there, `src/modules/Native` before it. The first that holds it wins.
+FIRMWARE_SOURCES = (os.path.join("src", "sfpp"), os.path.join("src", "modules", "Native"))
+FIRMWARE_SOURCE = FIRMWARE_SOURCES[0]
+
+
+def firmware_source_dir(root):
+    """The directory in `root` that holds PinSketch.cpp, or None."""
+    for rel in FIRMWARE_SOURCES:
+        if os.path.isfile(os.path.join(root, rel, "PinSketch.cpp")):
+            return os.path.join(root, rel)
+    return None
 
 # The copy carried here, so the check runs without a firmware checkout - CI has none. It is a
 # fallback and never a preference: see sfpp/native/PROVENANCE for why that distinction is the whole
@@ -40,9 +50,7 @@ def firmware_root():
     """Find the firmware checkout to compile against, or None if none is reachable."""
 
     def holds_firmware(root):
-        return bool(root) and os.path.isfile(
-            os.path.join(root, FIRMWARE_SOURCE, "PinSketch.cpp")
-        )
+        return bool(root) and firmware_source_dir(root) is not None
 
     # An explicit path is answered with itself or with an error, never with somewhere else:
     # falling back to a sibling once gave 628 passing checks against the wrong checkout.
@@ -51,7 +59,8 @@ def firmware_root():
         if holds_firmware(named):
             return named
         sys.exit(
-            f"MESHTASTIC_FIRMWARE_ROOT={named!r} has no {FIRMWARE_SOURCE}/PinSketch.cpp"
+            f"MESHTASTIC_FIRMWARE_ROOT={named!r} has no PinSketch.cpp in "
+            f"{' or '.join(FIRMWARE_SOURCES)}"
         )
 
     # A sibling checkout is the usual local arrangement, and was the only one before the move.
@@ -75,7 +84,7 @@ def check_vendored_matches(root):
     """
     problems = []
     for name in ("PinSketch.cpp", "PinSketch.h"):
-        theirs = os.path.join(root, FIRMWARE_SOURCE, name)
+        theirs = os.path.join(firmware_source_dir(root), name)
         ours = os.path.join(VENDORED, name)
         if not os.path.isfile(ours):
             problems.append(f"{name}: not vendored")
@@ -94,7 +103,7 @@ def check_vendored_matches(root):
 
 def source_dir(root):
     """Where to compile PinSketch from: the firmware if there is one, else the vendored copy."""
-    return os.path.join(root, FIRMWARE_SOURCE) if root else VENDORED
+    return firmware_source_dir(root) if root else VENDORED
 
 
 def build_oracle(root, output=None):

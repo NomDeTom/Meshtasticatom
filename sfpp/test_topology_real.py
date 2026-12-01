@@ -115,6 +115,22 @@ class TopologyFile(unittest.TestCase):
         roles = [node["role"] for node in built["ordered"]]
         self.assertEqual(roles, ["REPEATER", "REPEATER", "REPEATER", "REPEATER", "CLIENT"])
 
+    def test_a_built_node_keeps_the_site_altitude_but_takes_the_mast_height(self):
+        links, core = _fixture()
+        altitudes = {"a": 513.0, "c": 56.0, "d": 20.0, "e": 120.0}
+        for node in core["nodes"]:
+            key = next((k for k, v in SECRET_KEYS.items() if v == node["public_key"]), None)
+            if key in altitudes:
+                node["elevation_m"] = altitudes[key]
+        built = T.build_topology(links, core)
+        mast = built["radio"]["mast_height_m"]
+        high = next(n for n in built["ordered"] if n.get("site_elevation_m") == 513.0)
+        self.assertEqual(round(high["height_m"], 4), mast)
+        self.assertNotEqual(high["height_m"], high["site_elevation_m"])
+        companion = next(n for n in built["ordered"] if n.get("role") == "CLIENT")
+        self.assertEqual(companion["height_m"], T.COMPANION_HEIGHT_M)
+        self.assertEqual(companion["site_elevation_m"], 120.0)
+
     def test_written_file_carries_no_input_identity(self):
         built, links, core = self._built()
         with tempfile.TemporaryDirectory() as tmp:
