@@ -106,6 +106,15 @@ class TextObject:
     commit_hash: bytes
     payload: str = ""
     stamp_ms: int | None = None
+    # SfppStore's RowTime.margin beyond the global clock margin, in milliseconds. The same object
+    # has the same margin at every archive, so both compute the same window set.
+    age_margin_ms: int = 0
+    # False for a row no clock can date. It takes part in no window comparison and is evicted first.
+    has_reference: bool = True
+    # The original's authentication evidence, decided at capture. Recovered objects are re-checked
+    # from this rather than trusting the sending archive.
+    signed: bool = False
+    auth_class: str = "unsigned"
 
     @property
     def wire_size(self):
@@ -257,6 +266,8 @@ class Generator:
         archive_dms=False,
         start_hour=8.0,
         congestion_pivot=CONGESTION_PIVOT,
+        row_age_uncertainty_ms=0,
+        no_time_reference_fraction=0.0,
     ):
         self.mesh = mesh
         self.rng = rng
@@ -336,6 +347,10 @@ class Generator:
         self.bin_ms = 0.0
         self.originated_bins = {}
         self.archive_dms = archive_dms
+        # Row-age uncertainty: an extra per-row margin and the share of rows no clock can date.
+        # Both are drawn from the object hash, not the traffic stream, so the schedule is unchanged.
+        self.row_age_uncertainty_ms = int(row_age_uncertainty_ms or 0)
+        self.no_time_reference_fraction = float(no_time_reference_fraction or 0.0)
         # packet id -> (sender, target, sent_at). Resolved against whether the target ever saw
         # it, so success is measured at the recipient rather than inferred from the flood.
         self.dm_sent = {}
@@ -497,7 +512,9 @@ class Generator:
                     return
                 self.dm_sent[packet.id] = (node, target, self.mesh.now)
                 if self.archive_dms:
-                    obj = self._make_object(node, packet.id, size, destination=target)
+                    obj = self._make_object(
+                        node, packet.id, size, destination=target, packet=packet
+                    )
                     packet.payload = obj.message_hash
                     self.objects[obj.message_hash] = obj
                     self.text_order.append(obj.message_hash)
@@ -510,7 +527,7 @@ class Generator:
                 )
                 if packet is None:
                     return  # the node is offline; nothing was composed, so nothing is archived
-                obj = self._make_object(node, packet.id, size)
+                obj = self._make_object(node, packet.id, size, packet=packet)
                 packet.payload = obj.message_hash
                 self.objects[obj.message_hash] = obj
                 self.text_order.append(obj.message_hash)
@@ -528,12 +545,43 @@ class Generator:
         slot = self.originated_bins.setdefault(int(self.mesh.now // self.bin_ms), {})
         slot[name] = slot.get(name, 0) + 1
 
-    def _make_object(self, node, packet_id, size, destination=BROADCAST):
+    def _row_time_fields(self, message_hash):
+        """The per-row margin and reference, drawn from the object's own hash.
+
+        The hash is shared by every archive, so both compute the same window set; no draw is taken
+        from the traffic stream, which would move the schedule.
+        """
+        digest = hashlib.blake2b(
+            message_hash + b"SFPPROWAGE", digest_size=8
+        ).digest()
+        value = int.from_bytes(digest, "little")
+        margin = 0
+        if self.row_age_uncertainty_ms > 0:
+            margin = value % (self.row_age_uncertainty_ms + 1)
+        has_reference = True
+        if self.no_time_reference_fraction > 0.0:
+            share = (value >> 32) / float(1 << 32)
+            has_reference = share >= self.no_time_reference_fraction
+        return int(margin), has_reference
+
+    def _make_object(self, node, packet_id, size, destination=BROADCAST, packet=None):
         """The object the archive would hold: ciphertext stands in at the same length.
 
         Length and uniqueness are all the hash needs, and the derivation is the firmware's.
         """
         encrypted = self.rng.randbytes(size)
+        message_hash = message_hash_of(encrypted, destination, node, packet_id)
+        margin, has_reference = self._row_time_fields(message_hash)
+        aead = bool(getattr(packet, "aead_channel", False))
+        signed = bool(getattr(packet, "xeddsa_signed", False))
+        if aead:
+            auth_class = "aead"
+        elif signed:
+            auth_class = "verified"
+        elif size + 66 + 16 > 255:
+            auth_class = "too_long"
+        else:
+            auth_class = "unsigned"
         return TextObject(
             destination=destination,
             sender=node,
@@ -541,6 +589,10 @@ class Generator:
             rx_time=int(self.mesh.now),
             root_hash=self.root_hash,
             encrypted_bytes=encrypted,
-            message_hash=message_hash_of(encrypted, destination, node, packet_id),
+            message_hash=message_hash,
             commit_hash=b"\x00" * HASH_SIZE,
+            age_margin_ms=margin,
+            has_reference=has_reference,
+            signed=signed,
+            auth_class=auth_class,
         )
