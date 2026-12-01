@@ -999,7 +999,9 @@ def run_main(argv=None):
             write_summary(spec, out, manifest, means, decisions, paired_paths, failures, [])
             return 1
 
-    charts = render_charts(spec, means, out) if spec["charts"] else []
+    # The view carries the sweep's small multiples; the older per-run chart set is drawn only when
+    # there is no view, so a campaign does not leave two answers to the same question.
+    charts = render_charts(spec, means, out) if spec["charts"] and not spec.get("view") else []
     summary = write_summary(spec, out, manifest, means, decisions, paired_paths, failures, charts)
     if spec.get("view") and not args.no_view:
         from . import results_view

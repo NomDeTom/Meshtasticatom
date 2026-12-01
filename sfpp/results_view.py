@@ -696,9 +696,9 @@ def write(directory, out=None, title=None):
     out.mkdir(parents=True, exist_ok=True)
     figure_dir = out / FIGURES
     figure_dir.mkdir(parents=True, exist_ok=True)
-    # The figure directory belongs to the page: a metric that no longer has a difference must not
-    # leave its old chart behind for a reader to find.
-    for stale in figure_dir.glob("*.svg"):
+    # Remove only the page's own old charts; a run's other figures (autochart's per-run panels)
+    # are not this module's to delete.
+    for stale in list(figure_dir.glob("changes-*.svg")) + list(figure_dir.glob("sweep-*.svg")):
         if stale.name not in figures:
             stale.unlink()
     for name, svg in figures.items():

@@ -60,8 +60,12 @@ class StaleFigures(unittest.TestCase):
             figures = out / "figures"
             figures.mkdir(parents=True)
             (figures / "sweep-old.svg").write_text("old", encoding="utf-8")
+            (figures / "changes-old.svg").write_text("old", encoding="utf-8")
+            (figures / "delivery_ratio.svg").write_text("keep", encoding="utf-8")
             RV.write(FIXTURE, out)
             self.assertFalse((figures / "sweep-old.svg").exists())
+            self.assertFalse((figures / "changes-old.svg").exists())
+            self.assertTrue((figures / "delivery_ratio.svg").exists())
 
 
 class Sweep(unittest.TestCase):
