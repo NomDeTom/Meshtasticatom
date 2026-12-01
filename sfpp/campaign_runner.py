@@ -634,11 +634,14 @@ def group_results(directory):
         return groups
     for path in sorted(directory.glob("*.json")):
         row = _json(path)
-        if not isinstance(row, dict) or row.get("baseline") is True:
+        if not isinstance(row, dict) or not SC.looks_like_result(row):
+            continue
+        if row.get("baseline") is True:
             continue
         if str(path.name).endswith("-noabs.json"):
             continue
-        cell = row.get("cell") or path.stem.split("__")[0]
+        match = re.match(r"(.+?)__s\d+(?:-noabs)?$", path.stem)
+        cell = match.group(1) if match else (row.get("cell") or path.stem)
         groups.setdefault(cell, []).append(row)
     return groups
 
