@@ -830,7 +830,7 @@ def write_summary(spec, out, manifest, means, decisions, paired_paths, failures,
         "charts": [str(path) for path in charts],
     }
     (Path(out) / "summary.json").write_text(
-        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+        json.dumps(summary, indent=2, default=str) + "\n", encoding="utf-8"
     )
     lines = [
         f"# {spec['name']}",

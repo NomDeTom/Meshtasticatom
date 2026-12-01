@@ -2,11 +2,14 @@
 
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from . import campaign_runner as CR
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _spec(**extra):
@@ -80,6 +83,18 @@ class Specs(unittest.TestCase):
             CR.normalize({"arms": {}, "cells": {"c": []}})
         with self.assertRaises(CR.SpecError):
             CR.normalize({"arms": {"a": []}, "cells": {}})
+
+
+class BenchSwitch(unittest.TestCase):
+    def test_bench_accepts_the_reply_hop_limit_switch(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "sfpp.bench", "--help"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--reply-hop-limit", result.stdout)
 
 
 class Planning(unittest.TestCase):

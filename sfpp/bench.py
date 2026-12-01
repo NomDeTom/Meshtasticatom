@@ -2066,6 +2066,13 @@ def main(argv=None):
         help="schedule repair from the firmware's hole ledger",
     )
     ap.add_argument(
+        "--reply-hop-limit",
+        default="fixed",
+        choices=("fixed", "request-plus-1", "request-plus-2"),
+        help="broadcast item-frame replies at the operator's fixed hop limit, or at the request's "
+        "hops taken plus one or two (SfppExchange.cpp:201-202 against the routing rule)",
+    )
+    ap.add_argument(
         "--window-aware-capacity",
         action="store_true",
         help="size the sketch from the window it covers; also the over-capacity skip",
@@ -2292,6 +2299,8 @@ def main(argv=None):
         extra.append("--mvp")
     if args.hole_ledger:
         extra.append("--hole-ledger")
+    if args.reply_hop_limit != "fixed":
+        extra += ["--reply-hop-limit", args.reply_hop_limit]
     if args.window_aware_capacity:
         extra.append("--window-aware-capacity")
     if args.serve_once != "off":
