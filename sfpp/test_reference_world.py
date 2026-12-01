@@ -1,6 +1,7 @@
 """The committed reference world: deterministic bytes, the observed shape, and the campaign default."""
 
 import collections
+import hashlib
 import json
 import statistics
 import unittest
@@ -106,6 +107,26 @@ class ReferenceWorldShape(unittest.TestCase):
         self.assertEqual(len(scenario.archives), 10)
         self.assertTrue(scenario.fixed_geometry)
         self.assertEqual(len(scenario.links), 1212)
+
+
+class BenchReport(unittest.TestCase):
+    def test_a_bench_result_records_the_world_and_whether_sfpp_ran(self):
+        from . import bench
+
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=1,
+            seed=1,
+            hours=0.05,
+            topology_file=str(RW.TOPOLOGY_PATH),
+        )
+        self.assertEqual(result["world"]["name"], RW.NAME)
+        self.assertEqual(
+            result["world"]["sha256"],
+            hashlib.sha256(RW.TOPOLOGY_PATH.read_bytes()).hexdigest(),
+        )
+        self.assertTrue(result["sfpp_enabled"])
 
 
 class ReferenceSchedule(unittest.TestCase):

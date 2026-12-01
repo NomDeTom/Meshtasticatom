@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from . import campaign_runner as CR
+from . import reference_world as RW
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -271,6 +272,14 @@ class World(unittest.TestCase):
             self.assertEqual(identity["sha256"], CR.hashlib.sha256(b"{}").hexdigest())
             self.assertIn("--topology-file", args)
             self.assertIn("--replay-texts", args)
+
+    def test_reference_without_a_snapshot_uses_the_repo_copy(self):
+        identity, args = CR.world_identity(_spec(world="reference", base=[]))
+        self.assertEqual(Path(identity["path"]).resolve(), RW.TOPOLOGY_PATH.resolve())
+        self.assertEqual(
+            identity["sha256"], RW.identity(RW.TOPOLOGY_PATH)["sha256"]
+        )
+        self.assertIn("ne-reference-topology.json", args[1])
 
     def test_a_base_that_names_its_world_is_left_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

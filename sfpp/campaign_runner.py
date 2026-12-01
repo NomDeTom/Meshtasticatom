@@ -250,7 +250,8 @@ def world_identity(spec, snapshot=None):
     if world in (None, "none", False):
         return {"name": "generated", "path": None, "sha256": None}, []
     if isinstance(world, str) and world == "reference":
-        topology = (snapshot or RW.TOPOLOGY_PATH.parent.parent.parent) / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
+        root = Path(snapshot) if snapshot else RW.TOPOLOGY_PATH.parents[3]
+        topology = root / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
         identity = RW.identity(topology)
         args = ["--topology-file", str(topology)]
         if spec.get("schedule"):
