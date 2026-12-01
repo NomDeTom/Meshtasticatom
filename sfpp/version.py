@@ -1197,6 +1197,14 @@ HISTORY = [
         "at that share; each archive splits to its own item-body cap.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.58.12",
+        "An archive sweeps its store the firmware's way: retention and boot healing advance at most "
+        "32 rows per slice and the row cap deletes at most 32 per slice, ten minutes apart with a "
+        "100 ms next tick while a sweep is owed. The host clock is probed at most every ten minutes "
+        "below NTP, and a rise to NTP starts a heal sweep at once.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

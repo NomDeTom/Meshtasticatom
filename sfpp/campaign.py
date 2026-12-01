@@ -150,6 +150,12 @@ FRAME_DEADLINE_MS = 120_000.0
 FRAME_REQUEST_DELAY_MS = 5_000.0
 FRAME_SLOTS_ARCHIVE = 2  # the firmware's archive reassembler default
 FRAME_SLOTS_EMBEDDED = 2
+# SfppInternal.h:124-126: one bounded maintenance slice per tick, ten minutes apart unless a sweep
+# is still advancing; the host clock is probed at most this often while below NTP.
+MAINTENANCE_INTERVAL_MS = 10 * 60 * 1000.0
+MAINTENANCE_SLICE_MS = 100.0
+MAINTENANCE_SLICE_ROWS = 32
+HOST_CLOCK_PROBE_MS = 10 * 60 * 1000.0
 RETENTION_ROWS_DEFAULT = 1000
 STORE_FORWARD_PLUSPLUS_APP = 35
 # An AdminMessage request and its reply. Both small; the multi-packet config payloads a real session
@@ -647,6 +653,23 @@ class Server:
             getattr(opts, "retention_rows", RETENTION_ROWS_DEFAULT)
         )
         self.insert_order = []
+        # SfppScheduler's maintenance state: a bounded time slice, then a row-cap batch.
+        self.maintenance_queue = []
+        self.maintenance_index = 0
+        self.maintenance_phase = "idle"
+        self.sweep_active = False
+        self.sweep_heals = False
+        self.heal_pending = False
+        self.cap_candidates = []
+        self.cap_cursor = 0
+        self.cap_excess = 0
+        self.next_maintenance_ms = 0.0
+        self.clock_good = True
+        self.probe_scheduled = False
+        self.next_probe_ms = 0.0
+        self.clock_probes = 0
+        # A healed row's time reference, overriding the one drawn from its hash.
+        self.row_reference = {}
         # A deliberately wrong per-archive clock, for D3/M9 (the plan's archives are NTP-synced).
         self.clock_offset_ms = 0.0
         self.liar = False
@@ -1561,6 +1584,8 @@ class Campaign:
         if liars > 0:
             for i in self.rng.sample(sorted(self.servers), min(liars, len(self.servers))):
                 self.servers[i].liar = True
+        if self.mvp:
+            self._schedule_maintenance()
 
     def _place_observers(self):
         """Pick ordinary nodes spread through the mesh, preferring the middle over the fringe."""
@@ -2791,6 +2816,9 @@ class Campaign:
         return self.window_margin_ms + extra
 
     def _row_has_reference(self, server, message_hash):
+        healed = server.row_reference.get(message_hash)
+        if healed is not None:
+            return bool(healed)
         obj = self.generator.objects.get(message_hash)
         return bool(getattr(obj, "has_reference", True))
 
@@ -3590,8 +3618,172 @@ class Campaign:
                     return message_hash
         return server.insert_order[0]
 
+    def _schedule_maintenance(self):
+        now = self.mesh.now
+        rise = getattr(self.opts, "clock_rise_h", None)
+        for server in self.servers.values():
+            server.next_maintenance_ms = now + MAINTENANCE_INTERVAL_MS
+            self.mesh.at(
+                server.next_maintenance_ms,
+                lambda s=server: self._maintenance_tick(s),
+            )
+            if rise is not None:
+                server.clock_good = now >= float(rise) * 3600_000.0
+                if not server.clock_good:
+                    server.next_probe_ms = now
+                    self.mesh.at(
+                        server.next_probe_ms,
+                        lambda s=server: self._clock_probe_tick(s),
+                    )
+
+    def _clock_probe_tick(self, server):
+        """Probe the host clock at most every ten minutes while below NTP.
+
+        A rise to NTP starts a heal sweep at once, as SfppScheduler's clockChangePending does.
+        """
+        if server.clock_good:
+            return
+        now = self.mesh.now
+        server.clock_probes += 1
+        server.probe_scheduled = True
+        server.next_probe_ms = now + HOST_CLOCK_PROBE_MS
+        rise = getattr(self.opts, "clock_rise_h", None)
+        if rise is not None and now >= float(rise) * 3600_000.0:
+            server.clock_good = True
+            server.heal_pending = True
+            self.mesh.at(now, lambda s=server: self._maintenance_tick(s))
+            return
+        self.mesh.at(
+            server.next_probe_ms,
+            lambda s=server: self._clock_probe_tick(s),
+        )
+
+    def _maintenance_tick(self, server):
+        """One bounded slice per tick: retention and healing, then the row-cap batch."""
+        now = self.mesh.now
+        if not server.sweep_active:
+            server.sweep_active = True
+            server.maintenance_queue = list(server.insert_order)
+            server.maintenance_index = 0
+            server.maintenance_phase = "time"
+            server.sweep_heals = server.heal_pending
+            server.cap_candidates = []
+            server.cap_cursor = 0
+            server.cap_excess = 0
+        if server.maintenance_phase == "time":
+            if not self._maintenance_time_slice(
+                server, now, MAINTENANCE_SLICE_ROWS
+            ):
+                self.mesh.at(
+                    now + MAINTENANCE_SLICE_MS,
+                    lambda s=server: self._maintenance_tick(s),
+                )
+                return
+            server.maintenance_phase = "cap"
+        if not self._maintenance_cap_slice(server, now, MAINTENANCE_SLICE_ROWS):
+            self.mesh.at(
+                now + MAINTENANCE_SLICE_MS,
+                lambda s=server: self._maintenance_tick(s),
+            )
+            return
+        server.sweep_active = False
+        if server.sweep_heals:
+            server.heal_pending = False
+        server.sweep_heals = False
+        server.maintenance_phase = "idle"
+        server.next_maintenance_ms = now + MAINTENANCE_INTERVAL_MS
+        self.mesh.at(
+            server.next_maintenance_ms,
+            lambda s=server: self._maintenance_tick(s),
+        )
+
+    def _maintenance_time_slice(self, server, now, budget):
+        retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
+        scanned = 0
+        queue = server.maintenance_queue
+        while server.maintenance_index < len(queue) and scanned < budget:
+            message_hash = queue[server.maintenance_index]
+            server.maintenance_index += 1
+            scanned += 1
+            if message_hash not in server.held:
+                continue
+            if (
+                retention > 0
+                and now - self._object_time_ms(server, message_hash) > retention
+            ):
+                self._remove_row(server, message_hash, now)
+                continue
+            if server.sweep_heals and not self._row_has_reference(
+                server, message_hash
+            ):
+                server.row_reference[message_hash] = True
+                server.sid_cache.clear()
+        return server.maintenance_index >= len(queue)
+
+    def _maintenance_cap_slice(self, server, now, budget):
+        cap = int(server.retention_rows)
+        if cap <= 0:
+            return True
+        self._expire_tombstones(server, now)
+        if not server.cap_candidates and server.cap_excess == 0:
+            if len(server.held) <= cap:
+                return True
+            order = {
+                message_hash: position
+                for position, message_hash in enumerate(server.insert_order)
+            }
+
+            def rank(message_hash):
+                dateless = 0 if not self._row_has_reference(server, message_hash) else 1
+                age = now - self._object_time_ms(server, message_hash)
+                return (dateless, -age, order.get(message_hash, 0))
+
+            server.cap_candidates = sorted(server.held, key=rank)
+            server.cap_cursor = 0
+            server.cap_excess = len(server.cap_candidates) - cap
+        removed = 0
+        while (
+            server.cap_cursor < len(server.cap_candidates)
+            and removed < budget
+            and server.cap_excess > 0
+        ):
+            message_hash = server.cap_candidates[server.cap_cursor]
+            server.cap_cursor += 1
+            if message_hash not in server.held:
+                server.cap_excess -= 1
+                continue
+            self._remove_row(server, message_hash, now)
+            server.cap_excess -= 1
+            removed += 1
+        if server.cap_excess == 0 or server.cap_cursor >= len(
+            server.cap_candidates
+        ):
+            server.cap_candidates = []
+            server.cap_cursor = 0
+            server.cap_excess = 0
+            return True
+        return False
+
+    def _remove_row(self, server, message_hash, now):
+        if message_hash in server.insert_order:
+            server.insert_order.remove(message_hash)
+        server.held.pop(message_hash, None)
+        server.bucket.pop(message_hash, None)
+        server.provenance.pop(message_hash, None)
+        server.row_reference.pop(message_hash, None)
+        server.store.delete(message_hash)
+        server.evicted_ids.add(message_hash)
+        if self.wage_tomb:
+            server.tombstones[message_hash] = now
+            self._bound_tombstones(server)
+        self.counters.retention_evicted += 1
+        server.sid_cache.clear()
+
     def _trim_server(self, server):
         """Row cap and time retention, dropping the oldest insertion first (G17)."""
+        if self.mvp:
+            # SfppStore's maintenance sweep owns retention and the row cap at this firmware.
+            return
         cap = server.retention_rows
         retention = float(getattr(server, "retention_ms", 0.0) or 0.0)
         if (cap <= 0 and retention <= 0) or self.arm == "chain":
@@ -9000,6 +9192,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="standard deviation of a deliberate per-archive clock offset, for D3/M9",
+    )
+    ap.add_argument(
+        "--clock-rise-h",
+        type=float,
+        default=None,
+        help="hour the host clock first reaches NTP, so a heal sweep starts then; unset is good from the start",
     )
     ap.add_argument(
         "--enum-advert-sketch",

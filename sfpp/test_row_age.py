@@ -93,7 +93,7 @@ class RowAge(unittest.TestCase):
         dated = self._object(NOW_MS - 7_200_000.0)
         dateless = self._object(NOW_MS - 3_600_000.0, has_reference=False)
         self.server.retention_rows = 1
-        self.c._trim_server(self.server)
+        self.c._maintenance_tick(self.server)
         self.assertNotIn(dateless.message_hash, self.server.held)
         self.assertIn(dated.message_hash, self.server.held)
 
