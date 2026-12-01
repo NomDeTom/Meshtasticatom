@@ -346,13 +346,14 @@ class Generator:
         # something. A bin_ms of 0 leaves it inert, so a run without the series pays nothing.
         self.bin_ms = 0.0
         self.originated_bins = {}
+        # LEGACY: the firmware deleted its direct-message archive path at dfeda13d9.
         self.archive_dms = archive_dms
         # Row-age uncertainty: an extra per-row margin and the share of rows no clock can date.
         # Both are drawn from the object hash, not the traffic stream, so the schedule is unchanged.
         self.row_age_uncertainty_ms = int(row_age_uncertainty_ms or 0)
         self.no_time_reference_fraction = float(no_time_reference_fraction or 0.0)
-        # packet id -> (sender, target, sent_at). Resolved against whether the target ever saw
-        # it, so success is measured at the recipient rather than inferred from the flood.
+        # LEGACY direct-message witness (no firmware counterpart at dfeda13d9): packet id ->
+        # (sender, target, sent_at), resolved at the recipient rather than by the flood.
         self.dm_sent = {}
         self.dm_no_key = 0
         self.dm_no_addressable = 0
