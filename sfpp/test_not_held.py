@@ -4,7 +4,7 @@ import unittest
 
 from . import bench
 
-OBSERVER, PEER = 4, 6
+OBSERVER, PEER, OTHER = 4, 6, 9
 CONTENT_CLASS_TEXT = 1
 
 
@@ -70,6 +70,33 @@ class NotHeld(unittest.TestCase):
             )
             self.assertIsNone(ledger.find(c.root_hash, 0))
             self.assertNotIn((OBSERVER, 0), c.ledger_inflight)
+        finally:
+            c.close()
+
+    def test_a_refusal_from_another_peer_does_not_release_the_listing(self):
+        # SfppPuller.cpp:671-679 releases only the listing pull from the replying peer.
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            ledger = c._ledger_for(OBSERVER)
+            ledger.note_hole(c.root_hash, 0, PEER, 0, c.mesh.now)
+            c.ledger_inflight[(OBSERVER, 0)] = {
+                "peer": PEER,
+                "deadline_ms": c.mesh.now + 60_000.0,
+                "ids": 1,
+                "pull": None,
+            }
+            c._recv_not_held(
+                c.servers[OBSERVER],
+                {
+                    "src": OTHER,
+                    "dst": OBSERVER,
+                    "content_class": CONTENT_CLASS_TEXT,
+                    "ids": [],
+                },
+            )
+            self.assertIsNotNone(ledger.find(c.root_hash, 0))
+            self.assertIn((OBSERVER, 0), c.ledger_inflight)
         finally:
             c.close()
 

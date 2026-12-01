@@ -4531,8 +4531,10 @@ class Campaign:
             return
         source = payload.get("src")
         if not ids:
-            # A refusal with no IDs means the listing is too large: release that listing pull.
-            if (server.index, 0) in self.ledger_inflight:
+            # A refusal with no IDs means the listing is too large: release that listing pull,
+            # but only the one from this peer (SfppPuller.cpp:671-679).
+            entry = self.ledger_inflight.get((server.index, 0))
+            if entry is not None and entry.get("peer") == source:
                 self.ledger_inflight.pop((server.index, 0), None)
                 ledger.filled(self.root_hash, 0)
             return
