@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from . import campaign_runner as CR
 from . import reference_world as RW
@@ -84,6 +85,22 @@ class Specs(unittest.TestCase):
             CR.normalize({"arms": {}, "cells": {"c": []}})
         with self.assertRaises(CR.SpecError):
             CR.normalize({"arms": {"a": []}, "cells": {}})
+
+
+class Dispatch(unittest.TestCase):
+    def test_options_before_a_spec_reach_the_campaign_runner(self):
+        from . import runner
+
+        calls = []
+
+        def fake(argv):
+            calls.append(argv)
+            return 0
+
+        with mock.patch.object(CR, "run_main", fake):
+            self.assertEqual(runner.main(["--plan"]), 0)
+            self.assertEqual(runner.main(["run", "spec.json"]), 0)
+        self.assertEqual(calls, [["--plan"], ["spec.json"]])
 
 
 class BenchSwitch(unittest.TestCase):
