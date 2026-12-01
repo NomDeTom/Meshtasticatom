@@ -593,6 +593,7 @@ def metrics_of(result):
     per_text = bonus.get("nodes_per_text") or {}
     sfpp = result.get("sfpp") or {}
     by_kind = traffic.get("airtime_by_kind") or {}
+    scorecard_kinds = (card.get("airtime") or {}).get("by_kind_s") or {}
     out = {
         "sfpp_airtime_s": round(airtime, 3),
         "m18_airtime_share": (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
@@ -612,6 +613,9 @@ def metrics_of(result):
         "airtime_text_s": by_kind.get("text"),
         "airtime_position_s": by_kind.get("position"),
         "airtime_telemetry_s": by_kind.get("telemetry"),
+        # Adverts alone, not all SF++ traffic: a cadence switch spends this and the rest of the
+        # protocol is the cost it has to keep paying.
+        "advert_airtime_s": scorecard_kinds.get("sr:advert"),
     }
     latency = result.get("delivery_latency_ms") or {}
     out["latency_p50_s"] = (
