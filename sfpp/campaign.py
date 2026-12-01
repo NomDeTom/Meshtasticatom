@@ -1096,9 +1096,13 @@ class Campaign:
         )
         # Last, so a named switch or --conf beats both make_config's defaults and a scenario's own
         # measurements. One code path for every switch; the applied set is what the run records.
-        self.conf_overrides = SETUP.apply_overrides(
-            self.conf, SETUP.collect(self.opts)
-        )
+        try:
+            self.conf_overrides = SETUP.apply_overrides(
+                self.conf, SETUP.collect(self.opts)
+            )
+        except SETUP.OverrideError as exc:
+            # A bad name or value is a one-line refusal, not a traceback through the constructor.
+            raise SystemExit(f"setup: {exc}") from None
         self.conf_fingerprint = SETUP.fingerprint(self.conf_overrides)
         if self.scenario is not None and self.scenario.fixed_geometry:
             # The place decides the count. Overwritten rather than ignored: every per-node
