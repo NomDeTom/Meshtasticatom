@@ -201,12 +201,17 @@ The page reads top to bottom in the order the question is asked:
 2. **Changes against the baseline.** One dot-and-interval row per arm, grouped by metric family:
    delivery, latency, airtime and utilisation, collisions and relays, protocol cost. The dot is the
    per-seed mean of arm minus baseline, the bar its 95% CI, zero is marked, and the rule's
-   thresholds are dashed. Units and "higher is better"/"lower is better" are in each panel.
+   thresholds are dashed. The change as a percent of the baseline is beside each row, the axis
+   says which side is better, and each arm keeps its colour across every cell and panel. Units and
+   "higher is better"/"lower is better" are in each panel.
 3. **By load** (sweeps only). Small multiples, one panel per headline metric, the load levels on x
    and a line per preset; the band is the per-seed min and max.
 4. **Drill-down.** The per-seed table and the manifest/spec are `<details>` sections at the bottom,
    never a second document.
 
+Every chart carries a **lin/log** checkbox. Log is offered for strictly positive quantities; a
+change panel that crosses zero uses a symmetric log, so the zero and threshold lines stay in the
+same place in either scale. The toggle is inline JavaScript, with no network and no second file.
 The page uses CSS variables and honours `prefers-color-scheme: dark`; the palette is Okabe-Ito.
 `--no-view` suppresses it for a run that will only be read as JSON. The runner writes it after
 `summary.json`, and a failed campaign still gets a page for whatever finished.

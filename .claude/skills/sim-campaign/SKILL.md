@@ -88,8 +88,9 @@ jq '{commit, world, spec_sha256, host}' OUT/manifest.json
 ```
 
 `view.html` is the human view: a headline decision per cell, per-seed differences from the baseline
-with CIs and rule thresholds, small multiples for a load sweep, and the per-seed table and manifests
-one section below. `paired.json` in each arm directory is the `sfpp.scorecard paired` summary. The
+with CIs, percent change, rule thresholds and better-direction, small multiples for a load sweep,
+and the per-seed table and manifests one section below. Every chart has a lin/log checkbox: log for
+strictly positive quantities, symmetric log for a change chart that crosses zero. `paired.json` in each arm directory is the `sfpp.scorecard paired` summary. The
 rule's decision is per cell: the first passing `decisions` step wins, otherwise the rule's `default`.
 
 ## Reference world versus observed world

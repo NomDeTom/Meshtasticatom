@@ -68,6 +68,48 @@ class StaleFigures(unittest.TestCase):
             self.assertTrue((figures / "delivery_ratio.svg").exists())
 
 
+class ScaleAndExtent(unittest.TestCase):
+    def test_the_interval_never_leaves_the_plot(self):
+        import re
+
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign = Path(tmp) / "results"
+            shutil.copytree(FIXTURE, campaign)
+            for seed, value in ((1, 0.1), (2, 0.9)):
+                path = campaign / "B" / f"quiet__s{seed:02d}.json"
+                row = json.loads(path.read_text(encoding="utf-8"))
+                row["baseline"]["text_on_air_mean"] = value
+                path.write_text(json.dumps(row, indent=1) + "\n", encoding="utf-8")
+            _page, figures = RV.write(campaign, Path(tmp) / "out")
+            svg = (Path(tmp) / "out" / "figures" / "changes-delivery_ratio.svg").read_text(
+                encoding="utf-8"
+            )
+            xs = [float(x) for x in re.findall(r'<line class="bar" x1="([-0-9.]+)"', svg)]
+            xs += [float(x) for x in re.findall(r'x2="([-0-9.]+)" y1="[0-9.]+" y2="[0-9.]+" style', svg)]
+            self.assertTrue(xs)
+            self.assertGreaterEqual(min(xs), RV.DIFF_LEFT - 0.6)
+            self.assertLessEqual(max(xs), RV.DIFF_WIDTH - RV.DIFF_RIGHT + 0.6)
+
+    def test_every_change_chart_has_a_symlog_twin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page, figures = RV.write(FIXTURE, Path(tmp) / "out")
+            names = {path.name for path in figures}
+            self.assertIn("changes-delivery_ratio.svg", names)
+            self.assertIn("changes-delivery_ratio-log.svg", names)
+            text = page.read_text(encoding="utf-8")
+            self.assertIn('class="log-toggle"', text)
+            self.assertIn('class="scale-log" hidden', text)
+            self.assertIn("symmetric log", (Path(tmp) / "out" / "figures" / "changes-delivery_ratio-log.svg").read_text(encoding="utf-8"))
+
+    def test_the_page_loads_nothing_from_the_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page, _ = RV.write(FIXTURE, Path(tmp) / "out")
+            text = page.read_text(encoding="utf-8")
+            self.assertNotIn("<script src=", text)
+            self.assertNotIn("https://", text)
+            self.assertIn("log-toggle", text)
+
+
 class Sweep(unittest.TestCase):
     def test_a_campaign_without_a_decision_gets_small_multiples(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -85,6 +127,7 @@ class Sweep(unittest.TestCase):
             self.assertIn("A", svg)
             self.assertIn("B", svg)
             self.assertIn("By load", _text(page))
+            self.assertIn("sweep-delivery_ratio-log.svg", names)
 
 
 class Metrics(unittest.TestCase):
