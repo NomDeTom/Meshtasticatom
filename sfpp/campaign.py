@@ -3967,6 +3967,8 @@ class Campaign:
             return False
         if check and not self._tx_allowed(src, kind, polite):
             return False
+        # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
+        priority = M.PRIORITY_BACKGROUND if self.mvp else None
         if dst is None:
             self.mesh.originate(
                 src,
@@ -3975,12 +3977,17 @@ class Campaign:
                 kind=kind,
                 payload=payload,
                 hop_limit=hop_limit,
+                priority=priority,
             )
         else:
-            self._unicast(src, dst, kind, payload, length, hop_limit=hop_limit)
+            self._unicast(
+                src, dst, kind, payload, length, hop_limit=hop_limit, priority=priority
+            )
         return True
 
-    def _unicast(self, src, dst, kind, payload, length, attempt=0, hop_limit=None):
+    def _unicast(
+        self, src, dst, kind, payload, length, attempt=0, hop_limit=None, priority=None
+    ):
         """An addressed SR message, by one of three routes.
 
         `flood` is what the firmware sends: an addressed frame with no want_ack and no request_id,
@@ -3998,6 +4005,7 @@ class Campaign:
                 destination=dst,
                 want_ack=False,
                 hop_limit=hop_limit,
+                priority=priority,
             )
         if self.dm_transport == "transport":
             packet = self.mesh.originate(
@@ -4008,6 +4016,7 @@ class Campaign:
                 payload=payload,
                 destination=dst,
                 want_ack=True,
+                priority=priority,
             )
             if packet is not None:
                 self.counters.dm_via_transport += 1
