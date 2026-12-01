@@ -1256,6 +1256,13 @@ HISTORY = [
         "non-preset run keeps the default priority.",
         "Changes `--mvp` runs only; the SF++ queue order and therefore pacing move.",
     ),
+    (
+        "1.58.22",
+        "The frame-slot share and the refusal strike are preset-only; the strike counts only an "
+        "item pull (not a listing pull) and uses the hash recomputed from the reassembled "
+        "ciphertext, and a hole keeps at most eight sources.",
+        "Changes `--mvp` runs with item frames; the non-preset baseline keeps the old strike.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

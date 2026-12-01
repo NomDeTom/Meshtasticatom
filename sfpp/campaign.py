@@ -2131,15 +2131,23 @@ class Campaign:
     def _ledger_strike_frame(self, observer, source, dst, message_hash):
         """A refused object strikes only the ID it names, and only an answer we asked for.
 
-        SfppExchange.cpp:431-441 strikes the frame's own short ID, gated on a pull from that peer
-        being active and the frame being addressed to us.
+        SfppExchange.cpp:431-441 strikes the frame's own short ID, gated on an item pull from that
+        peer being active and the frame being addressed to us. The whole gate is preset-only; the
+        non-preset baseline keeps the old strike-every-ID behaviour.
         """
         ledger = self.hole_ledgers.get(observer)
-        if ledger is None or message_hash is None or dst != observer:
+        if ledger is None:
             return
+        if not self.mvp:
+            for sid in self.ledger_requests.get((observer, source), ()):
+                ledger.strike(self.root_hash, sid, source, self.mesh.now)
+            return
+        if message_hash is None or dst != observer:
+            return
+        # A listing pull is not an item pull (SfppPuller's pullFrom(listing=false)).
         pulling = any(
-            obs == observer and entry["peer"] == source
-            for (obs, _sid), entry in self.ledger_inflight.items()
+            obs == observer and entry["peer"] == source and sid != 0
+            for (obs, sid), entry in self.ledger_inflight.items()
         )
         if not pulling:
             return
@@ -5766,18 +5774,21 @@ class Campaign:
                 else FRAME_SLOTS_EMBEDDED
             )
             if len(slots) >= limit:
-                # SfppFrame.cpp:251-276: a peer may hold only its share of the slots, and at that
-                # share it recycles its own oldest rather than flushing another's completing set.
-                per_peer = max(1, limit // 2)
-                held = {}
-                for entry in slots.values():
-                    held[entry.get("owner")] = held.get(entry.get("owner"), 0) + 1
-                at_share = [
-                    k
-                    for k, entry in slots.items()
-                    if held.get(entry.get("owner"), 0) >= per_peer
-                ]
-                pool = at_share or list(slots)
+                if self.mvp:
+                    # SfppFrame.cpp:251-276: a peer may hold only its share of the slots, and at
+                    # that share it recycles its own oldest rather than flushing another's set.
+                    per_peer = max(1, limit // 2)
+                    held = {}
+                    for entry in slots.values():
+                        held[entry.get("owner")] = held.get(entry.get("owner"), 0) + 1
+                    at_share = [
+                        k
+                        for k, entry in slots.items()
+                        if held.get(entry.get("owner"), 0) >= per_peer
+                    ]
+                    pool = at_share or list(slots)
+                else:
+                    pool = list(slots)
                 oldest = min(pool, key=lambda k: slots[k]["last_used"])
                 slots.pop(oldest, None)
             slot = {
@@ -5834,17 +5845,6 @@ class Campaign:
             return
 
         meta = slot["meta"]
-        if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
-            # Not what live capture takes: refuse it and strike only the ID this frame names.
-            self.counters.frame_filing_refused += 1
-            self._ledger_strike_frame(
-                node_index,
-                meta.get("src"),
-                payload.get("dst"),
-                slot.get("full_hash") or message_hash,
-            )
-            self.frame_slots[node_index].pop(key, None)
-            return
         ciphertext = b"".join(slot["parts"][i] for i in range(total))
         full = T.message_hash_of(
             ciphertext,
@@ -5852,6 +5852,18 @@ class Campaign:
             int(meta["encap_from"]),
             int(meta["packet_id"]),
         )
+        if self.hole_ledger and int(meta.get("encap_to", M.BROADCAST)) != M.BROADCAST:
+            # Not what live capture takes: refuse it and strike the hash recomputed from the
+            # reassembled ciphertext, as SfppExchange.cpp:428-441 does.
+            self.counters.frame_filing_refused += 1
+            self._ledger_strike_frame(
+                node_index,
+                meta.get("src"),
+                payload.get("dst"),
+                full,
+            )
+            self.frame_slots[node_index].pop(key, None)
+            return
         self.frame_slots[node_index].pop(key, None)
         if self._frame_key(full) != key:
             self.counters.frame_hash_mismatches += 1
