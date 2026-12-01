@@ -9453,6 +9453,13 @@ def build_parser():
         "loaded; without it that failure stops the run",
     )
     ap.add_argument(
+        "--decoder",
+        choices=("native", "python"),
+        default=None,
+        help="which PinSketch decoder to use. native is the default (the firmware's C++ over a "
+        "pipe); python forces the transcription, the same decoder by test, for a comparison arm",
+    )
+    ap.add_argument(
         "--allow-dirty",
         action="store_true",
         help="run from a dirty tree; the result records dirty=true so it is never quoted as frozen",
@@ -9474,6 +9481,7 @@ def build_parser():
         "a swept round is hundreds; needs --out",
     )
     SETUP.add_arguments(ap)
+    SETUP.group_sfpp_arguments(ap)
     return ap
 
 
@@ -9489,8 +9497,10 @@ def run_once(opts, seed):
         )
     # Build/ensure the decoder before the start stamp: the stamp covers the oracle, and a build
     # after it would make the run's two stamps differ.
+    wants = getattr(opts, "decoder", None)
     decoder = native_sketch.activate(
-        allow_fallback=getattr(opts, "allow_python_decoder", False)
+        allow_fallback=getattr(opts, "allow_python_decoder", False) and wants != "native",
+        force_python=wants == "python",
     )
     start_stamp = ST.compute()
     manifest = os.environ.get("SFPP_CAMPAIGN_MANIFEST")

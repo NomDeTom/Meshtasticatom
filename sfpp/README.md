@@ -619,6 +619,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--hole-ledger` |
 | `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip, addressed items, and the 20 s / 30-per-10-min serve pacer drained round-robin with a fair share |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive and only where another reachable archive keeps the object; 0 is off |
+| `--decoder` | unset | `native` (the default) is the firmware's C++ PinSketch over a pipe; `python` forces the transcription, which `test_native_sketch` proves is the same decoder, for a comparison arm |
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
@@ -2135,8 +2136,10 @@ routes those 199 calls to the vendored C++ over a pipe. 199 is what makes a pipe
 boundary is `decode` and not the arithmetic under it.
 
 ```bash
+python3 -m sfpp.native_sketch --build               # compile the wrapper before a run
 python3 -m sfpp.campaign ...                        # native wherever it can be built
-SFPP_NATIVE_SKETCH=0 python3 -m sfpp.campaign ...   # force the transcription
+python3 -m sfpp.campaign --decoder python ...       # force the transcription
+SFPP_NATIVE_SKETCH=0 python3 -m sfpp.campaign ...   # the same force, as an environment variable
 python3 -m sfpp.native_sketch --scale 1.0           # diff both decoders, exit 1 on disagreement
 ```
 
@@ -2145,7 +2148,9 @@ The C++ is not free either, and the gap widens with capacity - 12x at capacity 2
 decode. `BASE` runs capacity 32, and a 150-node 12-hour cell measured **2.45x end to end on a
 runner**, fingerprint-identical.
 
-**On by default, and a failure is fatal unless `--allow-python-decoder` is given.** The two are the
+**On by default, and a failure is fatal unless `--allow-python-decoder` is given.** `--decoder
+native|python` selects the path explicitly; `--decoder native` keeps the guard, while `--decoder
+python` never needs a compiler. The two are the
 same decoder rather than believed to be: `test_native_sketch` diffs them on every suite run, and
 §9.2 holds the transcription itself to the firmware, so a fallback costs speed and nothing else.
 But a build or exec failure now stops the run, because a silent fallback is how a broken build

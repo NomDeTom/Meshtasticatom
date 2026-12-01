@@ -26,8 +26,15 @@ Detail and traps: [`docs/sim-user-guide.md`](../../../docs/sim-user-guide.md). R
        --out /home/user/Meshtasticatom-sim-results/plain-1h.json
    ```
 
-3. Change the setup with a named switch or `--conf NAME=VALUE` (repeatable, applied after
-   `make_config`):
+3. SF++ is opt-in on top of the plain mesh: `--protocol sr|enum|chain|detector|coded` picks an
+   arm (none is the plain baseline) and `--mvp` turns on the shipped mechanics. The rest of the
+   SF++ switches are grouped under **SF++ protocol** in `--help` and catalogued in the guide
+   (`--capacity`, `--resolve`, `--hole-ledger`, `--serve-once`, `--reply-hop-limit`,
+   `--advert-cadence`, `--window-*`, the role/PR switches, ...). `--decoder native|python` picks
+   the PinSketch decoder; native is the default.
+
+4. Change the radio/channel setup with a named switch or `--conf NAME=VALUE` (repeatable, applied
+   after `make_config`):
 
    ```bash
    python3 -m sfpp.campaign --protocol none --hours 1 --nodes 20 --seed 1 --no-charts \
@@ -44,7 +51,7 @@ Detail and traps: [`docs/sim-user-guide.md`](../../../docs/sim-user-guide.md). R
        --out /home/user/Meshtasticatom-sim-results/ne-1h.json
    ```
 
-4. Read the result, not the console line:
+5. Read the result, not the console line:
 
    ```bash
    jq '{seed, stamp_ok, invalid, setup, models, mesh: .mesh.nodes, baseline}' \
