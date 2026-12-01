@@ -316,7 +316,7 @@ block sweep for mechanism and the cross for deployment advice.
 | `--traceroute-per-hour`     | 0.0          | route discoveries per node per hour - what seeding next-hop routing costs                        |
 | `--trace-interval-s`        | 0            | sample every adaptive quantity per node this often and keep the series; 0 disables               |
 | `--no-adopt-hop-recommendation` | off      | compute the hop recommendation but do not apply it, as the control                               |
-| `--dm-transport`            | `hop-by-hop` | `transport` routes an addressed SR message through next-hop routing and its retry ladder         |
+| `--dm-transport`            | `hop-by-hop` | `flood` sends it as the firmware does - addressed, no `want_ack`, so it floods within its hop limit and teaches no route; `transport` routes it as a DM through next-hop routing and its retry ladder |
 | `--dm-mode`                 | `directed-with-late-flood` | how a DM escalates. Inert unless `--dm-transport transport`                         |
 | `--coding-rate-ladder`      | off          | raise the coding rate on each retransmission. Not in any release                                 |
 | `--coding-rate-var`         | off          | choose the coding rate per link, one step toward 4/5 where the sender has margin to spend and one toward 4/8 where it has not, from the RSSI it has itself heard. **Not in any release.** Which way there is room is a property of the preset (`MeshRadio.h`): 4/5 on the short, medium, lite and tiny-fast presets, **4/6 on `NARROW_FAST`, `NARROW_SLOW` and `TINY_SLOW`**, 4/8 on `LONG_TURBO`, `LONG_MODERATE` and `LONG_SLOW` - so only those three 4/6 presets can move both ways. A step landing on the preset's own rate is recorded as no decision |
@@ -613,8 +613,10 @@ shortest link path and sends one transmission per hop, each named to the next ho
 so no flooding relay exists and no neighbour reads or files it. No encryption is modelled on that
 path, neither PKI nor channel, so the firmware's +16 B PKI overhead is not charged: `dm` is the
 counterfactual D26 retired, kept so its cost can be compared. `addressed` is D26's model: the same
-addressed, next-hop routed path, but channel-encrypted in the firmware's sense, so every node in
-range can decode it and the ones that run the filing logic file it. Archives always file; ordinary
+addressed path, but channel-encrypted in the firmware's sense, so every node in range can decode it
+and the ones that run the filing logic file it. The path itself is chosen by `--dm-transport`:
+`hop-by-hop` by default, `flood` under `--mvp` (the firmware's addressed frame floods within its hop
+limit), or `transport` for a routed DM. Archives always file; ordinary
 nodes file a share set by `--overhear-fraction` (default 1.0, every node, which draws nothing and
 leaves a run unchanged). `broadcast` sends the frame to everyone and lets every node file it; the
 requester suppresses its own pending exchange when a broadcast answer arrives. New tiers use
@@ -680,7 +682,8 @@ the known-over-capacity skip are the model's MVP defaults.
 **The MVP preset.** `--mvp` sets every mechanic the shipped firmware runs, and records what it
 meant as a `mvp` block in the result: `--hole-ledger`, `--serve-once skip`, `--serve-cooldown-s
 900`, `--listing-cooldown-s 900`, `--window-aware-capacity` (which also turns on the
-known-over-capacity decode skip), and `--provide-transport addressed`. The utilisation gate is part
+known-over-capacity decode skip), `--provide-transport addressed` and `--dm-transport flood`. The
+utilisation gate is part
 of the same preset. It also sets the serve pacer to 20 s with 30 frames in any rolling 10
 minutes, and serves queued requesters round-robin, each capped at 30 divided by the number of active
 requesters in its own 10-minute window; a frame is charged only when it is sent. The comparison

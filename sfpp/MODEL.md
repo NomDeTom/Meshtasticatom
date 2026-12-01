@@ -761,13 +761,20 @@ broadcasting them at all.
 
 ### Addressed SR messages
 
+`flood` is what the firmware sends. An SF++ frame carries no `want_ack` and no `request_id`, so
+`NextHopRouter` never learns a route from SF++ traffic. With no route the frame is addressed on the
+wire but goes out with no next-hop preference, so every rebroadcaster within its hop limit repeats
+it, with the usual duplicate suppression, and the destination does not. A route learned from
+something else is still used, as the firmware would use it.
+
 `transport` hands a message to the transport as a real DM: `NextHopRouter` picks the next hop from
 what the sender has actually learned, falls back to flooding when it has learned nothing, and runs
 the retry ladder. Costs are then whatever routing really costs, including being wrong.
 
 `hop-by-hop` walks a precomputed shortest path outside the transport, one addressed hop at a time
 with a hand-written delay and no contention for the route decision itself. Every published chain-arm
-cost was measured that way, so it stays the default until those numbers are re-measured.
+cost was measured that way, so it stays the default until those numbers are re-measured. `--mvp`
+selects `flood`.
 
 ### The catch-up window
 
