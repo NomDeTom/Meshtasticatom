@@ -64,11 +64,13 @@ The levels move the human text rate and the device broadcast intervals together:
 | heavy | 20 | 120 s | 300 s | 5400 s |
 | saturated | 60 | 60 s | 120 s | 3600 s |
 
-`light` is the simulator's existing mix and the firmware's realistic default. The traffic classes
-are the ones `sfpp/traffic.py` already generates: text, position, telemetry, NodeInfo and (opt-in)
-DMs. No new class was needed. `--text-per-hour` and `--position-interval-s`,
+`light` is the simulator's existing mix and the firmware's realistic default. The traffic survey
+found every class the load axis needs already in `sfpp/traffic.py`: text, position, telemetry,
+NodeInfo and (opt-in) DMs, sized and rated in `DEFAULT_MIX`. The campaign's `MIX` keeps NodeInfo at
+0.33 per hour (three hours, the firmware default) and position at 4 per hour and telemetry at 2.
+No class was missing, so none was added. `--text-per-hour` and `--position-interval-s`,
 `--telemetry-interval-s`, `--nodeinfo-interval-s` set one class each; without them the mix is
-unchanged.
+unchanged, and every existing run keeps the rates it was measured with.
 
 The summary carries delivery ratio, reach per text, delivery latency p50/p90, channel utilisation
 and the busiest node's, collisions, relays and airtime per class. `figures/<metric>.svg` draws one
