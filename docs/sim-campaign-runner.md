@@ -180,7 +180,41 @@ overhearing per-text counts). Conditions are `drop_at_least` (fraction better th
 that must not regress). `default` is the fallback.
 
 Every result also records the world's `name` and `sha256` and an `sfpp_enabled` flag, so a report
-that used the reference world is distinguishable from one over the observed world.
+that used the reference world is distinguishable from one over the observed world. The normalized
+spec is copied to `spec.json` beside the results, so the page can be rebuilt from the directory
+alone.
+
+## Reading the results
+
+Every finished campaign writes `view.html` and its figures under `figures/`. It is one
+self-contained document - no server, no fetch, no second page - and it is regeneratable from the
+results directory after the raw runs are pruned:
+
+```
+python3 -m sfpp.results_view /home/user/Meshtasticatom-sim-results/sim-load-<sha>
+```
+
+The page reads top to bottom in the order the question is asked:
+
+1. **What the campaign decided.** One line per cell: the pre-registered decision and the one or two
+   numbers behind it. A sweep with no rule instead answers at the heaviest load.
+2. **Changes against the baseline.** One dot-and-interval row per arm, grouped by metric family:
+   delivery, latency, airtime and utilisation, collisions and relays, protocol cost. The dot is the
+   per-seed mean of arm minus baseline, the bar its 95% CI, zero is marked, and the rule's
+   thresholds are dashed. Units and "higher is better"/"lower is better" are in each panel.
+3. **By load** (sweeps only). Small multiples, one panel per headline metric, the load levels on x
+   and a line per preset; the band is the per-seed min and max.
+4. **Drill-down.** The per-seed table and the manifest/spec are `<details>` sections at the bottom,
+   never a second document.
+
+The page uses CSS variables and honours `prefers-color-scheme: dark`; the palette is Okabe-Ito.
+`--no-view` suppresses it for a run that will only be read as JSON. The runner writes it after
+`summary.json`, and a failed campaign still gets a page for whatever finished.
+
+This replaces the per-campaign `analysis.txt`, the per-arm `paired.txt` and `decision.md` as the
+human view; those stay as inputs and machine-readable records. `sfpp.report` remains the single
+run's statistics text, and `sfpp.explorer` remains the archive-wide page across nights - the view
+answers a different question from either, and is not another page in that chain.
 
 ## CI
 
