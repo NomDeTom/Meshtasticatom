@@ -184,6 +184,7 @@ def normalize(spec):
     out.setdefault("paired", False)
     out.setdefault("no_absence", False)
     out.setdefault("charts", out.get("tool") == "campaign")
+    out.setdefault("view", True)
     out.setdefault("events", None)
     out.setdefault("rule", None)
     out.setdefault("allow_dirty", False)
@@ -365,6 +366,10 @@ def write_manifest(path, spec, commit, world, snapshot):
         "parallel": spec["parallel"],
         "memory_max": spec["memory_max"],
         "seeds": spec["seeds"],
+        "arms": list(spec["arms"]),
+        "cells": list(spec["cells"]),
+        "rule": spec.get("rule"),
+        "baseline": (spec.get("rule") or {}).get("baseline"),
         "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -572,12 +577,17 @@ def metrics_of(result):
     """The named metrics a rule and a chart can read, from a bench result or a campaign report."""
     card = result.get("scorecard") or {}
     traffic = result.get("traffic") or {}
-    baseline = result.get("baseline") or {}
+    baseline = result.get("baseline")
+    if not isinstance(baseline, dict):
+        baseline = {}
     d19 = result.get("d19") or {}
     air = (card.get("airtime") or {}).get("per_node") or {}
     sfpp_s = air.get("sfpp_s")
+    sfpp_off = result.get("sfpp_enabled") is False
     airtime = (
-        sum(sfpp_s) if sfpp_s else (result.get("sr_airtime_ms") or 0) / 1000.0
+        None
+        if sfpp_off
+        else (sum(sfpp_s) if sfpp_s else (result.get("sr_airtime_ms") or 0) / 1000.0)
     )
     session = card.get("session_catchup") or []
     taus = [row.get("tau_90_s") for row in session if _number(row.get("tau_90_s")) is not None]
@@ -587,14 +597,14 @@ def metrics_of(result):
     sfpp = result.get("sfpp") or {}
     by_kind = traffic.get("airtime_by_kind") or {}
     out = {
-        "sfpp_airtime_s": round(airtime, 3),
-        "m18_airtime_share": (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
-        "m13_tau90_s": round(sum(taus) / len(taus), 3) if taus else None,
-        "m16_p90_s": lag,
-        "m22_p50_nodes_per_text": per_text.get("median"),
-        "m14_texts_reached": bonus.get("texts_reached"),
-        "serve_once_refusals": sfpp.get("serve_once_skipped"),
-        "item_retries": sfpp.get("item_retries"),
+        "sfpp_airtime_s": round(airtime, 3) if airtime is not None else None,
+        "m18_airtime_share": None if sfpp_off else (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
+        "m13_tau90_s": None if sfpp_off else (round(sum(taus) / len(taus), 3) if taus else None),
+        "m16_p90_s": None if sfpp_off else lag,
+        "m22_p50_nodes_per_text": None if sfpp_off else per_text.get("median"),
+        "m14_texts_reached": None if sfpp_off else bonus.get("texts_reached"),
+        "serve_once_refusals": None if sfpp_off else sfpp.get("serve_once_skipped"),
+        "item_retries": None if sfpp_off else sfpp.get("item_retries"),
         "m11_busiest_node_channel_util_p90": d19.get("busiest_node_channel_util_p90"),
         "delivery_ratio": baseline.get("text_on_air_mean"),
         "reach_per_text": baseline.get("text_reception_mean"),
@@ -893,6 +903,7 @@ def run_main(argv=None):
     parser.add_argument("--plan", action="store_true", help="print the jobs and do not run them")
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--no-systemd", action="store_true")
+    parser.add_argument("--no-view", action="store_true", help="do not render view.html")
     parser.add_argument("--python", default=sys.executable)
     args = parser.parse_args(argv)
 
@@ -914,6 +925,8 @@ def run_main(argv=None):
     out = _out_dir(spec, commit)
 
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
+    # The spec travels with the results so the page can be rebuilt from this directory alone.
+    (Path(out) / "spec.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     jobs = pending(spec, plan(spec, out, commit, world_args))
     print(f"{spec['name']}: {len(jobs)} pending jobs, world {world['name']}, snapshot {snapshot}")
     if args.plan:
@@ -988,6 +1001,11 @@ def run_main(argv=None):
 
     charts = render_charts(spec, means, out) if spec["charts"] else []
     summary = write_summary(spec, out, manifest, means, decisions, paired_paths, failures, charts)
+    if spec.get("view") and not args.no_view:
+        from . import results_view
+
+        page, _figures = results_view.write(out)
+        print(f"wrote {page}")
     if failures:
         events_line(spec["events"], f"{spec['name']} FAILED {len(failures)} run(s) out={out}")
         print(f"{len(failures)} failed; see {out / 'summary.json'}", file=sys.stderr)

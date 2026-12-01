@@ -1,0 +1,24 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fixture-load",
+  "question": "Does B deliver better than A as load rises?",
+  "tool": "campaign",
+  "world": "reference",
+  "arms": {
+    "A": [],
+    "B": []
+  },
+  "cells": {
+    "quiet": [],
+    "busy": []
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 1,
+  "output": "fixture",
+  "charts": false,
+  "paired": false,
+  "view": true
+}
