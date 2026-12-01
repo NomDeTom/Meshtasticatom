@@ -2344,8 +2344,7 @@ class Campaign:
                 if advert is None or advert.get("sketch") is None:
                     continue
                 window_ms = advert.get("window_ms") or self.window_ms
-                own_window = self.window_ms or 0.0
-                if not window_ms or window_ms <= 0 or window_ms > own_window:
+                if not window_ms or window_ms <= 0:
                     continue
                 t0, t1 = self._quantum_window_bounds(
                     window_ms, self.window_margin_ms, advert.get("shift", 0)
@@ -2673,38 +2672,55 @@ class Campaign:
         return now - self.window_ms, now - self.window_margin_ms
 
     def _match_quantum_advert(self, server, payload, capacity):
-        """Try this archive's window one quantum either side before decoding, as the firmware does.
+        """Try the own, peer and shared windows one quantum either side, as SfppExchange does.
 
-        A count and checksum that agree at any shift means the peer's set is ours. Otherwise the
-        shift whose count is nearest the advert's is the one to decode, preferring no shift.
+        A count and checksum that agree at any candidate and shift means the peer's set is ours;
+        the matched candidate's far edge is then the one a quarantined settle uses. Otherwise the
+        candidate and shift whose count is nearest the advert's is the one to decode.
         """
+        own_window = float(self.window_ms or 0.0)
+        peer_window = float(payload.get("window_ms") or own_window)
+        candidates = []
+        for window in (
+            own_window,
+            peer_window,
+            min(own_window, peer_window) if own_window and peer_window else 0.0,
+        ):
+            if window and (window, self.window_margin_ms) not in candidates:
+                candidates.append((window, self.window_margin_ms))
         best = None
         best_gap = None
         best_shift = 0
-        matched_shift = None
+        best_window = peer_window
         for shift in (0, -1, 1):
-            bounds = self._quantum_window_bounds(
-                self.window_ms, self.window_margin_ms, shift
-            )
-            local = self._range_summary(
-                server,
-                bounds[0],
-                bounds[1],
-                capacity,
-                include_settled=self.mvp,
-            )
-            if (
-                local.count == int(payload["count"])
-                and local.checksum == payload["checksum"]
-            ):
-                matched_shift = shift
-            gap = abs(local.count - int(payload["count"]))
-            if best is None or gap < best_gap:
-                best = (bounds[0], bounds[1], local)
-                best_gap = gap
-                best_shift = shift
-        shift = matched_shift if matched_shift is not None else best_shift
-        return best[0], best[1], best[2], matched_shift is not None, shift
+            for window, margin in candidates:
+                bounds = self._quantum_window_bounds(window, margin, shift)
+                local = self._range_summary(
+                    server,
+                    bounds[0],
+                    bounds[1],
+                    capacity,
+                    include_settled=self.mvp,
+                )
+                if (
+                    local.count == int(payload["count"])
+                    and local.checksum == payload["checksum"]
+                ):
+                    return (
+                        bounds[0],
+                        bounds[1],
+                        local,
+                        True,
+                        shift,
+                        window,
+                    )
+                gap = abs(local.count - int(payload["count"]))
+                if best is None or gap < best_gap:
+                    best = (bounds[0], bounds[1], local)
+                    best_gap = gap
+                    best_shift = shift
+                    best_window = window
+        return best[0], best[1], best[2], False, best_shift, best_window
 
     def _window_bucket_digests(self, server):
         bounds = self._window_bounds()
@@ -4570,15 +4586,20 @@ class Campaign:
         if bounds is None:
             return
         if self.mvp:
-            t0, t1, local, matched, shift = self._match_quantum_advert(
-                server, payload, capacity
-            )
+            (
+                t0,
+                t1,
+                local,
+                matched,
+                shift,
+                matched_window_ms,
+            ) = self._match_quantum_advert(server, payload, capacity)
             self.peer_advert[(server.index, peer)] = {
                 "count": int(payload["count"]),
                 "checksum": payload["checksum"],
                 "sketch": payload.get("sketch"),
                 "shift": shift,
-                "window_ms": float(payload.get("window_ms") or self.window_ms),
+                "window_ms": float(matched_window_ms),
                 "capacity": capacity,
             }
         else:
