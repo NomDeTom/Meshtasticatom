@@ -724,6 +724,10 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "region": c.region,
         "nodes": len(c.mesh.nodes),
         "servers": len(c.servers),
+        # The world this cell stood on and whether SF++ ran at all, so a bench JSON can be
+        # compared with another without reading its opts.
+        "world": c.world_identity(),
+        "sfpp_enabled": c.arm != "none" and not getattr(c.opts, "baseline", False),
         "audit_mismatches": _bucket_audit(c),
         "final_audit_failures": c.final_audit_failures,
         "sfpp": {
