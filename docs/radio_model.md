@@ -2,7 +2,8 @@
 
 What `lib/phy.py` computes, what firmware it is copied from, and the vectors that hold it in place.
 Companion to [radio_physics_quickstart.md](radio_physics_quickstart.md), which is the operator's
-view; this is the derivation.
+view; this is the derivation. The switches that select and tune these models are listed in
+[the simulator user guide](sim-user-guide.md) and `../sfpp/README.md` §4.3a.
 
 ## Time on air
 

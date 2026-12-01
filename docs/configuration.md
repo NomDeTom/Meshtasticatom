@@ -2,7 +2,8 @@
 
 `lib/config.py` is a flat list of settings. Most are self-explanatory; the ones below are policies
 or physical models whose reasoning does not fit on the line beside the value, and this is where it
-lives so the config file can stay a list of values.
+lives so the config file can stay a list of values. To set any of them from the command line, see
+[the simulator user guide](sim-user-guide.md) and `../sfpp/README.md` §4.3a.
 
 The first group is **on by default**, because each one is firmware behaviour the simulator was
 missing rather than a proposal: leaving it off would model a device that does not exist. The second

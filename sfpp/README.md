@@ -14,7 +14,8 @@ principles - nodes, the link matrix, the event loop, collisions and where they c
 every firmware-authentic mechanism with the release it is pinned to; [MODEL.md](MODEL.md) for the
 arithmetic and the campaign's own definitions; [TRANSPORT.md](TRANSPORT.md) for the firmware
 behaviour the transport reproduces; and [TRAPS.md](TRAPS.md) for the ways this tree has produced a
-confident wrong number.
+confident wrong number. To drive the tool - worlds, reproduction rules, outputs and recipes - start
+with [the simulator user guide](../docs/sim-user-guide.md).
 
 **Start with MECHANICS.md** if you are reading a result and are not sure what produced it.
 
@@ -346,6 +347,121 @@ about.
 Useful individual flags: `clamp_cw=true` restores the unclamped Arduino `map()` contention window,
 `router_cw_floor=true` the old router-pinned window, `max_backoffs=400` the defect that discarded two
 thirds of rebroadcast attempts.
+
+### 4.3a Setup switches and `--conf`
+
+Every switch below is applied to the run's `Config` after `make_config`, on one code path shared with
+`--conf NAME=VALUE`. A named switch and `--conf` that name the same attribute are both accepted;
+`--conf` comes last and wins. The applied set is recorded under `report["setup"]["overrides"]` and
+hashed into `report["setup"]["fingerprint"]`, so two same-seed runs that differ only by a switch are
+never interchangeable. `docs/sim-user-guide.md` is the operating guide; `docs/configuration.md` has
+the model detail.
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--conf NAME=VALUE` | empty | set any `Config` attribute, repeatable. The value is coerced to the attribute's own bool/int/float/str type; dicts, lists and methods are refused. `none` resets an unset attribute |
+| `--configured-tx-power` | region limit | the `Config`'s own `PTX` after `make_config`; `--tx-power` is the usual way to reach the same ceiling |
+| `--channel-num` | 0 | frequency slot, 1-based as the firmware's `channel_num`; 0 takes the region default |
+| `--antenna-gain-dbi` | 0 | antenna gain of every node |
+| `--antenna-height-m` | 1.0 | antenna height of every node |
+
+**Collisions and the PHY loss curve.**
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--capture-collision` / `--no-capture-collision` | off | same-SF capture: a stronger overlapping frame survives, a weaker one is lost |
+| `--capture-threshold-db` | 6.0 | how many dB stronger a frame must be to capture the receiver |
+| `--payload-overlap-loss` | 0.15 | share of a payload-scoped collision still lost when capture applies |
+| `--phy-loss` / `--no-phy-loss` | on | the empirical SNR-to-PER payload-loss curve. `--no-phy-loss` is the control |
+| `--phy-loss-model` | `snr_payload_v1` | the payload-loss curve's own name |
+| `--phy-loss-transition-db` | 1.4 | width of the curve's transition around its half-way point |
+| `--phy-loss-reference-bytes` | 40 | packet size the half-way point is quoted at |
+| `--phy-loss-long-packet-db-per-100b` | 0.8 | extra loss per 100 bytes over the reference |
+| `--phy-loss-min-success` | 0.02 | floor on the curve's success probability |
+| `--phy-loss-max-success` | 0.995 | ceiling on the curve's success probability |
+
+**Noise and interference.** `--noise-model thermal` derives the floor from kTB for the preset's
+bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` and
+`--noise-floor-tau-ms` are the *per-node static* floor, distinct from the moving field's
+`--noise-profile`, `--noise-sigma-db` and `--noise-tau-ms`.
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--noise-floor-dbm` | derived | median noise floor in dBm; unset derives it from kTB for the preset's bandwidth |
+| `--noise-floor-sigma-db` | 0.0 | spread of the per-node static noise floor, in dB |
+| `--noise-floor-tau-ms` | 60000 | coherence time of the static floor, in ms |
+| `--interference-level` | 0.05 | long-run share of time a foreign transmitter holds a node's channel, in [0, 1] |
+| `--interference-busy-ms` | derived | mean length of one foreign busy stretch in ms; unset derives it from a full frame |
+
+**Links, shadowing and path loss.**
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--link-shadowing` / `--no-link-shadowing` | on | per-pair shadowing and per-node radio skew; the negative is distance alone |
+| `--shadowing-mean-db` | 0 | mean of the per-link log-normal shadowing |
+| `--shadowing-stddev-db` | 6 | standard deviation of the per-link shadowing |
+| `--radio-asymmetry-db` | 2 | per-node per-direction radio offset |
+| `--path-loss-gamma` | 2.08 | path-loss exponent of the `GAMMA`/`D0`/`LPLD0` model |
+| `--path-loss-d0-m` | 40.0 | reference distance of that model, in m |
+| `--path-loss-lpld0-db` | 127.41 | reference path loss at `D0` |
+| `--path-loss-distance-floor-m` | 0.001 | shortest distance any path-loss model uses |
+| `--fspl-excess-n` | 2.0 | exponent of the `fspl-excess` model |
+| `--fspl-excess-db` | 0.0 | fitted level of the `fspl-excess` model |
+| `--fspl-excess-sigma-db` | 0.0 | shadowing drawn by the `fspl-excess` model |
+| `--reported-snr-min-db` | unset | lower clamp on a reported SNR |
+| `--reported-snr-max-db` | unset | upper clamp on a reported SNR |
+
+**Timing, CAD and the utilisation gate.**
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--preamble-symbols` | 16 | LoRa preamble symbols |
+| `--connectivity-map` / `--no-connectivity-map` | on | the reachability optimisation |
+| `--connectivity-map-margin-db` | 8 | RSSI margin the map keeps over sensitivity |
+| `--channel-util-tx-limit-percent` | 40 | utilisation above which periodic traffic is not originated |
+| `--channel-util-polite-limit-percent` | 25 | the polite share of that gate |
+| `--channel-util-gate` / `--no-channel-util-gate` | on | the firmware's channel-utilisation transmit gate |
+| `--channel-util-retry-ms` | 5000 | how long a gated module waits before trying again |
+| `--channel-util-gate-polite` / `--no-channel-util-gate-polite` | on | use the polite limit rather than the hard one |
+| `--channel-utilization-periods` | 6 | ten-second buckets in the audible-air window |
+| `--utilization-tx-periods` | 60 | one-minute buckets in the own-transmission window |
+| `--packet-history-max` | 240 | `PacketHistory` capacity, the duplicate-suppression ring |
+
+**World: terrain and clutter.** The scenario or topology file decides whether these run; the
+switches tune the models when it does.
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--terrain-max-loss-db` | 35.0 | largest excess loss terrain may add |
+| `--terrain-profile-samples` | 24 | samples along a terrain profile |
+| `--terrain-fresnel-clearance` | 0.6 | Fresnel radius fraction required for a clear link |
+| `--clutter-urban-loss-db-per-km` | 4.0 | urban land-cover excess loss per km |
+| `--clutter-suburban-loss-db-per-km` | 2.0 | suburban land-cover excess loss per km |
+| `--clutter-forest-loss-db-per-km` | 2.5 | forest land-cover excess loss per km |
+| `--clutter-open-loss-db-per-km` | 0.2 | open land-cover excess loss per km |
+| `--clutter-max-loss-db` | 25.0 | largest excess loss land cover may add |
+
+**SF++ protocol and the coded/power proposals.** `--dcr` and `--dtp` turn on behaviour no release
+ships; the report lists them under `proposals`.
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--dcr` / `--no-dcr` | off | Dynamic Coding Rate: choose the CR per packet from local pressure |
+| `--dcr-min-cr` | 5 | lowest CR the policy may use |
+| `--dcr-max-cr` | 8 | highest CR the policy may use |
+| `--dcr-user-min-cr` | 5 | operator's own CR floor |
+| `--dcr-cr8-airtime-limit-percent` | 10.0 | CR8 airtime share above which DCR backs off |
+| `--dcr-idle-util-percent` | 2.0 | utilisation at or below which the channel counts idle |
+| `--dcr-busy-util-percent` | 7.0 | utilisation at or above which the channel counts busy |
+| `--dcr-congested-util-percent` | 17.5 | utilisation at or above which it counts congested |
+| `--dcr-busy-queue-depth` | 3 | queue depth at which the node counts busy |
+| `--dcr-congested-queue-depth` | 6 | queue depth at which the node counts congested |
+| `--dtp` / `--no-dtp` | off | Dynamic TX Power: lower power per addressed packet, never above the ceiling |
+| `--dtp-max-power-drop-db` | 12 | largest drop DTP may apply |
+| `--dtp-power-step-db` | 3 | one DTP power step |
+| `--dtp-min-tx-power-dbm` | unset | lowest power DTP may choose |
+| `--dtp-strong-link-margin-db` | 20.0 | margin over sensitivity at which a link counts strong |
+| `--dtp-very-strong-link-margin-db` | 24.0 | margin over sensitivity at which a link counts very strong |
 
 ### 4.4 Offered load
 
