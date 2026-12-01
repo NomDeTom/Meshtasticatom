@@ -670,6 +670,7 @@ class Server:
         self.clock_probes = 0
         # A healed row's time reference, overriding the one drawn from its hash.
         self.row_reference = {}
+        self.last_advert_answer_ms = None
         # A deliberately wrong per-archive clock, for D3/M9 (the plan's archives are NTP-synced).
         self.clock_offset_ms = 0.0
         self.liar = False
@@ -4089,6 +4090,8 @@ class Campaign:
             "sr:window_digest": self._recv_window_digest,
             "sr:range_request": self._recv_range_request,
             "sr:range_reply": self._recv_range_reply,
+            "sr:advert_request": self._recv_advert_request,
+            "sr:not_held": self._recv_not_held,
         }[kind]
         if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
             handler(server, payload, hops=hops)
@@ -4364,6 +4367,43 @@ class Campaign:
             server.shrink_level -= 1
             server.shrink_last_step = server.shrink_interval
             self.shrink_step_ups += 1
+
+    def _recv_advert_request(self, server, payload):
+        """Answer an advert request for the text class, at most once per listing cooldown.
+
+        SfppExchange.cpp:650 ignores a request for another class; an addressed request only the
+        archive it names answers.
+        """
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return
+        dst = payload.get("dst")
+        if dst is not None and dst != server.index:
+            return
+        last = server.last_advert_answer_ms
+        if last is not None and self.mesh.now - last < self.listing_cooldown_ms:
+            return
+        server.last_advert_answer_ms = self.mesh.now
+        # The answer goes out through runOnce, meeting the same pull guard as any advert.
+        self.mesh.at(self.mesh.now, lambda s=server: self._advertise_whole_window(s))
+
+    def _recv_not_held(self, server, payload):
+        """A not-held reply strikes only the IDs it names, and only for the text class.
+
+        SfppExchange.cpp:784 ignores a not-held list naming another class.
+        """
+        if payload.get("dst") != server.index:
+            return
+        ids = payload.get("ids") or []
+        if not ids:
+            return
+        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+            return
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is None:
+            return
+        source = payload.get("src")
+        for sid in dict.fromkeys(int(value) for value in ids):
+            ledger.strike(self.root_hash, sid, source, self.mesh.now)
 
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
