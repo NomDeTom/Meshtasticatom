@@ -2241,7 +2241,6 @@ class Campaign:
             t1,
             capacity,
             include_settled=self.mvp,
-            window_ms=float(payload.get("window_ms") or self.window_ms),
         )
         difference = (
             peer_summary.sketch().decode()
@@ -2292,7 +2291,6 @@ class Campaign:
                     t1,
                     advert["capacity"],
                     include_settled=True,
-                    window_ms=window_ms,
                 )
                 if local.count + 1 != advert["count"]:
                     continue
@@ -2627,7 +2625,6 @@ class Campaign:
                 bounds[1],
                 capacity,
                 include_settled=self.mvp,
-                window_ms=self.window_ms,
             )
             if (
                 local.count == int(payload["count"])
@@ -2712,11 +2709,15 @@ class Campaign:
         return getattr(obj, "auth_class", "unsigned")
 
     def _auth_state_for(self, server, auth_class):
+        if not self.mvp:
+            return "active"
         if self._strict(server) and auth_class not in ("verified", "aead"):
             return "held" if self.hold_unattested else "hole"
         return "active"
 
     def _note_auth(self, server, message_hash, auth_class, state):
+        if not self.mvp:
+            return
         server.auth_class[message_hash] = auth_class
         server.auth_state[message_hash] = state
         field = {
@@ -2738,6 +2739,8 @@ class Campaign:
         return SIGNATURE_OVERHEAD_XEDDSA if value is None else int(value)
 
     def _may_serve_row(self, server, message_hash, peer):
+        if not self.mvp:
+            return True
         state = server.auth_state.get(message_hash, "active")
         if state == "hole":
             return False
@@ -2776,18 +2779,16 @@ class Campaign:
             return False
         return stamp >= t0 + self._row_age_margin_ms(server, message_hash)
 
-    def _settled_row_in_window(self, row, t0, t1, window_ms):
+    def _settled_row_in_window(self, row, t0, t1):
         """A settled row joins the summary while its own reason's edge still covers it.
 
-        A quarantined hole is young when it settles, so only the bare window's far edge drops it.
+        A quarantined hole is young when it settles, so only the window's far edge drops it.
         An evicted row is an ordinary row and obeys the margin; a row with no reference stops
         matching at once because no comparison can date it.
         """
         stamp = float(row["stamp_ms"])
         if row.get("reason", "quarantined") == "quarantined":
-            if not row.get("has_reference", True):
-                return False
-            return stamp >= self.mesh.now - window_ms
+            return stamp >= t0
         if not row.get("has_reference", True):
             return False
         margin = self.window_margin_ms + float(row.get("age_margin_ms", 0) or 0)
@@ -2805,9 +2806,7 @@ class Campaign:
                     members.add(h)
         return members
 
-    def _range_summary(
-        self, server, t0, t1, capacity, include_settled=False, window_ms=None
-    ):
+    def _range_summary(self, server, t0, t1, capacity, include_settled=False):
         from .sketchindex import BucketSummary
 
         summary = BucketSummary(capacity)
@@ -2815,9 +2814,8 @@ class Campaign:
             summary.add(self._sid(message_hash), checksum_contribution(message_hash))
         if include_settled:
             # A quarantined hole settles as matched. Only its own far edge can drop it.
-            span = self.window_ms if window_ms is None else window_ms
             for row in getattr(server, "settled_quarantined", ()):
-                if self._settled_row_in_window(row, t0, t1, span):
+                if self._settled_row_in_window(row, t0, t1):
                     summary.add(row["sid"], row["checksum"])
         return summary
 
@@ -4158,7 +4156,6 @@ class Campaign:
             t1,
             capacity,
             include_settled=self.mvp,
-            window_ms=span,
         )
         length = SR_ENVELOPE + SR_CHECKSUM + sketch_bytes(capacity, self.width)
         d22 = length + WAGE_SCOPE_EXTRA_BYTES
@@ -4373,7 +4370,6 @@ class Campaign:
             t1,
             capacity,
             include_settled=self.mvp,
-            window_ms=self.window_ms,
         )
         matched = (
             local.count == payload["count"]

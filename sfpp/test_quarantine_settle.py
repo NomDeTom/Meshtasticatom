@@ -130,7 +130,7 @@ class Settle(unittest.TestCase):
             advert = self._advert(peer, summary, t0, t1, capacity)
             advert["window_ms"] = c.window_ms // 2
             c._recv_whole_window_advert(server, advert)
-            # A settle compares over the peer's window, not the receiver's larger one.
+            # A settle builds its window bounds from the peer's declared window.
             self.assertEqual(
                 c.peer_advert[(server.index, peer)]["window_ms"],
                 c.window_ms // 2,

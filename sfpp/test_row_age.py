@@ -113,18 +113,18 @@ class RowAge(unittest.TestCase):
             self.bounds[1],
             48,
             include_settled=True,
-            window_ms=WINDOW_MS,
         )
         self.assertEqual(summary.count, 0)
 
-    def test_a_quarantined_settled_row_uses_the_bare_window_far_edge(self):
-        # The quantum t0 is now - (W - margin); the firmware drops a quarantined row only past W.
-        stamp = NOW_MS - WINDOW_MS + MARGIN_MS / 2.0
+    def test_a_quarantined_settled_row_uses_the_window_far_edge(self):
+        # The firmware drops a quarantined row once its age passes the window's far edge, which is
+        # the quantum-anchored t0, not the bare window: t0 is already inset by the global margin.
+        t0, _ = self.bounds
         self.server.settled_quarantined.append(
             {
                 "sid": 4242,
                 "checksum": 0xBEEF,
-                "stamp_ms": stamp,
+                "stamp_ms": (NOW_MS - WINDOW_MS + t0) / 2.0,
                 "has_reference": True,
                 "reason": "quarantined",
             }
@@ -135,17 +135,24 @@ class RowAge(unittest.TestCase):
             self.bounds[1],
             48,
             include_settled=True,
-            window_ms=WINDOW_MS,
         )
-        self.assertEqual(summary.count, 1)
-        self.server.settled_quarantined[0]["stamp_ms"] = NOW_MS - WINDOW_MS - 1_000.0
+        self.assertEqual(summary.count, 0)
+        self.server.settled_quarantined[0]["stamp_ms"] = t0 + 1.0
+        kept = self.c._range_summary(
+            self.server,
+            self.bounds[0],
+            self.bounds[1],
+            48,
+            include_settled=True,
+        )
+        self.assertEqual(kept.count, 1)
+        self.server.settled_quarantined[0]["stamp_ms"] = t0 - 1.0
         dropped = self.c._range_summary(
             self.server,
             self.bounds[0],
             self.bounds[1],
             48,
             include_settled=True,
-            window_ms=WINDOW_MS,
         )
         self.assertEqual(dropped.count, 0)
 

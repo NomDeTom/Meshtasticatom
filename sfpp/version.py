@@ -1174,6 +1174,13 @@ HISTORY = [
         "No measurement moves; the class fields are text-only and add no bytes. Runs without "
         "`--mvp` are unchanged.",
     ),
+    (
+        "1.58.9",
+        "A quarantined settled row is dropped at the window's far edge, as SfppStore's summary loop "
+        "compares its age to the passed window, not at the bare window. The far edge is the "
+        "quantum-anchored bound already inset by the global margin.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
