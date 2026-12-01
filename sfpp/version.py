@@ -1226,6 +1226,13 @@ HISTORY = [
         "only the receiver's own window.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.58.17",
+        "The maintenance sweep follows the firmware's scheduler: the first tick sweeps, the "
+        "pending change is a boot heal, a clock-rise heal also dates and prunes the settled set, "
+        "and retention drops a row at or past its retention age.",
+        "Changes `--mvp` runs only; every run without the preset is unchanged.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
