@@ -752,6 +752,9 @@ def apply_mvp(opts):
     opts.advert_window_capacity = "adaptive"
     opts.window_aware_capacity = True
     opts.provide_transport = "addressed"
+    # An addressed SF++ frame has no want_ack and no request_id, so the firmware never learns a
+    # route from one and it floods within its hop limit.
+    opts.dm_transport = "flood"
     opts.util_gate = True
     # The firmware's serve pacer: 20 s between frames and 30 in any rolling 10 minutes.
     opts.pacer_budget = "firmware"
@@ -1127,7 +1130,8 @@ class Campaign:
         # packet id -> (hops, latency_ms) for DMs that reached the node they were addressed to.
         self.dm_delivered = {}
         # Which route an addressed SR message takes. `hop-by-hop` is the fiction every published
-        # chain cost was measured under; `transport` is the real one.
+        # chain cost was measured under; `flood` is what the firmware sends without a learned
+        # route; `transport` is a DM through next-hop routing and its retry ladder.
         self.dm_transport = getattr(opts, "dm_transport", "hop-by-hop")
         # Share of ordinary nodes that file an overheard SF++ frame. 1.0 is every node and draws
         # nothing, so a run without the option is unchanged. Archives always file.
@@ -2310,6 +2314,7 @@ class Campaign:
             "window_aware_capacity": self.window_aware_capacity,
             "known_over_capacity_skip": self.window_aware_capacity,
             "provide_transport": self.opts.provide_transport,
+            "dm_transport": self.dm_transport,
             "util_gate": self.util_gate,
             "pacer_interval_s": round(
                 float(getattr(self.opts, "pacer_interval_s", 20.0)), 1
@@ -3504,14 +3509,28 @@ class Campaign:
                 hop_limit=hop_limit,
             )
         else:
-            self._unicast(src, dst, kind, payload, length)
+            self._unicast(src, dst, kind, payload, length, hop_limit=hop_limit)
         return True
 
-    def _unicast(self, src, dst, kind, payload, length, attempt=0):
-        """An addressed SR message, by one of two routes.
+    def _unicast(self, src, dst, kind, payload, length, attempt=0, hop_limit=None):
+        """An addressed SR message, by one of three routes.
 
-        `transport` pays what routing really costs; `hop-by-hop` is the default - MODEL.md.
+        `flood` is what the firmware sends: an addressed frame with no want_ack and no request_id,
+        so it floods within its hop limit and teaches no route. `transport` pays what a DM's
+        next-hop routing and retry ladder cost; `hop-by-hop` walks a shortest path outside the
+        transport - MODEL.md.
         """
+        if self.dm_transport == "flood":
+            return self.mesh.originate(
+                src,
+                STORE_FORWARD_PLUSPLUS_APP,
+                length,
+                kind=kind,
+                payload=payload,
+                destination=dst,
+                want_ack=False,
+                hop_limit=hop_limit,
+            )
         if self.dm_transport == "transport":
             packet = self.mesh.originate(
                 src,
@@ -7533,10 +7552,11 @@ def build_parser():
     ap.add_argument(
         "--dm-transport",
         default="hop-by-hop",
-        choices=("hop-by-hop", "transport"),
-        help="route an addressed SR message through the transport, so next-hop routing and its "
-        "retry ladder decide what it costs, or walk a precomputed shortest path outside the "
-        "transport as every published chain-arm cost was measured",
+        choices=("hop-by-hop", "flood", "transport"),
+        help="route an addressed SR message through the transport: `flood` sends it as the "
+        "firmware does, addressed with no want_ack so it floods within its hop limit, while "
+        "`transport` runs a DM's next-hop routing and retry ladder; or walk a precomputed "
+        "shortest path outside the transport, as every published chain-arm cost was measured",
     )
     ap.add_argument(
         "--dm-mode",
