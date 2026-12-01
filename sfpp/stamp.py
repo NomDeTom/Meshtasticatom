@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,13 +60,17 @@ def content_sha(root=ROOT):
 
 
 def compute(root=ROOT):
-    """The stamp a run records: commit, content hash, dirty flag and one printable string."""
+    """The stamp a run records: commit, content hash, dirty flag, UTC time and one printable string.
+
+    `at_utc` says when the stamp was taken; comparisons use `stamp`, which leaves the time out.
+    """
     commit, dirty = git_state(root)
     content = content_sha(root)
     return {
         "commit": commit,
         "content_sha256": content,
         "dirty": dirty,
+        "at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "stamp": f"{commit}:{content}",
     }
 

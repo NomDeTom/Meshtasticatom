@@ -40,9 +40,11 @@ case ",${CONTROLS// /,}," in *,off,*) PAIRED=1;; esac
 case ",${CONTROLS// /,}," in *,noabs,*) WANT_NOABS=1;; esac
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 UK_MESH_REGION_SEEDS=${UK_MESH_REGION_SEEDS:-"1 2 3 4 5"}
-UK_MESH_REGION_TOPOLOGY=${UK_MESH_REGION_TOPOLOGY:-/home/user/mesh-corpus/uk-mesh-region/derived/topology-ne-narrow-slow-cal4c.json}
-UK_MESH_REGION_REPLAY=${UK_MESH_REGION_REPLAY:-/home/user/mesh-corpus/uk-mesh-region/derived/eastcoast-mesh-replay-busiest24h.csv}
-UK_MESH_REGION_REPLAY_UNIQUE=${UK_MESH_REGION_REPLAY_UNIQUE:-/home/user/mesh-corpus/uk-mesh-region/derived/same-day/eastcoast-mesh-replay-busiest24h-unique.csv}
+# The observed world (MODEL.md section 3); a v3 world needs a schedule built for it, so both replays
+# default to the v3 one (no non-unique schedule exists for v3).
+UK_MESH_REGION_TOPOLOGY=${UK_MESH_REGION_TOPOLOGY:-/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v3.json}
+UK_MESH_REGION_REPLAY=${UK_MESH_REGION_REPLAY:-/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v3/eastcoast-mesh-replay-busiest24h-unique.csv}
+UK_MESH_REGION_REPLAY_UNIQUE=${UK_MESH_REGION_REPLAY_UNIQUE:-/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v3/eastcoast-mesh-replay-busiest24h-unique.csv}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
 Q2D_SEEDS=${Q2D_SEEDS:-"1 2 3 4 5"}

@@ -32,6 +32,11 @@ def fingerprint(report):
     # is that it cannot move a number. A run that used it and one that did not must hash the same.
     for key in ("wall_seconds", "transport", "series", "mesh_map", "decoder"):
         r.pop(key, None)
+    # `at_utc` is when the stamp was taken, not part of its identity (`stamp` is), so a later
+    # run of the same tree must hash the same.
+    for key in ("stamp", "stamp_start", "stamp_end"):
+        if isinstance(r.get(key), dict):
+            r[key].pop("at_utc", None)
     for key in ("out", "reception_bin_s", "mesh_map"):
         (r.get("opts") or {}).pop(key, None)
     for row in (r.get("hops_away") or {}).get("typical_nodes") or []:
