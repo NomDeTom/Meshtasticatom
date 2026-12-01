@@ -337,13 +337,17 @@ reproduce observation exactly, and the model only fills the 20 nodes outside the
 of recorded hops. The file records the fit, its folds and the gate result in `radio_model`. The
 writer refuses an existing path (TRAPS 26).
 
-**The uk-mesh-region runs use is `topology-uk-mesh-region-observed-v3.json`** (sha256 `d80258baee75856e…`, schema
+**The uk-mesh-region runs use is `topology-uk-mesh-region-observed-v4.json`** (sha256 `b0acee6014602a12…`, schema
 `sfpp-topology-v3`): the observed links built from the raw link records (`observed_topology.py
 --from-raw`), cut to the largest connected component (`--largest-component`): 132 nodes, 606 pairs
 (47 measured, 559 recorded); the dropped nodes are listed under `observed.unlinked_nodes`. The radio
 fits below did not match the observed links closely enough, so the world is the observation itself.
-A v3 world only runs with a replay schedule built for it (its `.meta.json` names the file and hash):
-`derived/same-day/observed-v3/eastcoast-mesh-replay-*-unique.csv`.
+v4 carries no different links, SNRs or nodes from v3: it fixes the node heights, where a source
+`elevation_m` is the site's altitude above sea level and was becoming the antenna height (38 nodes,
+up to 513 m); that altitude is now `site_elevation_m` and `height_m` is the fitted 10.9 m mast. A
+v3-shaped world only runs with a replay schedule built for it (its `.meta.json` names the file and
+hash): `derived/same-day/observed-v4/eastcoast-mesh-replay-*-unique.csv`, the same texts and window as the v3
+schedule.
 
 **`topology-ne-narrow-slow-cal4c.json` was the rollout file before that** (sha256 `ed79eee838859321…`):
 - 673 links: 47 measured, 564 recorded, 11 silent-but-audible, 51 model-filled.
