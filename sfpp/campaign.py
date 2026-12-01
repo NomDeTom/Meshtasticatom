@@ -4124,6 +4124,10 @@ class Campaign:
             and payload["dst"] != node.index
             and kind not in ("sr:item_frame",)
         ):
+            # A listing page from a peer we are pulling items from still shows it is busy, even
+            # when it answers another requester (SfppPuller.cpp noteListingPage, 156fc9a6e).
+            if kind in ("sr:enum_provide", "sr:range_reply"):
+                self._ledger_extend(node.index, payload.get("src"))
             # A replay is the one thing that is not a two-party conversation: a server should
             # keep one addressed elsewhere, which is most of the argument for broadcasting them.
             return
