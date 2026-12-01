@@ -45,6 +45,24 @@ def _row(**extra):
 
 
 class Specs(unittest.TestCase):
+    def test_the_advert_cadence_spec_names_the_observed_v4_world_and_the_mvp(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "advert-cadence.json"))
+        self.assertEqual(spec["tool"], "bench")
+        self.assertIn("--mvp", spec["base"])
+        self.assertIn("--capture-collision", spec["base"])
+        self.assertIn("--track-detection", spec["base"])
+        self.assertIn(
+            "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json", spec["base"]
+        )
+        self.assertIn(
+            "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/"
+            "eastcoast-mesh-replay-busiest24h-unique.csv",
+            spec["base"],
+        )
+        self.assertEqual(sorted(spec["arms"]), ["fixed", "scaled"])
+        self.assertEqual(spec["rule"]["baseline"], "fixed")
+        self.assertEqual(spec["rule"]["default"], "fixed")
+
     def test_json_and_yaml_parse_to_the_same_spec(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = _spec()
@@ -186,6 +204,23 @@ class IdenticalArms(unittest.TestCase):
             "plus-one": _row(sfpp={"item_requests": 5}),
         }
         self.assertEqual(CR.identical_arms(results), [])
+
+
+class Metrics(unittest.TestCase):
+    def test_detection_latency_is_a_named_metric(self):
+        """A cadence rule must be able to bound the latency a quieter advert spends."""
+        result = _row(
+            detection_latency={"pairs": 41, "p50_s": 120.0, "p90_s": 900.0, "mean_s": 180.0}
+        )
+        metrics = CR.metrics_of(result)
+        self.assertEqual(metrics["detection_pairs"], 41)
+        self.assertEqual(metrics["detection_p50_s"], 120.0)
+        self.assertEqual(metrics["detection_p90_s"], 900.0)
+
+    def test_an_untracked_run_has_no_detection_metric(self):
+        metrics = CR.metrics_of(_row())
+        self.assertIsNone(metrics["detection_p50_s"])
+        self.assertIsNone(metrics["detection_p90_s"])
 
 
 class Rule(unittest.TestCase):
