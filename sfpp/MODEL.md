@@ -337,7 +337,15 @@ reproduce observation exactly, and the model only fills the 20 nodes outside the
 of recorded hops. The file records the fit, its folds and the gate result in `radio_model`. The
 writer refuses an existing path (TRAPS 26).
 
-**`topology-ne-narrow-slow-cal4c.json` is the rollout file** (sha256 `ed79eee838859321…`):
+**The NE world runs use is `topology-ne-observed-v3.json`** (sha256 `d80258baee75856e…`, schema
+`sfpp-topology-v3`): the observed links built from the raw link records (`observed_topology.py
+--from-raw`), cut to the largest connected component (`--largest-component`): 132 nodes, 606 pairs
+(47 measured, 559 recorded); the dropped nodes are listed under `observed.unlinked_nodes`. The radio
+fits below did not match the observed links closely enough, so the world is the observation itself.
+A v3 world only runs with a replay schedule built for it (its `.meta.json` names the file and hash):
+`derived/same-day/observed-v3/nyc-replay-*-unique.csv`.
+
+**`topology-ne-narrow-slow-cal4c.json` was the rollout file before that** (sha256 `ed79eee838859321…`):
 - 673 links: 47 measured, 564 recorded, 11 silent-but-audible, 51 model-filled.
 - 150 of 166 nodes and all 10 archives are connected; 12 are isolated.
 - Each link records its kind and model mean.

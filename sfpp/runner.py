@@ -186,10 +186,13 @@ def _active(row):
 
 
 def _signature(row):
-    return json.dumps(
-        {key: value for key, value in row.items() if key not in META | CONFIG},
-        sort_keys=True,
-    )
+    outcome = {key: value for key, value in row.items() if key not in META | CONFIG}
+    # `at_utc` says when the run stamped itself, not what it measured; two identical cells must
+    # still share an outcome signature.
+    for key in ("stamp", "stamp_start", "stamp_end"):
+        if isinstance(outcome.get(key), dict):
+            outcome[key] = {k: v for k, v in outcome[key].items() if k != "at_utc"}
+    return json.dumps(outcome, sort_keys=True)
 
 
 def duplicate_outcomes(directory, min_hours=1.0):

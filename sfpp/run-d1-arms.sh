@@ -40,9 +40,11 @@ case ",${CONTROLS// /,}," in *,off,*) PAIRED=1;; esac
 case ",${CONTROLS// /,}," in *,noabs,*) WANT_NOABS=1;; esac
 D18_SEEDS=${D18_SEEDS:-"1 2 3 4 5"}
 NE_SEEDS=${NE_SEEDS:-"1 2 3 4 5"}
-NE_TOPOLOGY=${NE_TOPOLOGY:-/home/user/mesh-corpus/nemesh/derived/topology-ne-narrow-slow-cal4c.json}
-NE_REPLAY=${NE_REPLAY:-/home/user/mesh-corpus/nemesh/derived/nyc-replay-busiest24h.csv}
-NE_REPLAY_UNIQUE=${NE_REPLAY_UNIQUE:-/home/user/mesh-corpus/nemesh/derived/same-day/nyc-replay-busiest24h-unique.csv}
+# The observed world (MODEL.md section 3); a v3 world needs a schedule built for it, so both replays
+# default to the v3 one (no non-unique schedule exists for v3).
+NE_TOPOLOGY=${NE_TOPOLOGY:-/home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v3.json}
+NE_REPLAY=${NE_REPLAY:-/home/user/mesh-corpus/nemesh/derived/same-day/observed-v3/nyc-replay-busiest24h-unique.csv}
+NE_REPLAY_UNIQUE=${NE_REPLAY_UNIQUE:-/home/user/mesh-corpus/nemesh/derived/same-day/observed-v3/nyc-replay-busiest24h-unique.csv}
 RET_SEEDS=${RET_SEEDS:-"1 2 3 4 5"}
 RETRY_SEEDS=${RETRY_SEEDS:-"1 2 3 4 5"}
 Q2D_SEEDS=${Q2D_SEEDS:-"1 2 3 4 5"}
