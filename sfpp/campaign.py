@@ -4542,9 +4542,16 @@ class Campaign:
             entry = self.ledger_inflight.get((server.index, sid))
             if entry is None or entry.get("peer") != source:
                 continue  # SfppPuller::noteNotHeld only touches IDs in this peer's pull
+            record = self.ledger_pulls.get(entry.get("pull"))
+            if record is not None:
+                # Not the source's to deliver: its loss sample counts only what it could serve.
+                record["remaining"].discard(sid)
+                record["by_others"] += 1
             ledger.strike(
                 self.root_hash, sid, source, self.mesh.now, against_peer=False
             )
+            if record is not None and not record["remaining"]:
+                self._finish_pull(entry.get("pull"))
 
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
