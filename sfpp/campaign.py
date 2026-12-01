@@ -156,6 +156,15 @@ MAINTENANCE_INTERVAL_MS = 10 * 60 * 1000.0
 MAINTENANCE_SLICE_MS = 100.0
 MAINTENANCE_SLICE_ROWS = 32
 HOST_CLOCK_PROBE_MS = 10 * 60 * 1000.0
+# Refactor step 9 deleted the firmware's scratch, direct-message, bucket and retired S&F paths. The
+# sim keeps these older-arm paths, but they have no firmware counterpart at dfeda13d9. They are
+# legacy and must not be read as parity.
+LEGACY_ONLY_PATHS = (
+    "per-bucket members and (peer, bucket) exchanges",
+    "per-bucket short-ID salt path",
+    "archive_dms",
+    "dm_sent",
+)
 RETENTION_ROWS_DEFAULT = 1000
 STORE_FORWARD_PLUSPLUS_APP = 35
 # An AdminMessage request and its reply. Both small; the multi-packet config payloads a real session
@@ -683,6 +692,7 @@ class Server:
         self.bystander_coded = {}
 
     def members(self, bucket):
+        """LEGACY: the firmware deleted its per-bucket paths at dfeda13d9 (refactor step 9)."""
         return {h for h, b in self.bucket.items() if b == bucket}
 
     def window(self, size):
@@ -1456,7 +1466,7 @@ class Campaign:
         return float(value)
 
     def _sid(self, message_hash, salt=0):
-        """A short ID, optionally salted; the ground-collision arm maps two objects to one."""
+        """A short ID; the per-bucket salt path is LEGACY (no firmware counterpart at dfeda13d9)."""
         if (
             self.ground_collision
             and self.collision_sid is not None
@@ -2447,6 +2457,7 @@ class Campaign:
             "quarantine_settle": True,
             "hold_unattested": self.hold_unattested,
             "frame_body_max": int(self.frame_body_max),
+            "legacy_only_paths": list(LEGACY_ONLY_PATHS),
             "signature_overhead_bytes": SIGNATURE_OVERHEAD_BYTES,
         }
 
