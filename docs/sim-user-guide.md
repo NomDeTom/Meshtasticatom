@@ -142,7 +142,7 @@ the text. The full archive reference is `../sfpp/README.md` §4.6 and §5; `MODE
 Models the firmware archive roles and the D1 comparison arms. `--protocol sr`/`sketch` is arm A, `enum` C, `detector` B, `chain` D (retired) and `coded` E; `none` is the paired baseline. The chain, coded and placement options are arms, not shipped firmware.
 | Flag | Default | What it changes |
 | --- | --- | --- |
-| `--protocol` | sr | D1's arms: sketch (A, `sr` is the old name), enum (C), chain (D); none is the paired baseline |
+| `--protocol` | none | the arm: `none` is a plain mesh and the default; `sr`/`sketch` (A), `detector` (B), `enum` (C), `chain` (D, retired), `coded` (E) turn SF++ on |
 | `--baseline` | off | no SF++ servers at all |
 | `--servers` | 3 | how many archives to place |
 | `--place` | spread | archive placement strategy: spread, routers, beside-router, every-nth, random |
