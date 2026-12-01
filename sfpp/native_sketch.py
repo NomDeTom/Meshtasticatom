@@ -122,7 +122,7 @@ def disable():
         _python_decode = None
 
 
-def activate(allow_fallback=False):
+def activate(allow_fallback=False, force_python=False):
     """Use the C++ decoder if this tree can build one. Returns the sentence a run should print.
 
     On by default, because the decoders are the same decoder: 628 differential cases and whole-run
@@ -135,6 +135,8 @@ def activate(allow_fallback=False):
     and what the paired job uses for its Python arm. It counts only with `allow_fallback`, so a
     stray variable cannot put a real run on the slow decoder.
     """
+    if force_python:
+        return "python (--decoder python)"
     asked = os.environ.get("SFPP_NATIVE_SKETCH", "").strip()
     if asked == "0":
         if not allow_fallback:

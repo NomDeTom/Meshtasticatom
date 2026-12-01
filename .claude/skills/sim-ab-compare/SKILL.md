@@ -17,7 +17,10 @@ reading any difference.
    python3 -m sfpp.native_sketch --build
    ```
 
-2. Run the control and the arm with the same seed, world and options; change one thing:
+2. Run the control and the arm with the same seed, world and options; change one thing. For an
+   SF++ switch use its own flag (`--protocol`, `--capacity`, `--resolve`, `--hole-ledger`,
+   `--serve-once`, `--reply-hop-limit`, `--advert-cadence`, ...); for a radio/config setting use a
+   setup switch or `--conf`. Keep the decoder fixed and say which one the pair used:
 
    ```bash
    systemd-run --user --scope -q -p MemoryMax=2500M -p MemorySwapMax=1G \
@@ -26,6 +29,15 @@ reading any difference.
    systemd-run --user --scope -q -p MemoryMax=2500M -p MemorySwapMax=1G \
        python3 -m sfpp.campaign --protocol none --hours 2 --nodes 40 --seed 7 --no-charts \
        --capture-collision --out /home/user/Meshtasticatom-sim-results/ab-on.json
+   ```
+
+   An SF++ pair changes the protocol switch instead:
+
+   ```bash
+   python3 -m sfpp.campaign --protocol enum --mvp --hours 2 --nodes 40 --seed 7 --no-charts \
+       --out /home/user/Meshtasticatom-sim-results/ab-enum.json
+   python3 -m sfpp.campaign --protocol sketch --mvp --hours 2 --nodes 40 --seed 7 --no-charts \
+       --out /home/user/Meshtasticatom-sim-results/ab-sketch.json
    ```
 
 3. Check the pair before quoting a difference:
@@ -37,8 +49,10 @@ reading any difference.
    done
    ```
 
-   The stamps must match and the setup fingerprints must differ. Identical fingerprints mean the
-   arm is not wired; different stamps mean the tree moved.
+   The stamps must match. For a radio/config switch the `setup.fingerprint` must differ; for an
+   SF++ switch the relevant `opts` field must differ (`jq '.opts.protocol'`) while the setup
+   fingerprints may match. Identical arms mean the switch is not wired; different stamps mean the
+   tree moved.
 
 4. Summarise, or compare the one metric by hand:
 
