@@ -1,0 +1,987 @@
+"""Run a campaign from a JSON or YAML spec.
+
+The spec names a commit, a tool (`bench` or `campaign`), a base argument list, arms, cells and
+seeds. The runner takes a `sim-snap-<sha>` snapshot of the commit, builds its decoder, runs every
+(on, off, no-absence) job under a memory-capped systemd scope, resumes past finished outputs,
+pools the paired differences through `sfpp.scorecard paired`, applies an optional pre-registered
+rule, and writes a manifest and a summary. `--dry-run` runs one seed of one cell for every arm and
+refuses two arms that produced identical outcomes - an arm that is not wired.
+
+This module is called by `python -m sfpp.runner <spec>`; the claim/verify helpers in `runner.py`
+are unchanged and still run the shell campaigns.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import socket
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import autochart as AC
+from . import reference_world as RW
+from . import scorecard as SC
+from . import stamp as ST
+
+SCHEMA = "sfpp-campaign-spec-v1"
+MANIFEST_SCHEMA = "sfpp-campaign-manifest-v1"
+TOOLS = ("bench", "campaign")
+DEFAULT_SPEC = Path(__file__).resolve().parent / "campaigns" / "default.json"
+SUBCOMMANDS = {"claim", "release", "valid", "verify"}
+# A direct Campaign() caller keeps the historical defaults; a runner job is a campaign command.
+
+# What a headline chart draws. Every one is extracted from a run result by `metrics_of`.
+HEADLINE = (
+    ("delivery_ratio", "Text delivery ratio", None),
+    ("reach_per_text", "Reach per text", None),
+    ("latency_p50_s", "Delivery latency p50 (s)", None),
+    ("latency_p90_s", "Delivery latency p90 (s)", None),
+    ("channel_utilisation", "Channel utilisation", None),
+    ("busiest_node_util_p90", "Busiest node utilisation p90 (%)", None),
+    ("collisions", "Packets lost to collision", None),
+    ("relays", "Relayed packets", None),
+    ("airtime_text_s", "Text airtime (s)", None),
+    ("airtime_position_s", "Position airtime (s)", None),
+    ("airtime_telemetry_s", "Telemetry airtime (s)", None),
+)
+
+# Fields a rule may use for "higher is better"; everything else is lower-is-better.
+HIGHER_IS_BETTER = {
+    "delivery_ratio",
+    "reach_per_text",
+    "m14_texts_reached",
+    "m22_p50_nodes_per_text",
+}
+
+
+class SpecError(ValueError):
+    """The spec is not something this runner can execute."""
+
+
+# ---- spec -----------------------------------------------------------------------------------
+
+
+def _text(value):
+    if isinstance(value, str):
+        return value
+    raise SpecError(f"want a string, got {type(value).__name__}")
+
+
+def args_of(value):
+    """A base/arm/cell argument list, from a string or a list of strings."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return shlex.split(value)
+    if isinstance(value, (list, tuple)):
+        if not all(isinstance(item, (str, int, float)) for item in value):
+            raise SpecError(f"argument list holds a non-scalar: {value!r}")
+        return [str(item) for item in value]
+    raise SpecError(f"arguments must be a string or a list, got {type(value).__name__}")
+
+
+def _named(value, what):
+    """An arms/cells mapping name -> args, or a list of {name, args}."""
+    if value is None:
+        return {"default": []}
+    if isinstance(value, dict):
+        out = {}
+        for name, args in value.items():
+            if not isinstance(name, str) or not name:
+                raise SpecError(f"{what} names must be non-empty strings")
+            out[name] = args_of(args)
+        return out
+    if isinstance(value, list):
+        out = {}
+        for entry in value:
+            if not isinstance(entry, dict) or "name" not in entry:
+                raise SpecError(f"each {what} entry needs a name")
+            out[str(entry["name"])] = args_of(entry.get("args"))
+        return out
+    raise SpecError(f"{what} must be a mapping or a list")
+
+
+def expand_seeds(value):
+    """Seeds as a list, a '1-10' range, or a comma/space list."""
+    if value is None:
+        return [1]
+    if isinstance(value, int):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            out.extend(expand_seeds(item))
+        return out
+    text = str(value).strip()
+    if not text:
+        return [1]
+    out = []
+    for part in re.split(r"[,\s]+", text):
+        if not part:
+            continue
+        if "-" in part[1:]:
+            low, high = part.split("-", 1)
+            out.extend(range(int(low), int(high) + 1))
+        else:
+            out.append(int(part))
+    if not out:
+        raise SpecError("no seeds")
+    return out
+
+
+def load_spec(path):
+    """Parse a JSON or YAML spec file."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() in (".yaml", ".yml"):
+        try:
+            import yaml
+        except ImportError as exc:  # pragma: no cover - PyYAML is a requirement here
+            raise SpecError(f"cannot read {path}: PyYAML is not installed") from exc
+        data = yaml.safe_load(text)
+    else:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            try:
+                import yaml
+            except ImportError:
+                raise SpecError(f"{path} is neither JSON nor YAML")
+            data = yaml.safe_load(text)
+    if not isinstance(data, dict):
+        raise SpecError(f"{path}: the spec must be a mapping")
+    return data
+
+
+def normalize(spec):
+    """Fill defaults and validate one spec into the form the rest of the module uses."""
+    if not isinstance(spec, dict):
+        raise SpecError("the spec must be a mapping")
+    out = dict(spec)
+    out.setdefault("schema", SCHEMA)
+    out.setdefault("name", "campaign")
+    out.setdefault("question", "")
+    out.setdefault("tool", "bench")
+    out.setdefault("commit", "HEAD")
+    out.setdefault("base", [])
+    out.setdefault("arms", {"default": []})
+    out.setdefault("cells", {"default": []})
+    out.setdefault("seeds", [1])
+    out.setdefault("parallel", 1)
+    out.setdefault("memory_max", "1500M")
+    out.setdefault("memory_swap_max", "512M")
+    out.setdefault("timeout_s", 7200)
+    out.setdefault("output", "sim-campaign-{sha}")
+    out.setdefault("paired", False)
+    out.setdefault("no_absence", False)
+    out.setdefault("charts", out.get("tool") == "campaign")
+    out.setdefault("events", None)
+    out.setdefault("rule", None)
+    out.setdefault("allow_dirty", False)
+    out.setdefault("allow_python_decoder", False)
+    out.setdefault("world", "reference")
+    out.setdefault("snapshot_root", "/home/user/Meshtasticatom-wt")
+    out["base"] = args_of(out["base"])
+    out["arms"] = _named(out["arms"], "arms")
+    out["cells"] = _named(out["cells"], "cells")
+    out["seeds"] = expand_seeds(out["seeds"])
+    out["parallel"] = max(1, int(out["parallel"]))
+    out["timeout_s"] = int(out["timeout_s"])
+    if out["tool"] not in TOOLS:
+        raise SpecError(f"tool must be one of {TOOLS}, got {out['tool']!r}")
+    if not out["arms"]:
+        raise SpecError("the spec has no arms")
+    if not out["cells"]:
+        raise SpecError("the spec has no cells")
+    if not out["seeds"]:
+        raise SpecError("the spec has no seeds")
+    if out["rule"] is not None and not isinstance(out["rule"], dict):
+        raise SpecError("rule must be a mapping")
+    return out
+
+
+def canonical(spec):
+    return json.dumps(spec, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def spec_hash(spec):
+    return hashlib.sha256(canonical(spec)).hexdigest()
+
+
+def _string_args(args):
+    return " ".join(shlex.quote(str(arg)) for arg in args)
+
+
+# ---- world, snapshot and manifest -----------------------------------------------------------
+
+
+def world_identity(spec, snapshot=None):
+    """Name and hash of the world this spec runs on, and the arguments that select it."""
+    world = spec.get("world")
+    base = list(spec.get("base") or [])
+    # A bench `--scenario T2` is the cell, not a place, so only the campaign tool reads it as a
+    # world. `--topology-file` is a world for both.
+    world_flags = ("--topology-file",)
+    if spec.get("tool") != "bench":
+        world_flags = ("--topology-file", "--scenario")
+    if any(flag in base for flag in world_flags):
+        # The base names its own world; leave it alone and name it from the arguments.
+        for index, arg in enumerate(base):
+            if arg == "--topology-file" and index + 1 < len(base):
+                path = Path(base[index + 1])
+                data = path.read_bytes()
+                return {
+                    "name": RW.NAME if RW.is_reference(path) else f"topology:{path.stem}",
+                    "path": str(path),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }, []
+            if arg == "--scenario" and index + 1 < len(base):
+                return {"name": f"scenario:{base[index + 1]}", "path": None, "sha256": None}, []
+        return {"name": "named in base", "path": None, "sha256": None}, []
+    if world in (None, "none", False):
+        return {"name": "generated", "path": None, "sha256": None}, []
+    if isinstance(world, str) and world == "reference":
+        topology = (snapshot or RW.TOPOLOGY_PATH.parent.parent.parent) / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
+        identity = RW.identity(topology)
+        args = ["--topology-file", str(topology)]
+        if spec.get("schedule"):
+            schedule = topology.with_name("ne-reference-schedule.csv")
+            args.extend(["--replay-texts", str(schedule)])
+        return identity, args
+    if isinstance(world, dict):
+        args = []
+        identity = {"name": world.get("name") or "custom", "path": None, "sha256": None}
+        if world.get("topology_file"):
+            path = Path(world["topology_file"])
+            data = path.read_bytes()
+            identity = {
+                "name": world.get("name") or RW.NAME if RW.is_reference(path) else world.get("name") or f"topology:{path.stem}",
+                "path": str(path),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+            args.extend(["--topology-file", str(path)])
+        if world.get("scenario"):
+            identity = {"name": f"scenario:{world['scenario']}", "path": None, "sha256": None}
+            args.extend(["--scenario", str(world["scenario"])])
+        if world.get("replay_texts"):
+            args.extend(["--replay-texts", str(world["replay_texts"])])
+        return identity, args
+    raise SpecError(f"unknown world {world!r}")
+
+
+def resolve_commit(repo, commit):
+    result = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", commit],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise SpecError(result.stderr.strip() or f"cannot resolve {commit!r}")
+    return result.stdout.strip()
+
+
+def repo_dirty(repo):
+    result = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+    )
+    return bool(result.stdout.strip())
+
+
+def snapshot_repo(repo, commit, snapshot_root, allow_dirty=False):
+    """A `sim-snap-<sha>` worktree at `commit`, reused when it already points there."""
+    full = resolve_commit(repo, commit)
+    if repo_dirty(repo) and not allow_dirty:
+        raise SpecError(
+            "the runner refuses a dirty tree: commit, use a frozen worktree, or set allow_dirty"
+        )
+    path = Path(snapshot_root) / f"sim-snap-{full[:7]}"
+    if path.exists():
+        head = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if head == full:
+            return path, full
+        raise SpecError(f"{path} exists at {head[:12]}, not {full[:12]}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(path), full],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise SpecError(result.stderr.strip() or f"cannot make a snapshot at {full[:12]}")
+    return path, full
+
+
+def build_decoder(snapshot, python, allow_python=False):
+    result = subprocess.run(
+        [python, "-m", "sfpp.native_sketch", "--build"],
+        cwd=str(snapshot),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode and not allow_python:
+        raise SpecError(
+            "the decoder did not build in the snapshot; set allow_python_decoder to run the "
+            "transcription: " + (result.stderr.strip() or result.stdout.strip())
+        )
+    return result.returncode == 0
+
+
+def write_manifest(path, spec, commit, world, snapshot):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = ST.compute()
+    payload = {
+        "schema": MANIFEST_SCHEMA,
+        "campaign": spec["name"],
+        "question": spec["question"],
+        "commit": commit,
+        "short_sha": commit[:7],
+        "content_sha256": stamp["content_sha256"],
+        "stamp": stamp["stamp"],
+        "world": world,
+        "spec_sha256": spec_hash(spec),
+        "host": socket.gethostname(),
+        "python": sys.executable,
+        "tool": spec["tool"],
+        "snapshot": str(snapshot),
+        "parallel": spec["parallel"],
+        "memory_max": spec["memory_max"],
+        "seeds": spec["seeds"],
+        "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
+# ---- jobs -----------------------------------------------------------------------------------
+
+
+def output_path(spec, out, arm, cell, seed, kind):
+    name = f"{cell}__s{seed:02d}"
+    if kind == "off":
+        return out / "off" / f"{name}__off.json"
+    if kind == "noabs":
+        return out / arm / f"{name}-noabs.json"
+    return out / arm / f"{name}.json"
+
+
+def plan(spec, out, commit, world_args):
+    """Every job the campaign would run, on first and on resume."""
+    jobs = []
+    arms = list(spec["arms"])
+    cells = list(spec["cells"])
+    for cell in cells:
+        for seed in spec["seeds"]:
+            for arm in arms:
+                jobs.append(
+                    {
+                        "kind": "on",
+                        "cell": cell,
+                        "arm": arm,
+                        "seed": seed,
+                        "path": output_path(spec, out, arm, cell, seed, "on"),
+                        "args": list(spec["base"])
+                        + spec["cells"][cell]
+                        + spec["arms"][arm]
+                        + world_args,
+                    }
+                )
+    if spec["paired"]:
+        # An arm that changes the protocol (`--arm`) is its own world for scorecard, so it needs
+        # its own off control. An arm that only changes a flag on one protocol shares it.
+        per_arm = any(
+            flag in spec["arms"][arm]
+            for arm in arms
+            for flag in ("--arm", "--protocol")
+        )
+        for cell in cells:
+            for seed in spec["seeds"]:
+                control_arms = arms if per_arm else arms[:1]
+                for arm in control_arms:
+                    name = f"{cell}__s{seed:02d}"
+                    off_path = (
+                        out / arm / f"{name}__off.json"
+                        if per_arm
+                        else out / "off" / f"{name}__off.json"
+                    )
+                    jobs.append(
+                        {
+                            "kind": "off",
+                            "cell": cell,
+                            "arm": arm,
+                            "seed": seed,
+                            "path": off_path,
+                            "roles_from": output_path(spec, out, arm, cell, seed, "on"),
+                            "args": list(spec["base"])
+                            + spec["cells"][cell]
+                            + spec["arms"][arm]
+                            + world_args
+                            + ["--baseline"],
+                        }
+                    )
+                if spec["no_absence"]:
+                    for arm in arms:
+                        jobs.append(
+                            {
+                                "kind": "noabs",
+                                "cell": cell,
+                                "arm": arm,
+                                "seed": seed,
+                                "path": output_path(spec, out, arm, cell, seed, "noabs"),
+                                "args": list(spec["base"])
+                                + spec["cells"][cell]
+                                + spec["arms"][arm]
+                                + world_args
+                                + ["--no-absence"],
+                            }
+                        )
+    return jobs
+
+
+def _json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def output_valid(path, tool):
+    row = _json(path)
+    if not isinstance(row, dict):
+        return False
+    if row.get("invalid") is True:
+        return False
+    if not row.get("sim_version"):
+        return False
+    if tool == "bench" and not row.get("scenario"):
+        return False
+    if tool == "campaign" and not row.get("world") and not row.get("mesh"):
+        return False
+    return True
+
+
+def pending(spec, jobs):
+    """Jobs whose output is absent or invalid. Resume is this function and nothing else."""
+    return [job for job in jobs if not output_valid(job["path"], spec["tool"])]
+
+
+def command_for(spec, snapshot, python, job):
+    tool = "sfpp.bench" if spec["tool"] == "bench" else "sfpp.campaign"
+    args = [python, "-m", tool] + job["args"]
+    if spec["tool"] == "campaign":
+        args += ["--no-charts"]
+    args += ["--seed", str(job["seed"]), "--out", str(job["path"])]
+    if job["kind"] == "off":
+        args += ["--roles-from", str(job["roles_from"])]
+    return args
+
+
+def scoped_command(args, spec, cwd, log):
+    """The systemd memory-capped wrapper around one run, or the run itself off systemd."""
+    inner = "cd {cwd} && exec nice -n 10 timeout -k 30 {timeout} {args}".format(
+        cwd=shlex.quote(str(cwd)),
+        timeout=int(spec["timeout_s"]),
+        args=_string_args(args),
+    )
+    return [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "-q",
+        "-p",
+        f"MemoryMax={spec['memory_max']}",
+        "-p",
+        f"MemorySwapMax={spec['memory_swap_max']}",
+        "--",
+        "bash",
+        "-c",
+        inner,
+    ]
+
+
+def run_job(spec, snapshot, python, job, use_systemd=True):
+    path = Path(job["path"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    log = path.with_suffix(".log")
+    args = command_for(spec, snapshot, python, job)
+    command = scoped_command(args, spec, snapshot, log) if use_systemd else args
+    if job["kind"] == "off" and not Path(job["roles_from"]).exists():
+        return {"job": job, "status": 3, "reason": "the on run this control replays is missing"}
+    started = time.time()
+    with open(log, "w", encoding="utf-8") as handle:
+        try:
+            result = subprocess.run(
+                command,
+                cwd=None if use_systemd else str(snapshot),
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                timeout=spec["timeout_s"] + 180,
+            )
+            status = result.returncode
+        except subprocess.TimeoutExpired:
+            status = 124
+        except OSError as exc:
+            handle.write(f"{exc}\n")
+            status = 127
+    return {"job": job, "status": status, "seconds": round(time.time() - started, 1)}
+
+
+def execute(spec, snapshot, python, jobs, use_systemd=True, progress=None):
+    """Run the pending jobs, at most `parallel` at once. Returns every result."""
+    results = []
+    with ThreadPoolExecutor(max_workers=spec["parallel"]) as pool:
+        futures = {
+            pool.submit(run_job, spec, snapshot, python, job, use_systemd): job
+            for job in jobs
+        }
+        for future in as_completed(futures):
+            outcome = future.result()
+            results.append(outcome)
+            if progress:
+                progress(outcome)
+    return results
+
+
+# ---- metrics, rule and summary --------------------------------------------------------------
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) else None
+
+
+def metrics_of(result):
+    """The named metrics a rule and a chart can read, from a bench result or a campaign report."""
+    card = result.get("scorecard") or {}
+    traffic = result.get("traffic") or {}
+    baseline = result.get("baseline") or {}
+    d19 = result.get("d19") or {}
+    air = (card.get("airtime") or {}).get("per_node") or {}
+    sfpp_s = air.get("sfpp_s")
+    airtime = (
+        sum(sfpp_s) if sfpp_s else (result.get("sr_airtime_ms") or 0) / 1000.0
+    )
+    session = card.get("session_catchup") or []
+    taus = [row.get("tau_90_s") for row in session if _number(row.get("tau_90_s")) is not None]
+    lag = ((card.get("repair_lag") or {}).get("packet") or {}).get("p90_s")
+    bonus = card.get("overhearing_bonus") or {}
+    per_text = bonus.get("nodes_per_text") or {}
+    sfpp = result.get("sfpp") or {}
+    by_kind = traffic.get("airtime_by_kind") or {}
+    out = {
+        "sfpp_airtime_s": round(airtime, 3),
+        "m18_airtime_share": (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
+        "m13_tau90_s": round(sum(taus) / len(taus), 3) if taus else None,
+        "m16_p90_s": lag,
+        "m22_p50_nodes_per_text": per_text.get("median"),
+        "m14_texts_reached": bonus.get("texts_reached"),
+        "serve_once_refusals": sfpp.get("serve_once_skipped"),
+        "item_retries": sfpp.get("item_retries"),
+        "m11_busiest_node_channel_util_p90": d19.get("busiest_node_channel_util_p90"),
+        "delivery_ratio": baseline.get("text_on_air_mean"),
+        "reach_per_text": baseline.get("text_reception_mean"),
+        "channel_utilisation": traffic.get("channel_utilisation"),
+        "busiest_node_util_p90": d19.get("busiest_node_channel_util_p90"),
+        "collisions": traffic.get("lost_to_collision"),
+        "relays": traffic.get("rebroadcasts"),
+        "airtime_text_s": by_kind.get("text"),
+        "airtime_position_s": by_kind.get("position"),
+        "airtime_telemetry_s": by_kind.get("telemetry"),
+    }
+    latency = result.get("delivery_latency_ms") or {}
+    out["latency_p50_s"] = (
+        round(latency["median"] / 1000.0, 3) if _number(latency.get("median")) else None
+    )
+    out["latency_p90_s"] = (
+        round(latency["p90"] / 1000.0, 3) if _number(latency.get("p90")) else None
+    )
+    for key, value in by_kind.items():
+        out.setdefault(f"airtime_{key}_s", value)
+    return out
+
+
+def pooled(results):
+    """Mean of every numeric metric over a set of results."""
+    rows = [metrics_of(result) for result in results]
+    out = {}
+    for key in sorted({key for row in rows for key in row}):
+        values = [row[key] for row in rows if _number(row.get(key)) is not None]
+        out[key] = round(sum(values) / len(values), 6) if values else None
+    out["n"] = len(rows)
+    return out
+
+
+def group_results(directory):
+    """Finished on results under one arm directory, by cell."""
+    groups = {}
+    directory = Path(directory)
+    if not directory.is_dir():
+        return groups
+    for path in sorted(directory.glob("*.json")):
+        row = _json(path)
+        if not isinstance(row, dict) or row.get("baseline") is True:
+            continue
+        if str(path.name).endswith("-noabs.json"):
+            continue
+        cell = row.get("cell") or path.stem.split("__")[0]
+        groups.setdefault(cell, []).append(row)
+    return groups
+
+
+def cell_means(spec, out):
+    """cell -> arm -> pooled metrics, over every finished on result."""
+    means = {}
+    for arm in spec["arms"]:
+        for cell, results in group_results(out / arm).items():
+            means.setdefault(cell, {})[arm] = pooled(results)
+    return means
+
+
+def _condition_ok(condition, base, value):
+    lower_better = condition.get("lower_is_better", True)
+    if value is None or base is None:
+        return True
+    if "drop_at_least" in condition:
+        return base > 0 and (1.0 - value / base) >= float(condition["drop_at_least"])
+    if "within" in condition:
+        if base == 0:
+            return True
+        change = value / base - 1.0
+        worse = change > 0 if lower_better else change < 0
+        return (not worse) or abs(change) <= float(condition["within"])
+    if "no_worse" in condition:
+        return value <= base if lower_better else value >= base
+    raise SpecError(f"unknown rule condition {condition!r}")
+
+
+def apply_rule(rule, means):
+    """Apply a pre-registered rule per cell, returning one decision per cell."""
+    baseline = rule.get("baseline") or next(iter(means.get(next(iter(means), ""), {})), None)
+    higher = set(rule.get("higher_is_better") or HIGHER_IS_BETTER)
+    default = rule.get("default")
+    decisions = []
+    for cell in sorted(means):
+        arms = means[cell]
+        if baseline not in arms:
+            decisions.append({"cell": cell, "decision": None, "reason": f"no {baseline} arm"})
+            continue
+        base = arms[baseline]
+        chosen = None
+        reason = None
+        for step in rule.get("decisions") or []:
+            arm = step.get("choose")
+            if arm not in arms:
+                continue
+            conditions = step.get("when") or {}
+            ok = True
+            failed = None
+            for metric, condition in conditions.items():
+                if metric == "no_worse":
+                    for name in condition:
+                        lower = name not in higher
+                        if not _condition_ok(
+                            {"no_worse": True, "lower_is_better": lower},
+                            base.get(name),
+                            arms[arm].get(name),
+                        ):
+                            ok = False
+                            failed = name
+                            break
+                    if not ok:
+                        break
+                    continue
+                lower = metric not in higher
+                cond = dict(condition)
+                cond["lower_is_better"] = lower
+                if not _condition_ok(cond, base.get(metric), arms[arm].get(metric)):
+                    ok = False
+                    failed = metric
+                    break
+            if ok:
+                chosen = arm
+                break
+            reason = f"{arm} failed {failed}"
+        if chosen is None:
+            chosen = default or baseline
+            reason = reason or "no arm passed the rule"
+        decisions.append({"cell": cell, "decision": chosen, "reason": reason})
+    return decisions
+
+
+OUTCOME_SECTIONS = (
+    "sfpp",
+    "scorecard",
+    "traffic",
+    "baseline",
+    "d19",
+    "delivery_latency_ms",
+    "mesh",
+)
+
+
+def outcome_signature(result):
+    """What two arms must differ on: the outcome sections, never the flag echoes."""
+    return json.dumps(
+        {key: result.get(key) for key in OUTCOME_SECTIONS},
+        sort_keys=True,
+        default=str,
+    )
+
+
+def identical_arms(results):
+    """Pairs of differently named arms whose outcome sections are byte-identical."""
+    by_signature = {}
+    for arm, result in results.items():
+        by_signature.setdefault(outcome_signature(result), []).append(arm)
+    return [arms for arms in by_signature.values() if len(arms) > 1]
+
+
+# ---- charts ---------------------------------------------------------------------------------
+
+
+def render_charts(spec, means, out):
+    """One SVG per headline metric: named cells on x, one line per arm."""
+    directory = Path(out) / "figures"
+    directory.mkdir(parents=True, exist_ok=True)
+    cells = list(spec["cells"])
+    written = []
+    for metric, title, _unit in HEADLINE:
+        series = {}
+        top = 0.0
+        for arm in spec["arms"]:
+            points = []
+            for index, cell in enumerate(cells):
+                value = ((means.get(cell) or {}).get(arm) or {}).get(metric)
+                points.append((index, value))
+                if _number(value):
+                    top = max(top, float(value))
+            series[arm] = points
+        if not any(value is not None for points in series.values() for _, value in points):
+            continue
+        panel = AC.Panel(0, title, cells, lo=0.0, hi=top * 1.1 or 1.0, nice=True)
+        panel.frame()
+        colours = (AC.INK, AC.ACCENT, AC.COOL, AC.WARN, "#5A7D4F", "#7D5A8A")
+        for index, (arm, points) in enumerate(series.items()):
+            colour = colours[index % len(colours)]
+            AC._series_line(panel, points, colour)
+            panel.text(
+                panel.plot_left + panel.plot_width - 4,
+                panel.y(points[-1][1]) - 4 if points and points[-1][1] is not None else AC.PAD_T,
+                arm,
+                size=8,
+                fill=colour,
+                anchor="end",
+            )
+        footer = f"{spec['name']} · {spec['question']} · load increases to the right"
+        doc = AC._document([panel], title, footer)
+        path = directory / f"{metric}.svg"
+        path.write_text(doc, encoding="utf-8")
+        written.append(path)
+    return written
+
+
+# ---- summary and events ---------------------------------------------------------------------
+
+
+def _mean_table(means):
+    lines = ["| cell | arm | delivery | reach | p50 s | p90 s | util | collisions |", "|---|---|---|---|---|---|---|---|"]
+    for cell in sorted(means):
+        for arm in sorted(means[cell]):
+            row = means[cell][arm]
+            def fmt(key, places=3):
+                value = row.get(key)
+                return "-" if value is None else f"{value:.{places}f}"
+            lines.append(
+                f"| {cell} | {arm} | {fmt('delivery_ratio')} | {fmt('reach_per_text')} | "
+                f"{fmt('latency_p50_s', 1)} | {fmt('latency_p90_s', 1)} | "
+                f"{fmt('channel_utilisation')} | {row.get('collisions', '-')} |"
+            )
+    return "\n".join(lines)
+
+
+def write_summary(spec, out, manifest, means, decisions, paired_paths, failures, charts):
+    summary = {
+        "schema": "sfpp-campaign-summary-v1",
+        "campaign": spec["name"],
+        "question": spec["question"],
+        "manifest": manifest,
+        "metrics": means,
+        "paired": [str(path) for path in paired_paths],
+        "decision": decisions,
+        "failures": failures,
+        "charts": [str(path) for path in charts],
+    }
+    (Path(out) / "summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
+    lines = [
+        f"# {spec['name']}",
+        "",
+        spec["question"],
+        "",
+        f"commit {manifest['short_sha']} · world {manifest['world']['name']} "
+        f"{manifest['world'].get('sha256') or ''} · spec {manifest['spec_sha256'][:12]}",
+        "",
+        _mean_table(means),
+    ]
+    if decisions:
+        lines.extend(["", "## Decision", ""])
+        for row in decisions:
+            lines.append(f"- {row['cell']}: {row['decision']} ({row.get('reason') or '-'})")
+    if failures:
+        lines.extend(["", "## Failures", ""])
+        for row in failures:
+            lines.append(f"- {row['job']['kind']} {row['job']['cell']} {row['job']['arm']} "
+                         f"seed {row['job']['seed']}: {row.get('reason') or row['status']}")
+    (Path(out) / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return summary
+
+
+def events_line(path, text):
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"{datetime.now(timezone.utc).isoformat()} {text}\n")
+    except OSError:
+        pass
+
+
+# ---- the command ----------------------------------------------------------------------------
+
+
+def _out_dir(spec, commit):
+    template = os.path.expandvars(os.path.expanduser(str(spec["output"])))
+    rendered = template.format(sha=commit[:7], commit=commit)
+    return Path(rendered)
+
+
+def _progress(outcome):
+    job = outcome["job"]
+    status = outcome.get("status")
+    mark = "ok" if status == 0 else f"FAIL {status}"
+    print(f"{mark:8} {job['kind']:5} {job['cell']} {job['arm']} s{job['seed']:02d}", flush=True)
+
+
+def run_main(argv=None):
+    parser = argparse.ArgumentParser(prog="sfpp.runner", description=__doc__.splitlines()[0])
+    parser.add_argument("spec", nargs="?", help="JSON or YAML campaign spec")
+    parser.add_argument("--spec", dest="spec_option", help="the spec, when positional is omitted")
+    parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
+    parser.add_argument("--dry-run", action="store_true", help="one seed, one cell, every arm; fail on identical arms")
+    parser.add_argument("--plan", action="store_true", help="print the jobs and do not run them")
+    parser.add_argument("--allow-dirty", action="store_true")
+    parser.add_argument("--no-systemd", action="store_true")
+    parser.add_argument("--python", default=sys.executable)
+    args = parser.parse_args(argv)
+
+    spec_path = args.spec or args.spec_option or DEFAULT_SPEC
+    spec = normalize(load_spec(spec_path))
+    if args.allow_dirty:
+        spec["allow_dirty"] = True
+    if args.dry_run:
+        spec["seeds"] = spec["seeds"][:1]
+        spec["cells"] = {next(iter(spec["cells"])): next(iter(spec["cells"].values()))}
+        spec["paired"] = False
+        spec["no_absence"] = False
+
+    repo = Path(args.repo).resolve()
+    snapshot, commit = snapshot_repo(
+        repo, spec["commit"], spec["snapshot_root"], spec["allow_dirty"]
+    )
+    world, world_args = world_identity(spec, snapshot if spec.get("world") == "reference" else None)
+    out = _out_dir(spec, commit)
+
+    manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
+    jobs = pending(spec, plan(spec, out, commit, world_args))
+    print(f"{spec['name']}: {len(jobs)} pending jobs, world {world['name']}, snapshot {snapshot}")
+    if args.plan:
+        for job in jobs:
+            print(f"  {job['kind']:5} {job['cell']} {job['arm']} s{job['seed']:02d} -> {job['path']}")
+        return 0
+
+    if not jobs and not (out / "summary.json").exists():
+        print("everything is already finished")
+    build_decoder(snapshot, args.python, spec["allow_python_decoder"])
+    failures = []
+    if jobs:
+        outcomes = execute(
+            spec, snapshot, args.python, jobs,
+            use_systemd=not args.no_systemd, progress=_progress,
+        )
+        failures = [row for row in outcomes if row.get("status") != 0]
+
+    paired_paths = []
+    if spec["paired"]:
+        # The off control is one run per cell and seed, so it is copied into every arm directory
+        # before the pair is read; scorecard pairs by the result's own identity, not its name.
+        for arm in spec["arms"]:
+            for off in (out / "off").glob("*.json") if (out / "off").is_dir() else []:
+                target = out / arm / off.name
+                if not target.exists():
+                    try:
+                        os.link(off, target)
+                    except OSError:
+                        target.write_bytes(off.read_bytes())
+        for arm in spec["arms"]:
+            directory = out / arm
+            if not directory.is_dir():
+                continue
+            target = directory / "paired.json"
+            result = subprocess.run(
+                [args.python, "-m", "sfpp.scorecard", "paired", str(directory), "--json", str(target)],
+                cwd=str(snapshot),
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode:
+                failures.append({"job": {"kind": "scorecard", "cell": "-", "arm": arm, "seed": "-"},
+                                 "status": result.returncode, "reason": result.stderr.strip()})
+            else:
+                paired_paths.append(target)
+
+    means = cell_means(spec, out)
+    decisions = apply_rule(spec["rule"], means) if spec.get("rule") else []
+
+    if args.dry_run:
+        seed = spec["seeds"][0]
+        cell = next(iter(spec["cells"]))
+        same = {}
+        for arm in spec["arms"]:
+            row = _json(output_path(spec, out, arm, cell, seed, "on"))
+            if isinstance(row, dict):
+                same[arm] = row
+        clashes = identical_arms(same)
+        if clashes:
+            message = "; ".join(", ".join(group) for group in clashes)
+            failures.append({"job": {"kind": "dry-run", "cell": cell, "arm": "-", "seed": seed},
+                             "status": 1, "reason": f"identical arms: {message}"})
+            print(f"DRY RUN FAILED: identical arms: {message}", file=sys.stderr)
+            events_line(spec["events"], f"{spec['name']} FAILED identical-arms {message}")
+            write_summary(spec, out, manifest, means, decisions, paired_paths, failures, [])
+            return 1
+
+    charts = render_charts(spec, means, out) if spec["charts"] else []
+    summary = write_summary(spec, out, manifest, means, decisions, paired_paths, failures, charts)
+    if failures:
+        events_line(spec["events"], f"{spec['name']} FAILED {len(failures)} run(s) out={out}")
+        print(f"{len(failures)} failed; see {out / 'summary.json'}", file=sys.stderr)
+        return 1
+    events_line(spec["events"], f"{spec['name']} DONE out={out} decision={summary['decision']}")
+    print(f"wrote {out / 'summary.json'}")
+    return 0
