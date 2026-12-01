@@ -895,6 +895,17 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "baseline": report.get("baseline"),
     }
     out.update(extra)
+    if getattr(c.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
+        # Only the arm carries this, so an off run's JSON is byte-for-byte what it was before.
+        out["capture_collision"] = {
+            "enabled": True,
+            "threshold_db": c.conf.COLLISION_CAPTURE_THRESHOLD_DB,
+            "payload_overlap_loss_fraction": c.conf.COLLISION_PAYLOAD_OVERLAP_LOSS_FRACTION,
+            "lock_losses": c.mesh.stats.get("capture_lock_losses", 0),
+            "payload_losses": c.mesh.stats.get("capture_payload_losses", 0),
+            "tolerated_overlaps": c.mesh.stats.get("capture_overlaps_tolerated", 0),
+            "lost_to_collision": c.mesh.stats.get("lost_to_collision", 0),
+        }
     if getattr(c, "shrink_on_loss", False):
         out["shrink_on_loss"] = True
         out["shrink_step_downs"] = c.shrink_step_downs
@@ -2061,6 +2072,11 @@ def main(argv=None):
         "window-aware capacity, over-capacity skip, addressed items, the gate)",
     )
     ap.add_argument(
+        "--capture-collision",
+        action="store_true",
+        help="use lib.phy's capture-aware overlap model instead of the mesh's long-standing rule",
+    )
+    ap.add_argument(
         "--hole-ledger",
         action="store_true",
         help="schedule repair from the firmware's hole ledger",
@@ -2273,6 +2289,8 @@ def main(argv=None):
         extra.append("--util-gate")
     if args.mvp:
         extra.append("--mvp")
+    if args.capture_collision:
+        extra.append("--capture-collision")
     if args.hole_ledger:
         extra.append("--hole-ledger")
     if args.window_aware_capacity:

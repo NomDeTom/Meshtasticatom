@@ -2218,11 +2218,15 @@ def make_config(
     noise_model="thermal",
     shadowing=True,
     region="US",
+    capture_collision=False,
 ):
     from lib.config import Config
     from lib.phy import path_loss_model_id
 
     conf = Config()
+    # Off, the mesh keeps its long-standing capture rule. On, an overlap uses lib.phy's fuller
+    # model: the preamble lock window and a tolerated payload tail, as well as capture.
+    conf.CAPTURE_COLLISION_MODEL_ENABLED = bool(capture_collision)
     if region not in conf.regions:
         raise ValueError(f"unknown region {region!r}; known: {', '.join(sorted(conf.regions))}")
     conf.REGION = dict(conf.regions[region])
@@ -3555,6 +3559,8 @@ class Mesh:
         audible = [o for o in interferers if o.tx_node != rx and heard(o) >= cad_floor]
         if not audible:
             return True
+        if getattr(self.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
+            return self._survives_capture_detailed(tx, rssi, audible, heard)
         # Whichever preamble arrived first holds the receiver. A later packet needs the capture
         # margin to break that lock; an earlier one keeps it unless something much louder arrives.
         earliest = min(audible, key=lambda o: o.start)
@@ -3562,6 +3568,30 @@ class Mesh:
             # Both sides carry the same lift, so the margin comparison is unchanged by it.
             return rssi >= heard(earliest) + CAPTURE_DB
         return all(rssi >= heard(o) + CAPTURE_DB for o in audible)
+
+    def _survives_capture_detailed(self, tx, rssi, audible, heard):
+        """lib.phy's capture model: capture, the preamble lock window, and a tolerated short tail."""
+        conf = self.conf
+        preset = conf.current_preset
+        symbols = max(1, conf.NPREAM - 5)
+        lock_ms = symbols * (2 ** preset["sf"]) / preset["bw"] * 1000.0
+        on_air = tx.end - tx.start
+        for o in audible:
+            if rssi - heard(o) >= conf.COLLISION_CAPTURE_THRESHOLD_DB:
+                continue
+            lock_end = min(tx.end, tx.start + lock_ms)
+            if max(tx.start, o.start) < min(lock_end, o.end):
+                self._count_capture("capture_lock_losses")
+                return False
+            covered = max(0.0, min(tx.end, o.end) - max(tx.start, o.start))
+            if on_air <= 0 or covered / on_air >= conf.COLLISION_PAYLOAD_OVERLAP_LOSS_FRACTION:
+                self._count_capture("capture_payload_losses")
+                return False
+            self._count_capture("capture_overlaps_tolerated")
+        return True
+
+    def _count_capture(self, key):
+        self.stats[key] = self.stats.get(key, 0) + 1
 
     def _deaf(self, node):
         """Is this node inside a loss burst? Redrawn once per burst window, not per packet."""

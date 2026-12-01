@@ -1018,6 +1018,7 @@ class Campaign:
             noise_model=getattr(opts, "noise_model", "thermal"),
             shadowing=not getattr(opts, "no_link_shadowing", False),
             region=self.region,
+            capture_collision=bool(getattr(opts, "capture_collision", False)),
         )
         # Holding area fixed while node count moves measures density and calls it size, so the
         # side scales by sqrt(n/60) to keep nodes per square kilometre constant.
@@ -9070,6 +9071,12 @@ def build_parser():
         action="store_true",
         help="turn on the mechanics the shipped firmware runs: hole ledger, serve-once, listing "
         "and serve cooldowns, window-aware capacity, the over-capacity skip and addressed items",
+    )
+    ap.add_argument(
+        "--capture-collision",
+        action="store_true",
+        help="decide overlaps with lib.phy's capture-aware model (preamble lock window and a "
+        "tolerated payload tail) instead of the mesh's long-standing capture rule",
     )
     ap.add_argument(
         "--item-dedupe",
