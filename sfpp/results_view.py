@@ -442,7 +442,7 @@ def _difference_svg(metric, rows, arms, arm_colours, baseline, condition, scale=
             parts.append(f'<line class="threshold" x1="{x(mark):.1f}" y1="{top - 2}" '
                          f'x2="{x(mark):.1f}" y2="{height - bottom + 4}" />')
             label = f"{mark:+.1f}%" if percent else _signed(mark, metric.unit, 2)
-            parts.append(f'<text class="tick" x="{x(mark):.1f}" y="{top - 6}" text-anchor="middle">'
+            parts.append(f'<text class="tick" x="{x(mark):.1f}" y="12" text-anchor="middle">'
                          f'{html.escape(label)}</text>')
     for index, row in enumerate(rows):
         y = top + index * row_h + row_h / 2
@@ -501,6 +501,20 @@ def _row_thresholds(metric, condition, baseline_value, percent=False):
     return marks
 
 
+def _raw_unit_label(unit):
+    return {
+        "share": "share (0 to 1)",
+        "s": "seconds",
+        "%": "percent",
+        "x": "multiple of real time",
+        "pkts": "packets",
+        "texts": "texts",
+        "nodes": "nodes",
+        "refusals": "refusals",
+        "retries": "retries",
+    }.get(unit, unit)
+
+
 def _band_line_svg(campaign, metric, values, scale="linear", hidden=False):
     """One panel: cells on x, a line per arm, the per-seed min/max shaded."""
     cells = campaign["cells"]
@@ -518,12 +532,16 @@ def _band_line_svg(campaign, metric, values, scale="linear", hidden=False):
         mapped = lambda value: math.log10(value)
         ticks = _log_ticks(lo, hi)
     else:
-        lo = min(0.0, min(all_values))
-        hi = max(all_values)
+        if metric.unit in ("share", "%"):
+            lo = 0.0
+            hi = max(all_values) * 1.06
+        else:
+            lo = min(0.0, min(all_values))
+            hi = max(all_values)
+            pad = (hi - lo) * 0.06
+            lo, hi = lo - pad, hi + pad
         if hi <= lo:
             hi = lo + 1.0
-        pad = (hi - lo) * 0.06
-        lo, hi = lo - pad, hi + pad
         mapped = lambda value: value
         ticks = _linear_ticks(lo, hi, 4)
     mlo, mhi = mapped(lo), mapped(hi)
@@ -545,7 +563,7 @@ def _band_line_svg(campaign, metric, values, scale="linear", hidden=False):
     direction = "higher is better" if metric.higher_better else "lower is better"
     scale_note = " · log" if scale == "log" else ""
     parts.append(f'<text class="small" x="10" y="32" font-size="8.5">'
-                 f'{direction} · {html.escape(_unit_label(metric.unit))}{scale_note}</text>')
+                 f'{direction} · {html.escape(_raw_unit_label(metric.unit))}{scale_note}</text>')
     for value in ticks:
         if not (lo - 1e-12 <= value <= hi + 1e-12):
             continue
