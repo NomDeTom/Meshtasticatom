@@ -1929,6 +1929,10 @@ def main(argv=None):
     ap.add_argument("--second-n", type=int, default=0)
     ap.add_argument("--text-lengths-csv", default=None)
     ap.add_argument("--frame-body-max", type=int, default=168, choices=(168, 128, 96, 64))
+    ap.add_argument("--client-base-mode", default="develop", choices=("current", "develop", "pr12545"))
+    ap.add_argument("--rebroadcast-timing", default="current", choices=("current", "pr12544"))
+    ap.add_argument("--opaque-hop-cost", default="current", choices=("current", "pr12459"))
+    ap.add_argument("--zero-hop-relay", default="current", choices=("current", "pr12289"))
     ap.add_argument("--frame-ids-per-listing", type=int, default=None, choices=(40, 20, 10))
     ap.add_argument("--frame-ids-per-request", type=int, default=None, choices=(40, 20, 10))
     ap.add_argument("--length-loss-model", default="sim", choices=("sim", "none", "steep"))
@@ -2128,6 +2132,14 @@ def main(argv=None):
         extra += ["--snr-jitter-default-sd", str(args.snr_jitter_default_sd)]
     if args.frame_body_max != 168:
         extra += ["--frame-body-max", str(args.frame_body_max)]
+    if args.client_base_mode != "develop":
+        extra += ["--client-base-mode", args.client_base_mode]
+    if args.rebroadcast_timing != "current":
+        extra += ["--rebroadcast-timing", args.rebroadcast_timing]
+    if args.opaque_hop_cost != "current":
+        extra += ["--opaque-hop-cost", args.opaque_hop_cost]
+    if args.zero_hop_relay != "current":
+        extra += ["--zero-hop-relay", args.zero_hop_relay]
     if args.frame_ids_per_listing is not None:
         extra += ["--frame-ids-per-listing", str(args.frame_ids_per_listing)]
     if args.frame_ids_per_request is not None:

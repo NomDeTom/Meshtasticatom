@@ -1242,6 +1242,14 @@ HISTORY = [
         "Roles from the world and the default role mix are unchanged; a CLIENT_BASE or "
         "CLIENT_HIDDEN world moves to the develop rule.",
     ),
+    (
+        "1.58.20",
+        "Switches for the in-flight rebroadcast changes, all defaulting to current develop: "
+        "--client-base-mode pr12545 (favourites-free direct/indirect late fill-in, -6 dB and "
+        "hop_limit 0), --rebroadcast-timing pr12544 (reversed rings and the PR's delay formulas), "
+        "--opaque-hop-cost pr12459 and --zero-hop-relay pr12289.",
+        "Each arm is opt-in; the default path keeps the develop formulas.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
