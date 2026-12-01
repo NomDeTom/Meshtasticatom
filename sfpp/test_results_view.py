@@ -53,6 +53,17 @@ class FixedFixture(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), other.read_bytes(), path.name)
 
 
+class StaleFigures(unittest.TestCase):
+    def test_a_figure_no_longer_in_the_page_is_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            figures = out / "figures"
+            figures.mkdir(parents=True)
+            (figures / "sweep-old.svg").write_text("old", encoding="utf-8")
+            RV.write(FIXTURE, out)
+            self.assertFalse((figures / "sweep-old.svg").exists())
+
+
 class Sweep(unittest.TestCase):
     def test_a_campaign_without_a_decision_gets_small_multiples(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -696,6 +696,11 @@ def write(directory, out=None, title=None):
     out.mkdir(parents=True, exist_ok=True)
     figure_dir = out / FIGURES
     figure_dir.mkdir(parents=True, exist_ok=True)
+    # The figure directory belongs to the page: a metric that no longer has a difference must not
+    # leave its old chart behind for a reader to find.
+    for stale in figure_dir.glob("*.svg"):
+        if stale.name not in figures:
+            stale.unlink()
     for name, svg in figures.items():
         (figure_dir / name).write_text(svg + "\n", encoding="utf-8")
     path = out / PAGE
