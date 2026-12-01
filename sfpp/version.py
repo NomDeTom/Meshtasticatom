@@ -1181,6 +1181,14 @@ HISTORY = [
         "quantum-anchored bound already inset by the global margin.",
         "Changes `--mvp` runs only; every run without the preset is unchanged.",
     ),
+    (
+        "1.58.10",
+        "The hole ledger can persist to an attached store: a hole and its sources write as one "
+        "transaction on good epoch time, a failed write rolls back, and a clockless boot restores "
+        "holes from the last epoch with a restored future first-seen clamped to this boot. The "
+        "table stays in memory unless a store is attached.",
+        "No measurement moves; no run attaches a store.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

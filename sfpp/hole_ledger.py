@@ -17,6 +17,126 @@ OPEN = "open"
 IN_FLIGHT = "in_flight"
 QUARANTINED = "quarantined"
 
+TIME_BASIS_EPOCH = "epoch"
+
+
+def _wall_for_mono(mono_ms, now_mono_ms, now_wall_s):
+    """SfppStoreHoles.cpp's wallForMono: sub-second deltas truncate toward zero."""
+    delta_ms = int(mono_ms) - int(now_mono_ms)
+    delta_s = delta_ms // 1000 if delta_ms >= 0 else -((-delta_ms) // 1000)
+    return int(now_wall_s) + delta_s
+
+
+def _mono_for_wall(wall_s, now_mono_ms, now_wall_s):
+    """SfppStoreHoles.cpp's monoForWall, clamped to the 32-bit millis range."""
+    delta_s = int(wall_s) - int(now_wall_s)
+    mono = int(now_mono_ms) + delta_s * 1000
+    if mono <= 0:
+        return 0
+    if mono >= 0xFFFFFFFF:
+        return 0xFFFFFFFF
+    return mono
+
+
+def _record_for(hole):
+    return {
+        "root": hole.root,
+        "sid": hole.sid,
+        "first_seen_ms": hole.first_seen_ms,
+        "age_at_seen_s": hole.age_at_seen_s,
+        "sources": [dict(row) for row in hole.sources],
+        "attempts": hole.attempts,
+        "next_retry_ms": hole.next_retry_ms,
+        "state": hole.state,
+        "in_flight_peer": hole.in_flight_peer,
+        "revived": hole.revived,
+    }
+
+
+class LedgerStore:
+    """The persisted hole table: a hole and its sources are one record.
+
+    save_hole writes the record as a transaction. A failed write rolls back to the previous record
+    instead of leaving half a hole behind, as SfppStore::saveHole does.
+    """
+
+    def __init__(self):
+        self.rows = {}
+        self.last_epoch = 0
+        self.fail_save = False
+        self.saves = 0
+
+    def save_hole(self, record, now_mono_ms, now_wall_s, time_basis):
+        # A clockless archive never writes a hole; only good epoch time persists one.
+        if int(now_wall_s) == 0 or time_basis != TIME_BASIS_EPOCH:
+            return False
+        key = (bytes(record["root"]), int(record["sid"]))
+        staged = dict(self.rows)
+        staged[key] = {
+            "first_seen_wall_s": _wall_for_mono(
+                record["first_seen_ms"], now_mono_ms, now_wall_s
+            ),
+            "age_at_seen_s": int(record["age_at_seen_s"]),
+            "attempts": int(record["attempts"]),
+            "next_retry_wall_s": _wall_for_mono(
+                record["next_retry_ms"], now_mono_ms, now_wall_s
+            ),
+            "state": record["state"],
+            "in_flight_peer": int(record["in_flight_peer"] or 0),
+            "revived": bool(record["revived"]),
+            "sources": [
+                {
+                    "peer": int(row["peer"]),
+                    "attempts": int(row["attempts"]),
+                    "struck": bool(row["struck"]),
+                }
+                for row in record["sources"]
+            ],
+        }
+        if self.fail_save:
+            self.fail_save = False
+            return False  # rolled back: self.rows is untouched
+        self.rows = staged
+        self.last_epoch = int(now_wall_s)
+        self.saves += 1
+        return True
+
+    def drop_hole(self, root, sid):
+        self.rows.pop((bytes(root), int(sid)), None)
+
+    def load_holes(self, now_mono_ms, now_wall_s, now_uptime_s):
+        if int(now_wall_s) == 0:
+            # A clockless boot dates the rows from the last epoch this store saw, as the
+            # settled set does. No reference at all means start empty.
+            if self.last_epoch == 0:
+                return []
+            now_wall_s = min(0xFFFFFFFF, self.last_epoch + int(now_uptime_s))
+        out = []
+        for (root, sid), row in self.rows.items():
+            first_seen_ms = _mono_for_wall(
+                row["first_seen_wall_s"], now_mono_ms, now_wall_s
+            )
+            # A stamp from the future belongs to the past: clamp rather than age backwards.
+            if first_seen_ms > now_mono_ms:
+                first_seen_ms = int(now_mono_ms)
+            out.append(
+                {
+                    "root": root,
+                    "sid": sid,
+                    "first_seen_ms": first_seen_ms,
+                    "age_at_seen_s": int(row["age_at_seen_s"]),
+                    "attempts": int(row["attempts"]),
+                    "next_retry_ms": _mono_for_wall(
+                        row["next_retry_wall_s"], now_mono_ms, now_wall_s
+                    ),
+                    "state": row["state"],
+                    "in_flight_peer": row["in_flight_peer"],
+                    "revived": row["revived"],
+                    "sources": [dict(source) for source in row["sources"]],
+                }
+            )
+        return out
+
 
 class Hole:
     def __init__(self, root, sid, first_seen_ms, age_at_seen_s):
@@ -40,7 +160,8 @@ class Hole:
         return None
 
     def age_s(self, now_ms):
-        return self.age_at_seen_s + (now_ms - self.first_seen_ms) // 1000
+        elapsed = (now_ms - self.first_seen_ms) // 1000 if now_ms > self.first_seen_ms else 0
+        return self.age_at_seen_s + elapsed
 
 
 class PeerRecord:
@@ -75,6 +196,70 @@ class HoleLedger:
         self.mvp = mvp
         self.holes = []
         self.peers = []
+        self.store = None
+        self.now_mono_ms = 0
+        self.now_wall_s = 0
+        self.time_basis = TIME_BASIS_EPOCH
+        self.now_uptime_s = 0
+
+    def attach_store(
+        self, store, now_mono_ms, now_wall_s=0, time_basis=TIME_BASIS_EPOCH,
+        now_uptime_s=0,
+    ):
+        """Attach the archive's hole table and restore what it saved."""
+        self.store = store
+        self.now_mono_ms = int(now_mono_ms)
+        self.now_wall_s = int(now_wall_s)
+        self.time_basis = time_basis
+        self.now_uptime_s = int(now_uptime_s)
+        self._load_stored_holes()
+
+    def set_clock(self, now_mono_ms, now_wall_s=None, time_basis=None, now_uptime_s=None):
+        self.now_mono_ms = int(now_mono_ms)
+        if now_wall_s is not None:
+            self.now_wall_s = int(now_wall_s)
+        if time_basis is not None:
+            self.time_basis = time_basis
+        if now_uptime_s is not None:
+            self.now_uptime_s = int(now_uptime_s)
+
+    def _persist_hole(self, hole, now_ms):
+        if self.store is None:
+            return
+        self.store.save_hole(
+            _record_for(hole), now_ms, self.now_wall_s, self.time_basis
+        )
+
+    def _drop_stored_hole(self, hole):
+        if self.store is not None:
+            self.store.drop_hole(hole.root, hole.sid)
+
+    def _load_stored_holes(self):
+        if self.store is None:
+            return
+        for record in self.store.load_holes(
+            self.now_mono_ms, self.now_wall_s, self.now_uptime_s
+        ):
+            if len(self.holes) >= self.capacity:
+                break
+            hole = Hole(
+                record["root"],
+                record["sid"],
+                record["first_seen_ms"],
+                record["age_at_seen_s"],
+            )
+            hole.sources = [dict(row) for row in record["sources"]]
+            hole.attempts = record["attempts"]
+            hole.next_retry_ms = record["next_retry_ms"]
+            if record["state"] == IN_FLIGHT:
+                # An in-flight request does not outlive the process that sent it.
+                hole.state = OPEN
+                hole.in_flight_peer = None
+            else:
+                hole.state = record["state"]
+                hole.in_flight_peer = record["in_flight_peer"] or None
+            hole.revived = record["revived"]
+            self.holes.append(hole)
 
     def _find(self, root, sid):
         for hole in self.holes:
@@ -232,6 +417,7 @@ class HoleLedger:
             victim = oldest(OPEN)
         if victim is None:
             return False
+        self._drop_stored_hole(victim)
         self.holes.remove(victim)
         return True
 
@@ -252,6 +438,7 @@ class HoleLedger:
             hole.state = OPEN
             hole.revived = True
             hole.next_retry_ms = now_ms + self.backoff_ms(hole.attempts)
+        self._persist_hole(hole, now_ms)
         return True
 
     def next_due(self, now_ms):
@@ -277,6 +464,7 @@ class HoleLedger:
             unstruck = [row for row in due.sources if not row["struck"]]
             if not unstruck:
                 due.state = QUARANTINED
+                self._persist_hole(due, now_ms)
                 return None
             affordable = [
                 row
@@ -308,6 +496,7 @@ class HoleLedger:
             due.attempts += 1
             due.state = IN_FLIGHT
             due.in_flight_peer = source["peer"]
+            self._persist_hole(due, now_ms)
             return {"root": due.root, "sid": due.sid, "peer": source["peer"]}
 
     def next_due_from(self, root, peer, now_ms):
@@ -333,6 +522,7 @@ class HoleLedger:
         due.attempts += 1
         due.state = IN_FLIGHT
         due.in_flight_peer = peer
+        self._persist_hole(due, now_ms)
         return {"root": due.root, "sid": due.sid, "peer": peer}
 
     def release(self, root, sid):
@@ -351,6 +541,7 @@ class HoleLedger:
     def filled(self, root, sid):
         hole = self._find(root, sid)
         if hole is not None:
+            self._drop_stored_hole(hole)
             self.holes.remove(hole)
 
     def failed(self, root, sid, now_ms):
@@ -372,6 +563,7 @@ class HoleLedger:
             asked["struck"] = True
             if self.mvp:
                 self.note_peer_strike(peer, now_ms)
+        self._persist_hole(hole, now_ms)
 
     def strike(self, root, sid, peer, now_ms):
         hole = self._find(root, sid)
@@ -391,6 +583,7 @@ class HoleLedger:
         if not any_left and hole.state != IN_FLIGHT:
             hole.state = QUARANTINED
             hole.next_retry_ms = now_ms + self.max_backoff_ms
+        self._persist_hole(hole, now_ms)
 
     def quarantined(self, root, sid):
         hole = self._find(root, sid)
@@ -426,6 +619,7 @@ class HoleLedger:
         hole.state = QUARANTINED
         hole.in_flight_peer = None
         hole.next_retry_ms = now_ms + self.max_backoff_ms
+        self._persist_hole(hole, now_ms)
 
     def defer(self, root, sid, now_ms, delay_ms):
         """Reopen a due hole without counting the attempt (a listing cooldown defers it)."""
@@ -440,6 +634,7 @@ class HoleLedger:
         hole.state = OPEN
         hole.in_flight_peer = None
         hole.next_retry_ms = now_ms + delay_ms
+        self._persist_hole(hole, now_ms)
 
     def has_holes_from(self, root, peer):
         """Whether this peer is an unstruck source of an open or in-flight hole."""
@@ -452,9 +647,13 @@ class HoleLedger:
         return False
 
     def expire(self, now_ms, window_s):
-        self.holes[:] = [
-            hole for hole in self.holes if hole.age_s(now_ms) <= window_s
-        ]
+        kept = []
+        for hole in self.holes:
+            if hole.age_s(now_ms) <= window_s:
+                kept.append(hole)
+            else:
+                self._drop_stored_hole(hole)
+        self.holes[:] = kept
 
     def note_hash(self, root, sid, message_hash):
         hole = self._find(root, sid)
