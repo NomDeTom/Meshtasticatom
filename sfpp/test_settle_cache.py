@@ -101,6 +101,43 @@ class SettleCache(unittest.TestCase):
         C.Campaign._settle_quarantined(c, server)
         self.assertEqual(len(calls), 1)
 
+    def test_two_peers_with_the_same_window_share_one_summary(self):
+        c = C.Campaign.__new__(C.Campaign)
+        c.mesh = SimpleNamespace(now=1_000_000.0)
+        c.mvp = True
+        c.root_hash = b"root"
+        c.window_ms = 24 * 3600_000.0
+        c.window_margin_ms = 300_000.0
+        c.peer_advert = {
+            (4, 7): {
+                "sketch": FakeSketch(),
+                "capacity": 48,
+                "count": 10,
+                "checksum": 5,
+                "window_ms": int(c.window_ms),
+            },
+            (4, 8): {
+                "sketch": FakeSketch(),
+                "capacity": 48,
+                "count": 10,
+                "checksum": 5,
+                "window_ms": int(c.window_ms),
+            },
+        }
+        c.hole_ledgers = {4: FakeLedger()}
+        c.hole_ledgers[4].sources_for = lambda root, sid: [7, 8]
+        c._quantum_window_bounds = lambda *args: (0.0, 600_000.0)
+        calls = []
+
+        def summary(*args, **kwargs):
+            calls.append(args)
+            return FakeLocal()
+
+        c._range_summary = summary
+        server = SimpleNamespace(index=4, settled_quarantined=[], held={})
+        C.Campaign._settle_quarantined(c, server)
+        self.assertEqual(len(calls), 1)
+
     def test_a_new_row_invalidates_the_cache(self):
         c = C.Campaign.__new__(C.Campaign)
         c.mesh = SimpleNamespace(now=1_000_000.0)

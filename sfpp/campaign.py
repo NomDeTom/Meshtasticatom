@@ -2637,7 +2637,10 @@ class Campaign:
                 t0, t1 = self._quantum_window_bounds(
                     window_ms, self.window_margin_ms, advert.get("shift", 0)
                 )
-                key = (peer, t0, t1, advert["capacity"])
+                # The local summary is the server's, not the peer's: the same window and
+                # capacity give the same held set for every peer. Keying by peer rebuilt it ten
+                # times in a tick and let that cost grow with the quarantined population.
+                key = (t0, t1, advert["capacity"])
                 local = summaries.get(key)
                 if local is None:
                     self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
