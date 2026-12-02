@@ -2607,6 +2607,7 @@ class Campaign:
         summaries = cache["summaries"]
         current_held = set(server.held)
         settled_sids = {row["sid"] for row in settled}
+        differences = {}
         for due in ledger.collect_quarantined(now):
             if due["sid"] in settled_sids:
                 continue
@@ -2684,11 +2685,16 @@ class Campaign:
                 local = entry["local"]
                 if local.count + 1 != advert["count"]:
                     continue
-                difference = (
-                    advert["sketch"].sketch().decode()
-                    if local.count == 0
-                    else local.difference(advert["sketch"].sketch())
-                )
+                diff_key = (key, advert["count"], advert["checksum"])
+                if diff_key in differences:
+                    difference = differences[diff_key]
+                else:
+                    difference = (
+                        advert["sketch"].sketch().decode()
+                        if local.count == 0
+                        else local.difference(advert["sketch"].sketch())
+                    )
+                    differences[diff_key] = difference
                 if difference is None or set(difference) != {due["sid"]}:
                     continue  # another difference rides along
                 stamp = now - due["age_s"] * 1000
@@ -2700,6 +2706,9 @@ class Campaign:
                     }
                 )
                 settled_sids.add(due["sid"])
+                # The local summary for this window changed: its cached differences are stale.
+                for stale in [k for k in differences if k[0] == key]:
+                    del differences[stale]
                 break
         server.settled_quarantined = [
             row
