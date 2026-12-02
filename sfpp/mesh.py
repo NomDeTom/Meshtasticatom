@@ -16,6 +16,7 @@ Everything the SR protocol sends goes through here and is charged for.
 
 import bisect
 import heapq
+import json
 import math
 import os
 import random
@@ -2324,6 +2325,7 @@ class Mesh:
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
+        frame_trace=None,
         snr_jitter=False,
         snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
         jitter_seed=0,
@@ -2341,6 +2343,9 @@ class Mesh:
             }
             for i in range(len(nodes))
         ]
+        # One ndjson line per transmission, only when the caller asks for it. The handle is owned
+        # by the caller (Campaign), so a closed mesh does not close someone else's stream.
+        self.frame_trace = frame_trace
         self.tx_bytes_by_node = [0] * len(nodes)
         self.sr_tx_bytes_by_node = [0] * len(nodes)
         # Output only, read by the report and never by a decision: each node's time on the air
@@ -3546,6 +3551,17 @@ class Mesh:
         power = packet.tx_power_delta
         lift = duct + power
         audience = self.neighbours[tx.tx_node]
+        trace = None
+        if self.frame_trace is not None:
+            trace = {
+                "tx_node": tx.tx_node,
+                "id": packet.id,
+                "kind": packet.kind,
+                "length": packet.length,
+                "start": tx.start,
+                "end": tx.end,
+                "audience": {},
+            }
         if duct:
             self.stats["ducted_transmissions"] += 1
         if lift:
@@ -3581,22 +3597,32 @@ class Mesh:
                 # draw because it is a different mechanism with a different remedy: no coding rate
                 # rescues a packet the receiver never attempted.
                 self.stats["lost_to_noise_floor"] += 1
+                if trace is not None:
+                    trace["audience"][str(rx)] = "noise_floor"
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             if not self.nodes[rx].online:
+                if trace is not None:
+                    trace["audience"][str(rx)] = "offline"
                 continue
             if rx in transmitting:
                 self.stats["lost_to_half_duplex"] += 1
+                if trace is not None:
+                    trace["audience"][str(rx)] = "half_duplex"
                 continue
             if not self._survives_capture(
                 tx, rx, rssi, interferers, self._cad_floor_at(rx, tx.start, tx.end), duct
             ):
                 self.stats["lost_to_collision"] += 1
+                if trace is not None:
+                    trace["audience"][str(rx)] = "collision"
                 continue
             if self.noise is not None and self.noise.wiped(tx.start, tx.end):
                 # Periodic interference does not care what the link budget is.
                 self.stats["wiped_by_periodic"] += 1
                 self.stats["lost_to_phy"] += 1
+                if trace is not None:
+                    trace["audience"][str(rx)] = "phy"
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             if (
@@ -3607,6 +3633,8 @@ class Mesh:
                 or (self.extra_loss and self.rng.random() < self.extra_loss)
             ):
                 self.stats["lost_to_phy"] += 1
+                if trace is not None:
+                    trace["audience"][str(rx)] = "phy"
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             self.stats["receptions"] += 1
@@ -3617,9 +3645,14 @@ class Mesh:
             previous_tx = self.current_tx
             self.current_tx = tx
             try:
-                self._receive(rx, packet, rssi)
+                outcome = self._receive(rx, packet, rssi)
             finally:
                 self.current_tx = previous_tx
+            if trace is not None:
+                trace["audience"][str(rx)] = outcome or "received"
+
+        if trace is not None:
+            self.frame_trace.write(json.dumps(trace, separators=(",", ":")) + "\n")
 
     def _survives_capture(self, tx, rx, rssi, interferers, cad_floor, lift=0.0):
         # Lifted too, being on the air at the same instant: leaving them out would deliver distant
@@ -5534,6 +5567,7 @@ def build(
     zero_hop_relay="current",
     link_spread=None,
     ignore_relays=None,
+    frame_trace=None,
     snr_jitter=False,
     snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
     jitter_seed=0,
@@ -5672,6 +5706,7 @@ def build(
             else (scenario.link_spread if scenario is not None else None)
         ),
         ignore_relays=ignore_relays,
+        frame_trace=frame_trace,
         snr_jitter=snr_jitter,
         snr_jitter_default_sd=snr_jitter_default_sd,
         jitter_seed=jitter_seed,

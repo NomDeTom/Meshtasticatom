@@ -913,6 +913,10 @@ class Campaign:
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
         self.opts = opts
+        self.frame_trace = None
+        trace_path = getattr(opts, "frame_trace", None)
+        if trace_path:
+            self.frame_trace = open(trace_path, "w", encoding="utf-8")
         # A direct constructor that never named a shape keeps the uniform mesh every stored run
         # used; the campaign command resolves an omitted shape to the reference world instead.
         if getattr(opts, "topology", None) is None:
@@ -1275,6 +1279,7 @@ class Campaign:
             ignore_relays=(
                 self.scenario.ignore_relays if self.scenario is not None else None
             ),
+            frame_trace=self.frame_trace,
             snr_jitter=bool(getattr(opts, "snr_jitter", False)),
             snr_jitter_default_sd=float(
                 getattr(opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB)
@@ -9490,6 +9495,9 @@ class Campaign:
             )
 
     def close(self):
+        if getattr(self, "frame_trace", None) is not None:
+            self.frame_trace.close()
+            self.frame_trace = None
         for server in self.servers.values():
             server.store.close()
         for proxy in getattr(self, "class_campaigns", {}).values():
@@ -10925,6 +10933,12 @@ def build_parser():
     ap.add_argument("--seed", type=int, help="omit to draw one at random and record it")
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--out", help="write the report JSON here")
+    ap.add_argument(
+        "--frame-trace",
+        default=None,
+        help="write one ndjson line per transmission from the delivery model, with each "
+        "audience node's outcome; off by default",
+    )
     ap.add_argument("--label", default="")
     ap.add_argument(
         "--no-d19-baseline",

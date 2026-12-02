@@ -1888,6 +1888,11 @@ def main(argv=None):
     ap.add_argument("--hours", type=float, default=None)
     ap.add_argument("--out")
     ap.add_argument(
+        "--frame-trace",
+        default=None,
+        help="write one ndjson line per transmission from the delivery model",
+    )
+    ap.add_argument(
         "--signature-policy",
         default=None,
         choices=("COMPATIBLE", "BALANCED", "STRICT"),
