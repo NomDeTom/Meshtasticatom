@@ -1465,6 +1465,9 @@ class Campaign:
         # Plan 6.5: N ordinary clients ask one in-range archive with hop limit 0. The clients are
         # kept off the air until the request, so their history has a real hole for the catch-up.
         self.manual_catchup_0hop = bool(getattr(opts, "manual_catchup_0hop", False))
+        self.manual_catchup_control = bool(
+            getattr(opts, "manual_catchup_control", False)
+        )
         self.manual_catchup_clients = max(
             1, int(getattr(opts, "manual_catchup_clients", 2) or 2)
         )
@@ -7487,7 +7490,7 @@ class Campaign:
 
     def _schedule_manual_catchup(self):
         """Plan 6.5: N clients, kept off the air, ask one direct archive with hop limit 0."""
-        if not self.manual_catchup_0hop or not self.servers:
+        if not (self.manual_catchup_0hop or self.manual_catchup_control) or not self.servers:
             return
         # Both directions must be audible, and the strongest pairs are used: the reference world
         # is directed and a link at the noise floor can be in the graph yet lose the request.
@@ -7528,6 +7531,8 @@ class Campaign:
 
     def _bring_up_manual_client(self, node, archive):
         self.mesh.bring_up(node)
+        if self.manual_catchup_control and not self.manual_catchup_0hop:
+            return
         request_id = self.mesh.new_packet_id()
         payload = {
             "src": node,
@@ -7895,7 +7900,7 @@ class Campaign:
         }
 
     def _manual_catchup_report(self):
-        if not self.manual_catchup_0hop:
+        if not (self.manual_catchup_0hop or self.manual_catchup_control):
             return None
         state = self.manual_catchup_state
         return {
@@ -8662,8 +8667,8 @@ class Campaign:
                 **self._drift_report(),
                 **self._stretch_report(total),
             }
-        if self.manual_catchup_0hop:
-            # Only the arm carries this, so a default run's report stays bit-identical.
+        if self.manual_catchup_0hop or self.manual_catchup_control:
+            # Only the arms carry this, so a default run's report stays bit-identical.
             report["manual_catchup"] = self._manual_catchup_report()
         return report
 
@@ -9968,6 +9973,12 @@ def build_parser():
         action="store_true",
         help="N ordinary clients, off the air until the request, each ask one direct archive "
         "with hop limit 0; neighbours overhear and file the reply item frames",
+    )
+    ap.add_argument(
+        "--manual-catchup-control",
+        action="store_true",
+        help="take the same clients off the air and return them, but send no request: the "
+        "paired control for --manual-catchup-0hop",
     )
     ap.add_argument(
         "--manual-catchup-clients",
