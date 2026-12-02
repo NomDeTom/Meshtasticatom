@@ -2124,8 +2124,10 @@ def main(argv=None):
     )
     ap.add_argument(
         "--window-aware-capacity",
-        action="store_true",
-        help="size the sketch from the window it covers; also the over-capacity skip",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="size the sketch from the window it covers; --no-window-aware-capacity is the "
+        "write-driven control",
     )
     ap.add_argument(
         "--serve-once",
@@ -2361,8 +2363,10 @@ def main(argv=None):
         extra.append("--hole-ledger")
     if args.reply_hop_limit != "fixed":
         extra += ["--reply-hop-limit", args.reply_hop_limit]
-    if args.window_aware_capacity:
+    if args.window_aware_capacity is True:
         extra.append("--window-aware-capacity")
+    elif args.window_aware_capacity is False:
+        extra.append("--no-window-aware-capacity")
     if args.serve_once != "off":
         extra += ["--serve-once", args.serve_once]
     if args.serve_cooldown_s != 900.0:
