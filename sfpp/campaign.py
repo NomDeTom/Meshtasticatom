@@ -5915,6 +5915,8 @@ class Campaign:
         requester = payload["src"]
         salt = int(payload.get("salt", 0))
         window = bool(payload.get("window"))
+        not_held = []
+        pending = []
         # An ID named twice in one request is one ask, so it cannot spend its own refusal.
         for sid in dict.fromkeys(payload["ids"]):
             if window:
@@ -5928,6 +5930,7 @@ class Campaign:
             decision = self._serve_once_decision(server, sid, 0, requester)
             if decision == "skip":
                 self.counters.serve_once_skipped += 1
+                not_held.append(sid)
                 continue
             force = decision == "broadcast"
             served = False
@@ -5938,19 +5941,41 @@ class Campaign:
                     continue
                 if not self._wage_may_serve(server, message_hash, payload):
                     continue
-                self._send_object(
-                    server,
-                    requester,
-                    message_hash,
-                    bucket=payload.get("bucket"),
-                    reply_hops=hops,
-                    force_broadcast=force,
-                )
+                pending.append((message_hash, force))
                 served = True
             if served:
                 self._note_served(server, sid, 0, requester, broadcast=force)
                 if force:
                     self.counters.serve_once_broadcasts += 1
+            else:
+                # Unknown, a content-less hole, or withheld from this requester:
+                # SfppExchange.cpp:752-763 queues NOT_HELD before the item frames.
+                not_held.append(sid)
+        if self.mvp and not_held:
+            length = SR_ENVELOPE + 4 * len(not_held) + (2 if salt else 0)
+            self._send_served(
+                server,
+                "sr:not_held",
+                {
+                    "src": server.index,
+                    "dst": requester,
+                    "ids": not_held,
+                    "content_class": self.content_class,
+                    "salt": salt,
+                },
+                length,
+                dst=requester,
+                requester=requester,
+            )
+        for message_hash, force in pending:
+            self._send_object(
+                server,
+                requester,
+                message_hash,
+                bucket=payload.get("bucket"),
+                reply_hops=hops,
+                force_broadcast=force,
+            )
 
     def _frame_key(self, message_hash):
         return bytes(message_hash)[:FRAME_HASH_BYTES]
@@ -6913,6 +6938,12 @@ class Campaign:
         )
 
     def _recv_request_done(self, node, payload):
+        if "ids" in payload:
+            # SfppExchange.cpp:303-307: an older archive sent the placeholder for both refusals.
+            server = self.servers.get(node.index)
+            if server is not None:
+                self._recv_not_held(server, payload)
+            return
         if payload.get("claim"):
             self.claimed_requests.add(int(payload.get("request_id", 0)))
             return
