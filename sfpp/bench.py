@@ -2020,6 +2020,7 @@ def main(argv=None):
     )
     ap.add_argument("--sketch-capacity", type=int, default=0)
     ap.add_argument("--pull-retry", action="store_true")
+    ap.add_argument("--per-peer-serve-budget", action="store_true")
     ap.add_argument(
         "--window-summary",
         default="off",
@@ -2352,6 +2353,8 @@ def main(argv=None):
         extra += ["--sketch-capacity", str(args.sketch_capacity)]
     if args.pull_retry:
         extra.append("--pull-retry")
+    if args.per_peer_serve_budget:
+        extra.append("--per-peer-serve-budget")
     if args.range_arm != "off":
         extra += ["--range-arm", args.range_arm]
     if args.fallback != "listing":

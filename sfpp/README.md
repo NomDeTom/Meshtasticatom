@@ -640,6 +640,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--retry-jitter`      | off         | jitter the hole ledger's retry backoff inside [base, max], mirroring firmware S3                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
+| `--per-peer-serve-budget` | off    | cap one requester's item frames at half the serve window (15 per 10 min), leaving the rest for late requesters          |
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--mvp`, `--no-window-aware-capacity` is the write-driven control |
 | `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip, addressed items, and the 20 s / 30-per-10-min serve pacer drained round-robin with a fair share |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive and only where another reachable archive keeps the object; 0 is off |
