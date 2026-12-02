@@ -1,0 +1,182 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "request-advert",
+  "question": "Do the request advert and numbered catch-up replies cut listing replies and catch-up time on the observed v4 world under the MVP and the capture-aware collision model, without costing SF++ airtime, duplicate work or delivery?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "6,12",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection"
+  ],
+  "arms": {
+    "listing": [],
+    "request-advert": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
+      "--request-advert"
+    ],
+    "reply-seq": [
+      "--reply-seq"
+    ],
+    "both": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
+      "--request-advert",
+      "--reply-seq"
+    ]
+  },
+  "cells": {
+    "wiring": [
+      "--n",
+      "20",
+      "--away-h",
+      "0.1,0.2",
+      "--hours",
+      "1",
+      "--servers",
+      "4"
+    ],
+    "standard": [],
+    "damaged": [
+      "--preload-drop",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-request-advert-{sha}",
+  "paired": true,
+  "no_absence": true,
+  "charts": false,
+  "rule": {
+    "baseline": "listing",
+    "default": "listing",
+    "decisions": [
+      {
+        "choose": "both",
+        "when": {
+          "request_adverts": {
+            "at_least": 1
+          },
+          "reply_seq_frames": {
+            "at_least": 1
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "duplicate_item_requests": {
+            "within": 0.05
+          },
+          "request_advert_serves": {
+            "at_least": 1
+          },
+          "request_advert_frames": {
+            "at_least": 1
+          }
+        }
+      },
+      {
+        "choose": "request-advert",
+        "when": {
+          "request_adverts": {
+            "at_least": 1
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "duplicate_item_requests": {
+            "within": 0.05
+          },
+          "request_advert_serves": {
+            "at_least": 1
+          },
+          "request_advert_frames": {
+            "at_least": 1
+          }
+        }
+      },
+      {
+        "choose": "reply-seq",
+        "when": {
+          "reply_seq_frames": {
+            "at_least": 1
+          },
+          "m13_tau90_s": {
+            "drop_at_least": 0.05
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "duplicate_item_requests": {
+            "within": 0.05
+          }
+        }
+      }
+    ]
+  }
+}

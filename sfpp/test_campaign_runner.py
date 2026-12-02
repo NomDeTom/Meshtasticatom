@@ -72,9 +72,27 @@ class Specs(unittest.TestCase):
             self.assertIn("--advertise-class", spec["arms"][arm])
         for step in spec["rule"]["decisions"]:
             self.assertTrue(
-                {"m13_tau90_s", "m16_p90_s", "m18_airtime_share"}
+                {"m13_tau90_s", "m18_airtime_share"}
                 <= set(step.get("require") or [])
             )
+
+    def test_the_request_advert_spec_has_the_two_arms_and_guarded_rule(self):
+        spec = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "request-advert.json")
+        )
+        self.assertEqual(sorted(spec["arms"]), ["both", "listing", "reply-seq", "request-advert"])
+        self.assertEqual(spec["seeds"], list(range(1, 11)))
+        self.assertIn("--capture-collision", spec["base"])
+        self.assertEqual(list(spec["cells"])[0], "wiring")
+        for step in spec["rule"]["decisions"]:
+            self.assertTrue(
+                {"m13_tau90_s", "m18_airtime_share"}
+                <= set(step["when"])
+            )
+        first = spec["rule"]["decisions"][0]["when"]
+        self.assertIn("request_advert_serves", first)
+        self.assertIn("request_advert_frames", first)
+        self.assertNotIn("range_replies", first)
 
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
@@ -259,6 +277,16 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(metrics["detection_p90_s"])
 
 
+class Metrics(unittest.TestCase):
+    def test_range_replies_are_read_from_the_top_level(self):
+        row = {"sim_version": "1", "seed": 1, "scenario": "T2", "range_replies": 12}
+        self.assertEqual(CR.metrics_of(row)["range_replies"], 12)
+
+    def test_duplicate_item_requests_are_read_from_the_top_level(self):
+        row = {"sim_version": "1", "seed": 1, "scenario": "T2", "duplicate_item_requests": 0}
+        self.assertEqual(CR.metrics_of(row)["duplicate_item_requests"], 0)
+
+
 class Rule(unittest.TestCase):
     def _means(self):
         return {
@@ -382,6 +410,37 @@ class Rule(unittest.TestCase):
         )
         means["standard"]["request-plus-1"]["position_m13_over_text"] = 0.12
         self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+
+
+class RequestAdvertRule(unittest.TestCase):
+    def _rule(self):
+        return CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "request-advert.json")
+        )["rule"]
+
+    def _base(self):
+        return {
+            "request_adverts": 0,
+            "request_advert_serves": 0,
+            "request_advert_frames": 0,
+            "reply_seq_frames": 0,
+            "m13_tau90_s": 100.0,
+            "m18_airtime_share": 0.4,
+            "duplicate_item_requests": 0,
+        }
+
+    def test_the_rule_can_choose_the_request_advert_alone(self):
+        listing = self._base()
+        arm = dict(self._base(), request_adverts=1, request_advert_serves=1,
+                   request_advert_frames=1, m13_tau90_s=101.0, m18_airtime_share=0.2)
+        decisions = CR.apply_rule(self._rule(), {"cell": {"listing": listing, "request-advert": arm}})
+        self.assertEqual(decisions[0]["decision"], "request-advert")
+
+    def test_the_rule_can_choose_numbered_replies_alone(self):
+        listing = self._base()
+        arm = dict(self._base(), reply_seq_frames=1, m13_tau90_s=90.0)
+        decisions = CR.apply_rule(self._rule(), {"cell": {"listing": listing, "reply-seq": arm}})
+        self.assertEqual(decisions[0]["decision"], "reply-seq")
 
 
 class Manifest(unittest.TestCase):

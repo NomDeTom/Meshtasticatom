@@ -490,6 +490,8 @@ doing nothing.
 | `--range-arm`                                  | off           | Q2e on-demand stamped-time range sketch: off, A (broadcast reply) or B (archive decodes)                               |
 | `--fallback`                                   | listing       | whole-window mismatch fallback: `listing` (today), `range-split` (analysis §2.6), `staged` (§2.5), `extension` (§2.4) or `interval` (§2.3) |
 | `--fallback-capacity`                          | 0             | force the fallback sketch capacity instead of the advert's; 0 keeps the advert's                                       |
+| `--request-advert`                             | off           | replace the listing pull with the requester's interval sketch: the archive decodes the gap and serves it directly, falling back to the listing (plan step 4.5) |
+| `--reply-seq`                                  | off           | carry `request_id` and `reply_seq` (`x` of `y`) on item frames, so a lost reply is re-asked before the progress deadline (plan step 4.5) |
 | `--range-capacity`                             | 32            | Q2e capacity: fixed 32, or adaptive from the reply count                                                               |
 | `--passive-bystander`                          | 0             | Q2e: last N down/returning targets send no range, enum or item request; they still advertise and answer                |
 | `--advert-arm`                                 | B             | Q2f: B content-bucket adverts, W one whole-window sketch advert over W                                                 |

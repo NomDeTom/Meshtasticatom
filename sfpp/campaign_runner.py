@@ -631,11 +631,22 @@ def metrics_of(result):
         # only its downstream repair time.
         "whole_window_skips": result.get("whole_window_skips"),
         "whole_window_failures": result.get("whole_window_failures"),
-        "range_requests": result.get("range_requests"),
-        "range_replies": result.get("range_replies"),
+        "range_requests": result.get("range_requests", sfpp.get("range_requests")),
+        "range_replies": result.get("range_replies", sfpp.get("range_replies")),
         "range_splits": result.get("range_splits"),
         "range_decode_failures": result.get("range_decode_failures"),
         "range_largest_c": result.get("range_largest_c"),
+        "request_adverts": sfpp.get("request_adverts"),
+        "request_advert_serves": sfpp.get("request_advert_serves"),
+        "request_advert_fallbacks": sfpp.get("request_advert_fallbacks"),
+        "request_advert_frames": sfpp.get("request_advert_frames"),
+        "reply_seq_frames": sfpp.get("reply_seq_frames"),
+        "reply_seq_gap_reasks": sfpp.get("reply_seq_gap_reasks"),
+        "reply_seq_early_finishes": sfpp.get("reply_seq_early_finishes"),
+        "duplicate_item_requests": result.get(
+            "duplicate_item_requests", sfpp.get("duplicate_item_requests")
+        ),
+        "item_retries": sfpp.get("item_retries"),
     }
     fallback = result.get("fallback") or {}
     for name in ("calls", "requests", "replies", "frames", "bytes", "round_trips", "stages", "decoded", "listed"):
@@ -978,6 +989,8 @@ def run_main(argv=None):
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--no-systemd", action="store_true")
     parser.add_argument("--no-view", action="store_true", help="do not render view.html")
+    parser.add_argument("--cell", help="with --dry-run, use this cell instead of the first")
+    parser.add_argument("--out", help="override the spec's output directory")
     parser.add_argument("--python", default=sys.executable)
     args = parser.parse_args(argv)
 
@@ -986,8 +999,13 @@ def run_main(argv=None):
     if args.allow_dirty:
         spec["allow_dirty"] = True
     if args.dry_run:
+        if args.cell:
+            if args.cell not in spec["cells"]:
+                raise SpecError(f"unknown cell {args.cell!r}")
+            spec["cells"] = {args.cell: spec["cells"][args.cell]}
+        else:
+            spec["cells"] = {next(iter(spec["cells"])): next(iter(spec["cells"].values()))}
         spec["seeds"] = spec["seeds"][:1]
-        spec["cells"] = {next(iter(spec["cells"])): next(iter(spec["cells"].values()))}
         spec["paired"] = False
         spec["no_absence"] = False
 
@@ -996,7 +1014,7 @@ def run_main(argv=None):
         repo, spec["commit"], spec["snapshot_root"], spec["allow_dirty"]
     )
     world, world_args = world_identity(spec, snapshot if spec.get("world") == "reference" else None)
-    out = _out_dir(spec, commit)
+    out = Path(args.out) if args.out else _out_dir(spec, commit)
 
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
     # The spec travels with the results so the page can be rebuilt from this directory alone.
