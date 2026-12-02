@@ -904,6 +904,16 @@ def whole_window_capacity(rule, writes, window_count, observed):
     return max(4, min(48, capacity))
 
 
+def progress_line(sim_s, total_s, started_wall, now_wall):
+    """The runner's one-line progress signal: sim position, wall clock and current rate."""
+    elapsed = max(now_wall - started_wall, 1e-9)
+    wall = time.strftime("%H:%M:%S", time.localtime(now_wall))
+    return (
+        f"progress sim_s={sim_s:.0f} of {total_s:.0f} "
+        f"wall={wall} rate={sim_s / elapsed:.1f}"
+    )
+
+
 class Campaign:
     def __init__(self, opts, seed):
         # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
@@ -8199,13 +8209,15 @@ class Campaign:
 
         def progress():
             print(
-                f"progress sim_s={self.mesh.now / 1000.0:.0f} of {total_s:.0f}",
+                progress_line(
+                    self.mesh.now / 1000.0, total_s, started, time.time()
+                ),
                 flush=True,
             )
             if self.mesh.now + every_ms <= self.duration_ms:
                 self.mesh.at(self.mesh.now + every_ms, progress)
 
-        print(f"progress sim_s=0 of {total_s:.0f}", flush=True)
+        print(progress_line(0, total_s, started, time.time()), flush=True)
         self.mesh.at(every_ms, progress)
         self.mesh.run(self.duration_ms + 900_000)
         self.final_audit_failures = 0 if self.opts.baseline else self._final_audit()
