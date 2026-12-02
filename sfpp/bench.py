@@ -2006,6 +2006,16 @@ def main(argv=None):
         help="whole-window mismatch fallback (analysis §2.3-§2.6)",
     )
     ap.add_argument("--fallback-capacity", type=int, default=0)
+    ap.add_argument(
+        "--request-advert",
+        action="store_true",
+        help="request the gap with the requester's sketch instead of a listing; forwarded",
+    )
+    ap.add_argument(
+        "--reply-seq",
+        action="store_true",
+        help="number item-frame replies x of y; forwarded",
+    )
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
@@ -2305,6 +2315,10 @@ def main(argv=None):
         extra += ["--fallback", args.fallback]
     if args.fallback_capacity:
         extra += ["--fallback-capacity", str(args.fallback_capacity)]
+    if args.request_advert:
+        extra.append("--request-advert")
+    if args.reply_seq:
+        extra.append("--reply-seq")
     if args.range_capacity != "32":
         extra += ["--range-capacity", args.range_capacity]
     if args.passive_bystander:

@@ -76,6 +76,25 @@ class Specs(unittest.TestCase):
                 <= set(step.get("require") or [])
             )
 
+    def test_the_request_advert_spec_has_the_two_arms_and_guarded_rule(self):
+        spec = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "request-advert.json")
+        )
+        self.assertEqual(sorted(spec["arms"]), ["both", "listing", "reply-seq", "request-advert"])
+        self.assertEqual(spec["seeds"], list(range(1, 11)))
+        self.assertIn("--capture-collision", spec["base"])
+        self.assertEqual(list(spec["cells"])[0], "wiring")
+        required = {
+            "m13_tau90_s", "m16_p90_s", "m18_airtime_share",
+            "request_adverts", "reply_seq_frames", "range_replies",
+        }
+        for step in spec["rule"]["decisions"]:
+            self.assertTrue(
+                {"m13_tau90_s", "m16_p90_s", "m18_airtime_share"}
+                <= set(step.get("require") or [])
+            )
+        self.assertTrue(required <= set(spec["rule"]["decisions"][0]["require"]))
+
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
