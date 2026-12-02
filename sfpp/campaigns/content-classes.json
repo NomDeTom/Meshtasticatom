@@ -60,15 +60,18 @@
     "text-only": [],
     "text-position": [
       "--archive-class",
-      "position"
+      "position",
+      "--advertise-class"
     ],
     "text-telemetry": [
       "--archive-class",
-      "telemetry"
+      "telemetry",
+      "--advertise-class"
     ],
     "text-nodeinfo": [
       "--archive-class",
-      "nodeinfo"
+      "nodeinfo",
+      "--advertise-class"
     ],
     "text-all": [
       "--archive-class",
@@ -76,7 +79,8 @@
       "--archive-class",
       "telemetry",
       "--archive-class",
-      "nodeinfo"
+      "nodeinfo",
+      "--advertise-class"
     ]
   },
   "cells": {
@@ -127,7 +131,9 @@
         },
         "require": [
           "m13_tau90_s",
-          "position_m13_over_text"
+          "position_m13_over_text",
+          "m16_p90_s",
+          "m18_airtime_share"
         ]
       },
       {
@@ -148,7 +154,9 @@
         },
         "require": [
           "m13_tau90_s",
-          "telemetry_m13_over_text"
+          "telemetry_m13_over_text",
+          "m16_p90_s",
+          "m18_airtime_share"
         ]
       },
       {
@@ -169,7 +177,9 @@
         },
         "require": [
           "m13_tau90_s",
-          "nodeinfo_m13_over_text"
+          "nodeinfo_m13_over_text",
+          "m16_p90_s",
+          "m18_airtime_share"
         ]
       },
       {
@@ -178,7 +188,9 @@
           "m13_tau90_s",
           "position_m13_over_text",
           "telemetry_m13_over_text",
-          "nodeinfo_m13_over_text"
+          "nodeinfo_m13_over_text",
+          "m16_p90_s",
+          "m18_airtime_share"
         ],
         "when": {
           "m13_tau90_s": {
