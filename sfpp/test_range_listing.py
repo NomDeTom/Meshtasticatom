@@ -59,6 +59,70 @@ class RangeListing(unittest.TestCase):
             c.close()
 
 
+class RangeListingExchange(unittest.TestCase):
+    def _world(self):
+        c = _campaign()
+        c.mesh.now = 2_000_000.0
+        requester = next(iter(c.servers.values()))
+        peer = next(i for i in c.servers if i != requester.index)
+        obj = c.generator._make_object(0, c.mesh.new_packet_id(), 10)
+        obj.stamp_ms = c.mesh.now - 1000.0
+        c.generator.objects[obj.message_hash] = obj
+        peer_server = c.servers[peer]
+        peer_server.held[obj.message_hash] = 1
+        peer_server.bucket[obj.message_hash] = 0
+        return c, requester, peer_server, obj
+
+    def test_a_dropped_answer_starts_no_hole(self):
+        c, requester, peer_server, obj = self._world()
+        try:
+            c.range_listing = True
+            c.range_listing_slices = 1
+            c._sr_send = lambda *args, **kwargs: True
+            c._range_listing_repair(
+                requester, peer_server.index, 0.0, c.mesh.now, 48
+            )
+            self.assertEqual(c.counters.range_listings_sent, 1)
+            self.assertEqual(c._ledger_for(requester.index).size(), 0)
+        finally:
+            c.close()
+
+    def test_a_received_page_starts_the_hole(self):
+        c, requester, peer_server, obj = self._world()
+        try:
+            c.range_listing = True
+            c.range_listing_slices = 1
+            sent = []
+            c._sr_send = (
+                lambda src, kind, payload, length, **kwargs: sent.append(
+                    (kind, payload)
+                )
+                or True
+            )
+            c._range_listing_repair(
+                requester, peer_server.index, 0.0, c.mesh.now, 48
+            )
+            self.assertEqual(len(sent), 1)
+            kind, request = sent[0]
+            self.assertEqual(kind, "sr:range_listing")
+            replies = []
+            c._send_served = (
+                lambda server, kind, payload, length, **kwargs: replies.append(
+                    payload
+                )
+            )
+            c._recv_range_listing_request(peer_server, request)
+            self.assertEqual(len(replies), 1)
+            c._recv_range_listing_reply(requester, replies[0])
+            hole = c._ledger_for(requester.index).find(
+                c.root_hash, c._sid(obj.message_hash)
+            )
+            self.assertIsNotNone(hole)
+            self.assertIsNotNone(hole.source(peer_server.index))
+        finally:
+            c.close()
+
+
 class DoomedGuard(unittest.TestCase):
     def test_the_guard_needs_an_earlier_equal_count_failure(self):
         self.assertFalse(C.doomed_decode(10, 10, 8, 0, False))

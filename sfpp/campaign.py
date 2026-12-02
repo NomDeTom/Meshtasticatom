@@ -502,6 +502,9 @@ class Counters:
         "whole_window_failures",
         "whole_window_skips",
         "range_listings_sent",
+        "range_listing_replies",
+        "range_listing_frames",
+        "range_listing_holes",
         "doomed_decode_skips",
         "duplicate_item_requests",
         "client_requests_no_archive",
@@ -1021,6 +1024,7 @@ class Campaign:
         self.range_listing = bool(getattr(opts, "range_listing", False))
         self.range_listing_slices = max(1, int(getattr(opts, "range_listing_slices", 4) or 4))
         self.range_listing_done = set()
+        self.range_listing_pending = set()
         self.doomed_decode_guard = bool(getattr(opts, "doomed_decode_guard", False))
         self.window_decode_failed = set()
         self.fallback_stats = {
@@ -2309,7 +2313,16 @@ class Campaign:
         return ledger
 
     def _ledger_note_difference(
-        self, server, peer, difference, t0, t1, delay_ms=0.0, salt=0
+        self,
+        server,
+        peer,
+        difference,
+        t0,
+        t1,
+        delay_ms=0.0,
+        salt=0,
+        index=None,
+        ages=None,
     ):
         """An advert or listing adds holes for the IDs this archive lacks; it never sends."""
         ledger = self._ledger_for(server.index)
@@ -2317,18 +2330,22 @@ class Campaign:
             return 0
         now = self.mesh.now
         source = self.servers.get(peer)
-        index = {}
-        if source is not None:
-            index = {
-                self._sid(h, salt): h for h in self._range_members(source, t0, t1)
-            }
+        supplied_index = index is not None
+        if index is None:
+            index = {}
+            if source is not None:
+                index = {
+                    self._sid(h, salt): h for h in self._range_members(source, t0, t1)
+                }
         added = 0
         for sid in difference:
             if ledger.quarantined(self.root_hash, sid):
                 continue
             message_hash = index.get(sid)
             age_s = 0
-            if message_hash is not None:
+            if ages is not None:
+                age_s = int(ages.get(sid, 0))
+            elif not supplied_index and message_hash is not None:
                 age_s = max(
                     0,
                     int(
@@ -4776,7 +4793,8 @@ class Campaign:
             "sr:window_digest": self._recv_window_digest,
             "sr:range_request": self._recv_range_request,
             "sr:range_reply": self._recv_range_reply,
-            "sr:range_listing": self._recv_fallback_noop,
+            "sr:range_listing": self._recv_range_listing_request,
+            "sr:range_listing_reply": self._recv_range_listing_reply,
             "sr:advert_request": self._recv_advert_request,
             "sr:not_held": self._recv_not_held,
             "sr:listing_too_large": self._recv_listing_too_large,
@@ -5286,15 +5304,17 @@ class Campaign:
             self._ledger_note_difference(server, peer, difference, t0, t1)
 
     def _range_listing_repair(self, server, peer, t0, t1, capacity):
-        """A listing split by time slice, instead of one whole-window listing."""
-        source = self.servers.get(peer)
+        """Ask a peer for a time-sliced listing; holes come only from the pages it answers."""
         key = (server.index, peer, int(t0), int(t1))
-        if source is None or key in self.range_listing_done:
+        if key in self.range_listing_done:
             self._ledger_note_listing(server, peer, ids=1, t0=t0, t1=t1)
             return
         self.range_listing_done.add(key)
         for s0, s1 in range_listing_slices(t0, t1, self.range_listing_slices):
             self.counters.range_listings_sent += 1
+            self.range_listing_pending.add(
+                (peer, int(s0 // 1000.0), int(s1 // 1000.0))
+            )
             self._sr_send(
                 server.index,
                 "sr:range_listing",
@@ -5304,22 +5324,88 @@ class Campaign:
                     "t0": int(s0 // 1000.0),
                     "t1": int(s1 // 1000.0),
                 },
-                40 + 4 * min(48, max(1, int(capacity))),
+                SR_ENVELOPE + 16,
                 dst=peer,
             )
-            peer_ids = {
-                self._sid(message_hash)
-                for message_hash in self._range_members(source, s0, s1)
-            }
-            local_ids = {
-                self._sid(message_hash)
-                for message_hash in self._range_members(server, s0, s1)
-            }
-            difference = peer_ids - local_ids
-            if difference:
-                self._ledger_note_difference(
-                    server, peer, list(difference), s0, s1
-                )
+
+    def _recv_range_listing_request(self, server, payload):
+        """Answer a range listing with the same ID pages a whole-window listing would send."""
+        if payload.get("dst") != server.index:
+            return
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
+            return
+        t0 = float(payload.get("t0", 0)) * 1000.0
+        t1 = float(payload.get("t1", 0)) * 1000.0
+        requester = payload["src"]
+        members = sorted(self._range_members(server, t0, t1))
+        ids = [self._sid(message_hash) for message_hash in members]
+        per_frame = self._listing_chunk_size()
+        for start in range(0, max(1, len(ids)), per_frame):
+            chunk = ids[start : start + per_frame]
+            hashes = members[start : start + len(chunk)]
+            stamps = (
+                [self._object_time_ms(server, message_hash) for message_hash in hashes]
+                if self.object_time == "stamped"
+                else None
+            )
+            stamp_bytes = 8 * len(chunk) if stamps is not None else 0
+            self.counters.range_listing_replies += 1
+            self._send_served(
+                server,
+                "sr:range_listing_reply",
+                {
+                    "src": server.index,
+                    "dst": requester,
+                    "t0": int(t0 // 1000.0),
+                    "t1": int(t1 // 1000.0),
+                    "ids": chunk,
+                    "hashes": hashes,
+                    "stamps": stamps,
+                },
+                SR_ENVELOPE + 4 * len(chunk) + stamp_bytes,
+                dst=requester,
+                requester=requester,
+            )
+
+    def _recv_range_listing_reply(self, server, payload):
+        """Read one listing page. Only the IDs it actually carried can become holes."""
+        if payload.get("dst") != server.index:
+            return
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
+            return
+        peer = payload.get("src")
+        t0_s = int(payload.get("t0", 0))
+        t1_s = int(payload.get("t1", 0))
+        if (peer, t0_s, t1_s) not in self.range_listing_pending:
+            return
+        self.counters.range_listing_frames += 1
+        t0 = t0_s * 1000.0
+        t1 = t1_s * 1000.0
+        local_ids = {
+            self._sid(message_hash)
+            for message_hash in self._range_members(server, t0, t1)
+        }
+        ids = [int(sid) for sid in payload.get("ids") or []]
+        hashes = payload.get("hashes") or []
+        stamps = payload.get("stamps")
+        index = {}
+        ages = {}
+        for position, sid in enumerate(ids):
+            if position < len(hashes):
+                message_hash = hashes[position]
+                index[sid] = message_hash
+                if stamps is not None and position < len(stamps):
+                    stamp = stamps[position]
+                    if stamp is not None:
+                        ages[sid] = max(
+                            0, int((self.mesh.now - float(stamp)) / 1000.0)
+                        )
+        difference = [sid for sid in ids if sid not in local_ids]
+        if not difference:
+            return
+        self.counters.range_listing_holes += self._ledger_note_difference(
+            server, peer, difference, t0, t1, index=index, ages=ages
+        )
 
     def _window_fallback(self, server, peer, payload, local, capacity, t0, t1, reason):
         """Resolve a whole-window mismatch with the arm named on the command line.
