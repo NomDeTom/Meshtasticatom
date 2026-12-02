@@ -6,47 +6,102 @@
   "world": "none",
   "schedule": false,
   "base": [
-    "--scenario", "T2",
-    "--arm", "enum",
-    "--preset", "NARROW_SLOW",
-    "--cadence", "production",
-    "--preload-buckets", "8",
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
     "--change-adverts",
-    "--coordination", "leaderless",
-    "--object-time", "stamped",
-    "--window-margin-s", "300",
-    "--retention-rows", "0",
-    "--advert-arm", "W",
-    "--advert-window-capacity", "adaptive",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
     "--item-dedupe",
     "--elapsed-windows",
-    "--retention-hours", "48",
-    "--window-hours", "24",
-    "--hours", "24",
-    "--region", "EU_N_868",
-    "--first-held-out", "auto",
-    "--away-archive", "0",
-    "--away-h", "6,12",
-    "--servers", "10",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "6,12",
+    "--servers",
+    "10",
     "--snr-jitter",
     "--mvp",
     "--capture-collision",
     "--track-detection",
-    "--topology-file", "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
-    "--replay-texts", "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv"
+    "--topology-file",
+    "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
+    "--replay-texts",
+    "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv"
   ],
   "arms": {
     "listing": [],
-    "request-advert": ["--request-advert"],
-    "reply-seq": ["--reply-seq"],
-    "both": ["--request-advert", "--reply-seq"]
+    "request-advert": [
+      "--request-advert"
+    ],
+    "reply-seq": [
+      "--reply-seq"
+    ],
+    "both": [
+      "--request-advert",
+      "--reply-seq"
+    ]
   },
   "cells": {
-    "wiring": ["--preload-drop", "0.4", "--away-h", "0.5,1", "--hours", "2"],
+    "wiring": [
+      "--preload-drop",
+      "0.05",
+      "--n",
+      "2",
+      "--extra-loss",
+      "0.1",
+      "--away-h",
+      "0.2,0.5",
+      "--hours",
+      "1",
+      "--servers",
+      "4"
+    ],
     "standard": [],
-    "damaged": ["--preload-drop", "0.25"]
+    "damaged": [
+      "--preload-drop",
+      "0.25"
+    ]
   },
-  "seeds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
   "parallel": 2,
   "memory_max": "1500M",
   "timeout_s": 5400,
@@ -61,46 +116,91 @@
       {
         "choose": "both",
         "require": [
-          "m13_tau90_s", "m16_p90_s", "m18_airtime_share",
-          "request_adverts", "reply_seq_frames", "range_replies"
+          "m13_tau90_s",
+          "m16_p90_s",
+          "m18_airtime_share",
+          "request_adverts",
+          "reply_seq_frames",
+          "range_replies"
         ],
         "when": {
-          "request_adverts": {"at_least": 1},
-          "reply_seq_frames": {"at_least": 1},
-          "range_replies": {"drop_at_least": 0.20},
-          "m13_tau90_s": {"within": 0.10},
-          "m16_p90_s": {"within": 0.10},
-          "m18_airtime_share": {"within_points": 0.05},
-          "duplicate_item_requests": {"within": 0.05}
+          "request_adverts": {
+            "at_least": 1
+          },
+          "reply_seq_frames": {
+            "at_least": 1
+          },
+          "range_replies": {
+            "drop_at_least": 0.2
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m16_p90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "duplicate_item_requests": {
+            "within": 0.05
+          }
         }
       },
       {
         "choose": "request-advert",
         "require": [
-          "m13_tau90_s", "m16_p90_s", "m18_airtime_share",
-          "request_adverts", "range_replies"
+          "m13_tau90_s",
+          "m16_p90_s",
+          "m18_airtime_share",
+          "request_adverts",
+          "range_replies"
         ],
         "when": {
-          "request_adverts": {"at_least": 1},
-          "range_replies": {"drop_at_least": 0.20},
-          "m13_tau90_s": {"within": 0.10},
-          "m16_p90_s": {"within": 0.10},
-          "m18_airtime_share": {"within_points": 0.05},
-          "duplicate_item_requests": {"within": 0.05}
+          "request_adverts": {
+            "at_least": 1
+          },
+          "range_replies": {
+            "drop_at_least": 0.2
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m16_p90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "duplicate_item_requests": {
+            "within": 0.05
+          }
         }
       },
       {
         "choose": "reply-seq",
         "require": [
-          "m13_tau90_s", "m16_p90_s", "m18_airtime_share",
+          "m13_tau90_s",
+          "m16_p90_s",
+          "m18_airtime_share",
           "reply_seq_frames"
         ],
         "when": {
-          "reply_seq_frames": {"at_least": 1},
-          "m13_tau90_s": {"drop_at_least": 0.05},
-          "m16_p90_s": {"within": 0.10},
-          "m18_airtime_share": {"within_points": 0.05},
-          "duplicate_item_requests": {"within": 0.05}
+          "reply_seq_frames": {
+            "at_least": 1
+          },
+          "m13_tau90_s": {
+            "drop_at_least": 0.05
+          },
+          "m16_p90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "duplicate_item_requests": {
+            "within": 0.05
+          }
         }
       }
     ]
