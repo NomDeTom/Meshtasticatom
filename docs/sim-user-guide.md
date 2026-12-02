@@ -136,7 +136,7 @@ path-loss/`fspl-excess` knobs and the reported-SNR clamps. Clutter switches need
 a land-cover raster; terrain switches need terrain under the mesh. DCR/DTP need their features
 enabled (`--dcr`, `--dtp`); the switch-sensitivity spec has `generated`, `generated-scenario` and
 `features` cells for these. Interference and the connectivity map are not modelled on `sfpp.mesh`
-and fail loudly if named.
+and fail loudly if named; `--channel-util-retry-ms` likewise has no periodic-module retry path to space.
 
 The old pre-override flags still work and are the usual route for the main choices: `--preset`,
 `--region`, `--tx-power`, `--path-loss-model`, `--noise-model`, `--phy-loss`/`--no-phy-loss` and

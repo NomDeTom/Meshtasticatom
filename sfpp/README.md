@@ -465,8 +465,10 @@ ships; the report lists them under `proposals`.
 
 The channel-utilisation gate family and `PACKET_HISTORY_MAX` are read by `sfpp.mesh` only when the
 run names them; their historical defaults stay in place otherwise. DCR and DTP are read by the mesh
-TX path when enabled. Interference and the connectivity map are **not modelled** on the
-`sfpp.mesh` path: naming either fails loudly rather than silently doing nothing.
+TX path when enabled. `--channel-util-retry-ms` has no periodic-module retry path on `sfpp.mesh`;
+naming it fails loudly rather than pretending to space a retry. Interference and the connectivity
+map are **not modelled** on the `sfpp.mesh` path: naming either fails loudly rather than silently
+doing nothing.
 ### 4.4 Offered load
 
 | Flag                                          | Default       | Meaning                                                                                                                                      |
