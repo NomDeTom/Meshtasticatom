@@ -123,10 +123,14 @@ class ReplySeq(unittest.TestCase):
             c._send_served = lambda srv, kind, payload, *a, **k: sent.append(
                 (kind, payload)
             )
+            sid = c._sid(obj.message_hash)
             c._recv_item_request(
-                server, {"src": PEER, "bucket": 0, "ids": [7], "request_id": 3}
+                server, {"src": PEER, "bucket": 0, "ids": [sid], "request_id": 3}
             )
-            self.assertEqual(sent, [])  # no matching sid, and the arm is off
+            item = [payload for kind, payload in sent if kind == "sr:item_frame"]
+            self.assertTrue(item)
+            self.assertNotIn("request_id", item[-1])
+            self.assertNotIn("reply_seq", item[-1])
         finally:
             c.close()
 
