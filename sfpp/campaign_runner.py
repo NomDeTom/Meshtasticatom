@@ -190,7 +190,7 @@ def normalize(spec):
     out.setdefault("rule", None)
     out.setdefault("allow_dirty", False)
     out.setdefault("allow_python_decoder", False)
-    out.setdefault("stall_s", 1200)
+    out.setdefault("stall_cpu_s", 300)
     out.setdefault("world", "reference")
     out.setdefault("snapshot_root", "/home/user/Meshtasticatom-wt")
     out["base"] = args_of(out["base"])
@@ -532,6 +532,37 @@ def scoped_command(args, spec, cwd, log):
     ]
 
 
+def _process_cpu_s(pid):
+    """The child's own CPU seconds, from /proc; None when /proc cannot be read."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        fields = text[text.rfind(")") + 2 :].split()
+        ticks = os.sysconf("SC_CLK_TCK")
+        return (int(fields[11]) + int(fields[12])) / float(ticks)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _last_sim_s(path):
+    """The last sim_s in the log's progress lines, or None before the first line."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 8192))
+            text = handle.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    for line in reversed(text.splitlines()):
+        for part in line.split():
+            if part.startswith("sim_s="):
+                try:
+                    return float(part[6:])
+                except ValueError:
+                    continue
+    return None
+
+
 def _kill_tree(process):
     try:
         os.killpg(os.getpgid(process.pid), 15)
@@ -551,7 +582,9 @@ def run_job(spec, snapshot, python, job, use_systemd=True):
     if job["kind"] == "off" and not Path(job["roles_from"]).exists():
         return {"job": job, "status": 3, "reason": "the on run this control replays is missing"}
     started = time.time()
-    stall_s = float(spec.get("stall_s") or 0)
+    stall_cpu_s = float(spec.get("stall_cpu_s") or 0)
+    last_sim = None
+    last_progress_cpu = 0.0
     reason = None
     status = 0
     with open(log, "w", encoding="utf-8") as handle:
@@ -577,15 +610,17 @@ def run_job(spec, snapshot, python, job, use_systemd=True):
                 status = 124
                 reason = "TIMEOUT"
                 break
-            try:
-                last_output = log.stat().st_mtime
-            except OSError:
-                last_output = started
-            if stall_s and time.time() - last_output > stall_s:
-                _kill_tree(process)
-                status = 125
-                reason = f"STALLED: no output for {int(stall_s)} s"
-                break
+            cpu = _process_cpu_s(process.pid)
+            sim = _last_sim_s(log)
+            if cpu is not None:
+                if sim != last_sim:
+                    last_sim = sim
+                    last_progress_cpu = cpu
+                elif stall_cpu_s and cpu - last_progress_cpu > stall_cpu_s:
+                    _kill_tree(process)
+                    status = 125
+                    reason = f"STALLED: no sim progress for {int(stall_cpu_s)} CPU-s"
+                    break
             time.sleep(1)
         process.wait()
     if reason:

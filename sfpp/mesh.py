@@ -2432,6 +2432,7 @@ class Mesh:
         self.now = 0.0
         self._queue = []
         self._seq = 0
+        self.events_processed = 0
         self._next_packet_id = 1
         self.transmissions = []  # chronological; pruned as the window moves
         self.stats = {
@@ -3002,6 +3003,7 @@ class Mesh:
         while self._queue and self._queue[0][0] <= until:
             time, _, fn, token = heapq.heappop(self._queue)
             self.now = time
+            self.events_processed += 1
             if not token[0]:
                 fn()
         self.now = until

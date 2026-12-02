@@ -904,14 +904,23 @@ def whole_window_capacity(rule, writes, window_count, observed):
     return max(4, min(48, capacity))
 
 
-def progress_line(sim_s, total_s, started_wall, now_wall):
-    """The runner's one-line progress signal: sim position, wall clock and current rate."""
+def progress_line(
+    sim_s, total_s, started_wall, now_wall, started_cpu=0.0, now_cpu=0.0, counters=None
+):
+    """The runner's one-line progress signal: position, rate, CPU per sim hour and work."""
     elapsed = max(now_wall - started_wall, 1e-9)
     wall = time.strftime("%H:%M:%S", time.localtime(now_wall))
-    return (
-        f"progress sim_s={sim_s:.0f} of {total_s:.0f} "
-        f"wall={wall} rate={sim_s / elapsed:.1f}"
-    )
+    cpu = max(now_cpu - started_cpu, 0.0)
+    cpu_per_sim_h = cpu / (sim_s / 3600.0) if sim_s > 0 else 0.0
+    parts = [
+        f"progress sim_s={sim_s:.0f} of {total_s:.0f}",
+        f"wall={wall}",
+        f"rate={sim_s / elapsed:.1f}",
+        f"cpu_per_sim_h={cpu_per_sim_h:.2f}",
+    ]
+    if counters:
+        parts.extend(f"{key}={value}" for key, value in counters.items())
+    return " ".join(parts)
 
 
 class Campaign:
@@ -1416,6 +1425,10 @@ class Campaign:
         # and are dropped when the store or the settled rows change, so the tick can run every
         # 10 s without rebuilding a window summary for every peer on every tick.
         self._settle_cache = {}
+        # Work counters reported in the progress line; they make a growing per-tick cost visible.
+        self._ledger_ticks = 0
+        self._settle_calls = 0
+        self._settle_summaries = 0
         self.ledger_salt = {}
         self.ledger_inflight = {}
         self.ledger_tick_ms = 10_000.0
@@ -2576,6 +2589,7 @@ class Campaign:
         ledger = self.hole_ledgers.get(server.index)
         if ledger is None or not self.mvp:
             return
+        self._settle_calls = getattr(self, "_settle_calls", 0) + 1
         now = self.mesh.now
         settled = server.settled_quarantined
         # Every due row from one peer reads the same advert and the same local window. The cache
@@ -2626,6 +2640,7 @@ class Campaign:
                 key = (peer, t0, t1, advert["capacity"])
                 local = summaries.get(key)
                 if local is None:
+                    self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
                     local = summaries[key] = self._range_summary(
                         server,
                         t0,
@@ -2660,6 +2675,7 @@ class Campaign:
 
     def _ledger_tick(self):
         """The firmware's runOnce: only the ledger launches requests, one in flight per hole."""
+        self._ledger_ticks += 1
         now = self.mesh.now
         for observer, ledger in list(self.hole_ledgers.items()):
             server = self.servers.get(observer)
@@ -8116,8 +8132,25 @@ class Campaign:
             return {"name": self.scenario.name, "path": None, "sha256": None}
         return {"name": f"generated:{getattr(self.opts, 'topology', 'uniform')}", "path": None, "sha256": None}
 
+    def _work_counters(self):
+        holes = quarantined = 0
+        for ledger in self.hole_ledgers.values():
+            holes += len(ledger.holes)
+            quarantined += sum(
+                1 for hole in ledger.holes if getattr(hole, "state", None) == "quarantined"
+            )
+        return {
+            "events": self.mesh.events_processed,
+            "ledger_ticks": self._ledger_ticks,
+            "settle_calls": self._settle_calls,
+            "summaries": self._settle_summaries,
+            "holes": holes,
+            "quarantined": quarantined,
+        }
+
     def run(self):
         started = time.time()
+        started_cpu = time.process_time()
         if os.environ.get("SFPP_TRACE_OUT"):
             self._enable_trace(os.environ["SFPP_TRACE_OUT"])
         self.generator.bin_ms = self.bin_ms
@@ -8210,14 +8243,31 @@ class Campaign:
         def progress():
             print(
                 progress_line(
-                    self.mesh.now / 1000.0, total_s, started, time.time()
+                    self.mesh.now / 1000.0,
+                    total_s,
+                    started,
+                    time.time(),
+                    started_cpu,
+                    time.process_time(),
+                    self._work_counters(),
                 ),
                 flush=True,
             )
             if self.mesh.now + every_ms <= self.duration_ms:
                 self.mesh.at(self.mesh.now + every_ms, progress)
 
-        print(progress_line(0, total_s, started, time.time()), flush=True)
+        print(
+            progress_line(
+                0,
+                total_s,
+                started,
+                time.time(),
+                started_cpu,
+                time.process_time(),
+                self._work_counters(),
+            ),
+            flush=True,
+        )
         self.mesh.at(every_ms, progress)
         self.mesh.run(self.duration_ms + 900_000)
         self.final_audit_failures = 0 if self.opts.baseline else self._final_audit()

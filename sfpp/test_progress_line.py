@@ -20,6 +20,21 @@ class ProgressLine(unittest.TestCase):
         line = C.progress_line(0, 86_400.0, start, start)
         self.assertIn("rate=0.0", line)
 
+    def test_cpu_per_sim_hour_and_counters(self):
+        start = 1_000_000.0
+        line = C.progress_line(
+            3_600.0,
+            86_400.0,
+            start,
+            start + 60.0,
+            started_cpu=10.0,
+            now_cpu=13.0,
+            counters={"events": 7, "holes": 2},
+        )
+        self.assertIn("cpu_per_sim_h=3.00", line)
+        self.assertIn("events=7", line)
+        self.assertIn("holes=2", line)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -444,30 +444,52 @@ class RequestAdvertRule(unittest.TestCase):
 
 
 class Stall(unittest.TestCase):
-    def test_a_run_that_stops_printing_is_killed_as_stalled(self):
+    def _job(self, tmp):
+        return {
+            "kind": "on",
+            "cell": "standard",
+            "arm": "a",
+            "seed": 1,
+            "path": Path(tmp) / "out.json",
+            "args": [],
+        }
+
+    def test_a_run_that_burns_cpu_without_sim_progress_is_stalled(self):
         spec = _spec()
-        spec["stall_s"] = 1
+        spec["stall_cpu_s"] = 0.2
         spec["timeout_s"] = 60
         with tempfile.TemporaryDirectory() as tmp:
-            job = {
-                "kind": "on",
-                "cell": "standard",
-                "arm": "a",
-                "seed": 1,
-                "path": Path(tmp) / "out.json",
-                "args": [],
-            }
             command = [
                 sys.executable,
                 "-u",
                 "-c",
-                "import time; print('progress sim_s=0', flush=True); time.sleep(30)",
+                "print('progress sim_s=0', flush=True)\nwhile True: x = 1",
             ]
             with mock.patch.object(CR, "command_for", return_value=command):
-                outcome = CR.run_job(spec, Path(tmp), sys.executable, job, use_systemd=False)
+                outcome = CR.run_job(
+                    spec, Path(tmp), sys.executable, self._job(tmp), use_systemd=False
+                )
         self.assertEqual(outcome["status"], 125)
-        self.assertIn("STALLED", outcome["reason"])
+        self.assertIn("CPU-s", outcome["reason"])
         self.assertLess(outcome["seconds"], 10)
+
+    def test_a_starved_run_is_not_stalled_when_cpu_does_not_move(self):
+        spec = _spec()
+        spec["stall_cpu_s"] = 0.1
+        spec["timeout_s"] = 60
+        with tempfile.TemporaryDirectory() as tmp:
+            command = [
+                sys.executable,
+                "-u",
+                "-c",
+                "import time; print('progress sim_s=0', flush=True); time.sleep(2)",
+            ]
+            with mock.patch.object(CR, "command_for", return_value=command):
+                outcome = CR.run_job(
+                    spec, Path(tmp), sys.executable, self._job(tmp), use_systemd=False
+                )
+        self.assertEqual(outcome["status"], 0)
+        self.assertIsNone(outcome["reason"])
 
 
 class Manifest(unittest.TestCase):
