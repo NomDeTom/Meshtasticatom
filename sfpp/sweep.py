@@ -28,6 +28,12 @@ from .collate import safe_name
 BASE = [
     "--hours",
     "36",
+    # Named here so the block sweep keeps its synthetic uniform world whatever the campaign
+    # command's defaults become.
+    "--protocol",
+    "sr",
+    "--topology",
+    "uniform",
     "--nodes",
     "60",
     "--place",

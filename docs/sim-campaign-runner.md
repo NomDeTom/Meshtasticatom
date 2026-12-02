@@ -33,6 +33,7 @@ its own notes and stay readable.
 | `parallel` | how many runs at once |
 | `memory_max`, `memory_swap_max` | the systemd scope's `MemoryMax` and `MemorySwapMax` |
 | `timeout_s` | per-run wall clock |
+| `stall_cpu_s` | the run's own CPU seconds without a new progress line before it is STALLED (default 300) |
 | `output` | where results go; `{sha}` and `{commit}` expand, and `$VARS` expand |
 | `paired` | run one SF++-off control per cell and seed and pool through `sfpp.scorecard paired` |
 | `no_absence` | also run a no-absence control per on arm |
@@ -186,15 +187,16 @@ Every run is launched with `python -u`, and the simulator prints
 turns an empty log into a measured one: a run that is slow and a run that is stuck no longer look
 alike.
 
-The runner watches the log's last write. If it does not change for `stall_s` seconds (default
-1200, twenty minutes), the run's process group is killed and the outcome is `STALLED`
-(status 125), distinct from the wall-clock `TIMEOUT` (124). The **first** `STALLED` or failed run
-stops the campaign: no further jobs are submitted, so a broken configuration cannot burn the rest
-of the queue. Running jobs finish; queued jobs are dropped. The summary lists the failure and the
-reason.
+The runner reads the run's own CPU time from `/proc`. If the log gains no new `sim_s` progress
+line and the process burns `stall_cpu_s` CPU seconds (default 300), the run's process group is
+killed and the outcome is `STALLED` (status 125), distinct from the wall-clock `TIMEOUT` (124). A
+run starved of host CPU does not trip it; a run that is spinning does. The **first** `STALLED` or
+failed run stops the campaign: no further jobs are submitted, so a broken configuration cannot
+burn the rest of the queue. Running jobs finish; queued jobs are dropped. The summary lists the
+failure and the reason.
 
-A spec can set `stall_s` explicitly. Keep it comfortably above the slowest legitimate gap between
-progress lines, which is one 15-simulated-minute step.
+A spec can set `stall_cpu_s` explicitly. Keep it comfortably above the CPU a legitimate
+15-simulated-minute step can spend between progress lines.
 
 ## The manifest and the summary
 

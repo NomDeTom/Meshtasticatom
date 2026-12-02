@@ -46,6 +46,16 @@ def _row(**extra):
 
 
 class Specs(unittest.TestCase):
+    def test_the_actions_smoke_spec_is_one_cell_one_arm_one_seed(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "actions-smoke.json"))
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertEqual(spec["world"], "reference")
+        self.assertEqual(list(spec["cells"]), ["light"])
+        self.assertEqual(list(spec["arms"]), ["LONG_FAST"])
+        self.assertEqual(spec["seeds"], [7])
+        self.assertEqual(spec["stall_cpu_s"], 300)
+        self.assertFalse(spec["charts"])
+
     def test_the_advert_cadence_spec_names_the_observed_v4_world_and_the_mvp(self):
         spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "advert-cadence.json"))
         self.assertEqual(spec["tool"], "bench")

@@ -1,0 +1,153 @@
+# One campaign cell (or a whole spec) through sfpp.runner: the v4 topology loader, the campaign
+# spec format and CPU-based STALLED all live there. Dispatch-only until the cycle is scheduled.
+#
+# The runner snapshots its commit, builds the native decoder and records the spec beside the
+# results, so a run here and a run from a local sim-snap-<sha> are the same work on the same code.
+# systemd is not available on a hosted runner; the CPU stall does not depend on it.
+name: Sim Campaigns
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: Campaign spec to run
+        type: string
+        required: false
+        default: sfpp/campaigns/actions-smoke.json
+      cell:
+        description: One cell from the spec. Empty runs every cell
+        type: string
+        required: false
+        default: ""
+      arm:
+        description: One arm from the spec. Empty runs every arm
+        type: string
+        required: false
+        default: ""
+      seed:
+        description: One seed. Empty runs every seed in the spec
+        type: string
+        required: false
+        default: ""
+      hours:
+        description: Override the spec's simulated hours
+        type: string
+        required: false
+        default: ""
+      commit:
+        description: Commit to run. Empty is this workflow's head
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sim-campaigns-${{ inputs.spec }}-${{ inputs.cell }}
+  cancel-in-progress: false
+
+jobs:
+  campaign:
+    name: Campaign
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the scenario loader
+        run: pip install --quiet "PyYAML>=6.0"
+
+      - name: Trim the spec for this run
+        env:
+          IN_SPEC: ${{ inputs.spec }}
+          IN_CELL: ${{ inputs.cell }}
+          IN_ARM: ${{ inputs.arm }}
+          IN_SEED: ${{ inputs.seed }}
+          IN_HOURS: ${{ inputs.hours }}
+          IN_COMMIT: ${{ inputs.commit }}
+          OUT_SPEC: ${{ runner.temp }}/spec.json
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+
+          spec = json.load(open(os.environ["IN_SPEC"]))
+          cell = (os.environ.get("IN_CELL") or "").strip()
+          arm = (os.environ.get("IN_ARM") or "").strip()
+          seed = (os.environ.get("IN_SEED") or "").strip()
+          hours = (os.environ.get("IN_HOURS") or "").strip()
+
+          if cell:
+              if cell not in spec["cells"]:
+                  sys.exit(f"unknown cell {cell!r}; have {', '.join(spec['cells'])}")
+              spec["cells"] = {cell: spec["cells"][cell]}
+          if arm:
+              if arm not in spec["arms"]:
+                  sys.exit(f"unknown arm {arm!r}; have {', '.join(spec['arms'])}")
+              spec["arms"] = {arm: spec["arms"][arm]}
+          if seed:
+              if not seed.isdigit():
+                  sys.exit(f"seed must be a number, got {seed!r}")
+              spec["seeds"] = [int(seed)]
+          if hours:
+              base = list(spec.get("base") or [])
+              try:
+                  at = base.index("--hours")
+              except ValueError:
+                  at = -1
+              if at >= 0:
+                  base[at + 1] = hours
+              else:
+                  base.extend(["--hours", hours])
+              spec["base"] = base
+
+          spec["commit"] = (os.environ.get("IN_COMMIT") or "").strip() or os.environ["GITHUB_SHA"]
+          spec["output"] = os.path.join(os.environ["GITHUB_WORKSPACE"], "out")
+          spec["snapshot_root"] = os.path.join(os.environ["RUNNER_TEMP"], "snapshots")
+          with open(os.environ["OUT_SPEC"], "w") as handle:
+              json.dump(spec, handle, indent=2)
+              handle.write("\n")
+          print(json.dumps(spec, indent=2))
+          PY
+
+      - name: Run the campaign
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o "$RUNNER_TEMP/time.txt" \
+            python3 -m sfpp.runner "$RUNNER_TEMP/spec.json" \
+              --repo . --out "$GITHUB_WORKSPACE/out" --no-systemd
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            out
+            ${{ runner.temp }}/spec.json
+            ${{ runner.temp }}/time.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f out/summary.md ]; then cat out/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f "$RUNNER_TEMP/time.txt" ]; then
+            {
+              echo
+              echo '## Run cost'
+              echo '```'
+              grep -E 'Elapsed \(wall clock\)|User time|System time|Maximum resident' "$RUNNER_TEMP/time.txt" || cat "$RUNNER_TEMP/time.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

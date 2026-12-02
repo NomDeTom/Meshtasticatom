@@ -1,0 +1,33 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "actions-smoke",
+  "question": "What does one cell cost on a hosted runner, against the same cell run locally from the same commit?",
+  "tool": "campaign",
+  "world": "reference",
+  "base": [
+    "--hours", "3",
+    "--region", "EU_N_868",
+    "--diurnal", "flat",
+    "--protocol", "none"
+  ],
+  "arms": {
+    "LONG_FAST": ["--preset", "LONG_FAST"]
+  },
+  "cells": {
+    "light": [
+      "--text-per-hour", "1.2",
+      "--position-interval-s", "900",
+      "--telemetry-interval-s", "1800",
+      "--nodeinfo-interval-s", "10800"
+    ]
+  },
+  "seeds": [7],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "memory_swap_max": "512M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/actions-smoke-{sha}",
+  "charts": false,
+  "view": false,
+  "paired": false
+}
