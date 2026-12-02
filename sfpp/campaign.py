@@ -894,6 +894,10 @@ def whole_window_capacity(rule, writes, window_count, observed):
 
 class Campaign:
     def __init__(self, opts, seed):
+        # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
+        # per-peer arms are expressible.
+        self._window_aware_explicit = getattr(opts, "window_aware_capacity", None) is not None
+        self._capacity_explicit = getattr(opts, "advert_window_capacity", None) is not None
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
         self.opts = opts
@@ -1356,11 +1360,13 @@ class Campaign:
         self.ledger_requests = {}
         self.ledger_peer_difference = {}
         if self.hole_ledger:
-            # The MVP defaults the firmware wiring turns on with the ledger.
+            # The MVP defaults the firmware wiring turns on with the ledger, unless the caller
+            # named a capacity rule explicitly.
             if self.serve_once == "off":
                 self.serve_once = "skip"
-            self.advert_window_capacity_adaptive = True
-            self.window_aware_capacity = True
+            if not (self._window_aware_explicit or self._capacity_explicit):
+                self.advert_window_capacity_adaptive = True
+                self.window_aware_capacity = True
             self.listing_cooldown_ms = 1000.0 * float(
                 getattr(opts, "listing_cooldown_s", 900.0)
             )

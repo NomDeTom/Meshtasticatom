@@ -43,6 +43,33 @@ class Spec(unittest.TestCase):
         self.assertEqual(spec["rule"]["baseline"], "today")
 
 
+class CampaignCapacity(unittest.TestCase):
+    def _campaign(self, *args):
+        opts = C.build_parser().parse_args(
+            ["--hours", "0.01", "--nodes", "8", "--area", "1000", "--min-dist", "20",
+             "--no-charts", *args]
+        )
+        return C.Campaign(opts, 1)
+
+    def test_the_write_driven_control_survives_the_ledger_default(self):
+        campaign = self._campaign("--mvp", "--no-window-aware-capacity")
+        try:
+            self.assertFalse(campaign.window_aware_capacity)
+            self.assertTrue(campaign.advert_window_capacity_adaptive)
+        finally:
+            campaign.close()
+
+    def test_the_per_peer_rule_survives_the_ledger_default(self):
+        campaign = self._campaign(
+            "--mvp", "--advert-window-capacity", "per-peer", "--no-window-aware-capacity"
+        )
+        try:
+            self.assertFalse(campaign.window_aware_capacity)
+            self.assertTrue(campaign.advert_window_capacity_per_peer)
+        finally:
+            campaign.close()
+
+
 class BenchSwitch(unittest.TestCase):
     def test_bench_accepts_the_write_driven_control(self):
         result = subprocess.run(
