@@ -2178,6 +2178,11 @@ def main(argv=None):
         help="schedule repair from the firmware's hole ledger",
     )
     ap.add_argument(
+        "--retry-jitter",
+        action="store_true",
+        help="jitter the hole ledger's retry backoff inside [base, max]",
+    )
+    ap.add_argument(
         "--reply-hop-limit",
         default="fixed",
         choices=("fixed", "request-plus-1", "request-plus-2"),
@@ -2457,6 +2462,8 @@ def main(argv=None):
         extra.append("--mvp")
     if args.hole_ledger:
         extra.append("--hole-ledger")
+    if args.retry_jitter:
+        extra.append("--retry-jitter")
     if args.reply_hop_limit != "fixed":
         extra += ["--reply-hop-limit", args.reply_hop_limit]
     if args.window_aware_capacity is True:

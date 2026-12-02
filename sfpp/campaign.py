@@ -1409,6 +1409,7 @@ class Campaign:
         self.recent_serves = {}
         # Hole ledger: one per archive, off unless asked for.
         self.hole_ledger = bool(getattr(opts, "hole_ledger", False))
+        self.retry_jitter = bool(getattr(opts, "retry_jitter", False))
         self.hole_ledgers = {}
         self.ledger_salt = {}
         self.ledger_inflight = {}
@@ -2228,7 +2229,13 @@ class Campaign:
             return None
         ledger = self.hole_ledgers.get(observer)
         if ledger is None:
-            ledger = self.hole_ledgers[observer] = HL.HoleLedger(mvp=self.mvp)
+            ledger = self.hole_ledgers[observer] = HL.HoleLedger(
+                mvp=self.mvp,
+                retry_jitter=self.retry_jitter,
+                jitter_rng=random.Random(
+                    (int(self.seed) << 8) ^ int(observer) ^ 0x4A495454
+                ),
+            )
         return ledger
 
     def _ledger_note_difference(
@@ -2718,8 +2725,9 @@ class Campaign:
         }
 
     def _ledger_report(self):
-        return {
-            str(observer): {
+        report = {}
+        for observer, ledger in sorted(self.hole_ledgers.items()):
+            row = {
                 "holes": ledger.size(),
                 "quarantined": sum(
                     1
@@ -2727,8 +2735,10 @@ class Campaign:
                     if hole.state == HL.QUARANTINED
                 ),
             }
-            for observer, ledger in sorted(self.hole_ledgers.items())
-        }
+            if self.retry_jitter:
+                row["retry_jitter_draws"] = ledger.jitter_draws
+            report[str(observer)] = row
+        return report
 
     # ---- advert cadence ----------------------------------------------------------------
 
@@ -10378,6 +10388,11 @@ def build_parser():
         action="store_true",
         help="schedule repair from the hole ledger: adverts only add holes, one request in "
         "flight, doubling backoff, quarantine; off reproduces today's pull scheduling",
+    )
+    ap.add_argument(
+        "--retry-jitter",
+        action="store_true",
+        help="jitter the hole ledger's retry backoff inside [base, max], as firmware S3 does",
     )
     ap.add_argument(
         "--advert-transport",

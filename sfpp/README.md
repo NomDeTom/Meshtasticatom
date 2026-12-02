@@ -638,6 +638,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--serve-once`        | -           | unset follows the ledger default (skip under `--mvp`); `off`, `skip` or `broadcast-once` names it                     |
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
+| `--retry-jitter`      | off         | jitter the hole ledger's retry backoff inside [base, max], mirroring firmware S3                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--mvp`, `--no-window-aware-capacity` is the write-driven control |
 | `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip, addressed items, and the 20 s / 30-per-10-min serve pacer drained round-robin with a fair share |
@@ -819,8 +820,9 @@ the firmware's `SfppHoleLedger.{h,cpp}`. An advert or listing only notes holes (
 missing short ID, with its sources) or adds a source; it never sends and never resets a backoff. A
 10 s tick asks the ledger for the oldest due hole, chooses the source asked least, and sends one
 request for it; the hole stays in flight until an object fills it or its progress deadline passes,
-when the delay doubles from 30 s to a 2 h cap with no attempt limit. A hole is dropped only when its
-object ages past the archive's window. When every source is struck the hole is quarantined, counts
+when the delay doubles from 30 s to a 2 h cap with no attempt limit. `--retry-jitter` (off by
+default) draws each backoff from within +/-25% of that delay, clamped to [base, max], from a
+per-archive seeded stream. A hole is dropped only when its object ages past the archive's window. When every source is struck the hole is quarantined, counts
 as matched in the summary comparison, and a new source revives it once. An undecodable mismatch is
 a listing hole with short ID 0 under the same rules. The result carries `hole_ledger` with each
 archive's hole and quarantine counts. The whole-window exchange is the modelled path.
