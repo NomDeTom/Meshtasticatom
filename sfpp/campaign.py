@@ -4842,6 +4842,9 @@ class Campaign:
         """
         ids = max(1, abs(int(payload.get("count", 0)) - local.count))
         if self.fallback_arm == "listing":
+            # The count gap is the per-peer arm's first observation when the advert cannot be
+            # decoded; without it the controller never leaves the write-driven starting point.
+            self.ledger_peer_difference[(server.index, peer)] = ids
             self._ledger_note_listing(server, peer, ids=ids)
             return
         source = self.servers.get(peer)
