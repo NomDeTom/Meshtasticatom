@@ -6,23 +6,40 @@
   "world": "reference",
   "schedule": false,
   "base": [
-    "--hours", "2",
-    "--region", "EU_N_868",
-    "--preset", "NARROW_SLOW",
-    "--protocol", "enum",
+    "--hours",
+    "2",
+    "--region",
+    "EU_N_868",
+    "--preset",
+    "NARROW_SLOW",
+    "--protocol",
+    "enum",
     "--mvp",
-    "--servers", "10",
-    "--manual-catchup-clients", "2",
-    "--manual-catchup-at-s", "3600"
+    "--servers",
+    "10",
+    "--manual-catchup-clients",
+    "2",
+    "--manual-catchup-at-s",
+    "3600"
   ],
   "arms": {
-    "off": [],
-    "on": ["--manual-catchup-0hop"]
+    "off": [
+      "--manual-catchup-control"
+    ],
+    "on": [
+      "--manual-catchup-0hop"
+    ]
   },
   "cells": {
     "reference": []
   },
-  "seeds": [1, 2, 3, 4, 5],
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
   "parallel": 1,
   "memory_max": "1500M",
   "timeout_s": 3600,
