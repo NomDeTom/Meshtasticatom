@@ -94,6 +94,15 @@ class BucketSummary:
         self.checksum ^= contribution
         self.count -= 1
 
+    def copy(self):
+        other = BucketSummary()
+        other.members = self.members.copy()
+        other.checksum = self.checksum
+        other.count = self.count
+        other.ids = set(self.ids)
+        other.collisions = self.collisions
+        return other
+
     def sketch(self):
         return self.members
 

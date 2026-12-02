@@ -18,6 +18,12 @@ class FakeLocal:
     count = 10
     checksum = 5
 
+    def copy(self):
+        return FakeLocal()
+
+    def add(self, sid, checksum):
+        pass
+
     def difference(self, peer):
         return [1]
 

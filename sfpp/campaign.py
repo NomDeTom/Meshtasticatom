@@ -2603,8 +2603,6 @@ class Campaign:
             len(server.held),
             int(getattr(server, "write_count", 0)),
             int(getattr(server, "next_counter", 0)),
-            len(settled),
-            tuple(row["sid"] for row in settled),
             len(getattr(server, "tombstones", ()) or ()),
         )
         cache_map = getattr(self, "_settle_cache", None)
@@ -2642,15 +2640,15 @@ class Campaign:
                 # times in a tick and let that cost grow with the quarantined population.
                 key = (t0, t1, advert["capacity"])
                 local = summaries.get(key)
-                if local is None:
+                if key not in summaries:
                     self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
-                    local = summaries[key] = self._range_summary(
-                        server,
-                        t0,
-                        t1,
-                        advert["capacity"],
-                        include_settled=True,
+                    summaries[key] = self._range_summary(
+                        server, t0, t1, advert["capacity"]
                     )
+                local = summaries[key].copy()
+                for row in settled:
+                    if self._settled_row_in_window(row, t0, t1):
+                        local.add(row["sid"], row["checksum"])
                 if local.count + 1 != advert["count"]:
                     continue
                 difference = (
