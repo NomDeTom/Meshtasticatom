@@ -4399,8 +4399,13 @@ class Campaign:
                 kind=kind,
                 payload=payload,
                 # A direct frame is heard by the neighbour set, not routed via a next hop; the
-                # payload's dst is what tells the one addressed receiver to act.
-                destination=None if direct else dst,
+                # payload's dst is what tells the one addressed receiver to act. A non-direct
+                # broadcast keeps mesh.originate's own BROADCAST default.
+                destination=(
+                    None
+                    if direct
+                    else (dst if dst is not None else M.BROADCAST)
+                ),
                 hop_limit=hop_limit,
                 priority=priority,
             )
@@ -6070,7 +6075,14 @@ class Campaign:
         text = getattr(self, "text_campaign", None)
         if text is not None:
             return text._queue_served_frame(
-                text.servers[server.index], requester, kind, payload, length, dst, hop_limit
+                text.servers[server.index],
+                requester,
+                kind,
+                payload,
+                length,
+                dst,
+                hop_limit,
+                direct=direct,
             )
         last_used = server.enum_queue_last_used
         server.enum_tx_queues.setdefault(requester, [])
@@ -6094,6 +6106,7 @@ class Campaign:
                 "length": length,
                 "dst": dst,
                 "hop_limit": hop_limit,
+                "direct": bool(direct),
                 "priority": priority,
                 "lane": lane or "archive",
             }
@@ -6248,7 +6261,7 @@ class Campaign:
                 dst,
                 hop_limit,
                 lane=lane,
-                direct=direct,
+                **({"direct": True} if direct else {}),
             )
             return
         if not self.util_gate:
@@ -6409,6 +6422,7 @@ class Campaign:
                 ),
                 requester=peer_index,
                 **({"lane": lane} if lane is not None else {}),
+                **({"direct": True} if direct else {}),
             )
             return
         self._send_served(
@@ -6419,8 +6433,8 @@ class Campaign:
             dst=peer_index,
             requester=peer_index,
             hop_limit=hop_limit,
-            direct=direct,
             **({"lane": lane} if lane is not None else {}),
+            **({"direct": True} if direct else {}),
         )
 
     def _send_object(
@@ -7537,6 +7551,9 @@ class Campaign:
         if self.manual_catchup_control and not self.manual_catchup_0hop:
             return
         request_id = self.mesh.new_packet_id()
+        # Sim-only: the request is an ordinary CLIENT_REQUEST; only the packet's hop limit marks
+        # the 0-hop arm. The set lets the archive choose the direct reply without a wire field.
+        self.manual_catchup_state.setdefault("request_ids", set()).add(request_id)
         payload = {
             "src": node,
             "dst": archive,
@@ -7545,7 +7562,6 @@ class Campaign:
             "since_s": 0,
             "max_items": CLIENT_REQUEST_MAX_ITEMS,
             "cursor": 0,
-            "manual_0hop": True,
         }
         self.manual_catchup_state["requests"] += 1
         self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(
@@ -7719,7 +7735,12 @@ class Campaign:
         cursor,
         retry,
         hop_limit=None,
+        manual=False,
     ):
+        if manual:
+            self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(
+                SR_ENVELOPE + 8
+            )
         self._sr_send(
             server.index,
             "sr:request_done",
@@ -7776,12 +7797,19 @@ class Campaign:
             )
             return
         page = items[cursor : cursor + limit]
-        manual = bool(payload.get("manual_0hop"))
+        manual = payload.get("request_id") in self.manual_catchup_state.get(
+            "request_ids", ()
+        )
         hop = 0 if manual else None
         before_frames = self.counters.frames_sent
         if manual:
+            clients = set(self.manual_catchup_state.get("clients") or ())
             for node in range(len(self.mesh.nodes)):
-                if node in self.servers or not self.mesh.nodes[node].online:
+                if (
+                    node in self.servers
+                    or node in clients
+                    or not self.mesh.nodes[node].online
+                ):
                     continue
                 for message_hash in page:
                     if message_hash not in self.heard_text[node]:
@@ -7821,6 +7849,7 @@ class Campaign:
             cursor + len(page),
             retry,
             hop_limit=hop,
+            manual=manual,
         )
 
     def _recv_request_done(self, node, payload):
