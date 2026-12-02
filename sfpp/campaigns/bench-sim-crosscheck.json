@@ -6,54 +6,88 @@
   "world": "none",
   "schedule": false,
   "base": [
-    "--scenario", "T2",
-    "--arm", "enum",
-    "--preset", "SHORT_FAST",
-    "--region", "EU_868",
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "SHORT_FAST",
+    "--region",
+    "EU_868",
     "--calibration",
     "--mvp",
-    "--tx-power", "2",
-    "--no-link-shadowing",
-    "--no-hop-spread",
-    "--hop-limit", "3",
-    "--pacer-interval-s", "2",
-    "--advert-interval-s", "60",
-    "--bucket-slots", "10",
-    "--text-lengths-csv", "sfpp/worlds/bench-trio/texts-200b.csv",
-    "--n", "6",
-    "--spacing", "20",
-    "--return-after-h", "0.0042",
-    "--first-held-out", "auto",
-    "--topology-file", "sfpp/worlds/bench-trio/bench-trio-line.json"
+    "--pacer-interval-s",
+    "2",
+    "--advert-interval-s",
+    "60",
+    "--bucket-slots",
+    "10",
+    "--text-lengths-csv",
+    "sfpp/worlds/bench-trio/texts-200b.csv",
+    "--n",
+    "6",
+    "--spacing",
+    "20",
+    "--return-after-h",
+    "0.0042",
+    "--first-held-out",
+    "auto",
+    "--topology-file",
+    "sfpp/worlds/bench-trio/bench-trio-line.json"
   ],
   "arms": {
     "on": []
   },
   "cells": {
     "t10c": [
-      "--behind", "1",
-      "--listen-only-archives", "1",
-      "--topology-file", "sfpp/worlds/bench-trio/bench-trio-line.json"
+      "--behind",
+      "1",
+      "--listen-only-archives",
+      "1",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-line.json"
     ],
     "t22-on": [
-      "--behind", "2",
-      "--serve-once", "skip",
-      "--topology-file", "sfpp/worlds/bench-trio/bench-trio-direct.json"
+      "--behind",
+      "2",
+      "--serve-once",
+      "skip",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
     ],
     "t22-off": [
-      "--behind", "2",
-      "--serve-once", "off",
-      "--topology-file", "sfpp/worlds/bench-trio/bench-trio-direct.json"
+      "--behind",
+      "2",
+      "--serve-once",
+      "off",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
     ],
     "t9c": [
-      "--behind", "1",
-      "--listen-only-archives", "1",
-      "--signature-policy", "STRICT",
-      "--archive-signature-policy", "STRICT",
-      "--topology-file", "sfpp/worlds/bench-trio/bench-trio-direct.json"
+      "--behind",
+      "1",
+      "--listen-only-archives",
+      "1",
+      "--signature-policy",
+      "STRICT",
+      "--archive-signature-policy",
+      "STRICT",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
     ]
   },
-  "seeds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
   "parallel": 1,
   "memory_max": "1500M",
   "timeout_s": 1800,
@@ -66,8 +100,14 @@
     "default": "on",
     "decisions": [],
     "bands": {
-      "catch_up_per_object_ratio": [0.5, 2.0],
-      "item_frames_per_object_ratio": [0.75, 1.33],
+      "catch_up_per_object_ratio": [
+        0.5,
+        2.0
+      ],
+      "item_frames_per_object_ratio": [
+        0.75,
+        1.33
+      ],
       "pulls_delta": 1,
       "serve_once_contrast": "same sign",
       "frame_payload_bytes": "exact",
