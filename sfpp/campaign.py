@@ -1441,6 +1441,23 @@ class Campaign:
         self.class_returns = {}
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
+        # Plan 6.5: N ordinary clients ask one in-range archive with hop limit 0. The clients are
+        # kept off the air until the request, so their history has a real hole for the catch-up.
+        self.manual_catchup_0hop = bool(getattr(opts, "manual_catchup_0hop", False))
+        self.manual_catchup_clients = max(
+            1, int(getattr(opts, "manual_catchup_clients", 2) or 2)
+        )
+        self.manual_catchup_at_ms = (
+            max(0.0, float(getattr(opts, "manual_catchup_at_s", 3600.0) or 0.0)) * 1000.0
+        )
+        self.manual_catchup_state = {
+            "requests": 0,
+            "frames": 0,
+            "filed": set(),
+            "closed": 0,
+            "missing": set(),
+            "served_objects": set(),
+        }
         self.claimed_requests = set()
         self.absent_servers = set()
         self.bystander_coded = {}
@@ -4101,6 +4118,15 @@ class Campaign:
             self._note_client_held(node_index, message_hash)
             self.counters.bystander_pickups += 1
             self.pickups_per_node[node_index] += 1
+            if (
+                self.manual_catchup_state.get("missing")
+                and (node_index, message_hash) in self.manual_catchup_state["missing"]
+            ):
+                self.manual_catchup_state["missing"].discard(
+                    (node_index, message_hash)
+                )
+                self.manual_catchup_state["closed"] += 1
+                self.manual_catchup_state["filed"].add(node_index)
             self.recovered_deliveries.append(
                 {
                     "node": node_index,
@@ -6077,7 +6103,7 @@ class Campaign:
             src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False, lane=None):
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False, lane=None, hop_limit=None):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -6125,7 +6151,11 @@ class Campaign:
                 "sr:item_frame",
                 payload,
                 length,
-                hop_limit=self._reply_hop_limit(reply_hops),
+                hop_limit=(
+                    self._reply_hop_limit(reply_hops)
+                    if hop_limit is None
+                    else hop_limit
+                ),
                 requester=peer_index,
                 **({"lane": lane} if lane is not None else {}),
             )
@@ -6137,10 +6167,11 @@ class Campaign:
             length,
             dst=peer_index,
             requester=peer_index,
+            hop_limit=hop_limit,
             **({"lane": lane} if lane is not None else {}),
         )
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False, lane=None):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False, lane=None, hop_limit=None):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         if not self._may_serve_row(server, message_hash, peer_index):
             return
@@ -6187,6 +6218,7 @@ class Campaign:
                 bucket=bucket,
                 reply_hops=reply_hops,
                 force_broadcast=force_broadcast,
+                hop_limit=hop_limit,
                 **({"lane": lane} if lane is not None else {}),
             )
 
@@ -7111,6 +7143,58 @@ class Campaign:
 
     # ---- client hydration (R1/R2) ------------------------------------------------------
 
+    def _schedule_manual_catchup(self):
+        """Plan 6.5: N clients, kept off the air, ask one direct archive with hop limit 0."""
+        if not self.manual_catchup_0hop or not self.servers:
+            return
+        candidates = []
+        for archive in sorted(self.servers):
+            for node in sorted(self.mesh.neighbours[archive]):
+                if (
+                    node not in self.servers
+                    and node not in candidates
+                    and self.mesh.nodes[node].online
+                ):
+                    candidates.append(node)
+                if len(candidates) >= self.manual_catchup_clients:
+                    break
+            if len(candidates) >= self.manual_catchup_clients:
+                break
+        if not candidates:
+            return
+        at = min(self.manual_catchup_at_ms, max(0.0, self.duration_ms - 60_000.0))
+        for node in candidates:
+            self.mesh.at(0.0, lambda n=node: self.mesh.take_down(n))
+            self.mesh.at(at, lambda n=node: self._bring_up_manual_client(n))
+        self.manual_catchup_state["clients"] = candidates
+        self.manual_catchup_state["at_ms"] = at
+
+    def _bring_up_manual_client(self, node):
+        self.mesh.bring_up(node)
+        archive = self._nearest_archive(node)
+        request_id = self.mesh.new_packet_id()
+        payload = {
+            "src": node,
+            "dst": archive,
+            "request_id": request_id,
+            "broadcast": False,
+            "since_s": 0,
+            "max_items": CLIENT_REQUEST_MAX_ITEMS,
+            "cursor": 0,
+            "manual_0hop": True,
+        }
+        self.manual_catchup_state["requests"] += 1
+        self.client_metrics["requests"] += 1
+        self.client_metrics["request_bytes"] += CLIENT_REQUEST_BYTES
+        self._sr_send(
+            node,
+            "sr:client_request",
+            payload,
+            CLIENT_REQUEST_BYTES,
+            dst=archive,
+            hop_limit=0,
+        )
+
     def _schedule_client_requests(self):
         """Ordinary nodes that return from an outage and ask an archive for what they missed.
 
@@ -7257,7 +7341,16 @@ class Campaign:
         self._serve_client_request(server, payload)
 
     def _send_request_done(
-        self, server, requester, request, served, deferred, remaining, cursor, retry
+        self,
+        server,
+        requester,
+        request,
+        served,
+        deferred,
+        remaining,
+        cursor,
+        retry,
+        hop_limit=None,
     ):
         self._sr_send(
             server.index,
@@ -7274,6 +7367,7 @@ class Campaign:
             },
             SR_ENVELOPE + 8,
             dst=requester,
+            hop_limit=hop_limit,
         )
 
     def _serve_client_request(self, server, payload):
@@ -7314,6 +7408,17 @@ class Campaign:
             )
             return
         page = items[cursor : cursor + limit]
+        manual = bool(payload.get("manual_0hop"))
+        hop = 0 if manual else None
+        before_frames = self.counters.frames_sent
+        if manual:
+            for node in range(len(self.mesh.nodes)):
+                if node in self.servers or not self.mesh.nodes[node].online:
+                    continue
+                for message_hash in page:
+                    if message_hash not in self.heard_text[node]:
+                        self.manual_catchup_state["missing"].add((node, message_hash))
+            self.manual_catchup_state["served_objects"].update(page)
         served = 0
         deferred = 0
         for message_hash in page:
@@ -7323,8 +7428,14 @@ class Campaign:
             if decision == "skip":
                 deferred += 1
                 continue
-            self._send_object(server, requester, message_hash, lane="client")
+            self._send_object(
+                server, requester, message_hash, lane="client", hop_limit=hop
+            )
             served += 1
+        if manual:
+            self.manual_catchup_state["frames"] += (
+                self.counters.frames_sent - before_frames
+            )
         remaining = max(0, len(items) - cursor - len(page))
         retry = max(1, int(self.serve_cooldown_ms / 1000.0)) if deferred else 0
         self._send_request_done(
@@ -7336,6 +7447,7 @@ class Campaign:
             remaining,
             cursor + len(page),
             retry,
+            hop_limit=hop,
         )
 
     def _recv_request_done(self, node, payload):
@@ -7418,6 +7530,19 @@ class Campaign:
             "sessions": len(rows),
             "tau90_s": round(sum(taus) / len(taus), 1) if taus else None,
             "completeness": round(sum(comps) / len(comps), 4) if comps else None,
+        }
+
+    def _manual_catchup_report(self):
+        if not self.manual_catchup_0hop:
+            return None
+        state = self.manual_catchup_state
+        return {
+            "clients": list(state.get("clients") or []),
+            "requests": state["requests"],
+            "served_frames": state["frames"],
+            "served_objects": len(state["served_objects"]),
+            "neighbours_filed": len(state["filed"]),
+            "holes_closed": state["closed"],
         }
 
     def _client_report(self):
@@ -7779,6 +7904,7 @@ class Campaign:
         self._schedule_traceroutes()
         self._schedule_admin_sessions()
         self._schedule_client_requests()
+        self._schedule_manual_catchup()
         self.mesh.start_hop_scaling()
         self._start_util_sampling()
         self._start_counter_sampling()
@@ -8174,6 +8300,9 @@ class Campaign:
                 **self._drift_report(),
                 **self._stretch_report(total),
             }
+        if self.manual_catchup_0hop:
+            # Only the arm carries this, so a default run's report stays bit-identical.
+            report["manual_catchup"] = self._manual_catchup_report()
         return report
 
     def _d19_metrics(self):
@@ -9471,6 +9600,24 @@ def build_parser():
         type=float,
         default=0.0,
         help="ordinary clients that ask an archive for missed texts (R1); 0 disables the path",
+    )
+    ap.add_argument(
+        "--manual-catchup-0hop",
+        action="store_true",
+        help="N ordinary clients, off the air until the request, each ask one direct archive "
+        "with hop limit 0; neighbours overhear and file the reply item frames",
+    )
+    ap.add_argument(
+        "--manual-catchup-clients",
+        type=int,
+        default=2,
+        help="how many direct clients send the 0-hop request",
+    )
+    ap.add_argument(
+        "--manual-catchup-at-s",
+        type=float,
+        default=3600.0,
+        help="simulated second at which the clients return and send their 0-hop request",
     )
     ap.add_argument(
         "--client-fraction",
