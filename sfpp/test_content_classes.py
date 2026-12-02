@@ -202,3 +202,143 @@ class AdvertRequestAndNotHeld(unittest.TestCase):
         self.assertFalse(
             ledger.find(self.c.root_hash, 8).source(self.peer)["struck"]
         )
+
+
+class SecondClass(unittest.TestCase):
+    """The volume run's arm: one more class in the archive beside text."""
+
+    def test_the_arm_holds_text_and_position_in_separate_sets(self):
+        c = _campaign("--archive-class", "position")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            proxy = c.class_campaigns["position"]
+            class_server = proxy.servers[server.index]
+            text = c.generator._make_object(
+                server.index, c.mesh.new_packet_id(), 10, kind="text"
+            )
+            position = c.generator._make_object(
+                server.index, c.mesh.new_packet_id(), 10, kind="position"
+            )
+            for obj in (text, position):
+                c.generator.objects[obj.message_hash] = obj
+                c.generator.class_order.setdefault(obj.kind, []).append(
+                    obj.message_hash
+                )
+            c._archive_text(server, text.message_hash, path="own")
+            proxy._archive_text(class_server, position.message_hash, path="own")
+            self.assertIn(text.message_hash, server.held)
+            self.assertNotIn(position.message_hash, server.held)
+            self.assertIn(position.message_hash, class_server.held)
+            self.assertNotEqual(c.root_hash, proxy.root_hash)
+            self.assertEqual(c.archived_mask, 3)
+        finally:
+            c.close()
+
+    def test_each_class_has_its_own_sketch_hole_and_advert(self):
+        c = _campaign("--archive-class", "position", "--advert-arm", "W")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            proxy = c.class_campaigns["position"]
+            class_server = proxy.servers[server.index]
+            for kind, target in (("text", c), ("position", proxy)):
+                obj = c.generator._make_object(
+                    server.index, c.mesh.new_packet_id(), 10, kind=kind
+                )
+                c.generator.objects[obj.message_hash] = obj
+                c.generator.class_order.setdefault(kind, []).append(
+                    obj.message_hash
+                )
+                target._archive_text(
+                    server if kind == "text" else class_server,
+                    obj.message_hash,
+                    path="own",
+                )
+            text_summary = server.window_summary(4, 4, 16)
+            class_summary = class_server.window_summary(4, 4, 16)
+            self.assertNotEqual(text_summary.checksum, class_summary.checksum)
+
+            text_ledger = c._ledger_for(server.index)
+            class_ledger = proxy._ledger_for(server.index)
+            peer = next(i for i in c.servers if i != server.index)
+            text_ledger.note_hole(c.root_hash, 7, peer, 0, c.mesh.now)
+            class_ledger.note_hole(proxy.root_hash, 7, peer, 0, c.mesh.now)
+            text_ledger.strike(c.root_hash, 7, peer, c.mesh.now)
+            self.assertTrue(text_ledger.quarantined(c.root_hash, 7))
+            self.assertFalse(class_ledger.quarantined(proxy.root_hash, 7))
+
+            sent = []
+            proxy._advert_send = (
+                lambda server, payload, length, polite=True: sent.append(payload)
+                or True
+            )
+            proxy._advertise_whole_window(class_server)
+            self.assertTrue(sent)
+            self.assertEqual(sent[0]["content_class"], 3)
+            self.assertEqual(sent[0]["archived_classes"], 3)
+        finally:
+            c.close()
+
+    def test_the_second_class_keeps_its_rate_when_text_is_replayed(self):
+        # The replay sets text_scale to zero to suppress synthetic text; the class arm is measured.
+        c = _campaign("--archive-class", "position")
+        try:
+            c.generator.text_scale = 0.0
+            c.generator.schedule(1_200_000.0)
+            c.mesh.run(1_200_000.0)
+            self.assertGreater(c.generator.originated["position"], 0)
+            self.assertEqual(c.generator.originated["text"], 0)
+        finally:
+            c.close()
+
+    def test_a_queued_text_frame_is_served_before_a_position_frame(self):
+        c = _campaign("--archive-class", "position")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            requester = next(i for i in c.servers if i != server.index)
+            sent = []
+            c._emit_sr = lambda *args, **kwargs: sent.append(args[2])
+            c._queue_served_frame(
+                server, requester, "sr:item_frame",
+                {"src": server.index, "dst": requester, "content_class": 3},
+                10, requester, None,
+            )
+            c._queue_served_frame(
+                server, requester, "sr:item_frame",
+                {"src": server.index, "dst": requester},
+                10, requester, None,
+            )
+            c._drain_serve_frame(server)
+            self.assertEqual(sent[0].get("content_class"), None)
+        finally:
+            c.close()
+
+    def test_text_from_another_requester_precedes_a_position_backlog(self):
+        # Step 5: text is drained before any non-text frame, not just within one requester.
+        c = _campaign("--archive-class", "position")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            requesters = sorted(i for i in c.servers if i != server.index)[:2]
+            first, second = requesters
+            sent = []
+            c._emit_sr = lambda *args, **kwargs: sent.append(args[2])
+            for _ in range(3):
+                c._queue_served_frame(
+                    server, first, "sr:item_frame",
+                    {"src": server.index, "dst": first, "content_class": 3},
+                    10, first, None,
+                )
+            c._queue_served_frame(
+                server, second, "sr:item_frame",
+                {"src": server.index, "dst": second},
+                10, second, None,
+            )
+            c.enum_queue_cursor = 0
+            c._drain_serve_frame(server)
+            self.assertEqual(len(sent), 1)
+            self.assertIsNone(sent[0].get("content_class"))
+        finally:
+            c.close()
