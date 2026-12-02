@@ -2602,11 +2602,17 @@ class Campaign:
             cache_map = self._settle_cache = {}
         cache = cache_map.get(server.index)
         if cache is None or cache["quantum"] != quantum:
-            cache = {"quantum": quantum, "summaries": {}}
+            cache = {"quantum": quantum, "summaries": {}, "checked": {}}
             cache_map[server.index] = cache
         summaries = cache["summaries"]
         current_held = set(server.held)
         settled_sids = {row["sid"] for row in settled}
+        settled_sig = tuple(sorted(settled_sids))
+        held_sig = (
+            len(server.held),
+            int(getattr(server, "write_count", 0)),
+            int(getattr(server, "next_counter", 0)),
+        )
         differences = {}
         for due in ledger.collect_quarantined(now):
             if due["sid"] in settled_sids:
@@ -2625,6 +2631,19 @@ class Campaign:
                 # capacity give the same held set for every peer. Keying by peer rebuilt it ten
                 # times in a tick and let that cost grow with the quarantined population.
                 key = (t0, t1, advert["capacity"])
+                check_key = (bytes(due["root"]), int(due["sid"]), int(peer))
+                advert_sig = (
+                    int(advert["count"]),
+                    int(advert["checksum"]),
+                    int(advert["capacity"]),
+                    int(advert.get("shift", 0)),
+                    t0,
+                    t1,
+                )
+                check_sig = (advert_sig, held_sig, settled_sig)
+                if cache["checked"].get(check_key) == check_sig:
+                    continue
+                cache["checked"][check_key] = check_sig
                 entry = summaries.get(key)
                 settled_now = {
                     row["sid"]
