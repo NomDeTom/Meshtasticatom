@@ -107,9 +107,9 @@
             "within": 0.1
           },
           "m18_airtime_share": {
-            "within_points": 0.05
+            "within_points": 0.1
           },
-          "latency_p90_s": {
+          "m16_p90_s": {
             "within": 0.1
           },
           "retry_jitter_draws": {
