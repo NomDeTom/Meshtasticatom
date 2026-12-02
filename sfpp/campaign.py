@@ -2446,26 +2446,26 @@ class Campaign:
             return
         request_id = None
         serve_direct = bool(self.request_advert and self.mvp and (server.index, peer) not in self.request_advert_disabled)
+        state = None
         if serve_direct:
             self.reply_next = (self.reply_next % 127) + 1
             request_id = self.reply_next
             # The plan's c = d + slack, bounded by the 48-element ceiling.
             capacity = min(48, max(4, int(ids) + 2))
-        self._start_window_range(
-            server,
-            peer,
-            t0,
-            t1,
-            capacity,
-            serve_direct=serve_direct,
-            request_id=request_id,
-        )
-        state = self.range_state.get(server.index)
-        if self.util_gate and (
-            state is None or state.get("outstanding") is None
-        ):
-            self._ledger_release(server, [sid])
-            return
+            sent = self._send_request_advert(
+                server, peer, t0, t1, capacity, request_id
+            )
+            if self.util_gate and not sent:
+                self._ledger_release(server, [sid])
+                return
+        else:
+            self._start_window_range(server, peer, t0, t1, capacity)
+            state = self.range_state.get(server.index)
+            if self.util_gate and (
+                state is None or state.get("outstanding") is None
+            ):
+                self._ledger_release(server, [sid])
+                return
         self.last_listing_ms[server.index] = self.mesh.now
         if self.mvp:
             self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
@@ -2477,8 +2477,6 @@ class Campaign:
         if serve_direct and token is not None:
             self.request_advert_pulls[(server.index, peer)] = token
             self.ledger_pulls[token]["request_advert"] = True
-            if state is not None:
-                state["pull_token"] = token
         self._ledger_track(
             server,
             peer,
@@ -2486,6 +2484,28 @@ class Campaign:
             self.mesh.now + self._ledger_progress_ms(frames, server, peer),
             frames,
             token,
+        )
+
+    def _send_request_advert(self, server, peer, t0, t1, capacity, request_id):
+        """Send the plan's own REQUEST_ADVERT: the requester's interval sketch, addressed."""
+        summary = self._range_summary(server, t0, t1, capacity)
+        payload = {
+            "src": server.index,
+            "dst": peer,
+            "requester": server.index,
+            "t0": int(t0 // 1000.0),
+            "t1": int(t1 // 1000.0),
+            "c": int(capacity),
+            "count": summary.count,
+            "checksum": summary.checksum,
+            "sketch": summary,
+            "request_id": request_id,
+            "content_class": self.content_class,
+        }
+        length = 20 + 4 * int(capacity) + 2
+        self.counters.request_adverts += 1
+        return self._sr_send(
+            server.index, "sr:request_advert", payload, length, dst=peer
         )
 
     def _ledger_overheard_listing(self, server, payload):
@@ -3280,6 +3300,44 @@ class Campaign:
             "probe": depth == 0 and not state["retried"] and state["probe_idx"] <= len(state["probes"]),
         }
         return True
+
+    def _recv_request_advert(self, server, payload):
+        """Decode the requester's interval sketch and serve the IDs it lacks directly."""
+        if payload.get("dst") != server.index:
+            return
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
+            return
+        t0 = float(payload.get("t0", 0)) * 1000.0
+        t1 = float(payload.get("t1", 0)) * 1000.0
+        capacity = int(payload.get("c", 4))
+        peer_summary = payload.get("sketch")
+        summary = self._range_summary(server, t0, t1, capacity)
+        difference = None
+        if peer_summary is not None and not getattr(peer_summary, "collisions", 0):
+            difference = (
+                summary.difference(peer_summary.sketch())
+                if summary.count
+                else peer_summary.sketch().decode()
+            )
+        if difference is None or len(difference) > capacity or capacity > 48:
+            self.counters.request_advert_fallbacks += 1
+            return
+        index = {self._sid(h): h for h in self._range_members(server, t0, t1)}
+        hashes = [index[sid] for sid in difference if sid in index]
+        if not hashes:
+            self.counters.request_advert_fallbacks += 1
+            return
+        self.counters.request_advert_serves += 1
+        self.counters.request_advert_frames += len(hashes)
+        for x, message_hash in enumerate(hashes):
+            self._send_object(
+                server,
+                payload["src"],
+                message_hash,
+                request_id=payload.get("request_id"),
+                reply_index=x,
+                reply_total=len(hashes),
+            )
 
     def _recv_range_request(self, server, payload):
         t0 = float(payload.get("t0", 0)) * 1000.0
@@ -4473,6 +4531,7 @@ class Campaign:
             "sr:advert_request": self._recv_advert_request,
             "sr:not_held": self._recv_not_held,
             "sr:listing_too_large": self._recv_listing_too_large,
+            "sr:request_advert": self._recv_request_advert,
             # The fallback arms charge and resolve locally; the frames are still on the air so
             # their airtime and relay cost are real, but there is no peer-side state to update.
             "sr:fallback_request": self._recv_fallback_noop,
