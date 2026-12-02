@@ -640,6 +640,9 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--retry-jitter`      | off         | jitter the hole ledger's retry backoff inside [base, max], mirroring firmware S3                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
+| `--resend-missing-only` | off       | with the hole ledger, a retry asks only the IDs still missing rather than the whole first frame                       |
+| `--overheard-recheck` | off         | after an overheard fill completes a pull, re-check the peer's advertised summary and open a listing hole if it still differs |
+| `--queue-busy-advert` | off         | queue an advert that arrives mid-exchange and pull the behind bucket next, instead of dropping it                      |
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--mvp`, `--no-window-aware-capacity` is the write-driven control |
 | `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip, addressed items, and the 20 s / 30-per-10-min serve pacer drained round-robin with a fair share |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive and only where another reachable archive keeps the object; 0 is off |
@@ -916,7 +919,9 @@ consume their turn. `--bucket-slots N` fixes the array size for calibration. `--
 calibration link frame, and `--chain-scratch off` forces the link walk instead of scratch. `--advert-rotation 8f` puts the newest-changed bucket first and lets a follower
 pull the newest bucket it lacks from any advert carrying a higher tip. The firmware default drops
 an advert that arrives while an exchange is open; `--busy-adverts 8g` queues the behind bucket and
-pulls it next under the pacer.
+pulls it next under the pacer, and `--queue-busy-advert` does the same for the firmware queue being
+tested. `--overheard-recheck` re-checks the peer summary after an overheard fill, and
+`--resend-missing-only` asks only the IDs that are still missing on a retry.
 
 `PARALLEL=N` runs N cells at once; on and off cells are claimed separately through
 `sfpp.runner`, which owns a token in `OUT/.claims/<cell>/owner` and takes a stale claim over with

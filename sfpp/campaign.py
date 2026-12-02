@@ -443,6 +443,9 @@ class Counters:
         "enum_on_demand",
         "adverts_dropped_busy",
         "busy_adverts_queued",
+        "resend_missing_only",
+        "overheard_recheck",
+        "queue_busy_advert",
         "sid_collisions_met",
         "sid_collision_adverts",
         "wrong_decodes_met",
@@ -2222,7 +2225,25 @@ class Campaign:
             record["by_others"] += 1
         record["remaining"].discard(sid)
         if not record["remaining"]:
+            if getattr(self.opts, "overheard_recheck", False) and source != record["peer"]:
+                self.counters.overheard_recheck += 1
+                ledger = self.hole_ledgers.get(observer)
+                advert = self.peer_advert.get((observer, record["peer"]))
+                server = self.servers.get(observer)
+                if ledger is not None and advert is not None and server is not None:
+                    local = server.summary(
+                        self.root_hash, 0, advert["capacity"], self.width
+                    )
+                    if (
+                        local is None
+                        or local.count != advert["count"]
+                        or local.checksum != advert["checksum"]
+                    ):
+                        ledger.note_hole(self.root_hash, 0, record["peer"], 0, self.mesh.now)
             self._finish_pull(entry.get("pull"))
+            server = self.servers.get(observer)
+            if server is not None:
+                self._drain_busy_adverts(server)
 
     def _ledger_pull_timeout(self, observer, sid):
         entry = self.ledger_inflight.get((observer, sid))
@@ -6061,9 +6082,11 @@ class Campaign:
         server.busy_adverts.sort(key=lambda x: -x[0])
         del server.busy_adverts[8:]
         self.counters.busy_adverts_queued += 1
+        if getattr(self.opts, "queue_busy_advert", False):
+            self.counters.queue_busy_advert += 1
 
     def _drain_busy_adverts(self, server):
-        if getattr(self.opts, "busy_adverts", "firmware") != "8g":
+        if not getattr(self.opts, "queue_busy_advert", False) and getattr(self.opts, "busy_adverts", "firmware") != "8g":
             return
         if self._exchange_busy(server) or not server.busy_adverts:
             return
@@ -6084,7 +6107,7 @@ class Campaign:
             return
         if self._exchange_busy(server):
             self.counters.adverts_dropped_busy += 1
-            if getattr(self.opts, "busy_adverts", "firmware") == "8g":
+            if getattr(self.opts, "queue_busy_advert", False) or getattr(self.opts, "busy_adverts", "firmware") == "8g":
                 self._queue_busy_advert(server, payload)
             return
         self.counters.adverts_heard += 1
@@ -6162,6 +6185,7 @@ class Campaign:
             return  # the gate retry owns it; do not register a second retry
         server.enum_pending_items[(peer_index, bucket)] = {
             "ids": set(wanted),
+            "wanted": set(wanted),
             "retries": 0,
             "fallback": True,
             "salt": salt,
@@ -7148,7 +7172,10 @@ class Campaign:
             if state.get("fallback"):
                 self._start_enum_pull(server, peer, bucket, state.get("salt", 0))
             return
-        ids = sorted(state["ids"])
+        missing_only = getattr(self.opts, "resend_missing_only", False)
+        ids = sorted(state["ids"] if missing_only else state.get("wanted", state["ids"]))
+        if missing_only:
+            self.counters.resend_missing_only += 1
         # The retry was historically one frame and was not charged as a new request; a fixed
         # lever makes each retry frame visible in the request counters.
         sent = self._send_item_request(
@@ -7441,6 +7468,7 @@ class Campaign:
                 return
             server.enum_pending_items[(peer, bucket)] = {
                 "ids": set(ids),
+                "wanted": set(ids),
                 "retries": 0,
             }
             self.mesh.at(
@@ -10755,6 +10783,9 @@ def build_parser():
         help="under --mvp, the share of rows no clock can date; they take part in no window "
         "comparison and are evicted first",
     )
+    ap.add_argument("--resend-missing-only", action="store_true")
+    ap.add_argument("--overheard-recheck", action="store_true")
+    ap.add_argument("--queue-busy-advert", action="store_true")
     ap.add_argument(
         "--pull-retry",
         action="store_true",

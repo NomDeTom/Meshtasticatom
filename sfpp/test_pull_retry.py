@@ -1,6 +1,7 @@
 """Tests for Q6's failed-pull retry with capped backoff."""
 
 import unittest
+from unittest.mock import patch
 
 from . import bench
 
@@ -43,6 +44,23 @@ class PullRetry(unittest.TestCase):
             c.mesh.now = 2 * 3600_000.0
             c._queue_failed_pull(server, peer, 0)
             self.assertNotIn((peer, 0), server.failed_pulls)
+        finally:
+            c.close()
+
+    def test_resend_missing_only_sends_the_missing_ids(self):
+        c = bench._campaign("enum", "SHORT_FAST", 1.0, 1, 60, extra=["--resend-missing-only"])
+        try:
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            server.enum_pending_items[(peer, 0)] = {
+                "ids": {2},
+                "wanted": {1, 2},
+                "retries": 0,
+            }
+            with patch.object(c, "_send_item_request", return_value=True) as send:
+                c._retry_enum_items(server, peer, 0)
+            self.assertEqual(send.call_args[0][3], [2])
+            self.assertEqual(c.counters.resend_missing_only, 1)
         finally:
             c.close()
 
