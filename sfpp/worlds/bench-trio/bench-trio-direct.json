@@ -1,0 +1,38 @@
+{
+ "schema": "sfpp-topology-v3",
+ "preset": "SHORT_FAST",
+ "region": "EU_868",
+ "node_count": 3,
+ "archive_count": 3,
+ "coding_correction_db": 1.0,
+ "radio_model": {
+  "selected": "bench-measured",
+  "deterministic": true,
+  "noise_median_db": -109.17,
+  "floor_db": -10.0,
+  "raw_selected": "bench",
+  "source": "b1/20261126-182016 rx-narrow-* jsonl, medians per direction"
+ },
+ "observed": {
+  "builder": "bench-trio",
+  "sources": {
+   "bench": "/home/user/mesh-corpus/sfpp-bench/runs/b1/20261126-182016",
+   "cells": "T22 and T9c, direct"
+  },
+  "archives": [0, 1, 2],
+  "recorded_snr_db": 0.0
+ },
+ "nodes": [
+  {"index": 0, "x": 0.0, "y": 0.0, "role": "REPEATER", "archive": true},
+  {"index": 1, "x": 8.0, "y": 0.0, "role": "REPEATER", "archive": true},
+  {"index": 2, "x": 4.0, "y": 6.0, "role": "REPEATER", "archive": true}
+ ],
+ "links": [
+  {"a": 0, "b": 1, "snr": 14.5, "samples": 60, "min_snr": 13.25, "max_snr": 15.0},
+  {"a": 1, "b": 0, "snr": 10.375, "samples": 58, "min_snr": 6.75, "max_snr": 12.25},
+  {"a": 0, "b": 2, "snr": 8.5, "samples": 59, "min_snr": 3.75, "max_snr": 9.75},
+  {"a": 2, "b": 0, "snr": 12.0, "samples": 60, "min_snr": 11.25, "max_snr": 12.75},
+  {"a": 1, "b": 2, "snr": 4.0, "samples": 60, "min_snr": 2.0, "max_snr": 5.5},
+  {"a": 2, "b": 1, "snr": 5.0, "samples": 60, "min_snr": 4.0, "max_snr": 6.5}
+ ]
+}

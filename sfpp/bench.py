@@ -1878,6 +1878,18 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--hours", type=float, default=None)
     ap.add_argument("--out")
+    ap.add_argument(
+        "--signature-policy",
+        default=None,
+        choices=("COMPATIBLE", "BALANCED", "STRICT"),
+        help="send/receive signature policy for the mesh; passed to the campaign",
+    )
+    ap.add_argument(
+        "--archive-signature-policy",
+        default=None,
+        choices=("COMPATIBLE", "BALANCED", "STRICT"),
+        help="signature policy for the archives alone; passed to the campaign",
+    )
     ap.add_argument("--short-id-salt", default="none", choices=("none", "per-advert"))
     ap.add_argument("--ground-collision", action="store_true")
     ap.add_argument(
@@ -2237,6 +2249,10 @@ def main(argv=None):
         extra += ["--client-lane", args.client_lane]
     if args.capture_collision:
         extra.append("--capture-collision")
+    if args.signature_policy:
+        extra += ["--signature-policy", args.signature_policy]
+    if args.archive_signature_policy:
+        extra += ["--archive-signature-policy", args.archive_signature_policy]
     for cls in args.archive_class:
         extra += ["--archive-class", cls]
     if args.advertise_class:
