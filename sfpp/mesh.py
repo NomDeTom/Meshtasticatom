@@ -2323,12 +2323,24 @@ class Mesh:
         fixed_links=None,
         node_noise_dbm=None,
         link_spread=None,
+        ignore_relays=None,
         snr_jitter=False,
         snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
         jitter_seed=0,
     ):
         self.conf = conf
         self.nodes = nodes
+        # Indices are converted to the bytes that travel in the header: firmware matches
+        # IgnoreRelayNodes by the transmitted last byte, so two nodes sharing a byte collide.
+        raw_ignore = list(ignore_relays or [])
+        self.ignore_relays = [
+            {
+                nodes[j].relay_byte
+                for j in (raw_ignore[i] if i < len(raw_ignore) else [])
+                if 0 <= int(j) < len(nodes)
+            }
+            for i in range(len(nodes))
+        ]
         self.tx_bytes_by_node = [0] * len(nodes)
         self.sr_tx_bytes_by_node = [0] * len(nodes)
         # Output only, read by the report and never by a decision: each node's time on the air
@@ -2540,6 +2552,7 @@ class Mesh:
             "hops_exhausted": 0,
             "rebroadcast_suppressed_by_mode": 0,
             "dropped_nonstandard_portnum": 0,
+            "dropped_ignored_relay": 0,
             "tm_rate_limit_drops": 0,
             "duty_blocked_sends": 0,
             "nodes_taken_down": 0,
@@ -4270,6 +4283,13 @@ class Mesh:
         heard.rx_rssi = rssi
         heard.rx_snr = snr
 
+        # Router::perhapsHandleReceived drops a listed relay byte before dedup, decrypt and the
+        # signature policy. The frame already spent the channel and was decoded, so it stays out
+        # of the rest of receive only.
+        if packet.relay_node in self.ignore_relays[rx]:
+            self.stats["dropped_ignored_relay"] += 1
+            return "ignored_relay"
+
         if not heard.opaque and not self._signature_policy_admits(rx, heard):
             # Neither delivered nor relayed, and deliberately not cancelling a queued rebroadcast
             # either - that would hand an attacker a way to silence a relay. TRANSPORT.md.
@@ -5513,6 +5533,7 @@ def build(
     opaque_hop_cost="current",
     zero_hop_relay="current",
     link_spread=None,
+    ignore_relays=None,
     snr_jitter=False,
     snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
     jitter_seed=0,
@@ -5650,6 +5671,7 @@ def build(
             if link_spread is not None
             else (scenario.link_spread if scenario is not None else None)
         ),
+        ignore_relays=ignore_relays,
         snr_jitter=snr_jitter,
         snr_jitter_default_sd=snr_jitter_default_sd,
         jitter_seed=jitter_seed,

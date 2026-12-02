@@ -2075,6 +2075,9 @@ def load_topology(path):
         if any("noise_dbm" in row for row in rows)
         else []
     )
+    ignore_relays = [
+        [int(j) for j in (row.get("ignore_relays") or [])] for row in rows
+    ]
     links = {
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
@@ -2134,6 +2137,7 @@ def load_topology(path):
         archives=archives,
         links=links,
         link_spread=spread,
+        ignore_relays=ignore_relays,
         calibration=calibration,
         fixed_geometry=True,
     )

@@ -331,6 +331,9 @@ class Scenario:
     # Directed link -> standard deviation in dB for per-packet SNR jitter, where the file carries
     # several observations of that link. Empty leaves the run's stated default for every link.
     link_spread: dict = field(default_factory=dict)
+    # Per node, node indices whose relay byte this receiver drops. The loader keeps indices; the
+    # mesh converts them to the transmitted relay bytes once its node numbers exist.
+    ignore_relays: list = field(default_factory=list)
     # Set when the geometry is a real mesh rather than points under a generated one. A run over real
     # geometry must not also be told a node count or an area; the place decides both.
     fixed_geometry: bool = False
@@ -391,6 +394,8 @@ class Scenario:
             "locks": list(self.locks),
             "unlocked": list(self.unlocked),
         }
+        if any(self.ignore_relays):
+            out["ignore_relays"] = [list(row) for row in self.ignore_relays]
         if elevations:
             out["ground_elevation_m"] = {
                 "min": round(min(elevations), 1),

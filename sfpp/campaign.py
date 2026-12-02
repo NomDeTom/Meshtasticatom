@@ -1272,6 +1272,9 @@ class Campaign:
             link_spread=(
                 self.scenario.link_spread if self.scenario is not None else None
             ),
+            ignore_relays=(
+                self.scenario.ignore_relays if self.scenario is not None else None
+            ),
             snr_jitter=bool(getattr(opts, "snr_jitter", False)),
             snr_jitter_default_sd=float(
                 getattr(opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB)
