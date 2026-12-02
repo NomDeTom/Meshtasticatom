@@ -5341,6 +5341,7 @@ class Mesh:
         signable_destination = destination == BROADCAST or portnum in (
             NODEINFO_PORTNUM,
             3,  # POSITION_APP
+            35,  # STORE_FORWARD_PLUSPLUS_APP: the archive protocol's addressed frames sign too
         )
         if (
             radio.profile.signing
