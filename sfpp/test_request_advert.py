@@ -111,6 +111,40 @@ class RequestAdvert(unittest.TestCase):
             c.close()
 
 
+class RequestAdvertCapacity(unittest.TestCase):
+    def test_the_request_advert_uses_the_gap_capacity(self):
+        c = _campaign("--request-advert")
+        try:
+            c.mesh.now = 1_000.0
+            sent = []
+            c._sr_send = lambda src, kind, payload, length, *a, **k: sent.append(
+                (kind, payload)
+            ) or True
+            c._start_window_range(
+                c.servers[OBSERVER], PEER, 0.0, 1_000.0, 27,
+                serve_direct=True, request_id=1,
+            )
+            self.assertEqual(sent[0][0], "sr:range_request")
+            self.assertEqual(sent[0][1]["c"], 27)
+            self.assertTrue(sent[0][1]["serve_direct"])
+        finally:
+            c.close()
+
+    def test_the_q2e_probe_stays_at_four(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            sent = []
+            c._sr_send = lambda src, kind, payload, length, *a, **k: sent.append(
+                (kind, payload)
+            ) or True
+            c._start_window_range(c.servers[OBSERVER], PEER, 0.0, 1_000.0, 27)
+            self.assertEqual(sent[0][1]["c"], 4)
+            self.assertNotIn("serve_direct", sent[0][1])
+        finally:
+            c.close()
+
+
 class ReplySeq(unittest.TestCase):
     def test_off_the_item_frames_carry_no_numbering(self):
         c = _campaign()
