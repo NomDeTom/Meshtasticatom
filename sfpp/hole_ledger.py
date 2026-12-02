@@ -5,6 +5,8 @@ sources; the ledger alone hands out due requests. This module takes the clock as
 test can drive it without the mesh.
 """
 
+import random
+
 BASE_BACKOFF_MS = 30 * 1000
 MAX_BACKOFF_MS = 2 * 60 * 60 * 1000
 DEFAULT_CAPACITY = 256
@@ -188,6 +190,8 @@ class HoleLedger:
         base_backoff_ms=BASE_BACKOFF_MS,
         max_backoff_ms=MAX_BACKOFF_MS,
         mvp=False,
+        retry_jitter=False,
+        jitter_rng=None,
     ):
         self.capacity = capacity
         self.base_backoff_ms = base_backoff_ms
@@ -195,6 +199,9 @@ class HoleLedger:
         # The peer budget, loss ranking and strike decay are firmware behaviour the MVP preset
         # turns on; a ledger run without it keeps the original scheduling.
         self.mvp = mvp
+        self.retry_jitter = bool(retry_jitter)
+        self.jitter_rng = jitter_rng if jitter_rng is not None else random.Random(1)
+        self.jitter_draws = 0
         self.holes = []
         self.peers = []
         self.store = None
@@ -275,7 +282,7 @@ class HoleLedger:
         return len(self.holes)
 
     def backoff_ms(self, attempts):
-        """The firmware's doubling delay: base at one attempt, capped at the maximum."""
+        """The firmware's doubling delay, jittered inside [base, max] when the arm asks for it."""
         delay = self.base_backoff_ms
         i = 1
         while i < attempts and delay < self.max_backoff_ms:
@@ -285,7 +292,13 @@ class HoleLedger:
                 else delay * 2
             )
             i += 1
-        return min(delay, self.max_backoff_ms)
+        delay = min(delay, self.max_backoff_ms)
+        if not self.retry_jitter or delay == 0:
+            return delay
+        span = delay // 4
+        offset = self.jitter_rng.randrange(2 * span + 1)
+        self.jitter_draws += 1
+        return max(self.base_backoff_ms, min(self.max_backoff_ms, delay + offset - span))
 
     def _peer_record(self, peer):
         for record in self.peers:

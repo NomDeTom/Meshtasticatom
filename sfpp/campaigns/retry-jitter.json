@@ -1,0 +1,122 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "retry-jitter",
+  "question": "Does bounding the hole ledger's retry jitter inside [base, max] reduce colliding retries on busy and damaged cells without costing catch-up, delivery or SF++ airtime?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--client-requests-per-hour",
+    "0.5",
+    "--client-fraction",
+    "1.0",
+    "--client-outage-hours",
+    "6",
+    "--client-outages",
+    "2",
+    "--client-request-selection",
+    "nearest",
+    "--topology-file",
+    "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
+    "--replay-texts",
+    "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv",
+    "--pacer-max-frames",
+    "30"
+  ],
+  "arms": {
+    "off": [],
+    "on": [
+      "--retry-jitter"
+    ]
+  },
+  "cells": {
+    "busy": [
+      "--hours",
+      "6"
+    ],
+    "damaged": [
+      "--hours",
+      "6",
+      "--preload-drop",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-retry-jitter-{sha}",
+  "paired": true,
+  "no_absence": true,
+  "charts": false,
+  "rule": {
+    "baseline": "off",
+    "default": "off",
+    "decisions": [
+      {
+        "choose": "on",
+        "when": {
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "latency_p90_s": {
+            "within": 0.1
+          },
+          "retry_jitter_draws": {
+            "at_least": 1
+          }
+        }
+      }
+    ]
+  }
+}

@@ -647,6 +647,15 @@ def metrics_of(result):
             "duplicate_item_requests", sfpp.get("duplicate_item_requests")
         ),
         "item_retries": sfpp.get("item_retries"),
+        "retry_jitter_draws": (
+            sum(
+                int(row.get("retry_jitter_draws") or 0)
+                for row in (result.get("hole_ledger") or {}).values()
+                if isinstance(row, dict)
+            )
+            if result.get("hole_ledger")
+            else None
+        ),
     }
     fallback = result.get("fallback") or {}
     for name in ("calls", "requests", "replies", "frames", "bytes", "round_trips", "stages", "decoded", "listed"):

@@ -712,3 +712,57 @@ class SourceCap(unittest.TestCase):
         for peer in range(10):
             led.note_hole(ROOT, 1, peer, 0, 0)
         self.assertEqual(len(led.find(ROOT, 1).sources), 8)
+
+
+class RetryJitter(unittest.TestCase):
+    def _jittered(self, seed, base=1000, maximum=8000):
+        import random
+
+        return HoleLedger(
+            base_backoff_ms=base,
+            max_backoff_ms=maximum,
+            retry_jitter=True,
+            jitter_rng=random.Random(seed),
+        )
+
+    def test_off_by_default_keeps_the_deterministic_doubling(self):
+        led = HoleLedger(base_backoff_ms=1000, max_backoff_ms=4000)
+        self.assertFalse(led.retry_jitter)
+        self.assertEqual([led.backoff_ms(n) for n in (1, 2, 3, 4)], [1000, 2000, 4000, 4000])
+
+    def test_jitter_is_bounded_at_every_attempt_and_seed(self):
+        for seed in range(1, 12):
+            led = self._jittered(seed, 1000, 4000)
+            for attempts in range(1, 20):
+                delay = led.backoff_ms(attempts)
+                self.assertGreaterEqual(delay, 1000)
+                self.assertLessEqual(delay, 4000)
+
+    def test_different_seeds_draw_different_retries(self):
+        one = self._jittered(1, 1000, 8000).backoff_ms(2)
+        two = self._jittered(2, 1000, 8000).backoff_ms(2)
+        self.assertNotEqual(one, two)
+
+    def test_same_seed_is_deterministic(self):
+        first = [self._jittered(7).backoff_ms(2) for _ in range(3)]
+        self.assertEqual(first, [self._jittered(7).backoff_ms(2) for _ in range(3)])
+
+    def test_failed_and_strike_paths_draw_from_the_same_jitter_stream(self):
+        for operation in ("failed", "strike", "revival"):
+            values = []
+            for seed in (1, 2):
+                led = self._jittered(seed, 1000, 4000)
+                led.note_hole(ROOT, 1, 10, 0, 0)
+                led.note_hole(ROOT, 1, 20, 0, 0)
+                led.next_due(0)
+                led.find(ROOT, 1).attempts = 2
+                if operation == "failed":
+                    led.failed(ROOT, 1, 0)
+                elif operation == "strike":
+                    led.strike(ROOT, 1, 10, 0)
+                else:
+                    led.strike(ROOT, 1, 10, 0)
+                    led.strike(ROOT, 1, 20, 0)
+                    led.note_hole(ROOT, 1, 30, 0, 0)
+                values.append(led.find(ROOT, 1).next_retry_ms)
+            self.assertNotEqual(values[0], values[1], operation)
