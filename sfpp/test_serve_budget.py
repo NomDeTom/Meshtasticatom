@@ -92,42 +92,26 @@ class Budget(unittest.TestCase):
         self._drain(600_000.0)
         self.assertEqual(len(self.sent), 31)
 
-    def test_the_switch_caps_a_greedy_requester_at_half_the_window(self):
-        c = _campaign("--per-peer-serve-budget")
-        try:
-            server = next(iter(c.servers.values()))
-            c._tx_allowed = lambda *args, **kwargs: True
-            sent = []
+    def test_the_switch_lets_a_lone_requester_use_the_whole_window(self):
+        self.c.opts.per_peer_serve_budget = True
+        self._enqueue(100, 30)
+        for step in range(30):
+            self._drain(step * 20_000.0)
+        self.assertEqual(len(self.sent), SERVE_WINDOW_FRAMES)
+        self.assertEqual(self.c.counters.serve_peer_capped, 0)
 
-            def emit(src, kind, payload, length, dst=None, hop_limit=None, **kwargs):
-                sent.append((kind, dst))
-                return True
-
-            c._emit_sr = emit
-            c.mesh.now = 0.0
-            for _ in range(30):
-                c._queue_served_frame(
-                    server,
-                    100,
-                    "sr:item_frame",
-                    {"src": server.index, "dst": 100},
-                    80,
-                    100,
-                    None,
-                )
-            for step in range(30):
-                c.mesh.now = step * 20_000.0
-                server.serve_drain_scheduled = False
-                c._drain_serve_frame(server)
-            self.assertEqual(len(sent), PER_PEER_SERVE_FRAMES)
-            self.assertLess(len(sent), SERVE_WINDOW_FRAMES)
-            self.assertGreater(c.counters.serve_peer_capped, 0)
-            self.assertEqual(
-                c._per_requester_interval_ms(server),
-                SERVE_WINDOW_MS / PER_PEER_SERVE_FRAMES,
-            )
-        finally:
-            c.close()
+    def test_the_switch_cuts_back_a_peer_when_a_second_requester_waits(self):
+        self.c.opts.per_peer_serve_budget = True
+        self._enqueue(100, 30)
+        for step in range(18):
+            self._drain(step * 20_000.0)
+        self.assertEqual([dst for _, dst in self.sent].count(100), 18)
+        self._enqueue(200, 5)
+        for step in range(18, 23):  # stop once the second requester's five are served
+            self._drain(step * 20_000.0)
+        self.assertEqual([dst for _, dst in self.sent].count(100), 18)
+        self.assertEqual([dst for _, dst in self.sent].count(200), 5)
+        self.assertGreater(self.c.counters.serve_peer_capped, 0)
 
     def test_a_refused_frame_spends_neither_the_budget_nor_the_fair_share(self):
         self.c._tx_allowed = lambda *args, **kwargs: False

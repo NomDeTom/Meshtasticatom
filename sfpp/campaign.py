@@ -6268,7 +6268,10 @@ class Campaign:
         requesters = active + 1  # the requester that asked has not queued yet
         round_robin = server.pacer.interval_ms * requesters
         fair_share = max(1, SERVE_WINDOW_FRAMES // requesters)
-        if getattr(self.opts, "per_peer_serve_budget", False):
+        if (
+            getattr(self.opts, "per_peer_serve_budget", False)
+            and requesters > 1
+        ):
             fair_share = min(fair_share, PER_PEER_SERVE_FRAMES)
         fair_share_ms = SERVE_WINDOW_MS / fair_share
         return max(round_robin, fair_share_ms)
@@ -6376,9 +6379,15 @@ class Campaign:
             )
             frame = queue[picked]
             item = frame.get("kind") == "sr:item_frame"
+            other_pending = any(
+                server.enum_tx_queues.get(other)
+                for other in server.enum_queue_order
+                if other != requester
+            )
             per_peer_capped = (
                 bool(getattr(self.opts, "per_peer_serve_budget", False))
                 and item
+                and other_pending
                 and server.enum_serve_items_sent.get(requester, 0)
                 >= PER_PEER_SERVE_FRAMES
             )
@@ -6386,10 +6395,7 @@ class Campaign:
                 server.enum_serve_sent.get(requester, 0) >= fair_share
                 or per_peer_capped
             ):
-                if (
-                    per_peer_capped
-                    and server.enum_serve_sent.get(requester, 0) < fair_share
-                ):
+                if per_peer_capped:
                     self.counters.serve_peer_capped += 1
                 roll = start + SERVE_WINDOW_MS
                 deferred_until = roll if deferred_until is None else min(deferred_until, roll)
