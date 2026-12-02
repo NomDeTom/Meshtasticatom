@@ -5204,12 +5204,12 @@ class Mesh:
 
     def _dynamic_coding_rate(self, node, packet):
         """DCR: the vendored scorer, with a mesh adapter for the packet and node it expects."""
+        if not getattr(self.conf, "DCR_ENABLED", False):
+            return None
         from types import SimpleNamespace
 
         from lib.dcr import choose_dynamic_coding_rate
 
-        if not getattr(self.conf, "DCR_ENABLED", False):
-            return None
         by_cr = self._dcr_airtime.setdefault(node.index, {})
         node_view = SimpleNamespace(
             conf=self.conf,
