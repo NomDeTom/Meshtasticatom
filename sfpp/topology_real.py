@@ -2082,15 +2082,22 @@ def load_topology(path):
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
     }
-    # Where a link has several observations, its own spread is the jitter's sd. The range rule is
-    # the stated estimator: a normal's range over a handful of samples is about four sd.
+    # A measured snr_sd wins; the range rule is only the fallback for an older file. A normal's
+    # range over a handful of samples is about four sd, and that overstates a single deep outlier.
     spread = {}
+    samples_ignored = {}
     for row in payload.get("links", []):
+        key = (int(row["a"]), int(row["b"]))
+        if row.get("samples_ignored") is not None:
+            samples_ignored[key] = int(row["samples_ignored"] or 0)
+        if row.get("snr_sd") is not None:
+            spread[key] = max(0.0, float(row["snr_sd"]))
+            continue
         samples = int(row.get("samples") or 0)
         low, high = row.get("min_snr"), row.get("max_snr")
         if samples < JITTER_MIN_SAMPLES or low is None or high is None:
             continue
-        spread[(int(row["a"]), int(row["b"]))] = max(
+        spread[key] = max(
             0.0, (float(high) - float(low)) / JITTER_RANGE_TO_SD
         )
     radio = payload.get("radio_model") or {}
@@ -2138,6 +2145,7 @@ def load_topology(path):
         links=links,
         link_spread=spread,
         ignore_relays=ignore_relays,
+        link_samples_ignored=samples_ignored,
         calibration=calibration,
         fixed_geometry=True,
     )

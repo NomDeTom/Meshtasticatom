@@ -334,6 +334,9 @@ class Scenario:
     # Per node, node indices whose relay byte this receiver drops. The loader keeps indices; the
     # mesh converts them to the transmitted relay bytes once its node numbers exist.
     ignore_relays: list = field(default_factory=list)
+    # Link samples the bench's relay filter removed: a measured link's spread is still the spread of
+    # the frames that survived it.
+    link_samples_ignored: dict = field(default_factory=dict)
     # Set when the geometry is a real mesh rather than points under a generated one. A run over real
     # geometry must not also be told a node count or an area; the place decides both.
     fixed_geometry: bool = False
@@ -396,6 +399,10 @@ class Scenario:
         }
         if any(self.ignore_relays):
             out["ignore_relays"] = [list(row) for row in self.ignore_relays]
+        if self.link_samples_ignored:
+            out["link_samples_ignored"] = {
+                f"{a}->{b}": int(n) for (a, b), n in sorted(self.link_samples_ignored.items())
+            }
         if elevations:
             out["ground_elevation_m"] = {
                 "min": round(min(elevations), 1),
