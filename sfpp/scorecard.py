@@ -129,6 +129,9 @@ def view_from_campaign(c):
         "duration_ms": float(c.duration_ms),
         "end_ms": float(c.mesh.now),
         "returns": list(c.session_returns),
+        "class_returns": {
+            kind: list(rows) for kind, rows in getattr(c, "class_returns", {}).items()
+        },
         "hops_to_archive": c.mesh.hops_from(archives) if archives else {},
         "archive_reach": {
             a: set(c.mesh.hops_from([a])) for a in archives
@@ -618,6 +621,16 @@ def session_catchup(view):
     return out
 
 
+def class_session_catchup(view):
+    """`session_catchup` per archived non-text class, from the same first-held times."""
+    out = {}
+    for kind, returns in (view.get("class_returns") or {}).items():
+        part = dict(view)
+        part["returns"] = returns
+        out[kind] = session_catchup(part)
+    return out
+
+
 def register_return(c, archive):
     """Note that an archive is about to return, and what it can and cannot recover.
 
@@ -639,6 +652,21 @@ def register_return(c, archive):
             "recoverable": recoverable,
         }
     )
+    # The same registration for each archived non-text class: a class arm's M13 is its own set.
+    for kind, order in getattr(c.generator, "class_order", {}).items():
+        if kind == "text":
+            continue
+        scored = [h for h in dict.fromkeys(order) if h not in c.preload_hashes]
+        missed = [h for h in scored if h not in held]
+        recoverable = [h for h in missed if h in others]
+        c.class_returns.setdefault(kind, []).append(
+            {
+                "archive": archive,
+                "t_return_ms": float(c.mesh.now),
+                "missed": len(missed),
+                "recoverable": recoverable,
+            }
+        )
 
 
 # ---- cost ----------------------------------------------------------------------------------------
@@ -1104,7 +1132,7 @@ def live_fields(c, phase_names=None):
     }
     stats = c.mesh.stats
     preset = getattr(c.opts, "preset", None)
-    return {
+    out = {
         "scored_texts": len(view["scored"]),
         "archives": view["archives"],
         "archive_coverage": archive_coverage(view),
@@ -1125,6 +1153,9 @@ def live_fields(c, phase_names=None):
         "airtime": airtime_by_node(view, samples, kinds, phases, preset),
         "sfpp_share": sfpp_load_share(samples.get("hourly_load")),
     }
+    if getattr(c, "archive_class", "none") != "none":
+        out["class_session_catchup"] = class_session_catchup(view)
+    return out
 
 
 PATH_CODE = {"live": "L", "own": "O", "promoted": "P", "requested": "R", "overheard": "H"}

@@ -50,6 +50,9 @@ CONTENT_PREFIX_BYTES = 1
 # 0 is text. At this firmware only text is archived, and the mask is absent for a text-only store.
 CONTENT_CLASS_TEXT = 1
 ARCHIVED_CLASS_TEXT_MASK = 1
+# SketchWire's class value is the portnum; archived_classes uses the fixed table's bit.
+CONTENT_CLASS = {"text": 1, "position": 3, "nodeinfo": 4, "telemetry": 67}
+ARCHIVED_CLASS_BIT = {1: 1, 3: 2, 4: 4, 67: 8}
 
 
 def _xor(values):
@@ -231,11 +234,13 @@ def _traffic_class(opts, cls):
     if cls.name == "text":
         rate = getattr(opts, "text_per_hour", None)
         if rate is not None:
-            return replace(cls, per_hour=float(rate))
+            cls = replace(cls, per_hour=float(rate))
     elif interval_option:
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
-            return replace(cls, per_hour=3600.0 / float(seconds))
+            cls = replace(cls, per_hour=3600.0 / float(seconds))
+    if cls.name == getattr(opts, "archive_class", "none"):
+        cls = replace(cls, archived=True)
     return cls
 
 
@@ -1224,6 +1229,15 @@ class Campaign:
             )
             for i in silent:
                 self.mesh.nodes[i].originates_dm = False
+        # The second archived class, if the run asks for one. Text is always archived; the
+        # others are contention unless named here. `archived_kinds` is what the archive files.
+        self.archive_class = getattr(opts, "archive_class", "none")
+        self.archived_kinds = {"text"}
+        if self.archive_class != "none":
+            self.archived_kinds.add(self.archive_class)
+        self.archived_mask = 0
+        for kind in self.archived_kinds:
+            self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
         self.generator = T.Generator(
             self.mesh,
             self.rng,
@@ -1346,6 +1360,8 @@ class Campaign:
         self.preload_hashes = set()
         # One entry per archive return the scenario registered, for the session catch-up figures.
         self.session_returns = []
+        # The same registration per archived non-text class, so the volume run can read its M13.
+        self.class_returns = {}
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
         self.claimed_requests = set()
@@ -2630,7 +2646,7 @@ class Campaign:
         ):
             # A relay on the path, not the addressee. It carried the packet; it does not read it.
             return
-        if packet.kind == "text":
+        if packet.kind in self.archived_kinds:
             reorder_ms = float(getattr(self.opts, "reorder_ms", 0.0) or 0.0)
             if reorder_ms and node.index in self.servers:
                 delay = self.rng.uniform(0.0, reorder_ms)
@@ -3550,7 +3566,7 @@ class Campaign:
 
         It is not a reception: the delivery and bystander counters are untouched.
         """
-        if packet.kind != "text" or packet.payload is None:
+        if packet.kind not in self.archived_kinds or packet.payload is None:
             return
         self._note_collision(packet.payload)
         server = self.servers.get(node)
@@ -3559,33 +3575,41 @@ class Campaign:
 
     def _on_text(self, node, packet):
         message_hash = packet.payload
+        obj = self.generator.objects.get(message_hash)
+        is_text = obj is None or obj.kind == "text"
         self._note_collision(message_hash)
-        self.heard_text[node.index].add(message_hash)
-        self.live_text[node.index].add(message_hash)
+        if is_text:
+            self.heard_text[node.index].add(message_hash)
+            self.live_text[node.index].add(message_hash)
         if node.index not in self.servers:
             self._note_held(node.index, message_hash, "live")
         watch = self.observers.get(node.index)
-        if watch is not None:
+        if watch is not None and is_text:
             watch["direct"].add(message_hash)
         server = self.servers.get(node.index)
         if server is not None:
             self._archive_text(server, message_hash, packet=packet)
 
     def _archive_text(self, server, message_hash, path="live", packet=None):
-        if (
-            not self.leaderless
-            and self.arm in ("enum", "sketch", "detector")
-            and server.index != self.authority
-        ):
-            # A follower hears live text into scratch; only the authority's counters are chain
-            # counters, and enumeration is the only repair path (G2).
-            server.scratch.add(message_hash)
-            return
-        if self.chain is not None:
-            cs = self.chain.servers[server.index]
-            self.chain.on_text(cs, message_hash)
-            server.held = cs.held
-            return
+        obj = self.generator.objects.get(message_hash)
+        # The chain and the leader scratch are text paths. A second class enters the same store,
+        # set and enumeration path text uses; only these two text-only branches skip it. A text
+        # packet no object was made for is still text, as it was before this class axis existed.
+        if obj is None or obj.kind == "text":
+            if (
+                not self.leaderless
+                and self.arm in ("enum", "sketch", "detector")
+                and server.index != self.authority
+            ):
+                # A follower hears live text into scratch; only the authority's counters are chain
+                # counters, and enumeration is the only repair path (G2).
+                server.scratch.add(message_hash)
+                return
+            if self.chain is not None:
+                cs = self.chain.servers[server.index]
+                self.chain.on_text(cs, message_hash)
+                server.held = cs.held
+                return
         obj = self.generator.objects[message_hash]
         if self.object_time == "stamped" and obj.stamp_ms is None:
             obj.stamp_ms = int(self.mesh.now)
@@ -4609,7 +4633,7 @@ class Campaign:
             payload["seq"] = seq
         # Text-only is the absent field on the wire, so these add no bytes at this firmware.
         payload["content_class"] = CONTENT_CLASS_TEXT
-        payload["archived_classes"] = ARCHIVED_CLASS_TEXT_MASK
+        payload["archived_classes"] = self.archived_mask
         if self.wage:
             payload["R"] = server.declared_retention_h
             payload["W"] = server.declared_window_h
@@ -5553,6 +5577,16 @@ class Campaign:
         if requester not in server.enum_queue_order:
             server.enum_queue_order.append(requester)
         last_used[requester] = self.mesh.now
+        # Text drains first: a non-text item frame waits behind every text frame queued for this
+        # requester. Control frames are text's and keep priority 0.
+        priority = 0
+        if kind == "sr:item_frame":
+            priority = (
+                0
+                if int(payload.get("content_class", CONTENT_CLASS_TEXT))
+                == CONTENT_CLASS_TEXT
+                else 1
+            )
         server.enum_tx_queues[requester].append(
             {
                 "kind": kind,
@@ -5560,6 +5594,7 @@ class Campaign:
                 "length": length,
                 "dst": dst,
                 "hop_limit": hop_limit,
+                "priority": priority,
             }
         )
         self._schedule_serve_drain(server, self.mesh.now)
@@ -5610,7 +5645,12 @@ class Campaign:
                 roll = start + SERVE_WINDOW_MS
                 deferred_until = roll if deferred_until is None else min(deferred_until, roll)
                 continue
-            frame = queue[0]
+            # Text first inside this requester's queue; round-robin order still decides whose turn.
+            picked = next(
+                (i for i, queued in enumerate(queue) if queued.get("priority", 0) == 0),
+                0,
+            )
+            frame = queue[picked]
             if self.util_gate and not self._tx_allowed(server.index, frame["kind"]):
                 # The drain slot is spent; the serve budget and the queue are not.
                 server.pacer.spend_slot(now)
@@ -5626,7 +5666,7 @@ class Campaign:
                 frame["hop_limit"],
                 check=False,
             )
-            queue.pop(0)
+            queue.pop(picked)
             server.enum_serve_sent[requester] = server.enum_serve_sent.get(requester, 0) + 1
             server.enum_queue_cursor = (index + 1) % len(server.enum_queue_order)
             if any(server.enum_tx_queues.get(r) for r in server.enum_queue_order):
@@ -5732,6 +5772,8 @@ class Campaign:
                 else obj.stamp_ms if self.object_time == "stamped" else None
             ),
         }
+        if obj.kind != "text":
+            payload["content_class"] = CONTENT_CLASS.get(obj.kind, CONTENT_CLASS_TEXT)
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
         if peer_index in self.client_requests:
@@ -7751,6 +7793,50 @@ class Campaign:
             "replays_with_conflicting_claims": disagreements,
         }
 
+    def _class_repair(self, kind):
+        """Repair lag for one archived class, from the first archive that held each object.
+
+        The volume run needs the class's own cost beside text's. The shared-set model keeps one
+        store for every archived class, so this reads the same first-held times by object class.
+        """
+        order = self.generator.class_order.get(kind) or []
+        live = {"live", "own"}
+        archives = sorted(i for i in self.servers if i not in self.absent_servers)
+        first_any = {}
+        for i in archives:
+            rows = self.first_held.get(i, {})
+            for h in order:
+                row = rows.get(h)
+                if row is not None:
+                    first_any[h] = min(first_any.get(h, row[0]), row[0])
+        lags = []
+        never = 0
+        for i in archives:
+            rows = self.first_held.get(i, {})
+            for h in order:
+                if h not in first_any:
+                    continue
+                row = rows.get(h)
+                if row is not None and row[1] in live:
+                    continue
+                if row is None:
+                    never += 1
+                else:
+                    lags.append(row[0] - first_any[h])
+        if not lags and not never:
+            return None
+        lags.sort()
+        def at(share):
+            need = max(1, int(len(lags) * share + 0.999999))
+            return round(lags[need - 1] / 1000.0, 1) if len(lags) >= need else None
+        return {
+            "objects": len(order),
+            "pairs": len(lags) + never,
+            "never_repaired": never,
+            "p50_s": at(0.5),
+            "p90_s": at(0.9),
+        }
+
     def _class_report(self):
         """Sent against heard, per class, with per-node distributions and airtime actually spent.
 
@@ -7784,8 +7870,10 @@ class Campaign:
                 # node that heard almost none of it, which is the node the archive exists for.
                 "per_node_reception": self._dist(shares),
                 "nodes_receiving_none": sum(1 for c in per_node if c == 0),
-                "archived": name == "text",
+                "archived": name in self.archived_kinds,
             }
+            if name in self.archived_kinds and name != "text":
+                out[name]["repair"] = self._class_repair(name)
             # The vector the distribution was taken from. Six statistics cannot show which node is
             # the deaf one, or that two classes fail at the same node; on a mesh this size that is
             # the question. Node order is this run's own, so it means nothing across seeds.
@@ -8545,6 +8633,12 @@ def build_parser():
         help="put DMs in the archive as well as on the air. Off by default: SF++ archives broadcast "
         "text on the primary channel, so by default a DM is contention the archive cannot help with, "
         "and turning this on measures a protocol change rather than the shipped one",
+    )
+    ap.add_argument(
+        "--archive-class",
+        default="none",
+        choices=("none", "position", "telemetry", "nodeinfo"),
+        help="archive one more content class beside text, in the same set; the volume run's arm",
     )
     ap.add_argument(
         "--diurnal",

@@ -202,3 +202,53 @@ class AdvertRequestAndNotHeld(unittest.TestCase):
         self.assertFalse(
             ledger.find(self.c.root_hash, 8).source(self.peer)["struck"]
         )
+
+
+class SecondClass(unittest.TestCase):
+    """The volume run's arm: one more class in the archive beside text."""
+
+    def test_the_arm_holds_text_and_position_and_the_advert_declares_both(self):
+        c = _campaign("--archive-class", "position")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            text = c.generator._make_object(
+                server.index, c.mesh.new_packet_id(), 10, kind="text"
+            )
+            position = c.generator._make_object(
+                server.index, c.mesh.new_packet_id(), 10, kind="position"
+            )
+            for obj in (text, position):
+                c.generator.objects[obj.message_hash] = obj
+                c.generator.class_order.setdefault(obj.kind, []).append(
+                    obj.message_hash
+                )
+                c._archive_text(server, obj.message_hash, path="own")
+            self.assertIn(text.message_hash, server.held)
+            self.assertIn(position.message_hash, server.held)
+            self.assertEqual(c.archived_mask, 3)
+        finally:
+            c.close()
+
+    def test_a_queued_text_frame_is_served_before_a_position_frame(self):
+        c = _campaign("--archive-class", "position")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            requester = next(i for i in c.servers if i != server.index)
+            sent = []
+            c._emit_sr = lambda *args, **kwargs: sent.append(args[2])
+            c._queue_served_frame(
+                server, requester, "sr:item_frame",
+                {"src": server.index, "dst": requester, "content_class": 3},
+                10, requester, None,
+            )
+            c._queue_served_frame(
+                server, requester, "sr:item_frame",
+                {"src": server.index, "dst": requester},
+                10, requester, None,
+            )
+            c._drain_serve_frame(server)
+            self.assertEqual(sent[0].get("content_class"), None)
+        finally:
+            c.close()
