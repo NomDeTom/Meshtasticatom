@@ -1,0 +1,89 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "content-classes",
+  "question": "What store, sketch, airtime and text repair does each added content class cost, on the observed v4 world under the MVP and the capture-aware collision model?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario", "T2",
+    "--arm", "enum",
+    "--preset", "NARROW_SLOW",
+    "--cadence", "production",
+    "--preload-buckets", "8",
+    "--change-adverts",
+    "--coordination", "leaderless",
+    "--object-time", "stamped",
+    "--window-margin-s", "300",
+    "--retention-rows", "0",
+    "--advert-arm", "W",
+    "--advert-window-capacity", "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours", "48",
+    "--window-hours", "24",
+    "--hours", "24",
+    "--region", "EU_N_868",
+    "--first-held-out", "auto",
+    "--away-archive", "0",
+    "--away-h", "6,12",
+    "--servers", "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file", "/home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v4.json",
+    "--replay-texts", "/home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/nyc-replay-busiest24h-unique.csv"
+  ],
+  "arms": {
+    "text-only": ["--archive-class", "none"],
+    "text-position": ["--archive-class", "position"],
+    "text-telemetry": ["--archive-class", "telemetry"],
+    "text-nodeinfo": ["--archive-class", "nodeinfo"]
+  },
+  "cells": {
+    "standard": [],
+    "damaged": ["--preload-drop", "0.25"]
+  },
+  "seeds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-content-classes-{sha}",
+  "paired": true,
+  "no_absence": true,
+  "charts": false,
+  "rule": {
+    "baseline": "text-only",
+    "default": "text-only",
+    "decisions": [
+      {
+        "choose": "text-position",
+        "when": {
+          "m13_tau90_s": {"within": 0.10},
+          "m16_p90_s": {"within": 0.10},
+          "m18_airtime_share": {"within_points": 0.05},
+          "position_m13_over_text": {"at_most": 0.10}
+        }
+      },
+      {
+        "choose": "text-telemetry",
+        "when": {
+          "m13_tau90_s": {"within": 0.10},
+          "m16_p90_s": {"within": 0.10},
+          "m18_airtime_share": {"within_points": 0.05},
+          "telemetry_m13_over_text": {"at_most": 0.10}
+        }
+      },
+      {
+        "choose": "text-nodeinfo",
+        "when": {
+          "m13_tau90_s": {"within": 0.10},
+          "m16_p90_s": {"within": 0.10},
+          "m18_airtime_share": {"within_points": 0.05},
+          "nodeinfo_m13_over_text": {"at_most": 0.10}
+        }
+      }
+    ]
+  }
+}

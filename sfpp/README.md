@@ -512,6 +512,7 @@ ships; the report lists them under `proposals`.
 | `--liar-archives`                              | 0             | make this many archives lie about `heard_ago_s` by `--liar-offset-s` (D3/M9)                       |
 | `--liar-offset-s`                              | 3600          | how far a lying archive moves its time claim                                                         |
 | `--archive-dms`                               | off           | put DMs in the archive as well as on the air. Off by default because SF++ archives broadcast text on the primary channel, so a DM is contention the archive cannot help with; turning it on measures a protocol change rather than the shipped one |
+| `--archive-class`                             | `none`        | archive one more content class beside text (`position`, `telemetry` or `nodeinfo`); the content-class volume run's arm |
 | `--start-hour`                                | 8.0           | so a run does not always begin in the quietest part of the day                                                                               |
 | `--congestion-input`                          | `hotstore`    | what drives the throttle: `hotstore` (what the firmware does, and saturates), `truesize` (the unbounded ideal), `utilisation`                |
 | `--no-congestion-scaling`                     | off           | disable the firmware's node-count interval scaling entirely                                                                                  |

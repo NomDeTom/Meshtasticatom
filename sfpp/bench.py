@@ -899,6 +899,9 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "baseline": report.get("baseline"),
     }
     out.update(extra)
+    if getattr(c, "archive_class", "none") != "none":
+        # Only the class arm carries this, so a text-only run's JSON is unchanged.
+        out["by_class"] = report.get("by_class")
     if getattr(c.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
         # Only the arm carries this, so an off run's JSON is byte-for-byte what it was before.
         out["capture_collision"] = {
@@ -2070,6 +2073,12 @@ def main(argv=None):
         help="use the capture-aware collision model; forwarded to the campaign",
     )
     ap.add_argument(
+        "--archive-class",
+        default="none",
+        choices=("none", "position", "telemetry", "nodeinfo"),
+        help="archive one more content class beside text; forwarded to the campaign",
+    )
+    ap.add_argument(
         "--capture-threshold-db",
         type=float,
         default=None,
@@ -2177,6 +2186,8 @@ def main(argv=None):
         extra += ["--conf", override]
     if args.capture_collision:
         extra.append("--capture-collision")
+    if args.archive_class != "none":
+        extra += ["--archive-class", args.archive_class]
     if args.capture_threshold_db is not None:
         extra += ["--capture-threshold-db", str(args.capture_threshold_db)]
     if args.payload_overlap_loss is not None:

@@ -115,6 +115,9 @@ class TextObject:
     # from this rather than trusting the sending archive.
     signed: bool = False
     auth_class: str = "unsigned"
+    # The traffic class this object belongs to. Text is the default, so every object made before
+    # a second archived class existed keeps its old identity.
+    kind: str = "text"
 
     @property
     def wire_size(self):
@@ -340,7 +343,10 @@ class Generator:
         )  # message_hash -> TextObject, the ground truth for the archive
         self.text_order = (
             []
-        )  # message_hash in origination order; the chain counter follows it
+        )  # text message hashes in origination order; the chain counter follows it
+        # Every archived class, text included, in origination order. Text is also in text_order,
+        # which stays the text-only denominator the coverage metrics were built on.
+        self.class_order = {}
         self.originated = {c.name: 0 for c in mix}
         # The denominator for reception-over-time: only the generator knows when it composed
         # something. A bin_ms of 0 leaves it inert, so a run without the series pays nothing.
@@ -519,6 +525,7 @@ class Generator:
                     packet.payload = obj.message_hash
                     self.objects[obj.message_hash] = obj
                     self.text_order.append(obj.message_hash)
+                    self.class_order.setdefault("text", []).append(obj.message_hash)
                 self.originated[cls.name] += 1
                 self._note_origination(cls.name)
                 return
@@ -528,10 +535,14 @@ class Generator:
                 )
                 if packet is None:
                     return  # the node is offline; nothing was composed, so nothing is archived
-                obj = self._make_object(node, packet.id, size, packet=packet)
+                obj = self._make_object(
+                    node, packet.id, size, packet=packet, kind=cls.name
+                )
                 packet.payload = obj.message_hash
                 self.objects[obj.message_hash] = obj
-                self.text_order.append(obj.message_hash)
+                self.class_order.setdefault(cls.name, []).append(obj.message_hash)
+                if cls.name == "text":
+                    self.text_order.append(obj.message_hash)
             else:
                 self.mesh.originate(node, cls.portnum, size, kind=cls.name)
             self.originated[cls.name] += 1
@@ -565,7 +576,9 @@ class Generator:
             has_reference = share >= self.no_time_reference_fraction
         return int(margin), has_reference
 
-    def _make_object(self, node, packet_id, size, destination=BROADCAST, packet=None):
+    def _make_object(
+        self, node, packet_id, size, destination=BROADCAST, packet=None, kind="text"
+    ):
         """The object the archive would hold: ciphertext stands in at the same length.
 
         Length and uniqueness are all the hash needs, and the derivation is the firmware's.
@@ -596,4 +609,5 @@ class Generator:
             has_reference=has_reference,
             signed=signed,
             auth_class=auth_class,
+            kind=kind,
         )

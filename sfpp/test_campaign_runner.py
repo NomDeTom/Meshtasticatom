@@ -304,6 +304,45 @@ class Rule(unittest.TestCase):
         decisions = CR.apply_rule(rule, self._means())
         self.assertEqual(decisions[0]["decision"], "fixed")
 
+    def test_within_points_is_an_absolute_bound(self):
+        means = self._means()
+        means["standard"]["fixed"]["m18_airtime_share"] = 0.60
+        means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.64
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "when": {"m18_airtime_share": {"within_points": 0.05}},
+                }
+            ],
+        }
+        self.assertEqual(
+            CR.apply_rule(rule, means)[0]["decision"], "request-plus-1"
+        )
+        means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.66
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+
+    def test_at_most_is_an_absolute_ceiling(self):
+        means = self._means()
+        means["standard"]["request-plus-1"]["position_m13_over_text"] = 0.08
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "when": {"position_m13_over_text": {"at_most": 0.10}},
+                }
+            ],
+        }
+        self.assertEqual(
+            CR.apply_rule(rule, means)[0]["decision"], "request-plus-1"
+        )
+        means["standard"]["request-plus-1"]["position_m13_over_text"] = 0.12
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+
 
 class Manifest(unittest.TestCase):
     def test_the_manifest_names_commit_content_world_spec_and_host(self):
