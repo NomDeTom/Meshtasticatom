@@ -1392,6 +1392,9 @@ class Campaign:
             "claims": 0,
             "claim_suppressed": 0,
         }
+        # MeshPacket.recovered: a delivered recovery's serving archive, its age claim and whether
+        # the frame claimed the original was verified. rx_time stays the delivery instant.
+        self.recovered_deliveries = []
         # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
         # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
         self.frame_slots = {}
@@ -4004,7 +4007,15 @@ class Campaign:
             node.index, message_hash, int(packet.payload.get("heard_ago_s", 0))
         )
 
-    def _file_bystander(self, node_index, message_hash, heard_ago_s, path="overheard"):
+    def _file_bystander(
+        self,
+        node_index,
+        message_hash,
+        heard_ago_s,
+        path="overheard",
+        archive=None,
+        origin_verified=None,
+    ):
         """File a complete replay at an ordinary node, and record how far its time claim is out."""
         watch = self.observers.get(node_index)
         if message_hash not in self.heard_text[node_index]:
@@ -4012,6 +4023,16 @@ class Campaign:
             self._note_held(node_index, message_hash, path)
             self.counters.bystander_pickups += 1
             self.pickups_per_node[node_index] += 1
+            self.recovered_deliveries.append(
+                {
+                    "node": node_index,
+                    "message_hash": message_hash,
+                    "rx_time_ms": self.mesh.now,
+                    "archive": archive,
+                    "age_s": int(heard_ago_s),
+                    "origin_verified": origin_verified,
+                }
+            )
             # How far out the replay header's account is. The claim is the archive's receive
             # time, so some error is expected; this asks whether filing stays correct.
             claimed = self.mesh.now - heard_ago_s * 1000.0
@@ -4277,6 +4298,7 @@ class Campaign:
             "sr:range_reply": self._recv_range_reply,
             "sr:advert_request": self._recv_advert_request,
             "sr:not_held": self._recv_not_held,
+            "sr:listing_too_large": self._recv_listing_too_large,
         }[kind]
         if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
             handler(server, payload, hops=hops)
@@ -4595,13 +4617,7 @@ class Campaign:
             return
         source = payload.get("src")
         if not ids:
-            # A refusal with no IDs means the listing is too large: release that listing pull,
-            # but only the one from this peer (SfppPuller.cpp:671-679).
-            entry = self.ledger_inflight.get((server.index, 0))
-            if entry is not None and entry.get("peer") == source:
-                self.ledger_inflight.pop((server.index, 0), None)
-                ledger.filled(self.root_hash, 0)
-            return
+            return  # LISTING_TOO_LARGE is its own type; an empty NOT_HELD has nothing to strike
         for sid in dict.fromkeys(int(value) for value in ids):
             entry = self.ledger_inflight.get((server.index, sid))
             if entry is None or entry.get("peer") != source:
@@ -4616,6 +4632,24 @@ class Campaign:
             )
             if record is not None and not record["remaining"]:
                 self._finish_pull(entry.get("pull"))
+
+    def _recv_listing_too_large(self, server, payload):
+        """A listing refusal releases only this peer's listing pull, with no lost frame.
+
+        SfppExchange.cpp:787-801, SfppPuller.cpp:671-679.
+        """
+        if payload.get("dst") != server.index:
+            return
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
+            return
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is None:
+            return
+        source = payload.get("src")
+        entry = self.ledger_inflight.get((server.index, 0))
+        if entry is not None and entry.get("peer") == source:
+            self.ledger_inflight.pop((server.index, 0), None)
+            ledger.filled(self.root_hash, 0)
 
     def _advertise_whole_window(self, server):
         if not self._in_catch_up_window():
@@ -6124,8 +6158,19 @@ class Campaign:
                 self._frame_path = "requested"
             self._ledger_filled(node_index, full, payload.get("src"))
         else:
+            obj = self.generator.objects.get(full)
+            verified = (
+                self._recovered_auth_class(obj) == "verified"
+                if obj is not None
+                else None
+            )
             self._file_bystander(
-                node_index, full, int(meta.get("heard_ago_s", 0)), path=path
+                node_index,
+                full,
+                int(meta.get("heard_ago_s", 0)),
+                path=path,
+                archive=payload.get("src"),
+                origin_verified=verified,
             )
 
     def _request_missing_frames(self, node_index, key):
@@ -6445,6 +6490,23 @@ class Campaign:
         members = sorted(server.members(bucket))
         ids = [self._sid(h, salt) for h in members]
         per_frame = self._listing_chunk_size()
+        pages = (len(ids) + per_frame - 1) // per_frame
+        if self.mvp and pages > 255:
+            # SfppExchange.cpp:634-644: one addressed refusal instead of 256+ pages.
+            length = SR_ENVELOPE
+            self._send_served(
+                server,
+                "sr:listing_too_large",
+                {
+                    "src": server.index,
+                    "dst": payload["src"],
+                    "content_class": self.content_class,
+                },
+                length,
+                dst=payload["src"],
+                requester=payload["src"],
+            )
+            return
         for start in range(0, max(1, len(ids)), per_frame):
             chunk = ids[start : start + per_frame]
             stamp_bytes = 8 * len(chunk) if self.object_time == "stamped" else 0
@@ -6944,6 +7006,15 @@ class Campaign:
             if server is not None:
                 self._recv_not_held(server, payload)
             return
+        if (
+            not payload.get("claim")
+            and payload.get("served") is None
+            and payload.get("remaining") is None
+        ):
+            server = self.servers.get(node.index)
+            if server is not None:
+                self._recv_listing_too_large(server, payload)
+            return
         if payload.get("claim"):
             self.claimed_requests.add(int(payload.get("request_id", 0)))
             return
@@ -6989,6 +7060,21 @@ class Campaign:
                 if self.client_metrics["placement_error_ms"]
                 else None
             ),
+            "recovered_marker": self._recovered_marker_report(),
+        }
+
+    def _recovered_marker_report(self):
+        deliveries = self.recovered_deliveries
+        if not deliveries:
+            return None
+        ages = sorted(d["age_s"] for d in deliveries)
+        verified = sum(1 for d in deliveries if d["origin_verified"])
+        return {
+            "deliveries": len(deliveries),
+            "age_p50_s": ages[len(ages) // 2],
+            "age_p90_s": ages[min(len(ages) - 1, int(0.9 * len(ages)))],
+            "origin_verified_share": round(verified / len(deliveries), 4),
+            "archives": len({d["archive"] for d in deliveries if d["archive"] is not None}),
         }
 
     def _schedule_admin_sessions(self):
