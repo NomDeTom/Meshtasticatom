@@ -2167,7 +2167,7 @@ def main(argv=None):
     )
     ap.add_argument(
         "--serve-once",
-        default="off",
+        default=None,
         choices=("off", "skip", "broadcast-once"),
         help="the firmware's serve-once rule, or the broadcast-once variant",
     )
@@ -2427,7 +2427,7 @@ def main(argv=None):
         extra.append("--window-aware-capacity")
     elif args.window_aware_capacity is False:
         extra.append("--no-window-aware-capacity")
-    if args.serve_once != "off":
+    if args.serve_once is not None:
         extra += ["--serve-once", args.serve_once]
     if args.serve_cooldown_s != 900.0:
         extra += ["--serve-cooldown-s", str(args.serve_cooldown_s)]
