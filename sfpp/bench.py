@@ -793,6 +793,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "serve_once_broadcasts",
                 "frame_filing_refused",
                 "range_listings_sent",
+                "doomed_decode_skips",
                 "request_adverts",
                 "request_advert_serves",
                 "request_advert_fallbacks",
@@ -860,6 +861,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "whole_window_failures": c.counters.whole_window_failures,
         "whole_window_skips": c.counters.whole_window_skips,
         "range_listings_sent": c.counters.range_listings_sent,
+        "doomed_decode_skips": c.counters.doomed_decode_skips,
         "item_dedupe": bool(getattr(c, "item_dedupe", False)),
         "duplicate_item_requests": c.counters.duplicate_item_requests,
         "duplicate_serves": c.counters.duplicate_serves,
@@ -2041,6 +2043,11 @@ def main(argv=None):
         help="on an undecodable whole-window mismatch, list by time slice instead of one listing",
     )
     ap.add_argument(
+        "--doomed-decode-guard",
+        action="store_true",
+        help="skip an equal-count decode the previous failure proved over capacity (C3)",
+    )
+    ap.add_argument(
         "--fallback",
         default="listing",
         choices=("listing", "range-split", "staged", "extension", "interval"),
@@ -2369,6 +2376,8 @@ def main(argv=None):
         extra += ["--range-arm", args.range_arm]
     if args.range_listing:
         extra.append("--range-listing")
+    if args.doomed_decode_guard:
+        extra.append("--doomed-decode-guard")
     if args.fallback != "listing":
         extra += ["--fallback", args.fallback]
     if args.fallback_capacity:

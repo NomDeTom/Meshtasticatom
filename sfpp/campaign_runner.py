@@ -726,6 +726,7 @@ def metrics_of(result):
         # only its downstream repair time.
         "whole_window_skips": result.get("whole_window_skips"),
         "range_listings_sent": result.get("range_listings_sent"),
+        "doomed_decode_skips": result.get("doomed_decode_skips"),
         "whole_window_failures": result.get("whole_window_failures"),
         "range_requests": result.get("range_requests", sfpp.get("range_requests")),
         "range_replies": result.get("range_replies", sfpp.get("range_replies")),

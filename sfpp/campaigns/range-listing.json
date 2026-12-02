@@ -1,0 +1,60 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "range-listing",
+  "question": "Does a time-sliced range listing repair large whole-window divergence better than one whole-window listing, and does the equal-count doomed-decode guard avoid useless decodes, on the damaged and 30% divergence cells?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario", "T2",
+    "--arm", "enum",
+    "--preset", "SHORT_FAST",
+    "--region", "EU_868",
+    "--mvp",
+    "--object-time", "stamped",
+    "--window-hours", "24",
+    "--hours", "6",
+    "--servers", "3",
+    "--n", "12",
+    "--preload-buckets", "8",
+    "--advert-arm", "W",
+    "--advert-window-capacity", "16",
+    "--no-window-aware-capacity",
+    "--window-exchange", "per-node",
+    "--advert-interval-s", "60",
+    "--topology-file", "sfpp/worlds/bench-trio/bench-trio-line.json"
+  ],
+  "arms": {
+    "listing": [],
+    "range": ["--range-listing"],
+    "guard": ["--doomed-decode-guard"],
+    "range-guard": ["--range-listing", "--doomed-decode-guard"]
+  },
+  "cells": {
+    "damaged": ["--preload-drop", "0.25"],
+    "divergence30": ["--preload-drop", "0.30"]
+  },
+  "seeds": [1, 2, 3, 4, 5],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-range-listing-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "baseline": "listing",
+    "default": "listing",
+    "decisions": [
+      {
+        "choose": "range-guard",
+        "when": {
+          "range_listings_sent": {"at_least": 1},
+          "doomed_decode_skips": {"at_least": 1},
+          "m13_tau90_s": {"within": 0.1},
+          "m18_airtime_share": {"within_points": 0.05}
+        }
+      }
+    ]
+  }
+}

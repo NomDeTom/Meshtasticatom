@@ -4,6 +4,7 @@ import unittest
 
 from . import bench
 from . import campaign as C
+from .sketchindex import BucketSummary
 
 
 def _campaign(*extra):
@@ -50,9 +51,30 @@ class RangeListing(unittest.TestCase):
             c.close()
 
     def test_switches_are_parsed(self):
-        c = _campaign("--range-listing")
+        c = _campaign("--range-listing", "--doomed-decode-guard")
         try:
             self.assertTrue(c.range_listing)
+            self.assertTrue(c.doomed_decode_guard)
         finally:
             c.close()
 
+
+class DoomedGuard(unittest.TestCase):
+    def test_the_guard_needs_an_earlier_equal_count_failure(self):
+        self.assertFalse(C.doomed_decode(10, 10, 8, 0, False))
+        self.assertTrue(C.doomed_decode(10, 10, 8, 0, True))
+        self.assertTrue(C.doomed_decode(20, 20, 8, 12, False))
+
+    def test_the_counter_fires_for_a_known_equal_count_over_capacity(self):
+        c = _campaign("--doomed-decode-guard")
+        try:
+            server = next(iter(c.servers.values()))
+            peer = next(i for i in c.servers if i != server.index)
+            local = BucketSummary(8)
+            payload = {"count": local.count, "checksum": 1, "sketch": None}
+            c.window_decode_failed.add((server.index, peer))
+            before = c.counters.doomed_decode_skips
+            c._ledger_from_whole_window(server, peer, payload, local, 8, 0.0, 1.0)
+            self.assertEqual(c.counters.doomed_decode_skips, before + 1)
+        finally:
+            c.close()

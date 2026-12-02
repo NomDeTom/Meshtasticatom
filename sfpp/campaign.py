@@ -502,6 +502,7 @@ class Counters:
         "whole_window_failures",
         "whole_window_skips",
         "range_listings_sent",
+        "doomed_decode_skips",
         "duplicate_item_requests",
         "client_requests_no_archive",
         "requests_past_own_window",
@@ -935,6 +936,13 @@ def range_listing_slices(t0, t1, count=4):
     return [(float(t0) + width * i, float(t0) + width * (i + 1)) for i in range(count)]
 
 
+def doomed_decode(local_count, peer_count, capacity, last_difference, failed_before):
+    """C3's guard: skip a decode the previous equal-count failure proved doomed."""
+    known_over = local_count > capacity and last_difference > capacity
+    equal_count_retry = local_count == peer_count and failed_before
+    return bool(known_over or equal_count_retry)
+
+
 class Campaign:
     def __init__(self, opts, seed):
         # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
@@ -1013,6 +1021,8 @@ class Campaign:
         self.range_listing = bool(getattr(opts, "range_listing", False))
         self.range_listing_slices = max(1, int(getattr(opts, "range_listing_slices", 4) or 4))
         self.range_listing_done = set()
+        self.doomed_decode_guard = bool(getattr(opts, "doomed_decode_guard", False))
+        self.window_decode_failed = set()
         self.fallback_stats = {
             "arm": self.fallback_arm,
             "calls": 0,
@@ -5222,8 +5232,21 @@ class Campaign:
         if ledger is None:
             return
         last = self.ledger_peer_difference.get((server.index, peer), 0)
+        key = (server.index, peer)
+        failed_before = key in self.window_decode_failed
         known_over = local.count > capacity and last > capacity
-        if known_over or abs(int(payload["count"]) - local.count) > capacity:
+        doomed = doomed_decode(
+            local.count,
+            int(payload["count"]),
+            capacity,
+            last,
+            failed_before,
+        )
+        if self.doomed_decode_guard and (doomed or abs(int(payload["count"]) - local.count) > capacity):
+            self.counters.doomed_decode_skips += 1
+        if known_over or abs(int(payload["count"]) - local.count) > capacity or (
+            self.doomed_decode_guard and doomed
+        ):
             self.counters.whole_window_skips += 1
             self._window_fallback(
                 server, peer, payload, local, capacity, t0, t1, "over"
@@ -5231,6 +5254,7 @@ class Campaign:
             return
         peer_summary = payload.get("sketch")
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
+            self.window_decode_failed.add(key)
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
             self._window_fallback(
@@ -5243,12 +5267,14 @@ class Campaign:
             else local.difference(peer_summary.sketch())
         )
         if difference is None:
+            self.window_decode_failed.add(key)
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
             self._window_fallback(
                 server, peer, payload, local, capacity, t0, t1, "decode"
             )
             return
+        self.window_decode_failed.discard(key)
         self.ledger_peer_difference[(server.index, peer)] = len(difference)
         # A quarantined ID counts as matched and starts nothing.
         difference = [
@@ -10865,6 +10891,11 @@ def build_parser():
         action="store_true",
         help="on an undecodable whole-window mismatch, list by time slice instead of one "
         "whole-window listing",
+    )
+    ap.add_argument(
+        "--doomed-decode-guard",
+        action="store_true",
+        help="skip an equal-count decode the previous failure proved over capacity (C3)",
     )
     ap.add_argument(
         "--fallback",
