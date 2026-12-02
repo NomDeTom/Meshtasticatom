@@ -2418,6 +2418,7 @@ class Mesh:
         self._set_airtime_window()
         # A moving noise floor, or None for the static one. See NoiseField.
         self.noise = noise
+        self._static_noise_cache = {}
         # Tropospheric ducting, or None. See Ducting.
         self.ducting = ducting
         # Drawn on the first _build_links and kept, so a rebuild is deterministic. See _build_links.
@@ -3487,14 +3488,14 @@ class Mesh:
         """The threshold this receiver actually has over this frame, band included."""
         conf = self.conf
         return _phy().effective_sensitivity(
-            conf, noise_dbm=conf.NOISE_LEVEL + self._noise_excursion(node, start, end)
+            conf, noise_dbm=conf.NOISE_LEVEL + self._static_noise(node, start) + self._noise_excursion(node, start, end)
         )
 
     def _cad_floor_at(self, node, start, end):
         """Energy detection reaches below decodability by the preset table's own margin."""
         conf = self.conf
         return _phy().effective_cad_threshold(
-            conf, noise_dbm=conf.NOISE_LEVEL + self._noise_excursion(node, start, end)
+            conf, noise_dbm=conf.NOISE_LEVEL + self._static_noise(node, start) + self._noise_excursion(node, start, end)
         )
 
     def _overlapping(self, tx):
@@ -4361,9 +4362,15 @@ class Mesh:
         The neighbour count is an estimate, so the threshold reads low - TRANSPORT.md.
         """
         node = self.nodes[rx]
-        if node.channel_utilization_percent(self.now) > BUSY_CHANNEL_UTIL_PERCENT:
+        busy = BUSY_CHANNEL_UTIL_PERCENT
+        busy_tx = BUSY_AIR_UTIL_TX_PERCENT
+        if self._explicit("CHANNEL_UTIL_TX_LIMIT_PERCENT"):
+            busy = self.conf.CHANNEL_UTIL_TX_LIMIT_PERCENT
+            if not self._explicit("CHANNEL_UTIL_TX_GATE_POLITE") or self.conf.CHANNEL_UTIL_TX_GATE_POLITE:
+                busy = self.conf.CHANNEL_UTIL_POLITE_TX_LIMIT_PERCENT
+        if node.channel_utilization_percent(self.now) > busy:
             return True
-        if node.utilization_tx_percent(self.now) > BUSY_AIR_UTIL_TX_PERCENT:
+        if node.utilization_tx_percent(self.now) > busy_tx:
             return True
         neighbours = (
             node.hop_scaling.last_per_hop[0]
@@ -5174,6 +5181,91 @@ class Mesh:
         """This node's configured hop limit. Operators do not all set 3."""
         return self.node_hop_limit[node] if self.node_hop_limit else self.hop_limit
 
+    def _explicit(self, name):
+        return name in getattr(self.conf, "_explicit_overrides", set())
+
+    def _channel_util_allows(self, node, polite=True):
+        """The firmware's channel-utilisation gate, when the run sets one explicitly.
+
+        The historical mesh constants are kept for an unset Config, so a baseline run is unchanged.
+        """
+        if not self._explicit("CHANNEL_UTIL_TX_GATE_ENABLED") and not self._explicit(
+            "CHANNEL_UTIL_TX_LIMIT_PERCENT"
+        ):
+            return True
+        conf = self.conf
+        if self._explicit("CHANNEL_UTIL_TX_GATE_ENABLED") and not conf.CHANNEL_UTIL_TX_GATE_ENABLED:
+            return True
+        if polite and (
+            not self._explicit("CHANNEL_UTIL_TX_GATE_POLITE")
+            or conf.CHANNEL_UTIL_TX_GATE_POLITE
+        ):
+            limit = conf.CHANNEL_UTIL_POLITE_TX_LIMIT_PERCENT
+        else:
+            limit = conf.CHANNEL_UTIL_TX_LIMIT_PERCENT
+        return node.channel_utilization_percent(self.now) <= limit
+
+    def _dynamic_coding_rate(self, node):
+        """DCR: one step from the preset's CR from the node's own pressure, when enabled."""
+        conf = self.conf
+        if not getattr(conf, "DCR_ENABLED", False):
+            return None
+        util = node.channel_utilization_percent(self.now)
+        depth = len(node.queue)
+        base = conf.current_preset["cr"]
+        lo = max(conf.DCR_MIN_CR, conf.DCR_USER_MIN_CR)
+        hi = conf.DCR_MAX_CR
+        if util >= conf.DCR_CONGESTED_UTIL_PERCENT or depth >= conf.DCR_CONGESTED_QUEUE_DEPTH:
+            target = hi
+        elif util >= conf.DCR_BUSY_UTIL_PERCENT or depth >= conf.DCR_BUSY_QUEUE_DEPTH:
+            target = min(hi, base + 1)
+        elif util <= conf.DCR_IDLE_UTIL_PERCENT and depth <= 1:
+            target = lo
+        else:
+            target = base
+        target = max(lo, min(hi, target))
+        return target if target != base else None
+
+    def _dynamic_tx_power(self, node, packet, destination):
+        """DTP: lower power on a strong addressed link, never above the configured ceiling."""
+        conf = self.conf
+        if not getattr(conf, "DTP_ENABLED", False) or destination == BROADCAST:
+            return 0.0
+        margin = self._known_margin(node, destination)
+        if margin is None:
+            return 0.0
+        if margin >= conf.DTP_VERY_STRONG_LINK_MARGIN_DB:
+            drop = 6
+        elif margin >= conf.DTP_STRONG_LINK_MARGIN_DB:
+            drop = 3
+        else:
+            return 0.0
+        drop = min(drop, int(conf.DTP_MAX_POWER_DROP_DB))
+        step = max(1, int(conf.DTP_POWER_STEP_DB))
+        drop = (drop // step) * step
+        if conf.DTP_MIN_TX_POWER_DBM is not None:
+            drop = min(drop, max(0, int(conf.PTX) - int(conf.DTP_MIN_TX_POWER_DBM)))
+        return float(-drop)
+
+    def _static_noise(self, node, when):
+        """NOISE_SIGMA_DB / NOISE_TAU_MSEC as a per-node, time-coherent floor offset."""
+        conf = self.conf
+        sigma = float(getattr(conf, "NOISE_SIGMA_DB", 0.0) or 0.0)
+        if sigma <= 0:
+            return 0.0
+        tau = max(1.0, float(getattr(conf, "NOISE_TAU_MSEC", 60_000.0) or 60_000.0))
+        bucket = int(when / tau)
+        key = (node, bucket)
+        value = self._static_noise_cache.get(key)
+        if value is None:
+            import random as _random
+
+            value = _random.Random(
+                f"{conf.SEED}:{node}:{bucket}:static-noise"
+            ).gauss(0.0, sigma)
+            self._static_noise_cache[key] = value
+        return value
+
     def originate(
         self,
         node,
@@ -5191,6 +5283,7 @@ class Mesh:
         pki=False,
         assume_key=False,
         aead_channel=False,
+        _util_retry=0,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -5213,6 +5306,23 @@ class Mesh:
         if not self._duty_allows(node):
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
+            return None
+        if not self._channel_util_allows(node, polite=True):
+            self.stats["channel_util_blocked_sends"] = (
+                self.stats.get("channel_util_blocked_sends", 0) + 1
+            )
+            if _util_retry < 8:
+                delay = float(getattr(self.conf, "CHANNEL_UTIL_TX_RETRY_MSEC", 5000.0))
+                self.at(
+                    self.now + delay,
+                    lambda: self.originate(
+                        node, portnum, length, kind=kind, payload=payload,
+                        hop_limit=hop_limit, destination=destination, want_ack=want_ack,
+                        priority=priority, request_id=request_id, reply_id=reply_id,
+                        opaque=opaque, pki=pki, assume_key=assume_key,
+                        aead_channel=aead_channel, _util_retry=_util_retry + 1,
+                    ),
+                )
             return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
@@ -5273,6 +5383,12 @@ class Mesh:
             aead_channel=aead_channel,
         )
         self._apply_hop_policy(radio, packet)
+        chosen_cr = self._dynamic_coding_rate(node)
+        if chosen_cr is not None:
+            packet.coding_rate = chosen_cr
+        power_delta = self._dynamic_tx_power(node, packet, destination)
+        if power_delta:
+            packet.tx_power_delta = power_delta
         packet.xeddsa_signed = signed
         packet.pki_encrypted = bool(pki) and destination != BROADCAST
         # Per-link choices, each independent of the other and of everything else: a node with
@@ -5490,7 +5606,14 @@ def build(
                 signature_policy=signature_policy,
             )
         )
+    explicit = getattr(conf, "_explicit_overrides", set())
     for node in nodes:
+        # The ring lengths are the firmware's window sizes; the defaults are the historical 6 x
+        # 10 s and 60 x 1 min, so an unset Config leaves the baseline unchanged.
+        node.util_ring = [0.0] * int(conf.CHANNEL_UTILIZATION_PERIODS)
+        node.tx_ring = [0.0] * int(conf.UTILIZATION_TX_PERIODS)
+        if "PACKET_HISTORY_MAX" in explicit:
+            node.history_max = int(conf.PACKET_HISTORY_MAX)
         if node.profile.hop_scaling:
             # A per-node hash seed, so two nodes do not collide on the same pair of peers. The
             # firmware seeds it randomly at first boot and persists it.

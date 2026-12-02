@@ -134,6 +134,19 @@ class Flags(unittest.TestCase):
         finally:
             campaign.close()
 
+    def test_an_unmodelled_vendored_setting_fails_loudly(self):
+        from .campaign import Campaign
+
+        with self.assertRaises(SystemExit) as caught:
+            Campaign(
+                opts(
+                    "--hours", "0.1", "--nodes", "8", "--area", "1000", "--seed", "2",
+                    "--no-charts", "--allow-dirty", "--interference-level", "0.2",
+                ),
+                2,
+            )
+        self.assertIn("not modelled on the sfpp.mesh path", str(caught.exception))
+
     def test_conf_beats_a_named_flag_for_the_same_attribute(self):
         from .campaign import Campaign
 
