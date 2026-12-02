@@ -47,8 +47,7 @@ class PageCap(unittest.TestCase):
                 server,
                 {
                     "src": PEER,
-                    "have": [],
-                    "since_ms": 0,
+                    "since_s": 0,
                     "cursor": 0,
                     "max_items": 50,
                 },
@@ -96,6 +95,71 @@ class ClientLane(unittest.TestCase):
                 i for i, p in enumerate(sent) if p.get("client") is False
             )
             self.assertLessEqual(archive_at, 10)
+        finally:
+            c.close()
+
+
+class DeferredAndRetry(unittest.TestCase):
+    def test_a_serve_once_deferred_object_is_counted_and_retried(self):
+        c = _campaign("--serve-once", "skip")
+        try:
+            c.mesh.now = 1_000.0
+            server = c.servers[OBSERVER]
+            obj = c.generator._make_object(
+                OBSERVER, c.mesh.new_packet_id(), 10
+            )
+            obj.rx_time = 500
+            c.generator.objects[obj.message_hash] = obj
+            server.held[obj.message_hash] = 1
+            c._serve_once_decision = lambda *a, **k: "skip"
+            done = []
+            c._sr_send = lambda *a, **k: done.append(a[2])
+            c._send_object = lambda *a, **k: None
+            c._serve_client_request(
+                server,
+                {
+                    "src": PEER,
+                    "since_s": 0,
+                    "cursor": 0,
+                    "max_items": 50,
+                    "request_id": 7,
+                },
+            )
+            self.assertEqual(done[-1]["served"], 0)
+            self.assertEqual(done[-1]["deferred"], 1)
+            self.assertGreater(done[-1]["retry_after_s"], 0)
+        finally:
+            c.close()
+
+    def test_a_retry_after_schedules_the_same_page(self):
+        c = _campaign()
+        try:
+            node = next(i for i in range(len(c.mesh.nodes)) if i not in c.servers)
+            c.client_requests[node] = {
+                "cursor": 3,
+                "last_request_ms": 100.0,
+                "pending_ms": 100.0,
+                "outage_until": 0.0,
+                "request_id": 9,
+            }
+            c.mesh.now = 1_000.0
+            scheduled = []
+            c.mesh.at = lambda when, fn: scheduled.append((when, fn))
+            c._recv_request_done(
+                c.mesh.nodes[node],
+                {
+                    "src": PEER,
+                    "dst": node,
+                    "request_id": 9,
+                    "served": 0,
+                    "deferred": 0,
+                    "remaining": 5,
+                    "cursor": 3,
+                    "retry_after_s": 5,
+                },
+            )
+            self.assertEqual(scheduled[0][0], 6_000.0)
+            self.assertEqual(c.client_requests[node]["cursor"], 3)
         finally:
             c.close()
 

@@ -157,5 +157,6 @@
         }
       }
     ]
-  }
+  },
+  "note": "The client is a returning user: 0.5 requests/hour and 6 h outages, so the first page exceeds the cap. At 6/h the missing set stays under the page cap and the arms converge."
 }
