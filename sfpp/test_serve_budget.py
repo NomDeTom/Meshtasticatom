@@ -3,9 +3,11 @@
 Hand-computed from SfppServe.cpp's serveBudgetAvailable and drainOneEnumFrame.
 """
 
+import json
 import unittest
 
 from . import bench
+from . import campaign_runner as CR
 from .campaign import PER_PEER_SERVE_FRAMES, SERVE_WINDOW_FRAMES, SERVE_WINDOW_MS
 
 
@@ -170,6 +172,33 @@ class Budget(unittest.TestCase):
             self.assertEqual(server.enum_tx_queues, {})
         finally:
             c.close()
+
+
+class ServeBudgetSummary(unittest.TestCase):
+    def test_metrics_of_surfaces_serve_peer_capped(self):
+        metrics = CR.metrics_of({"sfpp": {"serve_peer_capped": 3}})
+        self.assertEqual(metrics["serve_peer_capped"], 3)
+        metrics = CR.metrics_of({"counters": {"serve_peer_capped": 4}})
+        self.assertEqual(metrics["serve_peer_capped"], 4)
+
+    def test_the_spec_rule_passes_on_the_on_counter(self):
+        with open("sfpp/campaigns/serve-peer-budget.json", encoding="utf-8") as handle:
+            spec = CR.normalize(json.load(handle))
+        base = {
+            "m13_tau90_s": 100.0,
+            "m16_p90_s": 100.0,
+            "m18_airtime_share": 0.5,
+            "serve_peer_capped": 0,
+        }
+        on = dict(base, serve_peer_capped=2)
+        decisions = CR.apply_rule(
+            spec["rule"], {"busy": {"off": base, "serve-peer-budget": on}}
+        )
+        self.assertEqual(decisions[0]["decision"], "serve-peer-budget")
+        decisions = CR.apply_rule(
+            spec["rule"], {"busy": {"off": base, "serve-peer-budget": base}}
+        )
+        self.assertEqual(decisions[0]["decision"], "off")
 
 
 if __name__ == "__main__":
