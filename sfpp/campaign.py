@@ -4344,11 +4344,18 @@ class Campaign:
             "sr:advert_request": self._recv_advert_request,
             "sr:not_held": self._recv_not_held,
             "sr:listing_too_large": self._recv_listing_too_large,
+            # The fallback arms charge and resolve locally; the frames are still on the air so
+            # their airtime and relay cost are real, but there is no peer-side state to update.
+            "sr:fallback_request": self._recv_fallback_noop,
+            "sr:fallback_reply": self._recv_fallback_noop,
         }[kind]
         if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
             handler(server, payload, hops=hops)
         else:
             handler(server, payload)
+
+    def _recv_fallback_noop(self, server, payload):
+        return
 
     def _in_catch_up_window(self):
         """Is now inside the configured quiet period?
