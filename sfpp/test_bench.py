@@ -157,7 +157,10 @@ class RealTopologyReplay(unittest.TestCase):
         ]
         topology = root / "topology.json"
         topology.write_text(
-            json.dumps({"nodes": nodes, "links": links}, indent=1)
+            json.dumps(
+                {"schema": "sfpp-topology-v2", "nodes": nodes, "links": links},
+                indent=1,
+            )
         )
         schedule = root / "replay.csv"
         rows = [
@@ -284,7 +287,11 @@ class DamagedBaseline(unittest.TestCase):
                 links.append({"a": src, "b": dst, "snr": 20.0})
         with tempfile.TemporaryDirectory() as tmp:
             topology = Path(tmp) / "two-components.json"
-            topology.write_text(json.dumps({"nodes": nodes, "links": links}))
+            topology.write_text(
+                json.dumps(
+                    {"schema": "sfpp-topology-v2", "nodes": nodes, "links": links}
+                )
+            )
             c = bench._campaign(
                 "enum", "SHORT_FAST", 2, 7, 60,
                 extra=["--preload-drop", "0.5"],
