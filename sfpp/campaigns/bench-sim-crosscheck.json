@@ -1,0 +1,138 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "bench-sim-crosscheck",
+  "question": "Does the simulator's three-node accounting match the bench on the line and direct trio? Agreement bands: catch-up per object sim/bench median ratio 0.5-2.0; item frames per object 0.75-1.33; pulls within one per cell; the serve-once contrast has the same sign; frame payload bytes and the baseline store match exactly before any ratio counts. Calibration, never a gate.",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "SHORT_FAST",
+    "--region",
+    "EU_868",
+    "--calibration",
+    "--mvp",
+    "--pacer-interval-s",
+    "2",
+    "--advert-interval-s",
+    "60",
+    "--bucket-slots",
+    "10",
+    "--text-lengths-csv",
+    "sfpp/worlds/bench-trio/texts-200b.csv",
+    "--n",
+    "6",
+    "--spacing",
+    "20",
+    "--return-after-h",
+    "0.0042",
+    "--first-held-out",
+    "auto",
+    "--topology-file",
+    "sfpp/worlds/bench-trio/bench-trio-line.json"
+  ],
+  "arms": {
+    "on": []
+  },
+  "cells": {
+    "t10c": [
+      "--behind",
+      "1",
+      "--listen-only-archives",
+      "1",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-line.json"
+    ],
+    "t22-on": [
+      "--behind",
+      "2",
+      "--serve-once",
+      "skip",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
+    ],
+    "t22-off": [
+      "--behind",
+      "2",
+      "--serve-once",
+      "off",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
+    ],
+    "t9c": [
+      "--behind",
+      "1",
+      "--listen-only-archives",
+      "1",
+      "--signature-policy",
+      "STRICT",
+      "--archive-signature-policy",
+      "STRICT",
+      "--text-lengths-csv",
+      "sfpp/worlds/bench-trio/texts-150b.csv",
+      "--broadcast-interval-s",
+      "60",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
+    ],
+    "t9c-drop": [
+      "--behind",
+      "1",
+      "--listen-only-archives",
+      "1",
+      "--signature-policy",
+      "STRICT",
+      "--archive-signature-policy",
+      "STRICT",
+      "--signing-policy-map",
+      "0:BALANCED,1:STRICT,2:STRICT",
+      "--text-lengths-csv",
+      "sfpp/worlds/bench-trio/texts-200b.csv",
+      "--topology-file",
+      "sfpp/worlds/bench-trio/bench-trio-direct.json"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 1800,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-bench-sim-crosscheck-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "baseline": "on",
+    "default": "on",
+    "decisions": [],
+    "bands": {
+      "catch_up_per_object_ratio": [
+        0.5,
+        2.0
+      ],
+      "item_frames_per_object_ratio": [
+        0.75,
+        1.33
+      ],
+      "pulls_delta": 1,
+      "serve_once_contrast": "same sign",
+      "frame_payload_bytes": "exact",
+      "baseline_store": "exact"
+    }
+  },
+  "note": "Worlds: line sha256 f3c08eeffbd48fb2d8194a8cd6608903969a79ce9c6756cf7535a7b9608712b1; direct sha256 2ab816da76b971df69bebba4b95328c3c9beec01cf774740c87903d5a81870ec. Calibration only; no decision reads it. Return 15 s after the injecter in every cell (t10-control.sh:119, t22-serve-once.sh:83, t9c.sh); the shared 0.0042 h is that measured bench value. t9c uses 150 B because 200 B cannot be signed under Strict; t9c-drop leaves the writer Balanced so the 200 B unsigned broadcast shows the Strict receiver drop. t9c keeps the bench t9c.sh parameters (150 B, default advert capacity and frame body); --broadcast-interval-s 60 stands in for the NodeInfo warm-up the bench hosts already have from earlier cells. The SF++ port is signable under Strict (mesh.py signable_destination), which is the request-path fix."
+}

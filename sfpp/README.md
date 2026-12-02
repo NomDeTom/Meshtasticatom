@@ -629,7 +629,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--advert-cadence`    | `fixed`     | `scaled` doubles the advert interval after a matching, hole-free interval up to 8x and resets on a mismatch, an open hole or a new peer |
 | `--track-detection`   | off         | record time from an object appearing at one archive to another first asking for it                 |
 | `--peer-expiry-s`     | 7200        | with `--advert-hop-limit peer-table`, forget a peer archive not heard for this long                                  |
-| `--serve-once`        | `off`       | `skip` is the firmware's serve-once rule; `broadcast-once` answers a second requester with one broadcast serve       |
+| `--serve-once`        | -           | unset follows the ledger default (skip under `--mvp`); `off`, `skip` or `broadcast-once` names it                     |
 | `--serve-cooldown-s`  | 900         | serve-once cooldown; 0 is off                                                                                          |
 | `--hole-ledger`       | off         | schedule repair from the firmware's hole ledger; off keeps today's pull scheduling                                     |
 | `--listing-cooldown-s`| 900         | with `--hole-ledger`, one whole-window listing per this cooldown                                                       |
