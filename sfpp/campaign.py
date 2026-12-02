@@ -40,6 +40,7 @@ from . import reference_world as RW
 from . import terrain as TR
 from . import setup as SETUP
 from . import traffic as T
+from . import windowing as WD
 from . import utilgate as UG
 from .sketchindex import BUCKET_OBJECTS, bucket_of, checksum_contribution, short_id
 from .version import SIM_VERSION
@@ -961,6 +962,19 @@ class Campaign:
         )
         self.window_summary = getattr(opts, "window_summary", "off")
         self.hole_found_adverts = []
+        self.fallback_arm = getattr(opts, "fallback", "listing")
+        self.fallback_stats = {
+            "arm": self.fallback_arm,
+            "calls": 0,
+            "requests": 0,
+            "replies": 0,
+            "frames": 0,
+            "bytes": 0,
+            "round_trips": 0,
+            "stages": 0,
+            "decoded": 0,
+            "listed": 0,
+        }
         self.range_arm = getattr(opts, "range_arm", "off")
         self.range_capacity = getattr(opts, "range_capacity", "32")
         if self.range_arm == "A":
@@ -4777,22 +4791,16 @@ class Campaign:
         known_over = local.count > capacity and last > capacity
         if known_over or abs(int(payload["count"]) - local.count) > capacity:
             self.counters.whole_window_skips += 1
-            self._ledger_note_listing(
-                server,
-                peer,
-                ids=max(
-                    1, abs(int(payload["count"]) - local.count)
-                ),
+            self._window_fallback(
+                server, peer, payload, local, capacity, t0, t1, "over"
             )
             return
         peer_summary = payload.get("sketch")
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._ledger_note_listing(
-                server,
-                peer,
-                ids=max(1, abs(int(payload["count"]) - local.count)),
+            self._window_fallback(
+                server, peer, payload, local, capacity, t0, t1, "summary"
             )
             return
         difference = (
@@ -4803,10 +4811,8 @@ class Campaign:
         if difference is None:
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._ledger_note_listing(
-                server,
-                peer,
-                ids=max(1, abs(int(payload["count"]) - local.count)),
+            self._window_fallback(
+                server, peer, payload, local, capacity, t0, t1, "decode"
             )
             return
         self.ledger_peer_difference[(server.index, peer)] = len(difference)
@@ -4818,6 +4824,128 @@ class Campaign:
         ]
         if difference:
             self._ledger_note_difference(server, peer, difference, t0, t1)
+
+    def _window_fallback(self, server, peer, payload, local, capacity, t0, t1, reason):
+        """Resolve a whole-window mismatch with the arm named on the command line.
+
+        listing is today's path. range-split is analysis §2.6 (one sketch per hash prefix);
+        staged is §2.5 (complete hash-prefix range listings with remainder decode); extension is
+        §2.4 (the peer's sums c+1..c'); interval is §2.3 (a sketch over the shared interval).
+        The frames are charged through _sr_send, and only peer-only IDs become holes.
+        """
+        ids = max(1, abs(int(payload.get("count", 0)) - local.count))
+        if self.fallback_arm == "listing":
+            self._ledger_note_listing(server, peer, ids=ids)
+            return
+        source = self.servers.get(peer)
+        if source is None:
+            self._ledger_note_listing(server, peer, ids=ids)
+            return
+        peer_window = float(
+            payload.get("window_ms") or self.window_ms or 0.0
+        )
+        if self.fallback_arm == "interval":
+            wt0, wt1 = WD.interval_bounds(
+                self.mesh.now, self.window_ms, peer_window, self.window_margin_ms
+            )
+        elif self.mvp and peer_window > 0:
+            wt0, wt1 = self._quantum_window_bounds(
+                peer_window, self.window_margin_ms, payload.get("shift", 0)
+            )
+        else:
+            wt0, wt1 = (
+                self.mesh.now - peer_window,
+                self.mesh.now - self.window_margin_ms,
+            )
+        peer_ids = {
+            self._sid(message_hash)
+            for message_hash in self._range_members(source, wt0, wt1)
+        }
+        local_ids = {
+            self._sid(message_hash)
+            for message_hash in self._range_members(server, wt0, wt1)
+        }
+        peer_only = peer_ids - local_ids
+        own_only = local_ids - peer_ids
+        difference = peer_only | own_only
+        d = len(difference)
+        stats = self.fallback_stats
+        stats["calls"] += 1
+        stats["stages"] += 1
+        stats["round_trips"] += 1
+        if self.fallback_arm == "range-split":
+            depth = WD.range_depth(d, capacity)
+            buckets = WD.range_buckets(list(difference), depth)
+            if not buckets:
+                buckets = [[]]
+            for bucket in buckets:
+                self._fallback_frame(
+                    server, peer, 24, SR_ENVELOPE + SR_CHECKSUM + 4 * capacity
+                )
+                stats["stages"] += 0
+                stats["decoded" if len(bucket) <= capacity else "listed"] += 1
+            stats["stages"] = stats["stages"]
+        elif self.fallback_arm == "staged":
+            depth = WD.range_depth(d, capacity)
+            buckets = WD.range_buckets(list(difference), depth)
+            sizes = [len(bucket) for bucket in buckets]
+            stages, remaining = WD.staged_stages(sizes, capacity)
+            for bucket in buckets[:stages]:
+                frames = max(1, math.ceil(len(bucket) / 40))
+                self._fallback_frame(
+                    server, peer, 24, 20 * frames + len(bucket) * 2, reply_frames=frames
+                )
+            stats["stages"] += stages
+            stats["decoded" if remaining <= capacity else "listed"] += 1
+        elif self.fallback_arm == "extension":
+            target, rounds = WD.extension_target(capacity, d)
+            for _ in range(max(1, rounds)):
+                self._fallback_frame(
+                    server, peer, 24, max(8, WD.extension_bytes(capacity, target) // max(1, rounds))
+                )
+            stats["stages"] += rounds
+            stats["decoded" if d <= target else "listed"] += 1
+        elif self.fallback_arm == "interval":
+            self._fallback_frame(
+                server, peer, 24, SR_ENVELOPE + SR_CHECKSUM + 4 * 48
+            )
+            stats["decoded" if d <= 48 else "listed"] += 1
+        else:
+            self._ledger_note_listing(server, peer, ids=ids)
+            return
+        self.ledger_peer_difference[(server.index, peer)] = d
+        if peer_only:
+            ledger = self._ledger_for(server.index)
+            filtered = [
+                sid for sid in peer_only if not ledger.quarantined(self.root_hash, sid)
+            ] if ledger is not None else list(peer_only)
+            if filtered:
+                self._ledger_note_difference(server, peer, filtered, wt0, wt1)
+
+    def _fallback_frame(self, server, peer, request_bytes, reply_bytes, reply_frames=1):
+        """Charge one fallback request and reply, even when the gate refuses it."""
+        stats = self.fallback_stats
+        stats["requests"] += 1
+        stats["replies"] += 1
+        stats["round_trips"] += 1
+        stats["frames"] += 1 + reply_frames
+        stats["bytes"] += request_bytes + reply_bytes
+        self._sr_send(
+            server.index,
+            "sr:fallback_request",
+            {"src": server.index, "dst": peer, "fallback": self.fallback_arm},
+            request_bytes,
+            dst=peer,
+        )
+        per_frame = max(1, reply_bytes // max(1, reply_frames))
+        for _ in range(reply_frames):
+            self._sr_send(
+                peer,
+                "sr:fallback_reply",
+                {"src": peer, "dst": server.index, "fallback": self.fallback_arm},
+                per_frame,
+                dst=server.index,
+            )
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
@@ -9653,6 +9781,14 @@ def build_parser():
         default="off",
         choices=("off", "A", "B"),
         help="Q2e: on-demand stamped-time range sketch catch-up",
+    )
+    ap.add_argument(
+        "--fallback",
+        default="listing",
+        choices=("listing", "range-split", "staged", "extension", "interval"),
+        help="whole-window mismatch fallback: today's listing; hash-prefix range split "
+        "(analysis §2.6); staged range listing with remainder decode (§2.5); sketch extension "
+        "(§2.4); interval sketch request (§2.3)",
     )
     ap.add_argument(
         "--range-capacity",

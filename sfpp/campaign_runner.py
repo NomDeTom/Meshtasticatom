@@ -636,6 +636,9 @@ def metrics_of(result):
         "range_decode_failures": result.get("range_decode_failures"),
         "range_largest_c": result.get("range_largest_c"),
     }
+    fallback = result.get("fallback") or {}
+    for name in ("calls", "requests", "replies", "frames", "bytes", "round_trips", "stages", "decoded", "listed"):
+        out[f"fallback_{name}"] = fallback.get(name)
     latency = result.get("delivery_latency_ms") or {}
     out["latency_p50_s"] = (
         round(latency["median"] / 1000.0, 3) if _number(latency.get("median")) else None
@@ -718,15 +721,16 @@ def cell_means(spec, out):
 
 def _condition_ok(condition, base, value):
     lower_better = condition.get("lower_is_better", True)
+    # A guard the run did not record cannot pass: a missing metric is not evidence that it held.
     if value is None:
-        return True
-    # A ceiling is read off the arm alone; it needs no baseline value.
+        return False
+    # A ceiling/floor is read off the arm alone; it needs no baseline value.
     if "at_most" in condition:
         return value <= float(condition["at_most"])
     if "at_least" in condition:
         return value >= float(condition["at_least"])
     if base is None:
-        return True
+        return False
     if "drop_at_least" in condition:
         return base > 0 and (1.0 - value / base) >= float(condition["drop_at_least"])
     if "within_points" in condition:
