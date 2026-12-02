@@ -6977,18 +6977,17 @@ class Campaign:
         archive = self._nearest_archive(node)
         selection = getattr(self.opts, "client_request_selection", "nearest")
         request_id = self.mesh.new_packet_id()
-        have = list(self.heard_text[node])
+        state["request_id"] = request_id
         payload = {
             "src": node,
             "dst": archive if selection == "nearest" else None,
             "request_id": request_id,
             "broadcast": selection != "nearest",
-            "since_ms": state["last_request_ms"],
+            "since_s": int(state["last_request_ms"] / 1000.0),
             "max_items": CLIENT_REQUEST_MAX_ITEMS,
             "cursor": state["cursor"],
-            "have": have,
         }
-        length = CLIENT_REQUEST_BYTES + 4 * len(have)
+        length = CLIENT_REQUEST_BYTES
         if state["cursor"] == 0:
             since = float(state["last_request_ms"])
             reachable = set()
@@ -7062,36 +7061,86 @@ class Campaign:
         )
         self._serve_client_request(server, payload)
 
-    def _serve_client_request(self, server, payload):
-        requester = payload["src"]
-        have = set(payload.get("have") or [])
-        since = float(payload.get("since_ms", 0.0))
-        items = [
-            h
-            for h in server.held
-            if h not in have
-            and self.generator.objects[h].rx_time >= since
-        ]
-        items.sort(key=lambda h: self.generator.objects[h].rx_time)
-        cursor = max(0, int(payload.get("cursor", 0)))
-        limit = min(self.client_page_cap, int(payload.get("max_items", 50)) or self.client_page_cap)
-        page = items[cursor : cursor + limit]
-        for message_hash in page:
-            self._send_object(server, requester, message_hash, lane="client")
-        remaining = max(0, len(items) - cursor - len(page))
-        length = SR_ENVELOPE + 8
+    def _send_request_done(
+        self, server, requester, request, served, deferred, remaining, cursor, retry
+    ):
         self._sr_send(
             server.index,
             "sr:request_done",
             {
                 "src": server.index,
                 "dst": requester,
-                "served": len(page),
+                "request_id": request.get("request_id"),
+                "served": served,
+                "deferred": deferred,
                 "remaining": remaining,
-                "cursor": cursor + len(page),
+                "cursor": cursor,
+                "retry_after_s": retry,
             },
-            length,
+            SR_ENVELOPE + 8,
             dst=requester,
+        )
+
+    def _serve_client_request(self, server, payload):
+        """Page the window, newest first; the client dedups what it already holds.
+
+        CLIENT_REQUEST's since_s/max_items/cursor and REQUEST_DONE's served/deferred/remaining/
+        cursor/retry_after_s are the landed wire (SketchWire.cpp:414-507 at c385a3274).
+        """
+        requester = payload["src"]
+        since = float(payload.get("since_s", 0)) * 1000.0
+        items = [
+            h
+            for h in server.held
+            if self.generator.objects[h].rx_time >= since
+        ]
+        items.sort(
+            key=lambda h: self.generator.objects[h].rx_time, reverse=True
+        )
+        cursor = max(0, int(payload.get("cursor", 0)))
+        limit = min(
+            self.client_page_cap,
+            int(payload.get("max_items", 0)) or self.client_page_cap,
+        )
+        # A full client lane is a busy answer: nothing is queued, and the client retries.
+        if (
+            self.client_lane is not None
+            and len(server.lane_times["client"]) >= self.client_lane
+        ):
+            self._send_request_done(
+                server,
+                requester,
+                payload,
+                0,
+                0,
+                max(0, len(items) - cursor),
+                cursor,
+                max(1, int(SERVE_WINDOW_MS / 1000.0)),
+            )
+            return
+        page = items[cursor : cursor + limit]
+        served = 0
+        deferred = 0
+        for message_hash in page:
+            decision = self._serve_once_decision(
+                server, self._sid(message_hash), 0, requester
+            )
+            if decision == "skip":
+                deferred += 1
+                continue
+            self._send_object(server, requester, message_hash, lane="client")
+            served += 1
+        remaining = max(0, len(items) - cursor - len(page))
+        retry = max(1, int(self.serve_cooldown_ms / 1000.0)) if deferred else 0
+        self._send_request_done(
+            server,
+            requester,
+            payload,
+            served,
+            deferred,
+            remaining,
+            cursor + len(page),
+            retry,
         )
 
     def _recv_request_done(self, node, payload):
@@ -7115,6 +7164,17 @@ class Campaign:
             return
         state = self.client_requests.get(node.index)
         if state is None:
+            return
+        request_id = int(payload.get("request_id", 0) or 0)
+        if request_id and state.get("request_id") not in (None, request_id):
+            return
+        retry = float(payload.get("retry_after_s", 0) or 0)
+        if retry > 0:
+            # Deferred by serve-once or the lane: ask for the same page again later.
+            self.mesh.at(
+                self.mesh.now + retry * 1000.0,
+                lambda: self._client_request(node.index),
+            )
             return
         if payload.get("remaining", 0) > 0:
             state["cursor"] = int(payload.get("cursor", 0))
