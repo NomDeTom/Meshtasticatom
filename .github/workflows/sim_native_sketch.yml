@@ -25,6 +25,31 @@ on:
         type: string
         required: false
         default: "1.0"
+      campaign_spec:
+        description: Run this campaign spec instead of the decoder comparison
+        type: string
+        required: false
+        default: ""
+      campaign_cell:
+        description: One cell from that spec
+        type: string
+        required: false
+        default: ""
+      campaign_arm:
+        description: One arm from that spec
+        type: string
+        required: false
+        default: ""
+      campaign_seed:
+        description: One seed from that spec
+        type: string
+        required: false
+        default: ""
+      campaign_hours:
+        description: Override the spec's simulated hours
+        type: string
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -33,7 +58,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  campaign:
+    if: ${{ inputs.campaign_spec != '' }}
+    uses: ./.github/workflows/sim_campaigns.yml
+    permissions:
+      contents: read
+    with:
+      spec: ${{ inputs.campaign_spec }}
+      cell: ${{ inputs.campaign_cell }}
+      arm: ${{ inputs.campaign_arm }}
+      seed: ${{ inputs.campaign_seed }}
+      hours: ${{ inputs.campaign_hours }}
+      commit: ${{ github.sha }}
+
   compare:
+    if: ${{ inputs.campaign_spec == '' }}
     name: python against native
     runs-on: ubuntu-latest
     permissions:
