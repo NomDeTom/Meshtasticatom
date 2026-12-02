@@ -1017,6 +1017,7 @@ MESH_COUNTER_KEYS = (
     "lost_to_collision",
     "lost_to_phy",
     "lost_to_half_duplex",
+    "dropped_unsigned_strict",
     "nodes_taken_down",
     "nodes_brought_up",
 )

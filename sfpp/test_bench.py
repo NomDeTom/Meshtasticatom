@@ -341,3 +341,65 @@ class DamagedBaseline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignaturePolicy(unittest.TestCase):
+    def test_a_strict_calibration_records_the_policy(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            0.1,
+            1,
+            60,
+            extra=[
+                "--signature-policy",
+                "STRICT",
+                "--archive-signature-policy",
+                "STRICT",
+            ],
+        )
+        try:
+            self.assertEqual(c.signature_policy, "STRICT")
+            self.assertEqual(c.archive_signature_policy, "STRICT")
+        finally:
+            c.close()
+
+
+class StrictCell(unittest.TestCase):
+    def test_an_unsigned_broadcast_is_dropped_by_strict_receivers(self):
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=1,
+            seed=1,
+            hours=0.2,
+            behind=1,
+            topology_file="sfpp/worlds/bench-trio/bench-trio-direct.json",
+            extra=[
+                "--mvp",
+                "--signature-policy", "STRICT",
+                "--archive-signature-policy", "STRICT",
+                "--signing-policy-map", "0:BALANCED,1:STRICT,2:STRICT",
+                "--text-lengths-csv", "sfpp/worlds/bench-trio/texts-200b.csv",
+            ],
+            return_after_h=0.0042,
+        )
+        self.assertGreater(
+            result["scorecard"]["mesh_counters"]["dropped_unsigned_strict"], 0
+        )
+
+    def test_a_strict_cell_exchanges_after_the_nodeinfo_warmup(self):
+        result = bench.scenario_t2(
+            arm="enum", preset="SHORT_FAST", n=1, seed=1, hours=1.0, behind=1,
+            topology_file="sfpp/worlds/bench-trio/bench-trio-direct.json",
+            extra=[
+                "--mvp",
+                "--signature-policy", "STRICT",
+                "--archive-signature-policy", "STRICT",
+                "--text-lengths-csv", "sfpp/worlds/bench-trio/texts-150b.csv",
+                "--broadcast-interval-s", "60",
+            ],
+            return_after_h=0.0042,
+        )
+        rows = result["scorecard"]["session_catchup"]
+        self.assertTrue(any(row.get("held_by_end") for row in rows))
