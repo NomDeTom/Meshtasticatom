@@ -324,6 +324,22 @@ class Rule(unittest.TestCase):
         means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.66
         self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
 
+    def test_a_required_metric_that_is_missing_fails_the_step(self):
+        means = self._means()
+        means["standard"]["request-plus-1"].pop("m13_tau90_s", None)
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "require": ["m13_tau90_s"],
+                    "when": {"sfpp_airtime_s": {"drop_at_least": 0.0}},
+                }
+            ],
+        }
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+
     def test_at_most_is_an_absolute_ceiling(self):
         means = self._means()
         means["standard"]["request-plus-1"]["position_m13_over_text"] = 0.08

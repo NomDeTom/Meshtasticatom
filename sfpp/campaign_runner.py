@@ -755,7 +755,14 @@ def apply_rule(rule, means):
             conditions = step.get("when") or {}
             ok = True
             failed = None
+            for metric in step.get("require") or rule.get("require") or []:
+                if arms[arm].get(metric) is None:
+                    ok = False
+                    failed = f"{metric} missing"
+                    break
             for metric, condition in conditions.items():
+                if not ok:
+                    break
                 if metric == "no_worse":
                     for name in condition:
                         lower = name not in higher
