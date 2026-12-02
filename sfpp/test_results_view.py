@@ -130,6 +130,25 @@ class ScaleAndExtent(unittest.TestCase):
             self.assertIn("log-toggle", text)
 
 
+class Labels(unittest.TestCase):
+    def test_overlapping_symlog_ticks_are_dropped(self):
+        values = [-1000, -100, -10, -1, 0, 1, 10, 100, 1000]
+        threshold = 10.0
+        lo, hi = -1000.0, 1000.0
+        mlo, mhi = RV._symlog(lo, threshold), RV._symlog(hi, threshold)
+        x = lambda value: 300 + (RV._symlog(value, threshold) - mlo) / (mhi - mlo) * 500
+        kept = RV._spaced_ticks(values, x)
+        self.assertIn(0.0, kept)
+        positions = sorted(x(value) for value in kept)
+        for left, right in zip(positions, positions[1:]):
+            self.assertGreaterEqual(right - left, 25.9)
+
+    def test_close_thresholds_are_staggered(self):
+        x = lambda value: 300 + (value + 20.0) / 40.0 * 500
+        rows = RV._stagger([-1.0, 1.0], x)
+        self.assertNotEqual(rows[-1.0], rows[1.0])
+
+
 class Sweep(unittest.TestCase):
     def test_a_campaign_without_a_decision_gets_small_multiples(self):
         with tempfile.TemporaryDirectory() as tmp:
