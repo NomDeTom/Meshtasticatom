@@ -101,6 +101,33 @@ class ClientLane(unittest.TestCase):
 
 
 class M23(unittest.TestCase):
+    def test_a_session_window_starts_at_the_outage(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            node = next(i for i in range(len(c.mesh.nodes)) if i not in c.servers)
+            server = c.servers[OBSERVER]
+            old = c.generator._make_object(OBSERVER, c.mesh.new_packet_id(), 10)
+            old.rx_time = 500
+            new = c.generator._make_object(OBSERVER, c.mesh.new_packet_id(), 10)
+            new.rx_time = 1_500
+            for obj in (old, new):
+                c.generator.objects[obj.message_hash] = obj
+                server.held[obj.message_hash] = 1
+            c.client_requests[node] = {
+                "cursor": 0,
+                "last_request_ms": 1_000.0,
+                "pending_ms": None,
+                "outage_until": 1_000.0,
+            }
+            c.mesh.now = 2_000.0
+            c._client_request(node)
+            session = c.client_sessions[-1]
+            self.assertIn(new.message_hash, session["missing"])
+            self.assertNotIn(old.message_hash, session["missing"])
+        finally:
+            c.close()
+
     def test_a_session_reports_tau90_and_completeness(self):
         c = _campaign()
         try:
