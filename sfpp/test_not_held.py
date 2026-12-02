@@ -112,6 +112,75 @@ class NotHeld(unittest.TestCase):
         finally:
             c.close()
 
+    def test_a_serve_once_skip_sends_no_not_held(self):
+        c = _campaign("--serve-once", "skip")
+        try:
+            c.mesh.now = 1_000.0
+            server = c.servers[OBSERVER]
+            c._serve_once_decision = lambda *a, **k: "skip"
+            sent = []
+            c._send_served = (
+                lambda srv, kind, payload, *a, **k: sent.append((kind, payload))
+            )
+            c._recv_item_request(
+                server, {"src": PEER, "bucket": 0, "ids": [7]}
+            )
+            self.assertEqual(sent, [])
+        finally:
+            c.close()
+
+    def test_a_full_requester_queue_gets_a_listing_too_large_reply(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            server = c.servers[OBSERVER]
+            for i in range(2):
+                server.bucket[i.to_bytes(16, "little")] = 0
+                server.held[i.to_bytes(16, "little")] = i + 1
+            server.enum_tx_queues[PEER] = [{}] * 256
+            c._listing_chunk_size = lambda: 1
+            sent = []
+            c._send_served = (
+                lambda srv, kind, payload, *a, **k: sent.append((kind, payload))
+            )
+            c._recv_enum_request(
+                server, {"src": PEER, "bucket": 0, "content_class": CONTENT_CLASS_TEXT}
+            )
+            self.assertEqual([kind for kind, _ in sent], ["sr:listing_too_large"])
+        finally:
+            c.close()
+
+    def test_the_recovered_marker_takes_the_frames_verified_claim(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            node = next(i for i in range(len(c.mesh.nodes)) if i not in c.servers)
+            obj = c.generator._make_object(
+                PEER, c.mesh.new_packet_id(), 10
+            )
+            obj.auth_class = "unsigned"  # ground truth is not what the marker carries
+            c.generator.objects[obj.message_hash] = obj
+            c._offer_frame(
+                node,
+                {
+                    "src": PEER,
+                    "hash": obj.message_hash,
+                    "part": obj.encrypted_bytes,
+                    "index": 0,
+                    "total": 1,
+                    "meta": True,
+                    "heard_ago_s": 10,
+                    "encap_to": obj.destination,
+                    "encap_from": obj.sender,
+                    "packet_id": obj.packet_id,
+                    "stamp": None,
+                    "origin_verified": True,
+                },
+            )
+            self.assertTrue(c.recovered_deliveries[-1]["origin_verified"])
+        finally:
+            c.close()
+
     def test_a_delivered_recovery_carries_the_recovered_marker(self):
         c = _campaign()
         try:

@@ -50,6 +50,8 @@ CONTENT_PREFIX_BYTES = 1
 # 0 is text. At this firmware only text is archived, and the mask is absent for a text-only store.
 CONTENT_CLASS_TEXT = 1
 ARCHIVED_CLASS_TEXT_MASK = 1
+# SfppInternal.h:120: one requester's queued listing pages.
+ENUM_TX_QUEUE_MAX = 256
 # SketchWire's class value is the portnum; archived_classes uses the fixed table's bit.
 CONTENT_CLASS = {"text": 1, "position": 3, "nodeinfo": 4, "telemetry": 67}
 ARCHIVED_CLASS_BIT = {1: 1, 3: 2, 4: 4, 67: 8}
@@ -5849,6 +5851,7 @@ class Campaign:
             "encap_to": obj.destination,
             "encap_from": obj.sender,
             "packet_id": obj.packet_id,
+            "origin_verified": obj.auth_class == "verified",
             "bucket": bucket,
             "stamp": (
                 None
@@ -5963,8 +5966,8 @@ class Campaign:
                 self.counters.serve_refused_missing += 1
             decision = self._serve_once_decision(server, sid, 0, requester)
             if decision == "skip":
+                # SfppExchange.cpp:701-707: a serve-once skip continues with no refusal.
                 self.counters.serve_once_skipped += 1
-                not_held.append(sid)
                 continue
             force = decision == "broadcast"
             served = False
@@ -6158,12 +6161,9 @@ class Campaign:
                 self._frame_path = "requested"
             self._ledger_filled(node_index, full, payload.get("src"))
         else:
-            obj = self.generator.objects.get(full)
-            verified = (
-                self._recovered_auth_class(obj) == "verified"
-                if obj is not None
-                else None
-            )
+            # SfppExchange.cpp:374-398: the marker carries the frame's originVerified claim, not
+            # the receiver's own ground-truth re-check of the original.
+            verified = bool(meta.get("origin_verified", False))
             self._file_bystander(
                 node_index,
                 full,
@@ -6482,6 +6482,21 @@ class Campaign:
             per_frame = max(1, min(self.frame_ids_per_listing, per_frame))
         return per_frame
 
+    def _signal_listing_too_large(self, server, requester):
+        # SfppExchange.cpp:634-644: one addressed refusal instead of pages that never come.
+        self._send_served(
+            server,
+            "sr:listing_too_large",
+            {
+                "src": server.index,
+                "dst": requester,
+                "content_class": self.content_class,
+            },
+            SR_ENVELOPE,
+            dst=requester,
+            requester=requester,
+        )
+
     def _recv_enum_request(self, server, payload):
         if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
@@ -6491,21 +6506,17 @@ class Campaign:
         ids = [self._sid(h, salt) for h in members]
         per_frame = self._listing_chunk_size()
         pages = (len(ids) + per_frame - 1) // per_frame
-        if self.mvp and pages > 255:
-            # SfppExchange.cpp:634-644: one addressed refusal instead of 256+ pages.
-            length = SR_ENVELOPE
-            self._send_served(
-                server,
-                "sr:listing_too_large",
-                {
-                    "src": server.index,
-                    "dst": payload["src"],
-                    "content_class": self.content_class,
-                },
-                length,
-                dst=payload["src"],
-                requester=payload["src"],
-            )
+        queue_server = (
+            self.text_campaign.servers[server.index]
+            if getattr(self, "text_campaign", None) is not None
+            else server
+        )
+        queued = len(queue_server.enum_tx_queues.get(payload["src"], ()))
+        if self.mvp and (
+            pages > 255 or queued + pages > ENUM_TX_QUEUE_MAX
+        ):
+            # SfppExchange.cpp:600-626: 256+ pages, or a per-requester queue that would truncate.
+            self._signal_listing_too_large(server, payload["src"])
             return
         for start in range(0, max(1, len(ids)), per_frame):
             chunk = ids[start : start + per_frame]
