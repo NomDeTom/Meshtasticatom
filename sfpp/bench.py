@@ -1890,6 +1890,7 @@ def main(argv=None):
         choices=("COMPATIBLE", "BALANCED", "STRICT"),
         help="signature policy for the archives alone; passed to the campaign",
     )
+    ap.add_argument("--signing-policy-map", default="")
     ap.add_argument("--short-id-salt", default="none", choices=("none", "per-advert"))
     ap.add_argument("--ground-collision", action="store_true")
     ap.add_argument(
@@ -2253,6 +2254,8 @@ def main(argv=None):
         extra += ["--signature-policy", args.signature_policy]
     if args.archive_signature_policy:
         extra += ["--archive-signature-policy", args.archive_signature_policy]
+    if args.signing_policy_map:
+        extra += ["--signing-policy-map", args.signing_policy_map]
     for cls in args.archive_class:
         extra += ["--archive-class", cls]
     if args.advertise_class:
