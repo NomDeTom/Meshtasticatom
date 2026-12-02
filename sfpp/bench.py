@@ -801,6 +801,9 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "reply_seq_early_finishes",
                 "reply_seq_not_held",
                 "reply_seq_skipped",
+                "resend_missing_only",
+                "overheard_recheck",
+                "queue_busy_advert",
             )
         },
         "coordination": c.coordination,
