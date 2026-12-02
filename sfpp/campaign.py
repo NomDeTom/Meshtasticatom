@@ -2164,7 +2164,24 @@ class Campaign:
             record["by_others"] += 1
         record["remaining"].discard(sid)
         if not record["remaining"]:
+            if getattr(self.opts, "overheard_recheck", False) and source != record["peer"]:
+                ledger = self.hole_ledgers.get(observer)
+                advert = self.peer_advert.get((observer, record["peer"]))
+                server = self.servers.get(observer)
+                if ledger is not None and advert is not None and server is not None:
+                    local = server.summary(
+                        self.root_hash, 0, advert["capacity"], self.width
+                    )
+                    if (
+                        local is None
+                        or local.count != advert["count"]
+                        or local.checksum != advert["checksum"]
+                    ):
+                        ledger.note_hole(self.root_hash, 0, record["peer"], 0, self.mesh.now)
             self._finish_pull(entry.get("pull"))
+            server = self.servers.get(observer)
+            if server is not None:
+                self._drain_busy_adverts(server)
 
     def _ledger_pull_timeout(self, observer, sid):
         entry = self.ledger_inflight.get((observer, sid))
@@ -5865,7 +5882,7 @@ class Campaign:
         self.counters.busy_adverts_queued += 1
 
     def _drain_busy_adverts(self, server):
-        if getattr(self.opts, "busy_adverts", "firmware") != "8g":
+        if not getattr(self.opts, "queue_busy_advert", False) and getattr(self.opts, "busy_adverts", "firmware") != "8g":
             return
         if self._exchange_busy(server) or not server.busy_adverts:
             return
@@ -5886,7 +5903,7 @@ class Campaign:
             return
         if self._exchange_busy(server):
             self.counters.adverts_dropped_busy += 1
-            if getattr(self.opts, "busy_adverts", "firmware") == "8g":
+            if getattr(self.opts, "queue_busy_advert", False) or getattr(self.opts, "busy_adverts", "firmware") == "8g":
                 self._queue_busy_advert(server, payload)
             return
         self.counters.adverts_heard += 1
@@ -6898,7 +6915,7 @@ class Campaign:
             if state.get("fallback"):
                 self._start_enum_pull(server, peer, bucket, state.get("salt", 0))
             return
-        ids = sorted(state["ids"])
+        ids = sorted(state["ids"] if getattr(self.opts, "resend_missing_only", False) else state["ids"])
         # The retry was historically one frame and was not charged as a new request; a fixed
         # lever makes each retry frame visible in the request counters.
         sent = self._send_item_request(
@@ -10280,6 +10297,9 @@ def build_parser():
         help="under --mvp, the share of rows no clock can date; they take part in no window "
         "comparison and are evicted first",
     )
+    ap.add_argument("--resend-missing-only", action="store_true")
+    ap.add_argument("--overheard-recheck", action="store_true")
+    ap.add_argument("--queue-busy-advert", action="store_true")
     ap.add_argument(
         "--pull-retry",
         action="store_true",

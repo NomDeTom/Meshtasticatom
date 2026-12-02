@@ -2015,6 +2015,9 @@ def main(argv=None):
     )
     ap.add_argument("--sketch-capacity", type=int, default=0)
     ap.add_argument("--pull-retry", action="store_true")
+    ap.add_argument("--resend-missing-only", action="store_true")
+    ap.add_argument("--overheard-recheck", action="store_true")
+    ap.add_argument("--queue-busy-advert", action="store_true")
     ap.add_argument(
         "--window-summary",
         default="off",
@@ -2442,6 +2445,12 @@ def main(argv=None):
         extra += ["--advert-rotation", args.advert_rotation]
     if args.busy_adverts != "firmware":
         extra += ["--busy-adverts", args.busy_adverts]
+    if args.resend_missing_only:
+        extra.append("--resend-missing-only")
+    if args.overheard_recheck:
+        extra.append("--overheard-recheck")
+    if args.queue_busy_advert:
+        extra.append("--queue-busy-advert")
     if args.no_d19_baseline:
         extra.append("--no-d19-baseline")
     if args.util_gate:
