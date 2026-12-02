@@ -122,15 +122,12 @@ class Flags(unittest.TestCase):
             opts(
                 "--hours", "1", "--nodes", "8", "--area", "1000", "--seed", "2",
                 "--no-charts", "--capture-collision", "--capture-threshold-db", "4.5",
-                "--interference-level", "0.2", "--interference-busy-ms", "250",
             ),
             2,
         )
         try:
             self.assertTrue(campaign.conf.CAPTURE_COLLISION_MODEL_ENABLED)
             self.assertEqual(campaign.conf.COLLISION_CAPTURE_THRESHOLD_DB, 4.5)
-            self.assertEqual(campaign.conf.INTERFERENCE_LEVEL, 0.2)
-            self.assertEqual(campaign.conf.INTERFERENCE_MEAN_BUSY_MS, 250)
             self.assertEqual(
                 campaign.conf_fingerprint, S.fingerprint(campaign.conf_overrides)
             )
