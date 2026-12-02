@@ -731,7 +731,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "audit_mismatches": _bucket_audit(c),
         "final_audit_failures": c.final_audit_failures,
         "sfpp": {
-            k: getattr(c.counters, k)
+            k: getattr(c.counters, k, 0)
             for k in (
                 "adverts",
                 "advert_bytes",
@@ -801,6 +801,14 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "reply_seq_early_finishes",
                 "reply_seq_not_held",
                 "reply_seq_skipped",
+                "relay_dedupe_dropped",
+                "hop_by_reach_frames",
+                "serve_peer_capped",
+                "range_listings_sent",
+                "range_listing_replies",
+                "range_listing_frames",
+                "range_listing_holes",
+                "doomed_decode_skips",
             )
         },
         "coordination": c.coordination,

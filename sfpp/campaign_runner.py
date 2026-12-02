@@ -691,6 +691,12 @@ def metrics_of(result):
     bonus = card.get("overhearing_bonus") or {}
     per_text = bonus.get("nodes_per_text") or {}
     sfpp = result.get("sfpp") or {}
+    counters = result.get("counters") or {}
+
+    def counter(name):
+        value = sfpp.get(name)
+        return counters.get(name) if value is None else value
+
     by_kind = traffic.get("airtime_by_kind") or {}
     scorecard_kinds = (card.get("airtime") or {}).get("by_kind_s") or {}
     out = {
@@ -751,6 +757,14 @@ def metrics_of(result):
             if result.get("hole_ledger")
             else None
         ),
+        "relay_dedupe_dropped": counter("relay_dedupe_dropped"),
+        "hop_by_reach_frames": counter("hop_by_reach_frames"),
+        "serve_peer_capped": counter("serve_peer_capped"),
+        "range_listings_sent": counter("range_listings_sent"),
+        "range_listing_replies": counter("range_listing_replies"),
+        "range_listing_frames": counter("range_listing_frames"),
+        "range_listing_holes": counter("range_listing_holes"),
+        "doomed_decode_skips": counter("doomed_decode_skips"),
     }
     fallback = result.get("fallback") or {}
     for name in ("calls", "requests", "replies", "frames", "bytes", "round_trips", "stages", "decoded", "listed"):
