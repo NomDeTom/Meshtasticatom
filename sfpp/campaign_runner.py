@@ -643,7 +643,9 @@ def metrics_of(result):
         "reply_seq_frames": sfpp.get("reply_seq_frames"),
         "reply_seq_gap_reasks": sfpp.get("reply_seq_gap_reasks"),
         "reply_seq_early_finishes": sfpp.get("reply_seq_early_finishes"),
-        "duplicate_item_requests": sfpp.get("duplicate_item_requests"),
+        "duplicate_item_requests": result.get(
+            "duplicate_item_requests", sfpp.get("duplicate_item_requests")
+        ),
         "item_retries": sfpp.get("item_retries"),
     }
     fallback = result.get("fallback") or {}

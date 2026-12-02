@@ -282,6 +282,10 @@ class Metrics(unittest.TestCase):
         row = {"sim_version": "1", "seed": 1, "scenario": "T2", "range_replies": 12}
         self.assertEqual(CR.metrics_of(row)["range_replies"], 12)
 
+    def test_duplicate_item_requests_are_read_from_the_top_level(self):
+        row = {"sim_version": "1", "seed": 1, "scenario": "T2", "duplicate_item_requests": 0}
+        self.assertEqual(CR.metrics_of(row)["duplicate_item_requests"], 0)
+
 
 class Rule(unittest.TestCase):
     def _means(self):
