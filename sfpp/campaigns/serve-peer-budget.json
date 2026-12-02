@@ -80,6 +80,14 @@
       "6",
       "--preload-drop",
       "0.25"
+    ],
+    "lone": [
+      "--hours",
+      "6",
+      "--client-fraction",
+      "0.05",
+      "--client-requests-per-hour",
+      "1.0"
     ]
   },
   "seeds": [
