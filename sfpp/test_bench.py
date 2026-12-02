@@ -341,3 +341,25 @@ class DamagedBaseline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignaturePolicy(unittest.TestCase):
+    def test_a_strict_calibration_records_the_policy(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            0.1,
+            1,
+            60,
+            extra=[
+                "--signature-policy",
+                "STRICT",
+                "--archive-signature-policy",
+                "STRICT",
+            ],
+        )
+        try:
+            self.assertEqual(c.signature_policy, "STRICT")
+            self.assertEqual(c.archive_signature_policy, "STRICT")
+        finally:
+            c.close()
