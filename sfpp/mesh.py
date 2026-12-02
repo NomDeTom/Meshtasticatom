@@ -227,6 +227,8 @@ REPEAT_THRESHOLD_DEFAULT = 1
 BUSY_CHANNEL_UTIL_PERCENT = 10.0
 BUSY_AIR_UTIL_TX_PERCENT = 4.0
 BUSY_DIRECT_ACTIVE_NODES = 10
+# mesh.proto: the periodic modules the firmware's channel-utilisation gate applies to.
+PERIODIC_GATE_PORTNUMS = (3, 4, 67)  # POSITION_APP, NODEINFO_APP, TELEMETRY_APP
 
 # mesh.proto portnums the transport itself reads. NodeInfo is the one that carries a public key, so
 # it is where a node learns whom it can encrypt to.
@@ -2419,6 +2421,7 @@ class Mesh:
         # A moving noise floor, or None for the static one. See NoiseField.
         self.noise = noise
         self._static_noise_cache = {}
+        self._dcr_airtime = {}
         # Tropospheric ducting, or None. See Ducting.
         self.ducting = ducting
         # Drawn on the first _build_links and kept, so a rebuild is deterministic. See _build_links.
@@ -4362,15 +4365,9 @@ class Mesh:
         The neighbour count is an estimate, so the threshold reads low - TRANSPORT.md.
         """
         node = self.nodes[rx]
-        busy = BUSY_CHANNEL_UTIL_PERCENT
-        busy_tx = BUSY_AIR_UTIL_TX_PERCENT
-        if self._explicit("CHANNEL_UTIL_TX_LIMIT_PERCENT"):
-            busy = self.conf.CHANNEL_UTIL_TX_LIMIT_PERCENT
-            if not self._explicit("CHANNEL_UTIL_TX_GATE_POLITE") or self.conf.CHANNEL_UTIL_TX_GATE_POLITE:
-                busy = self.conf.CHANNEL_UTIL_POLITE_TX_LIMIT_PERCENT
-        if node.channel_utilization_percent(self.now) > busy:
+        if node.channel_utilization_percent(self.now) > BUSY_CHANNEL_UTIL_PERCENT:
             return True
-        if node.utilization_tx_percent(self.now) > busy_tx:
+        if node.utilization_tx_percent(self.now) > BUSY_AIR_UTIL_TX_PERCENT:
             return True
         neighbours = (
             node.hop_scaling.last_per_hop[0]
@@ -5205,26 +5202,38 @@ class Mesh:
             limit = conf.CHANNEL_UTIL_TX_LIMIT_PERCENT
         return node.channel_utilization_percent(self.now) <= limit
 
-    def _dynamic_coding_rate(self, node):
-        """DCR: one step from the preset's CR from the node's own pressure, when enabled."""
-        conf = self.conf
-        if not getattr(conf, "DCR_ENABLED", False):
+    def _dynamic_coding_rate(self, node, packet):
+        """DCR: the vendored scorer, with a mesh adapter for the packet and node it expects."""
+        from types import SimpleNamespace
+
+        from lib.dcr import choose_dynamic_coding_rate
+
+        if not getattr(self.conf, "DCR_ENABLED", False):
             return None
-        util = node.channel_utilization_percent(self.now)
-        depth = len(node.queue)
-        base = conf.current_preset["cr"]
-        lo = max(conf.DCR_MIN_CR, conf.DCR_USER_MIN_CR)
-        hi = conf.DCR_MAX_CR
-        if util >= conf.DCR_CONGESTED_UTIL_PERCENT or depth >= conf.DCR_CONGESTED_QUEUE_DEPTH:
-            target = hi
-        elif util >= conf.DCR_BUSY_UTIL_PERCENT or depth >= conf.DCR_BUSY_QUEUE_DEPTH:
-            target = min(hi, base + 1)
-        elif util <= conf.DCR_IDLE_UTIL_PERCENT and depth <= 1:
-            target = lo
-        else:
-            target = base
-        target = max(lo, min(hi, target))
-        return target if target != base else None
+        by_cr = self._dcr_airtime.setdefault(node.index, {})
+        node_view = SimpleNamespace(
+            conf=self.conf,
+            channel_utilization_percent=lambda: node.channel_utilization_percent(self.now),
+            transmitter=SimpleNamespace(queue=node.queue),
+            dcrAirtimeByCr=by_cr,
+            txAirUtilization=float(sum(node.tx_ring)),
+        )
+        base = self.conf.current_preset["cr"]
+        packet_view = SimpleNamespace(
+            isAck=packet.portnum == ROUTING_PORTNUM,
+            maxRetransmissions=0,
+            retransmissions=0,
+            txNodeId=node.index,
+            origTxNodeId=node.index,
+            hopLimit=packet.hop_limit,
+            destId=packet.destination,
+            cr=packet.coding_rate or base,
+            airtime_for_cr=lambda cr: self.airtime_ms(packet.length, cr),
+        )
+        decision = choose_dynamic_coding_rate(node_view, packet_view)
+        if decision.cr == 8:
+            by_cr[8] = by_cr.get(8, 0.0) + self.airtime_ms(packet.length, decision.cr)
+        return decision.cr if decision.cr != base else None
 
     def _dynamic_tx_power(self, node, packet, destination):
         """DTP: lower power on a strong addressed link, never above the configured ceiling."""
@@ -5258,9 +5267,7 @@ class Mesh:
         key = (node, bucket)
         value = self._static_noise_cache.get(key)
         if value is None:
-            import random as _random
-
-            value = _random.Random(
+            value = random.Random(
                 f"{conf.SEED}:{node}:{bucket}:static-noise"
             ).gauss(0.0, sigma)
             self._static_noise_cache[key] = value
@@ -5283,7 +5290,6 @@ class Mesh:
         pki=False,
         assume_key=False,
         aead_channel=False,
-        _util_retry=0,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -5307,22 +5313,14 @@ class Mesh:
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
             return None
-        if not self._channel_util_allows(node, polite=True):
+        if portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
+            node, polite=True
+        ):
+            # The periodic modules skip this send; text and replies are not gated, and there is no
+            # retry chain in the firmware's hook.
             self.stats["channel_util_blocked_sends"] = (
                 self.stats.get("channel_util_blocked_sends", 0) + 1
             )
-            if _util_retry < 8:
-                delay = float(getattr(self.conf, "CHANNEL_UTIL_TX_RETRY_MSEC", 5000.0))
-                self.at(
-                    self.now + delay,
-                    lambda: self.originate(
-                        node, portnum, length, kind=kind, payload=payload,
-                        hop_limit=hop_limit, destination=destination, want_ack=want_ack,
-                        priority=priority, request_id=request_id, reply_id=reply_id,
-                        opaque=opaque, pki=pki, assume_key=assume_key,
-                        aead_channel=aead_channel, _util_retry=_util_retry + 1,
-                    ),
-                )
             return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
@@ -5383,7 +5381,7 @@ class Mesh:
             aead_channel=aead_channel,
         )
         self._apply_hop_policy(radio, packet)
-        chosen_cr = self._dynamic_coding_rate(node)
+        chosen_cr = self._dynamic_coding_rate(node, packet)
         if chosen_cr is not None:
             packet.coding_rate = chosen_cr
         power_delta = self._dynamic_tx_power(node, packet, destination)
