@@ -1,0 +1,257 @@
+# Run a campaign spec as a matrix on GitHub runners. The plan job expands one spec into
+# (cell, arm, seed) jobs; each job runs the normal sfpp.runner against the named commit, so the
+# CPU-based STALLED guard and output layout are the local runner's. A build job compiles the native
+# decoder once and every job reuses that binary. The final job downloads every job's results and
+# re-runs the original spec over them: with nothing pending, sfpp.runner only writes the same
+# summary.json, summary.md and view.html a local run writes.
+name: Sim Campaigns (matrix)
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: Campaign spec to run
+        type: string
+        required: false
+        default: sfpp/campaigns/default.json
+      commit:
+        description: sfpp-sr commit to run. Empty is this workflow's head
+        type: string
+        required: false
+        default: ""
+      cells:
+        description: Space-separated cells. Empty runs every cell
+        type: string
+        required: false
+        default: ""
+      arms:
+        description: Space-separated arms. Empty runs every arm
+        type: string
+        required: false
+        default: ""
+      seeds:
+        description: Space-separated seeds. Empty runs every seed
+        type: string
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      spec:
+        type: string
+        required: false
+        default: sfpp/campaigns/default.json
+      commit:
+        type: string
+        required: false
+        default: ""
+      cells:
+        type: string
+        required: false
+        default: ""
+      arms:
+        type: string
+        required: false
+        default: ""
+      seeds:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sim-campaigns-matrix
+  cancel-in-progress: false
+
+env:
+  PYTHON: python3
+
+jobs:
+  plan:
+    name: Draw the matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the scenario loader
+        run: pip install --quiet "PyYAML>=6.0"
+
+      - name: Resolve the commit
+        id: commit
+        env:
+          IN_COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          commit="${IN_COMMIT:-$GITHUB_SHA}"
+          git fetch --depth 1 origin "$commit" >/dev/null 2>&1 || true
+          sha="$(git rev-parse "$commit^{commit}")"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Expand the spec
+        id: plan
+        env:
+          SPEC: ${{ inputs.spec }}
+          CELLS: ${{ inputs.cells }}
+          ARMS: ${{ inputs.arms }}
+          SEEDS: ${{ inputs.seeds }}
+        run: |
+          set -euo pipefail
+          args=(--spec "$SPEC")
+          for c in $CELLS; do args+=(--cell "$c"); done
+          for a in $ARMS; do args+=(--arm "$a"); done
+          for s in $SEEDS; do args+=(--seed "$s"); done
+          out="$($PYTHON .github/scripts/campaign_matrix.py plan "${args[@]}")"
+          matrix="$(printf '%s\n' "$out" | head -n 1)"
+          count="$(printf '%s\n' "$out" | sed -n 's/^count=//p')"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "$count job(s): $matrix"
+
+  build:
+    name: Build the decoder once
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check out the run's commit
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin "$COMMIT" >/dev/null 2>&1 || true
+          git checkout --detach "$COMMIT"
+
+      - name: Build the native decoder
+        run: python3 -m sfpp.native_sketch --build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oracle
+          path: sfpp/oracle
+          if-no-files-found: error
+          retention-days: 1
+
+  campaign:
+    name: ${{ matrix.cell }} ${{ matrix.arm }} s${{ matrix.seed }}
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the scenario loader
+        run: pip install --quiet "PyYAML>=6.0"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: oracle
+          path: ${{ runner.temp }}/oracle
+
+      - name: Run one job
+        env:
+          SPEC: ${{ inputs.spec }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          CELL: ${{ matrix.cell }}
+          ARM: ${{ matrix.arm }}
+          SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          $PYTHON .github/scripts/campaign_matrix.py run \
+            --spec "$SPEC" --commit "$COMMIT" --cell "$CELL" --arm "$ARM" --seed "$SEED" \
+            --out "$RUNNER_TEMP/out/${{ matrix.index }}" \
+            --snapshot-root "$RUNNER_TEMP/snapshots" \
+            --oracle "$RUNNER_TEMP/oracle/oracle"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: job-${{ matrix.index }}
+          path: ${{ runner.temp }}/out/${{ matrix.index }}
+          if-no-files-found: warn
+          retention-days: 7
+
+  collate:
+    name: Collate and render
+    needs: [plan, build, campaign]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the scenario loader
+        run: pip install --quiet "PyYAML>=6.0"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: job-*
+          path: ${{ runner.temp }}/out
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: oracle
+          path: ${{ runner.temp }}/oracle
+
+      - name: Collate
+        id: collate
+        env:
+          SPEC: ${{ inputs.spec }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          $PYTHON .github/scripts/campaign_matrix.py collate \
+            --spec "$SPEC" --commit "$COMMIT" --out "$RUNNER_TEMP/out" \
+            --snapshot-root "$RUNNER_TEMP/snapshots" \
+            --oracle "$RUNNER_TEMP/oracle/oracle" | tee "$RUNNER_TEMP/result.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campaign-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: One-line result
+        if: always()
+        run: |
+          set -euo pipefail
+          line="$(cat "$RUNNER_TEMP/result.txt" 2>/dev/null || echo 'campaign failed')"
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
