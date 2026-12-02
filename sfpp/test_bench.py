@@ -363,3 +363,27 @@ class SignaturePolicy(unittest.TestCase):
             self.assertEqual(c.archive_signature_policy, "STRICT")
         finally:
             c.close()
+
+
+class StrictCell(unittest.TestCase):
+    def test_an_unsigned_broadcast_is_dropped_by_strict_receivers(self):
+        result = bench.scenario_t2(
+            arm="enum",
+            preset="SHORT_FAST",
+            n=1,
+            seed=1,
+            hours=0.2,
+            behind=1,
+            topology_file="sfpp/worlds/bench-trio/bench-trio-direct.json",
+            extra=[
+                "--mvp",
+                "--signature-policy", "STRICT",
+                "--archive-signature-policy", "STRICT",
+                "--signing-policy-map", "0:BALANCED,1:STRICT,2:STRICT",
+                "--text-lengths-csv", "sfpp/worlds/bench-trio/texts-200b.csv",
+            ],
+            return_after_h=0.0042,
+        )
+        self.assertGreater(
+            result["scorecard"]["mesh_counters"]["dropped_unsigned_strict"], 0
+        )
