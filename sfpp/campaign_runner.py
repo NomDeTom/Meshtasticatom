@@ -60,6 +60,7 @@ HIGHER_IS_BETTER = {
     "reach_per_text",
     "m14_texts_reached",
     "m22_p50_nodes_per_text",
+    "m23_completeness",
 }
 
 
@@ -659,6 +660,10 @@ def metrics_of(result):
         out[f"{kind}_m13_tau90_s"] = (
             round(sum(taus) / len(taus), 3) if taus else None
         )
+    client = result.get("client") or {}
+    m23 = client.get("m23") or {}
+    out["m23_tau90_s"] = m23.get("tau90_s")
+    out["m23_completeness"] = m23.get("completeness")
     for kind in ("position", "telemetry", "nodeinfo"):
         class_tau = out.get(f"{kind}_m13_tau90_s")
         text_tau = out.get("m13_tau90_s")
