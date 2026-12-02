@@ -1117,6 +1117,7 @@ class Campaign:
             "INTERFERENCE_MEAN_BUSY_MS",
             "ENABLE_CONNECTIVITY_MAP",
             "CONNECTIVITY_MAP_RSSI_MARGIN",
+            "CHANNEL_UTIL_TX_RETRY_MSEC",
         ):
             if name in explicit:
                 raise SystemExit(
