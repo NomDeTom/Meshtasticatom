@@ -64,7 +64,9 @@
     "--topology-file",
     "/home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v4.json",
     "--replay-texts",
-    "/home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/nyc-replay-busiest24h-unique.csv"
+    "/home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/nyc-replay-busiest24h-unique.csv",
+    "--pacer-max-frames",
+    "30"
   ],
   "arms": {
     "today": [],

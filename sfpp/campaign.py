@@ -6954,6 +6954,7 @@ class Campaign:
                         down + self.rng.uniform(0.0, 2.0 * outage_hours) * 3600_000.0,
                     )
                     state["outage_until"] = until
+                    state["last_request_ms"] = down
                     self.client_metrics["outages"] += 1
                     self.mesh.at(down, lambda n=node: self.mesh.take_down(n))
                     self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
@@ -6989,10 +6990,15 @@ class Campaign:
         }
         length = CLIENT_REQUEST_BYTES + 4 * len(have)
         if state["cursor"] == 0:
+            since = float(state["last_request_ms"])
             reachable = set()
             for other in self.servers.values():
                 if other.index not in self.absent_servers:
-                    reachable.update(other.held)
+                    reachable.update(
+                        h
+                        for h in other.held
+                        if self.generator.objects[h].rx_time >= since
+                    )
             self.client_sessions.append(
                 {
                     "client": node,
