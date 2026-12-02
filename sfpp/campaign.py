@@ -852,8 +852,10 @@ def apply_mvp(opts):
     opts.serve_once = "skip"
     opts.serve_cooldown_s = 900.0
     opts.listing_cooldown_s = 900.0
-    opts.advert_window_capacity = "adaptive"
-    opts.window_aware_capacity = True
+    if getattr(opts, "advert_window_capacity", None) is None:
+        opts.advert_window_capacity = "adaptive"
+    if getattr(opts, "window_aware_capacity", None) is None:
+        opts.window_aware_capacity = True
     opts.provide_transport = "addressed"
     # An addressed SF++ frame has no want_ack and no request_id, so the firmware never learns a
     # route from one and it floods within its hop limit.
@@ -868,6 +870,26 @@ def apply_mvp(opts):
     if int(getattr(opts, "frame_body_max", FRAME_BODY_MAX)) == FRAME_BODY_MAX:
         opts.frame_body_max = FRAME_BODY_MAX_SIGNED
     return opts
+
+
+def whole_window_capacity(rule, writes, window_count, observed):
+    """The W-advert capacity under one rule, clamped to [4, 48].
+
+    `writes` is what the archive wrote since its previous advert; `window_count` is the set it
+    covers; `observed` is the last decoded difference with its peers (the per-peer arm).
+    """
+    writes = max(0, int(writes))
+    window_count = max(0, int(window_count))
+    observed = max(0, int(observed))
+    if rule == "window-aware":
+        capacity = max(writes, min(window_count, 48))
+    elif rule == "per-peer":
+        capacity = math.ceil(1.5 * observed)
+    elif rule == "write-driven":
+        capacity = math.ceil(1.5 * writes)
+    else:
+        capacity = int(rule)
+    return max(4, min(48, capacity))
 
 
 class Campaign:
@@ -950,11 +972,12 @@ class Campaign:
         self.range_largest_c = 0
         self.range_depth_max = 0
         self.advert_arm = getattr(opts, "advert_arm", "B")
-        raw_capacity = str(getattr(opts, "advert_window_capacity", "48") or "48")
+        raw_capacity = str(getattr(opts, "advert_window_capacity", None) or "48")
         self.advert_window_capacity_adaptive = raw_capacity == "adaptive"
+        self.advert_window_capacity_per_peer = raw_capacity == "per-peer"
         self.advert_window_capacity = (
             48
-            if self.advert_window_capacity_adaptive
+            if self.advert_window_capacity_adaptive or self.advert_window_capacity_per_peer
             else max(4, min(48, int(raw_capacity)))
         )
         # The firmware's sfpp_window_capacity: size the sketch from the window it covers.
@@ -4501,12 +4524,21 @@ class Campaign:
                     if bounds is None
                     else len(self._range_members(server, bounds[0], bounds[1]))
                 )
-            capacity = max(writes, min(int(window_count), 48))
-        elif not self.advert_window_capacity_adaptive:
-            capacity = min(48, max(4, self.advert_window_capacity))
+            capacity = whole_window_capacity("window-aware", writes, window_count, writes)
+        elif self.advert_window_capacity_per_peer:
+            observed = max(
+                (
+                    value
+                    for (server_index, _peer), value in self.ledger_peer_difference.items()
+                    if server_index == server.index
+                ),
+                default=writes,
+            )
+            capacity = whole_window_capacity("per-peer", writes, 0, observed)
+        elif self.advert_window_capacity_adaptive:
+            capacity = whole_window_capacity("write-driven", writes, 0, writes)
         else:
-            capacity = max(4, min(48, math.ceil(1.5 * writes)))
-        capacity = max(4, min(48, capacity))
+            capacity = whole_window_capacity(str(self.advert_window_capacity), writes, 0, writes)
         if self.shrink_on_loss:
             capacity = min(capacity, self._shrink_cap(server))
         return capacity
@@ -9657,14 +9689,17 @@ def build_parser():
     )
     ap.add_argument(
         "--advert-window-capacity",
-        default="48",
-        help="Q2f/Q2g: fixed capacity 48, or adaptive from writes since the previous advert",
+        default=None,
+        help="Q2f/Q2g: fixed capacity (default 48), adaptive from writes since the previous "
+        "advert, or per-peer from the last decoded difference",
     )
     ap.add_argument(
         "--window-aware-capacity",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="size the whole-window sketch as max(writes, min(window count, 48)), the firmware's "
-        "sfpp_window_capacity; also enables the known-over-capacity decode skip",
+        "sfpp_window_capacity; --no-window-aware-capacity is the write-driven control. On by "
+        "default under --mvp",
     )
     ap.add_argument(
         "--mvp",

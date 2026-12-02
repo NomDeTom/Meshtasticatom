@@ -626,6 +626,15 @@ def metrics_of(result):
         # Adverts alone, not all SF++ traffic: a cadence switch spends this and the rest of the
         # protocol is the cost it has to keep paying.
         "advert_airtime_s": scorecard_kinds.get("sr:advert"),
+        # Windowing and fallback cost, so a practicality rule can see a doomed decode rather than
+        # only its downstream repair time.
+        "whole_window_skips": result.get("whole_window_skips"),
+        "whole_window_failures": result.get("whole_window_failures"),
+        "range_requests": result.get("range_requests"),
+        "range_replies": result.get("range_replies"),
+        "range_splits": result.get("range_splits"),
+        "range_decode_failures": result.get("range_decode_failures"),
+        "range_largest_c": result.get("range_largest_c"),
     }
     latency = result.get("delivery_latency_ms") or {}
     out["latency_p50_s"] = (

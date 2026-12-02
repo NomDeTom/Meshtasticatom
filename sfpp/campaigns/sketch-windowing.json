@@ -1,0 +1,128 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sketch-windowing",
+  "question": "Do the window-aware and per-peer capacity rules, the range fallback, paged listing and scaled advert cadence cut SF++ airtime and failed whole-window decodes on the observed v4 world under the capture-aware collision model, without costing catch-up, reach or delivery, in standard, damaged and mixed-window cells?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario", "T2",
+    "--arm", "enum",
+    "--preset", "NARROW_SLOW",
+    "--cadence", "production",
+    "--preload-buckets", "8",
+    "--change-adverts",
+    "--coordination", "leaderless",
+    "--object-time", "stamped",
+    "--window-margin-s", "300",
+    "--retention-rows", "0",
+    "--advert-arm", "W",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours", "48",
+    "--window-hours", "24",
+    "--hours", "24",
+    "--region", "EU_N_868",
+    "--first-held-out", "auto",
+    "--away-archive", "0",
+    "--away-h", "6,12",
+    "--servers", "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file", "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
+    "--replay-texts", "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv"
+  ],
+  "arms": {
+    "today": [],
+    "write-driven": [
+      "--no-window-aware-capacity"
+    ],
+    "per-peer": [
+      "--advert-window-capacity", "per-peer",
+      "--no-window-aware-capacity"
+    ],
+    "range": [
+      "--range-arm", "B"
+    ],
+    "paged-listing": [
+      "--frame-ids-per-listing", "10"
+    ],
+    "scaled": [
+      "--advert-cadence", "scaled"
+    ],
+    "combination": [
+      "--range-arm", "B",
+      "--frame-ids-per-listing", "10",
+      "--advert-cadence", "scaled"
+    ]
+  },
+  "cells": {
+    "damaged": [
+      "--preload-drop", "0.25"
+    ],
+    "standard": [],
+    "mixed": [
+      "--wage",
+      "--retention-hours", "24,48,72",
+      "--wage-standard-tiers", "24,48,72"
+    ]
+  },
+  "seeds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-sketch-windowing-{sha}",
+  "paired": true,
+  "no_absence": false,
+  "charts": false,
+  "view": true,
+  "rule": {
+    "baseline": "today",
+    "default": "today",
+    "higher_is_better": [
+      "delivery_ratio",
+      "reach_per_text",
+      "m22_p50_nodes_per_text",
+      "m14_texts_reached"
+    ],
+    "decisions": [
+      {
+        "choose": "combination",
+        "when": {
+          "sfpp_airtime_s": {"drop_at_least": 0.10},
+          "whole_window_failures": {"drop_at_least": 0.50},
+          "m13_tau90_s": {"within": 0.10},
+          "m16_p90_s": {"within": 0.10},
+          "m22_p50_nodes_per_text": {"within": 0.02},
+          "m14_texts_reached": {"within": 0.02},
+          "reach_per_text": {"within": 0.02}
+        }
+      },
+      {
+        "choose": "range",
+        "when": {
+          "sfpp_airtime_s": {"drop_at_least": 0.05},
+          "whole_window_failures": {"drop_at_least": 0.25},
+          "m13_tau90_s": {"within": 0.10},
+          "m16_p90_s": {"within": 0.10},
+          "m22_p50_nodes_per_text": {"within": 0.02},
+          "m14_texts_reached": {"within": 0.02},
+          "reach_per_text": {"within": 0.02}
+        }
+      },
+      {
+        "choose": "per-peer",
+        "when": {
+          "sfpp_airtime_s": {"drop_at_least": 0.05},
+          "m13_tau90_s": {"within": 0.10},
+          "m16_p90_s": {"within": 0.10},
+          "m22_p50_nodes_per_text": {"within": 0.02},
+          "m14_texts_reached": {"within": 0.02},
+          "reach_per_text": {"within": 0.02}
+        }
+      }
+    ]
+  }
+}
