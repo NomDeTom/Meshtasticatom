@@ -2449,6 +2449,8 @@ class Campaign:
         if serve_direct:
             self.reply_next = (self.reply_next % 127) + 1
             request_id = self.reply_next
+            # The plan's c = d + slack, bounded by the 48-element ceiling.
+            capacity = min(48, max(4, int(ids) + 2))
         self._start_window_range(
             server,
             peer,
@@ -5298,6 +5300,9 @@ class Campaign:
     ):
         if self.window_exchange == "global":
             self.whole_window_pending.add((peer,))
+        # A request advert carries the requester's sketch, so it is sent at the capacity sized
+        # from the count gap rather than the 4-slot range probe. The Q2e probe keeps its 4.
+        send_capacity = min(48, max(4, int(capacity))) if serve_direct else 4
         state = {
             "node": server.index,
             "t0": t0,
@@ -5308,16 +5313,16 @@ class Campaign:
             "queue": [],
             "target": None,
             "retried": False,
-            "probe_c": 4,
+            "probe_c": send_capacity,
             "serve_direct": bool(serve_direct),
             "request_id": request_id,
         }
         self.range_state[server.index] = state
         if not self._range_send(
-            state, peer, t0, t1, 4, 0, **self._gate_kw(polite=True)
+            state, peer, t0, t1, send_capacity, 0, **self._gate_kw(polite=True)
         ):
             self._gate_retry(
-                lambda: self._range_gate_retry(state, peer, t0, t1, 4),
+                lambda: self._range_gate_retry(state, peer, t0, t1, send_capacity),
                 server,
             )
 
