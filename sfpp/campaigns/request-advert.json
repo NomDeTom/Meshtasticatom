@@ -59,24 +59,28 @@
   "arms": {
     "listing": [],
     "request-advert": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--request-advert"
     ],
     "reply-seq": [
       "--reply-seq"
     ],
     "both": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--request-advert",
       "--reply-seq"
     ]
   },
   "cells": {
     "wiring": [
-      "--preload-drop",
-      "0.05",
       "--n",
       "2",
       "--extra-loss",
-      "0.1",
+      "0.05",
       "--away-h",
       "0.2,0.5",
       "--hours",
