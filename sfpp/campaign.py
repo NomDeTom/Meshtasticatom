@@ -2455,10 +2455,8 @@ class Campaign:
         if serve_direct:
             self.reply_next = (self.reply_next % 127) + 1
             request_id = self.reply_next
-            # One frame's 48-element ceiling. A small gap's d+slack is enough only when the two
-            # sets are aligned; edge and own-only rows make the symmetric difference larger, so
-            # the request advert uses the full ceiling and the holder still decodes it.
-            capacity = 48
+            # The plan's c = d + slack, bounded by the one-frame 48-element ceiling.
+            capacity = min(48, max(4, int(ids) + 2))
             sent = self._send_request_advert(
                 server, peer, t0, t1, capacity, request_id
             )

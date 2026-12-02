@@ -989,6 +989,8 @@ def run_main(argv=None):
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--no-systemd", action="store_true")
     parser.add_argument("--no-view", action="store_true", help="do not render view.html")
+    parser.add_argument("--cell", help="with --dry-run, use this cell instead of the first")
+    parser.add_argument("--out", help="override the spec's output directory")
     parser.add_argument("--python", default=sys.executable)
     args = parser.parse_args(argv)
 
@@ -997,8 +999,13 @@ def run_main(argv=None):
     if args.allow_dirty:
         spec["allow_dirty"] = True
     if args.dry_run:
+        if args.cell:
+            if args.cell not in spec["cells"]:
+                raise SpecError(f"unknown cell {args.cell!r}")
+            spec["cells"] = {args.cell: spec["cells"][args.cell]}
+        else:
+            spec["cells"] = {next(iter(spec["cells"])): next(iter(spec["cells"].values()))}
         spec["seeds"] = spec["seeds"][:1]
-        spec["cells"] = {next(iter(spec["cells"])): next(iter(spec["cells"].values()))}
         spec["paired"] = False
         spec["no_absence"] = False
 
@@ -1007,7 +1014,7 @@ def run_main(argv=None):
         repo, spec["commit"], spec["snapshot_root"], spec["allow_dirty"]
     )
     world, world_args = world_identity(spec, snapshot if spec.get("world") == "reference" else None)
-    out = _out_dir(spec, commit)
+    out = Path(args.out) if args.out else _out_dir(spec, commit)
 
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
     # The spec travels with the results so the page can be rebuilt from this directory alone.
