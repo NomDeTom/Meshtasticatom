@@ -631,11 +631,20 @@ def metrics_of(result):
         # only its downstream repair time.
         "whole_window_skips": result.get("whole_window_skips"),
         "whole_window_failures": result.get("whole_window_failures"),
-        "range_requests": result.get("range_requests"),
-        "range_replies": result.get("range_replies"),
+        "range_requests": result.get("range_requests", sfpp.get("range_requests")),
+        "range_replies": result.get("range_replies", sfpp.get("range_replies")),
         "range_splits": result.get("range_splits"),
         "range_decode_failures": result.get("range_decode_failures"),
         "range_largest_c": result.get("range_largest_c"),
+        "request_adverts": sfpp.get("request_adverts"),
+        "request_advert_serves": sfpp.get("request_advert_serves"),
+        "request_advert_fallbacks": sfpp.get("request_advert_fallbacks"),
+        "request_advert_frames": sfpp.get("request_advert_frames"),
+        "reply_seq_frames": sfpp.get("reply_seq_frames"),
+        "reply_seq_gap_reasks": sfpp.get("reply_seq_gap_reasks"),
+        "reply_seq_early_finishes": sfpp.get("reply_seq_early_finishes"),
+        "duplicate_item_requests": sfpp.get("duplicate_item_requests"),
+        "item_retries": sfpp.get("item_retries"),
     }
     fallback = result.get("fallback") or {}
     for name in ("calls", "requests", "replies", "frames", "bytes", "round_trips", "stages", "decoded", "listed"):
