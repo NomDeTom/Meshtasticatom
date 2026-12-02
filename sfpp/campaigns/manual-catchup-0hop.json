@@ -1,0 +1,33 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "manual-catchup-0hop",
+  "question": "When N clients that have been off the air ask an in-range archive with hop limit 0 on the main preset, does the archive serve them and do neighbours overhear and file the item frames?",
+  "tool": "campaign",
+  "world": "reference",
+  "schedule": false,
+  "base": [
+    "--hours", "2",
+    "--region", "EU_N_868",
+    "--preset", "NARROW_SLOW",
+    "--protocol", "enum",
+    "--mvp",
+    "--servers", "10",
+    "--manual-catchup-clients", "2",
+    "--manual-catchup-at-s", "3600"
+  ],
+  "arms": {
+    "off": [],
+    "on": ["--manual-catchup-0hop"]
+  },
+  "cells": {
+    "reference": []
+  },
+  "seeds": [1, 2, 3, 4, 5],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-manual-catchup-0hop-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false
+}
