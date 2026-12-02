@@ -314,3 +314,31 @@ class SecondClass(unittest.TestCase):
             self.assertEqual(sent[0].get("content_class"), None)
         finally:
             c.close()
+
+    def test_text_from_another_requester_precedes_a_position_backlog(self):
+        # Step 5: text is drained before any non-text frame, not just within one requester.
+        c = _campaign("--archive-class", "position")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            requesters = sorted(i for i in c.servers if i != server.index)[:2]
+            first, second = requesters
+            sent = []
+            c._emit_sr = lambda *args, **kwargs: sent.append(args[2])
+            for _ in range(3):
+                c._queue_served_frame(
+                    server, first, "sr:item_frame",
+                    {"src": server.index, "dst": first, "content_class": 3},
+                    10, first, None,
+                )
+            c._queue_served_frame(
+                server, second, "sr:item_frame",
+                {"src": server.index, "dst": second},
+                10, second, None,
+            )
+            c.enum_queue_cursor = 0
+            c._drain_serve_frame(server)
+            self.assertEqual(len(sent), 1)
+            self.assertIsNone(sent[0].get("content_class"))
+        finally:
+            c.close()
