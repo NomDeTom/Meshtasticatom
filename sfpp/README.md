@@ -631,6 +631,8 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--provide-transport` | `dm`        | `broadcast` (everyone may file), `addressed` (routed, but channel-readable and filed by overhearers), or `dm` (addressee only; the counterfactual) |
 | `--overhear-fraction` | 1.0         | share of ordinary nodes that file an overheard SF++ item frame; archives always file                                   |
 | `--reply-hop-limit`   | `fixed`     | `request-plus-1` / `request-plus-2` size a broadcast item-frame reply from the request's hops taken; `fixed` keeps the operator limit |
+| `--sfpp-hop-by-reach` | off         | item frames take the requester's hops taken + 1 instead of the operator hop limit |
+| `--sfpp-relay-dedupe` | off         | a relay drops an SF++ item frame it already relayed (same message hash and frame) inside 10 s |
 | `--advert-hop-limit`  | `fixed`     | `peer-table` sizes a broadcast advert from the farthest known peer archive's hops plus one; `fixed` keeps the operator limit |
 | `--advert-cadence`    | `fixed`     | `scaled` doubles the advert interval after a matching, hole-free interval up to 8x and resets on a mismatch, an open hole or a new peer |
 | `--track-detection`   | off         | record time from an object appearing at one archive to another first asking for it                 |
@@ -793,6 +795,12 @@ buddy-push loss rule), and last heard. The advert then goes out at the farthest 
 one; before any peer is heard, or after every peer has been silent for `--peer-expiry-s`, it falls
 back to the operator's limit. A result with either arm on carries `relay_hops`, including the
 learned table.
+
+**The SF++ relay dedupe.** Off by default. `--sfpp-relay-dedupe` lets an ordinary relay drop an
+item frame it already put on air for the same message hash and frame position inside 10 s, so a
+second copy arriving by another path is not repeated. It is a per-node table of the last few
+frames; the firmware analogue is 8-16 entries of (message hash, frame) and a timestamp (about
+0.4-0.8 KB) with the same window.
 
 **Advert cadence.** `--advert-cadence fixed` is the shipped interval. `scaled` doubles it after
 each advert while every peer heard since the previous advert advertised a matching summary and the

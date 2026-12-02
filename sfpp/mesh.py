@@ -2583,6 +2583,12 @@ class Mesh:
         self.on_receive = (
             None  # callback(node, packet, rssi, snr) for the campaign's app layer
         )
+        # SF++ relay dedupe: a relay drops an item frame it already relayed inside the window.
+        self.sfpp_relay_dedupe = False
+        self.sfpp_relay_dedupe_window_ms = 10_000.0
+        self.sfpp_relay_dedupe_max = 8
+        self.sfpp_relayed = {}
+        self.on_sfpp_relay_dedupe = None
         # Output-only hooks: `on_transmit(transmission)` at every start of a send, and the
         # transmission being delivered while reception callbacks run. Nothing decides from them.
         self.on_transmit = None
@@ -4664,6 +4670,36 @@ class Mesh:
         packet.hop_start = max(0, packet.hop_start - reduction)
         packet.hop_limit = cap
 
+    def sfpp_relay_dedupe_drop(self, rx, packet):
+        """True when this relay already carried this SF++ item frame inside the window.
+
+        Keyed by the frame's message hash and frame position, so the parts of one object are not
+        conflated. The firmware analogue is a small per-node table of (hash, frame) -> last relay.
+        """
+        if not self.sfpp_relay_dedupe or packet.kind != "sr:item_frame":
+            return False
+        payload = packet.payload if isinstance(packet.payload, dict) else {}
+        message_hash = payload.get("hash")
+        if message_hash is None:
+            return False
+        key = (bytes(message_hash), int(payload.get("frame", 0)))
+        state = self.sfpp_relayed.setdefault(rx, {})
+        now = self.now
+        for old_key, at in list(state.items()):
+            if now - at >= self.sfpp_relay_dedupe_window_ms:
+                del state[old_key]
+        if key in state:
+            self.stats["sfpp_relay_dedupe_dropped"] = (
+                self.stats.get("sfpp_relay_dedupe_dropped", 0) + 1
+            )
+            if self.on_sfpp_relay_dedupe is not None:
+                self.on_sfpp_relay_dedupe(rx, packet)
+            return True
+        state[key] = now
+        while len(state) > self.sfpp_relay_dedupe_max:
+            state.pop(next(iter(state)))
+        return False
+
     def perhaps_rebroadcast(self, rx, packet):
         """NextHopRouter::perhapsRebroadcast. True when a relay copy was queued."""
         node = self.nodes[rx]
@@ -4684,6 +4720,9 @@ class Mesh:
         if not self.is_rebroadcaster(rx, packet):
             return False
         if packet.next_hop not in (NO_NEXT_HOP_PREFERENCE, node.relay_byte):
+            return False
+
+        if self.sfpp_relay_dedupe and self.sfpp_relay_dedupe_drop(rx, packet):
             return False
 
         relay = packet.copy()
