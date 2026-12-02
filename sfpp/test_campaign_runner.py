@@ -443,6 +443,33 @@ class RequestAdvertRule(unittest.TestCase):
         self.assertEqual(decisions[0]["decision"], "reply-seq")
 
 
+class Stall(unittest.TestCase):
+    def test_a_run_that_stops_printing_is_killed_as_stalled(self):
+        spec = _spec()
+        spec["stall_s"] = 1
+        spec["timeout_s"] = 60
+        with tempfile.TemporaryDirectory() as tmp:
+            job = {
+                "kind": "on",
+                "cell": "standard",
+                "arm": "a",
+                "seed": 1,
+                "path": Path(tmp) / "out.json",
+                "args": [],
+            }
+            command = [
+                sys.executable,
+                "-u",
+                "-c",
+                "import time; print('progress sim_s=0', flush=True); time.sleep(30)",
+            ]
+            with mock.patch.object(CR, "command_for", return_value=command):
+                outcome = CR.run_job(spec, Path(tmp), sys.executable, job, use_systemd=False)
+        self.assertEqual(outcome["status"], 125)
+        self.assertIn("STALLED", outcome["reason"])
+        self.assertLess(outcome["seconds"], 10)
+
+
 class Manifest(unittest.TestCase):
     def test_the_manifest_names_commit_content_world_spec_and_host(self):
         spec = _spec()

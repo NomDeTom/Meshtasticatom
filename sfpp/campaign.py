@@ -2564,8 +2564,13 @@ class Campaign:
             return
         now = self.mesh.now
         settled = server.settled_quarantined
+        # Every due row from one peer reads the same advert and the same local window. Building
+        # the summary once per (peer, window, capacity) rather than once per due row is what kept
+        # a day-long run from spending minutes in this tick (the 2026-12-02 timeout).
+        summaries = {}
+        settled_sids = {row["sid"] for row in settled}
         for due in ledger.collect_quarantined(now):
-            if any(row["sid"] == due["sid"] for row in settled):
+            if due["sid"] in settled_sids:
                 continue
             for peer in ledger.sources_for(due["root"], due["sid"]):
                 advert = self.peer_advert.get((server.index, peer))
@@ -2577,13 +2582,16 @@ class Campaign:
                 t0, t1 = self._quantum_window_bounds(
                     window_ms, self.window_margin_ms, advert.get("shift", 0)
                 )
-                local = self._range_summary(
-                    server,
-                    t0,
-                    t1,
-                    advert["capacity"],
-                    include_settled=True,
-                )
+                key = (peer, t0, t1, advert["capacity"])
+                local = summaries.get(key)
+                if local is None:
+                    local = summaries[key] = self._range_summary(
+                        server,
+                        t0,
+                        t1,
+                        advert["capacity"],
+                        include_settled=True,
+                    )
                 if local.count + 1 != advert["count"]:
                     continue
                 difference = (
@@ -2601,6 +2609,7 @@ class Campaign:
                         "stamp_ms": max(0.0, float(stamp)),
                     }
                 )
+                settled_sids.add(due["sid"])
                 break
         server.settled_quarantined = [
             row
@@ -2620,7 +2629,6 @@ class Campaign:
             )
             if window_s > 0:
                 ledger.expire(now, window_s)
-            self._settle_quarantined(server)
             due = ledger.next_due(now)
             if due is None:
                 continue
@@ -5198,6 +5206,10 @@ class Campaign:
                 "window_ms": float(matched_window_ms),
                 "capacity": capacity,
             }
+            # The settle is evidence-driven: a new advert is the only thing that can prove a
+            # quarantined hole matched. Running it on the ledger tick re-tried every quarantined
+            # row ten times a simulated minute and was the 2026-12-02 timeout.
+            self._settle_quarantined(server)
         else:
             t0, t1 = bounds
             local = self._range_summary(server, t0, t1, capacity)
@@ -8151,6 +8163,21 @@ class Campaign:
 
         if self.holdoff_adverts and self.passive_archives and not self.holdoff_from_return:
             self.start_hybrid_holdoff()
+        # A progress line is the runner's stall signal, and an unbuffered log is the difference
+        # between a slow run and an empty one. Sim minutes, not wall.
+        every_ms = 15 * 60 * 1000.0
+        total_s = self.duration_ms / 1000.0
+
+        def progress():
+            print(
+                f"progress sim_s={self.mesh.now / 1000.0:.0f} of {total_s:.0f}",
+                flush=True,
+            )
+            if self.mesh.now + every_ms <= self.duration_ms:
+                self.mesh.at(self.mesh.now + every_ms, progress)
+
+        print(f"progress sim_s=0 of {total_s:.0f}", flush=True)
+        self.mesh.at(every_ms, progress)
         self.mesh.run(self.duration_ms + 900_000)
         self.final_audit_failures = 0 if self.opts.baseline else self._final_audit()
         return self._report(time.time() - started)
