@@ -1462,6 +1462,27 @@ class Campaign:
         self.class_returns = {}
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
+        # Plan 6.5: N ordinary clients ask one in-range archive with hop limit 0. The clients are
+        # kept off the air until the request, so their history has a real hole for the catch-up.
+        self.manual_catchup_0hop = bool(getattr(opts, "manual_catchup_0hop", False))
+        self.manual_catchup_control = bool(
+            getattr(opts, "manual_catchup_control", False)
+        )
+        self.manual_catchup_clients = max(
+            1, int(getattr(opts, "manual_catchup_clients", 2) or 2)
+        )
+        self.manual_catchup_at_ms = (
+            max(0.0, float(getattr(opts, "manual_catchup_at_s", 3600.0) or 0.0)) * 1000.0
+        )
+        self.manual_catchup_state = {
+            "requests": 0,
+            "frames": 0,
+            "filed": set(),
+            "closed": 0,
+            "missing": set(),
+            "served_objects": set(),
+            "airtime_ms": 0.0,
+        }
         self.claimed_requests = set()
         self.absent_servers = set()
         self.bystander_coded = {}
@@ -4263,6 +4284,15 @@ class Campaign:
             self._note_client_held(node_index, message_hash)
             self.counters.bystander_pickups += 1
             self.pickups_per_node[node_index] += 1
+            if (
+                self.manual_catchup_state.get("missing")
+                and (node_index, message_hash) in self.manual_catchup_state["missing"]
+            ):
+                self.manual_catchup_state["missing"].discard(
+                    (node_index, message_hash)
+                )
+                self.manual_catchup_state["closed"] += 1
+                self.manual_catchup_state["filed"].add(node_index)
             self.recovered_deliveries.append(
                 {
                     "node": node_index,
@@ -4334,7 +4364,16 @@ class Campaign:
         self.mesh.at(self.mesh.now + delay, action)
 
     def _sr_send(
-        self, src, kind, payload, length, dst=None, hop_limit=None, polite=False, check=True
+        self,
+        src,
+        kind,
+        payload,
+        length,
+        dst=None,
+        hop_limit=None,
+        polite=False,
+        check=True,
+        direct=False,
     ):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
         if (
@@ -4352,13 +4391,21 @@ class Campaign:
             return False
         # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
         priority = M.PRIORITY_BACKGROUND if self.mvp else None
-        if dst is None:
+        if dst is None or direct:
             self.mesh.originate(
                 src,
                 STORE_FORWARD_PLUSPLUS_APP,
                 length,
                 kind=kind,
                 payload=payload,
+                # A direct frame is heard by the neighbour set, not routed via a next hop; the
+                # payload's dst is what tells the one addressed receiver to act. A non-direct
+                # broadcast keeps mesh.originate's own BROADCAST default.
+                destination=(
+                    None
+                    if direct
+                    else (dst if dst is not None else M.BROADCAST)
+                ),
                 hop_limit=hop_limit,
                 priority=priority,
             )
@@ -6023,12 +6070,19 @@ class Campaign:
         fair_share_ms = SERVE_WINDOW_MS / fair_share
         return max(round_robin, fair_share_ms)
 
-    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit, lane=None):
+    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit, lane=None, direct=False):
         """Queue one item frame for a requester; the drain sends one frame per turn."""
         text = getattr(self, "text_campaign", None)
         if text is not None:
             return text._queue_served_frame(
-                text.servers[server.index], requester, kind, payload, length, dst, hop_limit
+                text.servers[server.index],
+                requester,
+                kind,
+                payload,
+                length,
+                dst,
+                hop_limit,
+                direct=direct,
             )
         last_used = server.enum_queue_last_used
         server.enum_tx_queues.setdefault(requester, [])
@@ -6052,6 +6106,7 @@ class Campaign:
                 "length": length,
                 "dst": dst,
                 "hop_limit": hop_limit,
+                "direct": bool(direct),
                 "priority": priority,
                 "lane": lane or "archive",
             }
@@ -6164,6 +6219,7 @@ class Campaign:
                 frame["dst"],
                 frame["hop_limit"],
                 check=False,
+                direct=bool(frame.get("direct")),
             )
             queue.pop(picked)
             server.lane_times[lane].append(now)
@@ -6185,6 +6241,7 @@ class Campaign:
         hop_limit=None,
         requester=None,
         lane=None,
+        direct=False,
     ):
         """Put one served frame on the air through this archive's single pacer.
 
@@ -6196,7 +6253,15 @@ class Campaign:
             return
         if self.mvp and requester is not None:
             self._queue_served_frame(
-                server, requester, kind, payload, length, dst, hop_limit, lane=lane
+                server,
+                requester,
+                kind,
+                payload,
+                length,
+                dst,
+                hop_limit,
+                lane=lane,
+                **({"direct": True} if direct else {}),
             )
             return
         if not self.util_gate:
@@ -6239,12 +6304,31 @@ class Campaign:
 
         attempt()
 
-    def _emit_sr(self, src, kind, payload, length, dst=None, hop_limit=None, **gate_kw):
+    def _emit_sr(
+        self,
+        src,
+        kind,
+        payload,
+        length,
+        dst=None,
+        hop_limit=None,
+        direct=False,
+        **gate_kw,
+    ):
         """Call the send path without a hop-limit keyword when the arm leaves it at the default."""
         if hop_limit is None:
-            return self._sr_send(src, kind, payload, length, dst=dst, **gate_kw)
+            return self._sr_send(
+                src, kind, payload, length, dst=dst, direct=direct, **gate_kw
+            )
         return self._sr_send(
-            src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
+            src,
+            kind,
+            payload,
+            length,
+            dst=dst,
+            hop_limit=hop_limit,
+            direct=direct,
+            **gate_kw,
         )
 
     def _send_frame(
@@ -6264,6 +6348,8 @@ class Campaign:
         reply_seq=None,
         reply_withheld=None,
         lane=None,
+        hop_limit=None,
+        direct=False,
     ):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
@@ -6315,6 +6401,8 @@ class Campaign:
             payload["reply_withheld"] = int(not_held) | (int(skipped) << 8)
         if reply_seq is not None and self.reply_seq:
             self.counters.reply_seq_frames += 1
+        if direct:
+            self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(length)
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
         if peer_index in self.client_requests:
@@ -6327,9 +6415,14 @@ class Campaign:
                 "sr:item_frame",
                 payload,
                 length,
-                hop_limit=self._reply_hop_limit(reply_hops),
+                hop_limit=(
+                    self._reply_hop_limit(reply_hops)
+                    if hop_limit is None
+                    else hop_limit
+                ),
                 requester=peer_index,
                 **({"lane": lane} if lane is not None else {}),
+                **({"direct": True} if direct else {}),
             )
             return
         self._send_served(
@@ -6339,7 +6432,9 @@ class Campaign:
             length,
             dst=peer_index,
             requester=peer_index,
+            hop_limit=hop_limit,
             **({"lane": lane} if lane is not None else {}),
+            **({"direct": True} if direct else {}),
         )
 
     def _send_object(
@@ -6356,6 +6451,8 @@ class Campaign:
         reply_total=None,
         reply_withheld=None,
         lane=None,
+        hop_limit=None,
+        direct=False,
     ):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         if not self._may_serve_row(server, message_hash, peer_index):
@@ -6410,6 +6507,8 @@ class Campaign:
                     else (int(reply_index) | (int(reply_total) << 8))
                 ),
                 reply_withheld=(reply_withheld if reply_index == 0 else None),
+                hop_limit=hop_limit,
+                direct=direct,
                 **({"lane": lane} if lane is not None else {}),
             )
 
@@ -7406,6 +7505,80 @@ class Campaign:
 
     # ---- client hydration (R1/R2) ------------------------------------------------------
 
+    def _schedule_manual_catchup(self):
+        """Plan 6.5: N clients, kept off the air, ask one direct archive with hop limit 0."""
+        if not (self.manual_catchup_0hop or self.manual_catchup_control) or not self.servers:
+            return
+        # Both directions must be audible, and the strongest pairs are used: the reference world
+        # is directed and a link at the noise floor can be in the graph yet lose the request.
+        pairs = []
+        for node in range(len(self.mesh.nodes)):
+            if node in self.servers or not self.mesh.nodes[node].online:
+                continue
+            for archive in sorted(self.servers):
+                if (
+                    archive in self.mesh.neighbours[node]
+                    and node in self.mesh.neighbours[archive]
+                ):
+                    strength = min(
+                        self.mesh.rssi[node][archive],
+                        self.mesh.rssi[archive][node],
+                    )
+                    pairs.append((strength, node, archive))
+        pairs.sort(key=lambda row: (-row[0], row[1], row[2]))
+        candidates = []
+        archive_for = {}
+        for _strength, node, archive in pairs:
+            if node in archive_for:
+                continue
+            archive_for[node] = archive
+            candidates.append(node)
+            if len(candidates) >= self.manual_catchup_clients:
+                break
+        if not candidates:
+            return
+        at = min(self.manual_catchup_at_ms, max(0.0, self.duration_ms - 60_000.0))
+        for node in candidates:
+            self.mesh.at(0.0, lambda n=node: self.mesh.take_down(n))
+            self.mesh.at(
+                at, lambda n=node, a=archive_for[node]: self._bring_up_manual_client(n, a)
+            )
+        self.manual_catchup_state["clients"] = candidates
+        self.manual_catchup_state["at_ms"] = at
+
+    def _bring_up_manual_client(self, node, archive):
+        self.mesh.bring_up(node)
+        if self.manual_catchup_control and not self.manual_catchup_0hop:
+            return
+        request_id = self.mesh.new_packet_id()
+        # Sim-only: the request is an ordinary CLIENT_REQUEST; only the packet's hop limit marks
+        # the 0-hop arm. The set lets the archive choose the direct reply without a wire field.
+        self.manual_catchup_state.setdefault("request_ids", set()).add(request_id)
+        payload = {
+            "src": node,
+            "dst": archive,
+            "request_id": request_id,
+            "broadcast": False,
+            "since_s": 0,
+            "max_items": CLIENT_REQUEST_MAX_ITEMS,
+            "cursor": 0,
+        }
+        self.manual_catchup_state["requests"] += 1
+        self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(
+            CLIENT_REQUEST_BYTES
+        )
+        self.client_metrics["requests"] += 1
+        self.client_metrics["request_bytes"] += CLIENT_REQUEST_BYTES
+        self._sr_send(
+            node,
+            "sr:client_request",
+            payload,
+            CLIENT_REQUEST_BYTES,
+            dst=archive,
+            hop_limit=0,
+            direct=True,
+        )
+
     def _schedule_client_requests(self):
         """Ordinary nodes that return from an outage and ask an archive for what they missed.
 
@@ -7552,8 +7725,22 @@ class Campaign:
         self._serve_client_request(server, payload)
 
     def _send_request_done(
-        self, server, requester, request, served, deferred, remaining, cursor, retry
+        self,
+        server,
+        requester,
+        request,
+        served,
+        deferred,
+        remaining,
+        cursor,
+        retry,
+        hop_limit=None,
+        manual=False,
     ):
+        if manual:
+            self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(
+                SR_ENVELOPE + 8
+            )
         self._sr_send(
             server.index,
             "sr:request_done",
@@ -7569,6 +7756,7 @@ class Campaign:
             },
             SR_ENVELOPE + 8,
             dst=requester,
+            hop_limit=hop_limit,
         )
 
     def _serve_client_request(self, server, payload):
@@ -7609,6 +7797,24 @@ class Campaign:
             )
             return
         page = items[cursor : cursor + limit]
+        manual = payload.get("request_id") in self.manual_catchup_state.get(
+            "request_ids", ()
+        )
+        hop = 0 if manual else None
+        before_frames = self.counters.frames_sent
+        if manual:
+            clients = set(self.manual_catchup_state.get("clients") or ())
+            for node in range(len(self.mesh.nodes)):
+                if (
+                    node in self.servers
+                    or node in clients
+                    or not self.mesh.nodes[node].online
+                ):
+                    continue
+                for message_hash in page:
+                    if message_hash not in self.heard_text[node]:
+                        self.manual_catchup_state["missing"].add((node, message_hash))
+            self.manual_catchup_state["served_objects"].update(page)
         served = 0
         deferred = 0
         for message_hash in page:
@@ -7618,8 +7824,19 @@ class Campaign:
             if decision == "skip":
                 deferred += 1
                 continue
-            self._send_object(server, requester, message_hash, lane="client")
+            self._send_object(
+                server,
+                requester,
+                message_hash,
+                lane="client",
+                hop_limit=hop,
+                direct=manual,
+            )
             served += 1
+        if manual:
+            self.manual_catchup_state["frames"] += (
+                self.counters.frames_sent - before_frames
+            )
         remaining = max(0, len(items) - cursor - len(page))
         retry = max(1, int(self.serve_cooldown_ms / 1000.0)) if deferred else 0
         self._send_request_done(
@@ -7631,6 +7848,8 @@ class Campaign:
             remaining,
             cursor + len(page),
             retry,
+            hop_limit=hop,
+            manual=manual,
         )
 
     def _recv_request_done(self, node, payload):
@@ -7713,6 +7932,20 @@ class Campaign:
             "sessions": len(rows),
             "tau90_s": round(sum(taus) / len(taus), 1) if taus else None,
             "completeness": round(sum(comps) / len(comps), 4) if comps else None,
+        }
+
+    def _manual_catchup_report(self):
+        if not (self.manual_catchup_0hop or self.manual_catchup_control):
+            return None
+        state = self.manual_catchup_state
+        return {
+            "clients": list(state.get("clients") or []),
+            "requests": state["requests"],
+            "served_frames": state["frames"],
+            "served_objects": len(state["served_objects"]),
+            "neighbours_filed": len(state["filed"]),
+            "holes_closed": state["closed"],
+            "airtime_s": round(state["airtime_ms"] / 1000.0, 1),
         }
 
     def _client_report(self):
@@ -8074,6 +8307,7 @@ class Campaign:
         self._schedule_traceroutes()
         self._schedule_admin_sessions()
         self._schedule_client_requests()
+        self._schedule_manual_catchup()
         self.mesh.start_hop_scaling()
         self._start_util_sampling()
         self._start_counter_sampling()
@@ -8469,6 +8703,9 @@ class Campaign:
                 **self._drift_report(),
                 **self._stretch_report(total),
             }
+        if self.manual_catchup_0hop or self.manual_catchup_control:
+            # Only the arms carry this, so a default run's report stays bit-identical.
+            report["manual_catchup"] = self._manual_catchup_report()
         return report
 
     def _d19_metrics(self):
@@ -9766,6 +10003,30 @@ def build_parser():
         type=float,
         default=0.0,
         help="ordinary clients that ask an archive for missed texts (R1); 0 disables the path",
+    )
+    ap.add_argument(
+        "--manual-catchup-0hop",
+        action="store_true",
+        help="N ordinary clients, off the air until the request, each ask one direct archive "
+        "with hop limit 0; neighbours overhear and file the reply item frames",
+    )
+    ap.add_argument(
+        "--manual-catchup-control",
+        action="store_true",
+        help="take the same clients off the air and return them, but send no request: the "
+        "paired control for --manual-catchup-0hop",
+    )
+    ap.add_argument(
+        "--manual-catchup-clients",
+        type=int,
+        default=2,
+        help="how many direct clients send the 0-hop request",
+    )
+    ap.add_argument(
+        "--manual-catchup-at-s",
+        type=float,
+        default=3600.0,
+        help="simulated second at which the clients return and send their 0-hop request",
     )
     ap.add_argument(
         "--client-fraction",
