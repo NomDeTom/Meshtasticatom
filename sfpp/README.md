@@ -2064,8 +2064,8 @@ decides what a result rests on:
 | `lib/clutter.py`, `lib/osm_clutter.py`            | yes     | same - and the larger of the two terms on Batumi |
 | `lib/phy.py`, `lib/radio_loss.py`, `lib/config.py` | yes     | the link budget and the PER curve, throughout  |
 | link calibration (in `radio_loss`)                | yes     | scenario-carried, refusable with `--no-link-calibration` |
-| `lib/dcr.py` (dynamic coding rate)                | **no**  | `--coding-rate-ladder` is an unreleased branch's behaviour, not this |
-| `lib/dtp.py` (dynamic TX power)                   | **no**  | not modelled                                   |
+| `lib/dcr.py` (dynamic coding rate)                | partly  | the mesh TX path reads the Config DCR policy when `--dcr` is on; `--coding-rate-ladder` is a separate branch behaviour |
+| `lib/dtp.py` (dynamic TX power)                   | partly  | the mesh TX path lowers an addressed packet's power when `--dtp` is on; never above the ceiling |
 | `lib/link_model.py`                               | partly  | its decomposition is reproduced in `_build_links` so this transport's own per-node gains and per-pair skew survive; the function itself is not called |
 
 The other direction works too: a scenario composes with everything this transport added, so
