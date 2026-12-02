@@ -4232,7 +4232,9 @@ class Campaign:
                 length,
                 kind=kind,
                 payload=payload,
-                destination=dst,
+                # A direct frame is heard by the neighbour set, not routed via a next hop; the
+                # payload's dst is what tells the one addressed receiver to act.
+                destination=None if direct else dst,
                 hop_limit=hop_limit,
                 priority=priority,
             )
@@ -7188,19 +7190,30 @@ class Campaign:
         """Plan 6.5: N clients, kept off the air, ask one direct archive with hop limit 0."""
         if not self.manual_catchup_0hop or not self.servers:
             return
+        # Both directions must be audible, and the strongest pairs are used: the reference world
+        # is directed and a link at the noise floor can be in the graph yet lose the request.
+        pairs = []
+        for node in range(len(self.mesh.nodes)):
+            if node in self.servers or not self.mesh.nodes[node].online:
+                continue
+            for archive in sorted(self.servers):
+                if (
+                    archive in self.mesh.neighbours[node]
+                    and node in self.mesh.neighbours[archive]
+                ):
+                    strength = min(
+                        self.mesh.rssi[node][archive],
+                        self.mesh.rssi[archive][node],
+                    )
+                    pairs.append((strength, node, archive))
+        pairs.sort(key=lambda row: (-row[0], row[1], row[2]))
         candidates = []
         archive_for = {}
-        for archive in sorted(self.servers):
-            for node in sorted(self.mesh.neighbours[archive]):
-                if (
-                    node not in self.servers
-                    and node not in archive_for
-                    and self.mesh.nodes[node].online
-                ):
-                    archive_for[node] = archive
-                    candidates.append(node)
-                if len(candidates) >= self.manual_catchup_clients:
-                    break
+        for _strength, node, archive in pairs:
+            if node in archive_for:
+                continue
+            archive_for[node] = archive
+            candidates.append(node)
             if len(candidates) >= self.manual_catchup_clients:
                 break
         if not candidates:
