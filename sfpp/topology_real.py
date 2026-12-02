@@ -2028,9 +2028,25 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     return path
 
 
+TOPOLOGY_SCHEMAS = frozenset(
+    {"sfpp-topology-v2", "sfpp-topology-v3", "sfpp-topology-v4"}
+)
+
+
 def load_topology(path):
     """A Scenario carrying the file's points, roles, radio attributes and directed link SNRs."""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    schema = payload.get("schema")
+    if not schema:
+        raise ValueError(
+            f"topology file {path} has no schema; write sfpp-topology-v4 "
+            "(or -v3/-v2 for an older file)"
+        )
+    if schema not in TOPOLOGY_SCHEMAS:
+        raise ValueError(
+            f"topology file {path} uses unknown schema {schema!r}; this loader knows "
+            + ", ".join(sorted(TOPOLOGY_SCHEMAS))
+        )
     rows = sorted(payload["nodes"], key=lambda row: int(row["index"]))
     points = [(float(row["x"]), float(row["y"])) for row in rows]
     roles = [str(row.get("role") or "CLIENT") for row in rows]
