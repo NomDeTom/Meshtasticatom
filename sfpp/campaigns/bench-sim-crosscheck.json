@@ -78,6 +78,8 @@
       "8",
       "--frame-body-max",
       "64",
+      "--broadcast-interval-s",
+      "60",
       "--topology-file",
       "sfpp/worlds/bench-trio/bench-trio-direct.json"
     ],
