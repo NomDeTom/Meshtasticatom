@@ -315,6 +315,12 @@ class Rule(unittest.TestCase):
         decisions = CR.apply_rule(self._rule(), means)
         self.assertEqual(decisions[0]["decision"], "request-plus-2")
 
+    def test_a_missing_guard_fails_the_rule(self):
+        means = self._means()
+        means["standard"]["request-plus-1"]["m13_tau90_s"] = None
+        decisions = CR.apply_rule(self._rule(), means)
+        self.assertEqual(decisions[0]["decision"], "request-plus-2")
+
     def test_no_arm_passing_falls_back_to_the_baseline(self):
         rule = {"baseline": "fixed", "default": "fixed", "decisions": [
             {"choose": "request-plus-1", "when": {"sfpp_airtime_s": {"drop_at_least": 5.0}}}

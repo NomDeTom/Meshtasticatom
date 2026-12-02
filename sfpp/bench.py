@@ -902,6 +902,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
     if getattr(c, "archive_class", "none") != "none":
         # Only the class arm carries this, so a text-only run's JSON is unchanged.
         out["by_class"] = report.get("by_class")
+    out["fallback"] = getattr(c, "fallback_stats", None)
     if getattr(c.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
         # Only the arm carries this, so an off run's JSON is byte-for-byte what it was before.
         out["capture_collision"] = {
@@ -1995,6 +1996,13 @@ def main(argv=None):
     )
     ap.add_argument("--listen-only-archives", type=int, default=0)
     ap.add_argument("--range-arm", default="off", choices=("off", "A", "B"))
+    ap.add_argument(
+        "--fallback",
+        default="listing",
+        choices=("listing", "range-split", "staged", "extension", "interval"),
+        help="whole-window mismatch fallback (analysis §2.3-§2.6)",
+    )
+    ap.add_argument("--fallback-capacity", type=int, default=0)
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
@@ -2124,8 +2132,10 @@ def main(argv=None):
     )
     ap.add_argument(
         "--window-aware-capacity",
-        action="store_true",
-        help="size the sketch from the window it covers; also the over-capacity skip",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="size the sketch from the window it covers; --no-window-aware-capacity is the "
+        "write-driven control",
     )
     ap.add_argument(
         "--serve-once",
@@ -2259,6 +2269,10 @@ def main(argv=None):
         extra.append("--pull-retry")
     if args.range_arm != "off":
         extra += ["--range-arm", args.range_arm]
+    if args.fallback != "listing":
+        extra += ["--fallback", args.fallback]
+    if args.fallback_capacity:
+        extra += ["--fallback-capacity", str(args.fallback_capacity)]
     if args.range_capacity != "32":
         extra += ["--range-capacity", args.range_capacity]
     if args.passive_bystander:
@@ -2361,8 +2375,10 @@ def main(argv=None):
         extra.append("--hole-ledger")
     if args.reply_hop_limit != "fixed":
         extra += ["--reply-hop-limit", args.reply_hop_limit]
-    if args.window_aware_capacity:
+    if args.window_aware_capacity is True:
         extra.append("--window-aware-capacity")
+    elif args.window_aware_capacity is False:
+        extra.append("--no-window-aware-capacity")
     if args.serve_once != "off":
         extra += ["--serve-once", args.serve_once]
     if args.serve_cooldown_s != 900.0:
