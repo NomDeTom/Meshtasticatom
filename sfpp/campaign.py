@@ -4198,7 +4198,16 @@ class Campaign:
         self.mesh.at(self.mesh.now + delay, action)
 
     def _sr_send(
-        self, src, kind, payload, length, dst=None, hop_limit=None, polite=False, check=True
+        self,
+        src,
+        kind,
+        payload,
+        length,
+        dst=None,
+        hop_limit=None,
+        polite=False,
+        check=True,
+        direct=False,
     ):
         """Put one SR message on the air. Broadcast floods; addressed traffic takes the DM path."""
         if (
@@ -4216,13 +4225,14 @@ class Campaign:
             return False
         # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
         priority = M.PRIORITY_BACKGROUND if self.mvp else None
-        if dst is None:
+        if dst is None or direct:
             self.mesh.originate(
                 src,
                 STORE_FORWARD_PLUSPLUS_APP,
                 length,
                 kind=kind,
                 payload=payload,
+                destination=dst,
                 hop_limit=hop_limit,
                 priority=priority,
             )
@@ -5879,7 +5889,7 @@ class Campaign:
         fair_share_ms = SERVE_WINDOW_MS / fair_share
         return max(round_robin, fair_share_ms)
 
-    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit, lane=None):
+    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit, lane=None, direct=False):
         """Queue one item frame for a requester; the drain sends one frame per turn."""
         text = getattr(self, "text_campaign", None)
         if text is not None:
@@ -6020,6 +6030,7 @@ class Campaign:
                 frame["dst"],
                 frame["hop_limit"],
                 check=False,
+                direct=bool(frame.get("direct")),
             )
             queue.pop(picked)
             server.lane_times[lane].append(now)
@@ -6041,6 +6052,7 @@ class Campaign:
         hop_limit=None,
         requester=None,
         lane=None,
+        direct=False,
     ):
         """Put one served frame on the air through this archive's single pacer.
 
@@ -6052,7 +6064,15 @@ class Campaign:
             return
         if self.mvp and requester is not None:
             self._queue_served_frame(
-                server, requester, kind, payload, length, dst, hop_limit, lane=lane
+                server,
+                requester,
+                kind,
+                payload,
+                length,
+                dst,
+                hop_limit,
+                lane=lane,
+                direct=direct,
             )
             return
         if not self.util_gate:
@@ -6095,15 +6115,34 @@ class Campaign:
 
         attempt()
 
-    def _emit_sr(self, src, kind, payload, length, dst=None, hop_limit=None, **gate_kw):
+    def _emit_sr(
+        self,
+        src,
+        kind,
+        payload,
+        length,
+        dst=None,
+        hop_limit=None,
+        direct=False,
+        **gate_kw,
+    ):
         """Call the send path without a hop-limit keyword when the arm leaves it at the default."""
         if hop_limit is None:
-            return self._sr_send(src, kind, payload, length, dst=dst, **gate_kw)
+            return self._sr_send(
+                src, kind, payload, length, dst=dst, direct=direct, **gate_kw
+            )
         return self._sr_send(
-            src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
+            src,
+            kind,
+            payload,
+            length,
+            dst=dst,
+            hop_limit=hop_limit,
+            direct=direct,
+            **gate_kw,
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False, lane=None, hop_limit=None):
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False, lane=None, hop_limit=None, direct=False):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -6168,10 +6207,11 @@ class Campaign:
             dst=peer_index,
             requester=peer_index,
             hop_limit=hop_limit,
+            direct=direct,
             **({"lane": lane} if lane is not None else {}),
         )
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False, lane=None, hop_limit=None):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False, lane=None, hop_limit=None, direct=False):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         if not self._may_serve_row(server, message_hash, peer_index):
             return
@@ -6219,6 +6259,7 @@ class Campaign:
                 reply_hops=reply_hops,
                 force_broadcast=force_broadcast,
                 hop_limit=hop_limit,
+                direct=direct,
                 **({"lane": lane} if lane is not None else {}),
             )
 
@@ -7196,6 +7237,7 @@ class Campaign:
             CLIENT_REQUEST_BYTES,
             dst=archive,
             hop_limit=0,
+            direct=True,
         )
 
     def _schedule_client_requests(self):
@@ -7432,7 +7474,12 @@ class Campaign:
                 deferred += 1
                 continue
             self._send_object(
-                server, requester, message_hash, lane="client", hop_limit=hop
+                server,
+                requester,
+                message_hash,
+                lane="client",
+                hop_limit=hop,
+                direct=manual,
             )
             served += 1
         if manual:
