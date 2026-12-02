@@ -5932,7 +5932,7 @@ class Campaign:
                 length,
                 hop_limit=self._reply_hop_limit(reply_hops),
                 requester=peer_index,
-                lane=lane,
+                **({"lane": lane} if lane is not None else {}),
             )
             return
         self._send_served(
@@ -5942,7 +5942,7 @@ class Campaign:
             length,
             dst=peer_index,
             requester=peer_index,
-            lane=lane,
+            **({"lane": lane} if lane is not None else {}),
         )
 
     def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False, lane=None):
@@ -5992,7 +5992,7 @@ class Campaign:
                 bucket=bucket,
                 reply_hops=reply_hops,
                 force_broadcast=force_broadcast,
-                lane=lane,
+                **({"lane": lane} if lane is not None else {}),
             )
 
     def _wage_may_serve(self, server, message_hash, payload):
