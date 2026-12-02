@@ -128,6 +128,16 @@ name, refuses a dict or a method, and coerces the value to the attribute's own b
 type. `../sfpp/README.md` §4.3a lists every switch with its default; `configuration.md` explains
 what each setting does.
 
+**Which cell reaches a setup switch.** The reference and observed topology files prescribe every
+link's SNR, so the radio-budget switches act only on a generated world: `--channel-num`,
+`--antenna-gain-dbi`, `--antenna-height-m`, `--configured-tx-power`, `--link-shadowing`,
+`--shadowing-mean-db`, `--shadowing-stddev-db`, `--radio-asymmetry-db`, `--noise-floor-dbm`, the
+path-loss/`fspl-excess` knobs and the reported-SNR clamps. Clutter switches need a `--scenario` with
+a land-cover raster; terrain switches need terrain under the mesh. DCR/DTP need their features
+enabled (`--dcr`, `--dtp`); the switch-sensitivity spec has `generated`, `generated-scenario` and
+`features` cells for these. Interference and the connectivity map are not modelled on `sfpp.mesh`
+and fail loudly if named; `--channel-util-retry-ms` likewise has no periodic-module retry path to space.
+
 The old pre-override flags still work and are the usual route for the main choices: `--preset`,
 `--region`, `--tx-power`, `--path-loss-model`, `--noise-model`, `--phy-loss`/`--no-phy-loss` and
 `--link-shadowing`/`--no-link-shadowing`. Do not set the same setting twice: `--conf` is applied

@@ -12,7 +12,9 @@ payload decode probability near weak-link edges.
 
 from dataclasses import dataclass
 
-from lib.packet import NODENUM_BROADCAST
+# The one value this module needs from lib.packet; kept local so importing the scorer does not
+# pull in the vendored discrete-event stack (and simpy) on the transport path.
+NODENUM_BROADCAST = 0xFFFFFFFF
 
 
 CR_SLIM = 5

@@ -3,7 +3,7 @@
   "name": "switch-sensitivity",
   "question": "Which named setup switches actually move a headline metric of the SF++ campaign path?",
   "tool": "campaign",
-  "world": "reference",
+  "world": "none",
   "schedule": false,
   "base": [
     "--hours",
@@ -278,8 +278,8 @@
   },
   "cells": {
     "mesh": [
-      "--protocol",
-      "none"
+      "--topology-file",
+      "sfpp/worlds/reference/ne-reference-topology.json"
     ],
     "mvp": [
       "--protocol",
@@ -288,12 +288,52 @@
       "--servers",
       "2",
       "--advert-interval-s",
-      "60"
+      "60",
+      "--topology-file",
+      "sfpp/worlds/reference/ne-reference-topology.json"
     ],
     "capture": [
       "--protocol",
       "none",
-      "--capture-collision"
+      "--capture-collision",
+      "--topology-file",
+      "sfpp/worlds/reference/ne-reference-topology.json"
+    ],
+    "generated": [
+      "--topology",
+      "uniform",
+      "--nodes",
+      "60",
+      "--area",
+      "8000",
+      "--min-dist",
+      "100"
+    ],
+    "generated-scenario": [
+      "--topology",
+      "uniform",
+      "--nodes",
+      "60",
+      "--area",
+      "8000",
+      "--min-dist",
+      "100",
+      "--scenario",
+      "rolling"
+    ],
+    "features": [
+      "--protocol",
+      "none",
+      "--topology",
+      "uniform",
+      "--nodes",
+      "60",
+      "--area",
+      "8000",
+      "--min-dist",
+      "100",
+      "--dcr",
+      "--dtp"
     ]
   },
   "seeds": [
@@ -312,5 +352,5 @@
     "default": "baseline",
     "decisions": []
   },
-  "note": "The dry run is expected to list identical arms: that is the inert set. The full run writes the per-switch deltas and INERT flags."
+  "note": "Reference-world cells keep the historical baseline. generated, generated-scenario and features are the cells that reach the radio-budget, terrain/clutter and DCR/DTP switches; a switch inert in a reference cell may move there."
 }
