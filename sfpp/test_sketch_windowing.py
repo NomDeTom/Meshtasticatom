@@ -39,7 +39,10 @@ class Spec(unittest.TestCase):
         self.assertIn("per-peer", spec["arms"]["per-peer"])
         self.assertIn("--capture-collision", spec["base"])
         self.assertEqual(spec["seeds"], list(range(1, 11)))
-        self.assertEqual(list(spec["cells"]), ["damaged", "standard", "mixed"])
+        self.assertEqual(
+            list(spec["cells"]), ["wiring", "damaged", "standard", "mixed"]
+        )
+        self.assertIn("--hours", spec["cells"]["wiring"])
         self.assertEqual(spec["rule"]["baseline"], "today")
 
 
