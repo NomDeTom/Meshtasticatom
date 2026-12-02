@@ -501,6 +501,7 @@ class Counters:
         "whole_window_adverts",
         "whole_window_failures",
         "whole_window_skips",
+        "range_listings_sent",
         "duplicate_item_requests",
         "client_requests_no_archive",
         "requests_past_own_window",
@@ -927,6 +928,13 @@ def progress_line(
     return " ".join(parts)
 
 
+def range_listing_slices(t0, t1, count=4):
+    """Split [t0, t1] into contiguous time slices for a range listing."""
+    count = max(1, int(count or 1))
+    width = (float(t1) - float(t0)) / count
+    return [(float(t0) + width * i, float(t0) + width * (i + 1)) for i in range(count)]
+
+
 class Campaign:
     def __init__(self, opts, seed):
         # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
@@ -1002,6 +1010,9 @@ class Campaign:
         self.hole_found_adverts = []
         self.fallback_arm = getattr(opts, "fallback", "listing")
         self.fallback_capacity = int(getattr(opts, "fallback_capacity", 0) or 0)
+        self.range_listing = bool(getattr(opts, "range_listing", False))
+        self.range_listing_slices = max(1, int(getattr(opts, "range_listing_slices", 4) or 4))
+        self.range_listing_done = set()
         self.fallback_stats = {
             "arm": self.fallback_arm,
             "calls": 0,
@@ -4755,6 +4766,7 @@ class Campaign:
             "sr:window_digest": self._recv_window_digest,
             "sr:range_request": self._recv_range_request,
             "sr:range_reply": self._recv_range_reply,
+            "sr:range_listing": self._recv_fallback_noop,
             "sr:advert_request": self._recv_advert_request,
             "sr:not_held": self._recv_not_held,
             "sr:listing_too_large": self._recv_listing_too_large,
@@ -5247,6 +5259,42 @@ class Campaign:
         if difference:
             self._ledger_note_difference(server, peer, difference, t0, t1)
 
+    def _range_listing_repair(self, server, peer, t0, t1, capacity):
+        """A listing split by time slice, instead of one whole-window listing."""
+        source = self.servers.get(peer)
+        key = (server.index, peer, int(t0), int(t1))
+        if source is None or key in self.range_listing_done:
+            self._ledger_note_listing(server, peer, ids=1, t0=t0, t1=t1)
+            return
+        self.range_listing_done.add(key)
+        for s0, s1 in range_listing_slices(t0, t1, self.range_listing_slices):
+            self.counters.range_listings_sent += 1
+            self._sr_send(
+                server.index,
+                "sr:range_listing",
+                {
+                    "src": server.index,
+                    "dst": peer,
+                    "t0": int(s0 // 1000.0),
+                    "t1": int(s1 // 1000.0),
+                },
+                40 + 4 * min(48, max(1, int(capacity))),
+                dst=peer,
+            )
+            peer_ids = {
+                self._sid(message_hash)
+                for message_hash in self._range_members(source, s0, s1)
+            }
+            local_ids = {
+                self._sid(message_hash)
+                for message_hash in self._range_members(server, s0, s1)
+            }
+            difference = peer_ids - local_ids
+            if difference:
+                self._ledger_note_difference(
+                    server, peer, list(difference), s0, s1
+                )
+
     def _window_fallback(self, server, peer, payload, local, capacity, t0, t1, reason):
         """Resolve a whole-window mismatch with the arm named on the command line.
 
@@ -5258,6 +5306,9 @@ class Campaign:
         if self.fallback_capacity:
             capacity = self.fallback_capacity
         ids = max(1, abs(int(payload.get("count", 0)) - local.count))
+        if self.range_listing:
+            self._range_listing_repair(server, peer, t0, t1, capacity)
+            return
         if self.fallback_arm == "listing":
             # The count gap is the per-peer arm's first observation when the advert cannot be
             # decoded; without it the controller never leaves the write-driven starting point.
@@ -10808,6 +10859,12 @@ def build_parser():
         default="off",
         choices=("off", "A", "B"),
         help="Q2e: on-demand stamped-time range sketch catch-up",
+    )
+    ap.add_argument(
+        "--range-listing",
+        action="store_true",
+        help="on an undecodable whole-window mismatch, list by time slice instead of one "
+        "whole-window listing",
     )
     ap.add_argument(
         "--fallback",

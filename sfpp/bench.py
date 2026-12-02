@@ -792,6 +792,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "serve_once_skipped",
                 "serve_once_broadcasts",
                 "frame_filing_refused",
+                "range_listings_sent",
                 "request_adverts",
                 "request_advert_serves",
                 "request_advert_fallbacks",
@@ -858,6 +859,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "whole_window_adverts": c.counters.whole_window_adverts,
         "whole_window_failures": c.counters.whole_window_failures,
         "whole_window_skips": c.counters.whole_window_skips,
+        "range_listings_sent": c.counters.range_listings_sent,
         "item_dedupe": bool(getattr(c, "item_dedupe", False)),
         "duplicate_item_requests": c.counters.duplicate_item_requests,
         "duplicate_serves": c.counters.duplicate_serves,
@@ -2034,6 +2036,11 @@ def main(argv=None):
     ap.add_argument("--listen-only-archives", type=int, default=0)
     ap.add_argument("--range-arm", default="off", choices=("off", "A", "B"))
     ap.add_argument(
+        "--range-listing",
+        action="store_true",
+        help="on an undecodable whole-window mismatch, list by time slice instead of one listing",
+    )
+    ap.add_argument(
         "--fallback",
         default="listing",
         choices=("listing", "range-split", "staged", "extension", "interval"),
@@ -2360,6 +2367,8 @@ def main(argv=None):
         extra.append("--pull-retry")
     if args.range_arm != "off":
         extra += ["--range-arm", args.range_arm]
+    if args.range_listing:
+        extra.append("--range-listing")
     if args.fallback != "listing":
         extra += ["--fallback", args.fallback]
     if args.fallback_capacity:

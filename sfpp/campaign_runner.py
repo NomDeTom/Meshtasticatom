@@ -725,6 +725,7 @@ def metrics_of(result):
         # Windowing and fallback cost, so a practicality rule can see a doomed decode rather than
         # only its downstream repair time.
         "whole_window_skips": result.get("whole_window_skips"),
+        "range_listings_sent": result.get("range_listings_sent"),
         "whole_window_failures": result.get("whole_window_failures"),
         "range_requests": result.get("range_requests", sfpp.get("range_requests")),
         "range_replies": result.get("range_replies", sfpp.get("range_replies")),
