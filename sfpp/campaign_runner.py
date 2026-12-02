@@ -642,6 +642,28 @@ def metrics_of(result):
     out["detection_p90_s"] = detection.get("p90_s")
     for key, value in by_kind.items():
         out.setdefault(f"airtime_{key}_s", value)
+    # The class arms carry a by-class table; a text-only run has none and these stay absent.
+    for kind, row in (result.get("by_class") or {}).items():
+        if not isinstance(row, dict):
+            continue
+        out[f"{kind}_airtime_s"] = row.get("airtime_s")
+        out[f"{kind}_archived"] = row.get("archived")
+        repair = row.get("repair") or {}
+        out[f"{kind}_repair_p90_s"] = repair.get("p90_s")
+    for kind, rows in (card.get("class_session_catchup") or {}).items():
+        taus = [
+            row.get("tau_90_s")
+            for row in rows
+            if _number(row.get("tau_90_s")) is not None
+        ]
+        out[f"{kind}_m13_tau90_s"] = (
+            round(sum(taus) / len(taus), 3) if taus else None
+        )
+    for kind in ("position", "telemetry", "nodeinfo"):
+        class_tau = out.get(f"{kind}_m13_tau90_s")
+        text_tau = out.get("m13_tau90_s")
+        if class_tau is not None and text_tau:
+            out[f"{kind}_m13_over_text"] = round(class_tau / text_tau - 1.0, 4)
     return out
 
 
@@ -687,10 +709,20 @@ def cell_means(spec, out):
 
 def _condition_ok(condition, base, value):
     lower_better = condition.get("lower_is_better", True)
-    if value is None or base is None:
+    if value is None:
+        return True
+    # A ceiling is read off the arm alone; it needs no baseline value.
+    if "at_most" in condition:
+        return value <= float(condition["at_most"])
+    if "at_least" in condition:
+        return value >= float(condition["at_least"])
+    if base is None:
         return True
     if "drop_at_least" in condition:
         return base > 0 and (1.0 - value / base) >= float(condition["drop_at_least"])
+    if "within_points" in condition:
+        worse = value > base if lower_better else value < base
+        return (not worse) or abs(value - base) <= float(condition["within_points"])
     if "within" in condition:
         if base == 0:
             return True
@@ -723,7 +755,14 @@ def apply_rule(rule, means):
             conditions = step.get("when") or {}
             ok = True
             failed = None
+            for metric in step.get("require") or rule.get("require") or []:
+                if arms[arm].get(metric) is None:
+                    ok = False
+                    failed = f"{metric} missing"
+                    break
             for metric, condition in conditions.items():
+                if not ok:
+                    break
                 if metric == "no_worse":
                     for name in condition:
                         lower = name not in higher

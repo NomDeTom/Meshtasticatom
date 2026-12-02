@@ -64,6 +64,18 @@ class Specs(unittest.TestCase):
         self.assertEqual(spec["rule"]["baseline"], "fixed")
         self.assertEqual(spec["rule"]["default"], "fixed")
 
+    def test_the_content_classes_spec_advertises_its_class_and_requires_the_guards(self):
+        spec = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "content-classes.json")
+        )
+        for arm in ("text-position", "text-telemetry", "text-nodeinfo", "text-all"):
+            self.assertIn("--advertise-class", spec["arms"][arm])
+        for step in spec["rule"]["decisions"]:
+            self.assertTrue(
+                {"m13_tau90_s", "m16_p90_s", "m18_airtime_share"}
+                <= set(step.get("require") or [])
+            )
+
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
@@ -303,6 +315,61 @@ class Rule(unittest.TestCase):
         ]}
         decisions = CR.apply_rule(rule, self._means())
         self.assertEqual(decisions[0]["decision"], "fixed")
+
+    def test_within_points_is_an_absolute_bound(self):
+        means = self._means()
+        means["standard"]["fixed"]["m18_airtime_share"] = 0.60
+        means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.64
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "when": {"m18_airtime_share": {"within_points": 0.05}},
+                }
+            ],
+        }
+        self.assertEqual(
+            CR.apply_rule(rule, means)[0]["decision"], "request-plus-1"
+        )
+        means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.66
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+
+    def test_a_required_metric_that_is_missing_fails_the_step(self):
+        means = self._means()
+        means["standard"]["request-plus-1"].pop("m13_tau90_s", None)
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "require": ["m13_tau90_s"],
+                    "when": {"sfpp_airtime_s": {"drop_at_least": 0.0}},
+                }
+            ],
+        }
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+
+    def test_at_most_is_an_absolute_ceiling(self):
+        means = self._means()
+        means["standard"]["request-plus-1"]["position_m13_over_text"] = 0.08
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "when": {"position_m13_over_text": {"at_most": 0.10}},
+                }
+            ],
+        }
+        self.assertEqual(
+            CR.apply_rule(rule, means)[0]["decision"], "request-plus-1"
+        )
+        means["standard"]["request-plus-1"]["position_m13_over_text"] = 0.12
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
 
 
 class Manifest(unittest.TestCase):
