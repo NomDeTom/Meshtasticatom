@@ -117,27 +117,26 @@ the run's `Config` after `make_config`, and `--conf NAME=VALUE` reaches any `Con
 
 ```bash
 python3 -m sfpp.campaign --protocol none --hours 1 --nodes 20 --seed 1 --no-charts \
-    --capture-collision --noise-floor-dbm -112 \
+    --interference-level 0.15 --noise-floor-dbm -112 \
     --conf MODEL_SHADOWING_STDDEV=9 --conf PHY_LOSS_MODEL_NAME=snr_payload_v1 \
     --out /home/user/Meshtasticatom-sim-results/switches.json
 ```
 
 The named switches are grouped in `--help`: radio and channel, collisions, PHY loss, noise, links
-and shadowing, timing and CAD, world, and SF++ protocol. `--conf` refuses an unknown
+and shadowing, interference, timing and CAD, world, and SF++ protocol. `--conf` refuses an unknown
 name, refuses a dict or a method, and coerces the value to the attribute's own bool/int/float/str
 type. `../sfpp/README.md` §4.3a lists every switch with its default; `configuration.md` explains
 what each setting does.
 
-**Where a setup switch has effect.** A fixed-link topology file (`--topology-file`, including the
-committed reference and observed worlds) prescribes every link's SNR, so the radio-budget switches
-never act there: `--channel-num`, `--antenna-gain-dbi`, `--antenna-height-m`,
-`--configured-tx-power`, `--link-shadowing`, `--shadowing-mean-db`, `--shadowing-stddev-db`,
-`--radio-asymmetry-db`, `--noise-floor-dbm`, the path-loss/`fspl-excess` knobs and the reported-SNR
-clamps. Use a generated world (`--topology` and `--area`, with no `--topology-file`) to exercise
-them. Clutter switches need a `--scenario` with a land-cover raster; terrain switches need terrain
-under the mesh. `--phy-loss-min-success` is wired but below resolution on the reference world's
-strong links; `--phy-loss-model` names the single curve and only changes the report. This is why
-the switch-sensitivity run calls those switches inert: the world, not the wiring, is the reason.
+**Which cell reaches a setup switch.** The reference and observed topology files prescribe every
+link's SNR, so the radio-budget switches act only on a generated world: `--channel-num`,
+`--antenna-gain-dbi`, `--antenna-height-m`, `--configured-tx-power`, `--link-shadowing`,
+`--shadowing-mean-db`, `--shadowing-stddev-db`, `--radio-asymmetry-db`, `--noise-floor-dbm`, the
+path-loss/`fspl-excess` knobs and the reported-SNR clamps. Clutter switches need a `--scenario` with
+a land-cover raster; terrain switches need terrain under the mesh. DCR/DTP need their features
+enabled (`--dcr`, `--dtp`); the switch-sensitivity spec has `generated`, `generated-scenario` and
+`features` cells for these. Interference and the connectivity map are not modelled on `sfpp.mesh`
+and fail loudly if named.
 
 The old pre-override flags still work and are the usual route for the main choices: `--preset`,
 `--region`, `--tx-power`, `--path-loss-model`, `--noise-model`, `--phy-loss`/`--no-phy-loss` and

@@ -3,7 +3,7 @@
   "name": "switch-sensitivity",
   "question": "Which named setup switches actually move a headline metric of the SF++ campaign path?",
   "tool": "campaign",
-  "world": "reference",
+  "world": "none",
   "schedule": false,
   "base": [
     "--hours",
@@ -73,6 +73,14 @@
       "--noise-floor-dbm",
       "-100"
     ],
+    "noise-floor-sigma-db": [
+      "--noise-floor-sigma-db",
+      "3"
+    ],
+    "noise-floor-tau-ms": [
+      "--noise-floor-tau-ms",
+      "30000"
+    ],
     "link-shadowing": [
       "--no-link-shadowing"
     ],
@@ -124,9 +132,54 @@
       "--reported-snr-max-db",
       "10"
     ],
+    "interference-level": [
+      "--interference-level",
+      "0.5"
+    ],
+    "interference-busy-ms": [
+      "--interference-busy-ms",
+      "250"
+    ],
     "preamble-symbols": [
       "--preamble-symbols",
       "8"
+    ],
+    "connectivity-map": [
+      "--no-connectivity-map"
+    ],
+    "connectivity-map-margin-db": [
+      "--connectivity-map-margin-db",
+      "3"
+    ],
+    "channel-util-tx-limit-percent": [
+      "--channel-util-tx-limit-percent",
+      "20"
+    ],
+    "channel-util-polite-limit-percent": [
+      "--channel-util-polite-limit-percent",
+      "10"
+    ],
+    "channel-util-gate": [
+      "--no-channel-util-gate"
+    ],
+    "channel-util-retry-ms": [
+      "--channel-util-retry-ms",
+      "1000"
+    ],
+    "channel-util-gate-polite": [
+      "--no-channel-util-gate-polite"
+    ],
+    "channel-utilization-periods": [
+      "--channel-utilization-periods",
+      "3"
+    ],
+    "utilization-tx-periods": [
+      "--utilization-tx-periods",
+      "30"
+    ],
+    "packet-history-max": [
+      "--packet-history-max",
+      "100"
     ],
     "terrain-max-loss-db": [
       "--terrain-max-loss-db",
@@ -159,12 +212,74 @@
     "clutter-max-loss-db": [
       "--clutter-max-loss-db",
       "10"
+    ],
+    "dcr": [
+      "--dcr"
+    ],
+    "dcr-min-cr": [
+      "--dcr-min-cr",
+      "4"
+    ],
+    "dcr-max-cr": [
+      "--dcr-max-cr",
+      "7"
+    ],
+    "dcr-user-min-cr": [
+      "--dcr-user-min-cr",
+      "6"
+    ],
+    "dcr-cr8-airtime-limit-percent": [
+      "--dcr-cr8-airtime-limit-percent",
+      "5"
+    ],
+    "dcr-idle-util-percent": [
+      "--dcr-idle-util-percent",
+      "1"
+    ],
+    "dcr-busy-util-percent": [
+      "--dcr-busy-util-percent",
+      "5"
+    ],
+    "dcr-congested-util-percent": [
+      "--dcr-congested-util-percent",
+      "15"
+    ],
+    "dcr-busy-queue-depth": [
+      "--dcr-busy-queue-depth",
+      "2"
+    ],
+    "dcr-congested-queue-depth": [
+      "--dcr-congested-queue-depth",
+      "4"
+    ],
+    "dtp": [
+      "--dtp"
+    ],
+    "dtp-max-power-drop-db": [
+      "--dtp-max-power-drop-db",
+      "6"
+    ],
+    "dtp-power-step-db": [
+      "--dtp-power-step-db",
+      "2"
+    ],
+    "dtp-min-tx-power-dbm": [
+      "--dtp-min-tx-power-dbm",
+      "5"
+    ],
+    "dtp-strong-link-margin-db": [
+      "--dtp-strong-link-margin-db",
+      "10"
+    ],
+    "dtp-very-strong-link-margin-db": [
+      "--dtp-very-strong-link-margin-db",
+      "15"
     ]
   },
   "cells": {
     "mesh": [
-      "--protocol",
-      "none"
+      "--topology-file",
+      "sfpp/worlds/reference/ne-reference-topology.json"
     ],
     "mvp": [
       "--protocol",
@@ -173,12 +288,52 @@
       "--servers",
       "2",
       "--advert-interval-s",
-      "60"
+      "60",
+      "--topology-file",
+      "sfpp/worlds/reference/ne-reference-topology.json"
     ],
     "capture": [
       "--protocol",
       "none",
-      "--capture-collision"
+      "--capture-collision",
+      "--topology-file",
+      "sfpp/worlds/reference/ne-reference-topology.json"
+    ],
+    "generated": [
+      "--topology",
+      "uniform",
+      "--nodes",
+      "60",
+      "--area",
+      "8000",
+      "--min-dist",
+      "100"
+    ],
+    "generated-scenario": [
+      "--topology",
+      "uniform",
+      "--nodes",
+      "60",
+      "--area",
+      "8000",
+      "--min-dist",
+      "100",
+      "--scenario",
+      "rolling"
+    ],
+    "features": [
+      "--protocol",
+      "none",
+      "--topology",
+      "uniform",
+      "--nodes",
+      "60",
+      "--area",
+      "8000",
+      "--min-dist",
+      "100",
+      "--dcr",
+      "--dtp"
     ]
   },
   "seeds": [
@@ -197,5 +352,5 @@
     "default": "baseline",
     "decisions": []
   },
-  "note": "The dry run is expected to list identical arms: that is the inert set. The full run writes the per-switch deltas and INERT flags. Switches that act only on a generated or scenario world are listed in the user guide; on the fixed-link reference world they are inert."
+  "note": "Reference-world cells keep the historical baseline. generated, generated-scenario and features are the cells that reach the radio-budget, terrain/clutter and DCR/DTP switches; a switch inert in a reference cell may move there."
 }
