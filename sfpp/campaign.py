@@ -7445,13 +7445,15 @@ class Campaign:
         if not self.manual_catchup_0hop or not self.servers:
             return
         candidates = []
+        archive_for = {}
         for archive in sorted(self.servers):
             for node in sorted(self.mesh.neighbours[archive]):
                 if (
                     node not in self.servers
-                    and node not in candidates
+                    and node not in archive_for
                     and self.mesh.nodes[node].online
                 ):
+                    archive_for[node] = archive
                     candidates.append(node)
                 if len(candidates) >= self.manual_catchup_clients:
                     break
@@ -7462,13 +7464,14 @@ class Campaign:
         at = min(self.manual_catchup_at_ms, max(0.0, self.duration_ms - 60_000.0))
         for node in candidates:
             self.mesh.at(0.0, lambda n=node: self.mesh.take_down(n))
-            self.mesh.at(at, lambda n=node: self._bring_up_manual_client(n))
+            self.mesh.at(
+                at, lambda n=node, a=archive_for[node]: self._bring_up_manual_client(n, a)
+            )
         self.manual_catchup_state["clients"] = candidates
         self.manual_catchup_state["at_ms"] = at
 
-    def _bring_up_manual_client(self, node):
+    def _bring_up_manual_client(self, node, archive):
         self.mesh.bring_up(node)
-        archive = self._nearest_archive(node)
         request_id = self.mesh.new_packet_id()
         payload = {
             "src": node,
