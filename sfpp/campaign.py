@@ -8398,9 +8398,9 @@ class Campaign:
                 "advert_seq",
                 "peer_pacing",
                 "recent_serves",
-                "detection",
             ):
                 setattr(proxy, attr, type(getattr(self, attr))())
+            proxy.detection = {"held": {}, "requested": {}}
             proxy.ledger_pull_next = 0
             proxy.session_returns = []
             proxy.class_returns = {}
