@@ -7,7 +7,7 @@ from . import bench
 
 def _campaign(*flags):
     return bench._campaign(
-        "enum", "SHORT_FAST", 0.3, 1, 60, extra=["--mvp", *flags]
+        "enum", "SHORT_FAST", 0.6, 1, 60, extra=["--mvp", *flags]
     )
 
 
@@ -33,8 +33,10 @@ class ManualCatchup(unittest.TestCase):
         state = report["manual_catchup"]
         self.assertEqual(state["requests"], 2)
         self.assertGreater(state["served_frames"], 0)
+        self.assertGreater(state["served_objects"], 0)
         self.assertGreater(state["neighbours_filed"], 0)
         self.assertGreater(state["holes_closed"], 0)
+        self.assertGreater(state["airtime_s"], 0)
 
 
 if __name__ == "__main__":
