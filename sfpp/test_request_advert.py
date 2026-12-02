@@ -176,7 +176,7 @@ class RequestAdvertCapacity(unittest.TestCase):
         finally:
             c.close()
 
-    def test_the_listing_hole_sizes_from_the_count_gap(self):
+    def test_the_listing_hole_uses_the_48_ceiling(self):
         c = _campaign("--request-advert")
         try:
             c.mesh.now = 1_000.0
@@ -189,7 +189,25 @@ class RequestAdvertCapacity(unittest.TestCase):
             c._ledger_pull_begin = lambda *a, **k: None
             c._ledger_track = lambda *a, **k: None
             c._ledger_send_listing(c.servers[OBSERVER], 0, PEER)
-            self.assertEqual(sizes, [27])
+            self.assertEqual(sizes, [48])
+        finally:
+            c.close()
+
+    def test_the_listing_hole_interval_is_reused(self):
+        c = _campaign("--request-advert")
+        try:
+            c.mesh.now = 1_000.0
+            c.ledger_listing_ids[(OBSERVER, 0)] = 25
+            c.ledger_listing_bounds[(OBSERVER, 0)] = (-5000.0, 500.0)
+            c._ledger_for(OBSERVER)
+            captured = []
+            c._send_request_advert = (
+                lambda srv, peer, t0, t1, capacity, request_id: captured.append((t0, t1, capacity)) or True
+            )
+            c._ledger_pull_begin = lambda *a, **k: None
+            c._ledger_track = lambda *a, **k: None
+            c._ledger_send_listing(c.servers[OBSERVER], 0, PEER)
+            self.assertEqual(captured[0][:2], (-5000.0, 500.0))
         finally:
             c.close()
 
