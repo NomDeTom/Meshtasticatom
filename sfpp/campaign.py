@@ -6662,7 +6662,7 @@ class Campaign:
             # A request advert asked this archive to serve the gap directly: the first item frame
             # proves the answer arrived, so the listing pull and its listing hole are done.
             advert_key = (node_index, meta.get("src"))
-            token = self.request_advert_pulls.pop(advert_key, None)
+            token = getattr(self, "request_advert_pulls", {}).pop(advert_key, None)
             if token is not None:
                 record = self.ledger_pulls.get(token)
                 if record is not None:
@@ -6678,7 +6678,7 @@ class Campaign:
             # Numbered catch-up reply: the place in the reply is known, so a gap is re-asked now
             # rather than after the progress deadline, and a complete reply ends the pull early.
             seq = meta.get("reply_seq")
-            if self.reply_seq and seq is not None:
+            if getattr(self, "reply_seq", False) and seq is not None:
                 request_id = meta.get("request_id")
                 key = (meta.get("src"), request_id)
                 x = int(seq) & 0xFF
