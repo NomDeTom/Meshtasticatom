@@ -499,6 +499,7 @@ class Counters:
         "whole_window_failures",
         "whole_window_skips",
         "duplicate_item_requests",
+        "client_requests_no_archive",
         "requests_past_own_window",
         "serves_refused_own_window",
         "serves_refused_requester_scope",
@@ -7777,10 +7778,10 @@ class Campaign:
 
     def _nearest_archive(self, node):
         hops = self.mesh.hops_from([node])
-        return min(
-            (i for i in self.servers if i != node),
-            key=lambda i: (hops.get(i, 10**6), i),
-        )
+        peers = [i for i in self.servers if i != node]
+        if not peers:
+            return None
+        return min(peers, key=lambda i: (hops.get(i, 10**6), i))
 
     def _client_request(self, node):
         state = self.client_requests.get(node)
@@ -7788,6 +7789,9 @@ class Campaign:
             self.mesh.at(self.mesh.now + 10_000.0, lambda: self._client_request(node))
             return
         archive = self._nearest_archive(node)
+        if archive is None:
+            self.counters.client_requests_no_archive += 1
+            return
         selection = getattr(self.opts, "client_request_selection", "nearest")
         request_id = self.mesh.new_packet_id()
         state["request_id"] = request_id
@@ -8119,6 +8123,7 @@ class Campaign:
             "request_bytes": self.client_metrics["request_bytes"],
             "reply_bytes": self.client_metrics["reply_bytes"],
             "outages": self.client_metrics["outages"],
+            "client_requests_no_archive": self.counters.client_requests_no_archive,
             "liar_archives": sum(1 for server in self.servers.values() if server.liar),
             "claims": self.counters.claims,
             "claim_suppressed": self.counters.claim_suppressed,

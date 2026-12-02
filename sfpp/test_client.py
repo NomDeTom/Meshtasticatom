@@ -2,6 +2,7 @@
 
 import unittest
 
+from . import bench
 from .campaign import build_parser, run_once
 
 
@@ -76,6 +77,35 @@ class ClientRecovery(unittest.TestCase):
         )
         client = run_once(opts, seed=5)["client"]
         self.assertGreater(client["placement_error_p50_ms"], 1_000_000.0)
+
+
+class NoNearestArchive(unittest.TestCase):
+    def test_a_solo_archive_skips_the_request(self):
+        c = bench._campaign(
+            "enum",
+            "SHORT_FAST",
+            0.2,
+            1,
+            60,
+            extra=["--servers", "1", "--client-requests-per-hour", "6"],
+        )
+        try:
+            self.assertEqual(len(c.servers), 1)
+            server = next(iter(c.servers.values()))
+            c.client_requests[server.index] = {
+                "cursor": 0,
+                "last_request_ms": 0.0,
+                "pending_ms": None,
+                "outage_until": 0.0,
+            }
+            before = getattr(c.counters, "client_requests_no_archive", 0)
+            c._client_request(server.index)
+            self.assertEqual(
+                c.counters.client_requests_no_archive, before + 1
+            )
+            self.assertEqual(c.client_metrics["requests"], 0)
+        finally:
+            c.close()
 
 
 if __name__ == "__main__":
