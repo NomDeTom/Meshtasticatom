@@ -543,7 +543,7 @@ doing nothing.
 | -------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
 | `--extra-loss` | 0.0     | flat loss floor on every reception                                                                                    |
 | `--snr-jitter` | off     | one Gaussian SNR offset per packet per directed link, drawn from a seeded link stream; never from the shared RNG      |
-| `--snr-jitter-default-sd` | 1.5 | jitter sd for a link with no observed spread; a link with at least three observations uses (max - min) / 4             |
+| `--snr-jitter-default-sd` | 1.5 | jitter sd for a link with no observed spread; a link with a measured `snr_sd` uses it, otherwise at least three observations use (max - min) / 4 |
 | `--burst-loss` | 0.0     | chance a node is deaf for a whole window                                                                              |
 | `--burst-ms`   | 60000   | length of that window. A 60 s outage is nothing to a bucket that takes an hour to fill; 1800000 is the one that bites |
 
@@ -673,6 +673,7 @@ rather than what it simulates:
 | `--no-d19-baseline` | off | do not run the paired SF++-off campaign used for the D19 collateral fields |
 | `--reception-bin-s` | 0 | bin reception and load into windows of this many **simulated** seconds and keep the series, so a diurnal cycle is readable rather than averaged away. 3600 suits a multi-day run; 0 disables it |
 | `--mesh-map`  | off     | draw an SVG map of this run's mesh beside the JSON. **Off by default because it is one file per run** - a Batumi map is about 250 kB, and a swept round is hundreds of runs. Needs `--out` |
+| `--frame-trace` | -   | write one ndjson line per transmission from the delivery model: `tx_node`, packet id, kind, length, start/end and each audience node's outcome (`received`, `ignored_relay`, `collision`, `half_duplex`, `phy`, `noise_floor`, `offline`). Off by default |
 
 ---
 
@@ -1445,6 +1446,15 @@ role and archive flag. `source_index` is the pre-filter step-1 index (the same s
 the island is 13/138 there and 9/106 in the v2 file. The cut world carries schema
 `sfpp-topology-v3`; a campaign is keyed on the topology file's identity, so a v3 file is never
 pooled with the v2 baseline.
+
+**Schemas and the v4 fields.** The loader accepts `sfpp-topology-v2`, `-v3` and `-v4`, and refuses
+any other schema or a file with no schema. v4 keeps the v3 fields and adds, all optional:
+`ignore_relays` on a node (node indices whose transmitted relay byte it drops), `snr_sd` per
+directed link (used instead of range/4 when present), `samples_ignored` per link, and `foreign` on
+a node (frames/hour, airtime share, median RSSI). A v3 file with no `snr_sd` still uses the range/4
+fallback. `ignore_relays` is matched by the same transmitted byte the firmware compares, so two
+nodes sharing a byte collide. Foreign figures are recorded as `report["ground"]["foreign_load"]`
+with a named gap; the transport has no background-occupancy input to apply them to.
 
 **The text replay.** `--replay-texts` reads a CSV built by `python -m sfpp.replay_schedule` from a
 siphon database. A siphon row is one reception by its radio, not one text: a text heard again

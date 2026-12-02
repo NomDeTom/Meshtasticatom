@@ -16,7 +16,7 @@ from . import campaign as C
 def _topology(directory, nodes, links):
     path = os.path.join(directory, "topology.json")
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"nodes": nodes, "links": links}, handle)
+        json.dump({"schema": "sfpp-topology-v3", "nodes": nodes, "links": links}, handle)
     return path
 
 

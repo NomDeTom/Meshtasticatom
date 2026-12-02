@@ -331,6 +331,15 @@ class Scenario:
     # Directed link -> standard deviation in dB for per-packet SNR jitter, where the file carries
     # several observations of that link. Empty leaves the run's stated default for every link.
     link_spread: dict = field(default_factory=dict)
+    # Per node, node indices whose relay byte this receiver drops. The loader keeps indices; the
+    # mesh converts them to the transmitted relay bytes once its node numbers exist.
+    ignore_relays: list = field(default_factory=list)
+    # Link samples the bench's relay filter removed: a measured link's spread is still the spread of
+    # the frames that survived it.
+    link_samples_ignored: dict = field(default_factory=dict)
+    # Per node, the bench's foreign-traffic figures: frames/hour, airtime share and median RSSI.
+    # Recorded in the result; the transport has no background-occupancy input to spend them on.
+    foreign: list = field(default_factory=list)
     # Set when the geometry is a real mesh rather than points under a generated one. A run over real
     # geometry must not also be told a node count or an area; the place decides both.
     fixed_geometry: bool = False
@@ -391,6 +400,17 @@ class Scenario:
             "locks": list(self.locks),
             "unlocked": list(self.unlocked),
         }
+        if any(self.ignore_relays):
+            out["ignore_relays"] = [list(row) for row in self.ignore_relays]
+        if self.link_samples_ignored:
+            out["link_samples_ignored"] = {
+                f"{a}->{b}": int(n) for (a, b), n in sorted(self.link_samples_ignored.items())
+            }
+        if any(self.foreign):
+            out["foreign_load"] = self.foreign
+            out["gaps"] = [
+                "foreign occupancy is recorded but not applied to busy or utilisation"
+            ]
         if elevations:
             out["ground_elevation_m"] = {
                 "min": round(min(elevations), 1),

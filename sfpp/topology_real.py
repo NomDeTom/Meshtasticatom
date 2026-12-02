@@ -2028,9 +2028,25 @@ def write_svg(path, built, radius_m=RADIUS_M, width=1100.0, mode="sim",
     return path
 
 
+TOPOLOGY_SCHEMAS = frozenset(
+    {"sfpp-topology-v2", "sfpp-topology-v3", "sfpp-topology-v4"}
+)
+
+
 def load_topology(path):
     """A Scenario carrying the file's points, roles, radio attributes and directed link SNRs."""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    schema = payload.get("schema")
+    if not schema:
+        raise ValueError(
+            f"topology file {path} has no schema; write sfpp-topology-v4 "
+            "(or -v3/-v2 for an older file)"
+        )
+    if schema not in TOPOLOGY_SCHEMAS:
+        raise ValueError(
+            f"topology file {path} uses unknown schema {schema!r}; this loader knows "
+            + ", ".join(sorted(TOPOLOGY_SCHEMAS))
+        )
     rows = sorted(payload["nodes"], key=lambda row: int(row["index"]))
     points = [(float(row["x"]), float(row["y"])) for row in rows]
     roles = [str(row.get("role") or "CLIENT") for row in rows]
@@ -2059,19 +2075,32 @@ def load_topology(path):
         if any("noise_dbm" in row for row in rows)
         else []
     )
+    ignore_relays = [
+        [int(j) for j in (row.get("ignore_relays") or [])] for row in rows
+    ]
+    foreign = [
+        dict(row.get("foreign") or {}) for row in rows
+    ]
     links = {
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
     }
-    # Where a link has several observations, its own spread is the jitter's sd. The range rule is
-    # the stated estimator: a normal's range over a handful of samples is about four sd.
+    # A measured snr_sd wins; the range rule is only the fallback for an older file. A normal's
+    # range over a handful of samples is about four sd, and that overstates a single deep outlier.
     spread = {}
+    samples_ignored = {}
     for row in payload.get("links", []):
+        key = (int(row["a"]), int(row["b"]))
+        if row.get("samples_ignored") is not None:
+            samples_ignored[key] = int(row["samples_ignored"] or 0)
+        if row.get("snr_sd") is not None:
+            spread[key] = max(0.0, float(row["snr_sd"]))
+            continue
         samples = int(row.get("samples") or 0)
         low, high = row.get("min_snr"), row.get("max_snr")
         if samples < JITTER_MIN_SAMPLES or low is None or high is None:
             continue
-        spread[(int(row["a"]), int(row["b"]))] = max(
+        spread[key] = max(
             0.0, (float(high) - float(low)) / JITTER_RANGE_TO_SD
         )
     radio = payload.get("radio_model") or {}
@@ -2118,6 +2147,9 @@ def load_topology(path):
         archives=archives,
         links=links,
         link_spread=spread,
+        ignore_relays=ignore_relays,
+        link_samples_ignored=samples_ignored,
+        foreign=foreign,
         calibration=calibration,
         fixed_geometry=True,
     )

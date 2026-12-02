@@ -1888,6 +1888,11 @@ def main(argv=None):
     ap.add_argument("--hours", type=float, default=None)
     ap.add_argument("--out")
     ap.add_argument(
+        "--frame-trace",
+        default=None,
+        help="write one ndjson line per transmission from the delivery model",
+    )
+    ap.add_argument(
         "--signature-policy",
         default=None,
         choices=("COMPATIBLE", "BALANCED", "STRICT"),
@@ -2298,6 +2303,8 @@ def main(argv=None):
         extra.append("--snr-jitter")
     if args.snr_jitter_default_sd != M.SNR_JITTER_DEFAULT_SD_DB:
         extra += ["--snr-jitter-default-sd", str(args.snr_jitter_default_sd)]
+    if args.frame_trace:
+        extra += ["--frame-trace", args.frame_trace]
     if args.frame_body_max != 168:
         extra += ["--frame-body-max", str(args.frame_body_max)]
     if args.client_base_mode != "develop":
