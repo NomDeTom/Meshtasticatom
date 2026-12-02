@@ -202,6 +202,9 @@ ENUM_ITEM_RETRIES = 2
 SERVE_WINDOW_FRAMES = 30
 SERVE_WINDOW_MS = 600_000.0
 SERVE_REQUESTER_TTL_MS = 30 * 60 * 1000
+# The optional per-peer cap: half the shared window, leaving the rest for late requesters. Item
+# frames only, matching the firmware's kPerPeerServeFrames.
+PER_PEER_SERVE_FRAMES = SERVE_WINDOW_FRAMES // 2
 # SfppInternal.h kAdvertRetryMs: a gate-refused advert is tried again soon, not a whole interval on.
 ADVERT_RETRY_MS = 60_000.0
 # SfppExchange.cpp: the comparison window is anchored to this quantum, and an advert is matched
@@ -443,6 +446,7 @@ class Counters:
         "enum_on_demand",
         "relay_dedupe_dropped",
         "hop_by_reach_frames",
+        "serve_peer_capped",
         "adverts_dropped_busy",
         "busy_adverts_queued",
         "resend_missing_only",
@@ -677,6 +681,7 @@ class Server:
         self.enum_queue_last_used = {}
         self.enum_serve_window_start = {}
         self.enum_serve_sent = {}
+        self.enum_serve_items_sent = {}
         self.lane_times = {"client": [], "archive": []}
         self.serve_drain_scheduled = False
         # Quarantined holes the peer's advert proves are its only difference, settled as matched.
@@ -6263,6 +6268,8 @@ class Campaign:
         requesters = active + 1  # the requester that asked has not queued yet
         round_robin = server.pacer.interval_ms * requesters
         fair_share = max(1, SERVE_WINDOW_FRAMES // requesters)
+        if getattr(self.opts, "per_peer_serve_budget", False):
+            fair_share = min(fair_share, PER_PEER_SERVE_FRAMES)
         fair_share_ms = SERVE_WINDOW_MS / fair_share
         return max(round_robin, fair_share_ms)
 
@@ -6326,6 +6333,7 @@ class Campaign:
                 del server.enum_tx_queues[requester]
                 server.enum_serve_window_start.pop(requester, None)
                 server.enum_serve_sent.pop(requester, None)
+                server.enum_serve_items_sent.pop(requester, None)
                 server.enum_queue_last_used.pop(requester, None)
         server.enum_queue_order = [
             requester
@@ -6360,16 +6368,32 @@ class Campaign:
                 start = now
                 server.enum_serve_window_start[requester] = now
                 server.enum_serve_sent[requester] = 0
-            if server.enum_serve_sent.get(requester, 0) >= fair_share:
-                roll = start + SERVE_WINDOW_MS
-                deferred_until = roll if deferred_until is None else min(deferred_until, roll)
-                continue
+                server.enum_serve_items_sent[requester] = 0
             # Text first inside this requester's queue; round-robin order still decides whose turn.
             picked = next(
                 (i for i, queued in enumerate(queue) if queued.get("priority", 0) == 0),
                 0,
             )
             frame = queue[picked]
+            item = frame.get("kind") == "sr:item_frame"
+            per_peer_capped = (
+                bool(getattr(self.opts, "per_peer_serve_budget", False))
+                and item
+                and server.enum_serve_items_sent.get(requester, 0)
+                >= PER_PEER_SERVE_FRAMES
+            )
+            if (
+                server.enum_serve_sent.get(requester, 0) >= fair_share
+                or per_peer_capped
+            ):
+                if (
+                    per_peer_capped
+                    and server.enum_serve_sent.get(requester, 0) < fair_share
+                ):
+                    self.counters.serve_peer_capped += 1
+                roll = start + SERVE_WINDOW_MS
+                deferred_until = roll if deferred_until is None else min(deferred_until, roll)
+                continue
             lane = frame.get("lane", "archive")
             if self.client_lane is not None:
                 now_ms = self.mesh.now
@@ -6420,6 +6444,10 @@ class Campaign:
             queue.pop(picked)
             server.lane_times[lane].append(now)
             server.enum_serve_sent[requester] = server.enum_serve_sent.get(requester, 0) + 1
+            if item:
+                server.enum_serve_items_sent[requester] = (
+                    server.enum_serve_items_sent.get(requester, 0) + 1
+                )
             server.enum_queue_cursor = (index + 1) % len(server.enum_queue_order)
             if any(server.enum_tx_queues.get(r) for r in server.enum_queue_order):
                 self._schedule_serve_drain(server, server.pacer.next_ready(now))
@@ -10822,6 +10850,11 @@ def build_parser():
         "--sfpp-hop-by-reach",
         action="store_true",
         help="item frames use the requester's hops + 1 instead of the configured hop limit",
+    )
+    ap.add_argument(
+        "--per-peer-serve-budget",
+        action="store_true",
+        help="cap one requester's item frames at half the serve window, leaving the rest for others",
     )
     ap.add_argument(
         "--window-summary",

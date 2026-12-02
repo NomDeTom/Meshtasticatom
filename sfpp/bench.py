@@ -2037,6 +2037,7 @@ def main(argv=None):
     ap.add_argument("--resend-missing-only", action="store_true")
     ap.add_argument("--overheard-recheck", action="store_true")
     ap.add_argument("--queue-busy-advert", action="store_true")
+    ap.add_argument("--per-peer-serve-budget", action="store_true")
     ap.add_argument(
         "--window-summary",
         default="off",
@@ -2373,6 +2374,8 @@ def main(argv=None):
         extra.append("--sfpp-relay-dedupe")
     if args.sfpp_hop_by_reach:
         extra.append("--sfpp-hop-by-reach")
+    if args.per_peer_serve_budget:
+        extra.append("--per-peer-serve-budget")
     if args.range_arm != "off":
         extra += ["--range-arm", args.range_arm]
     if args.fallback != "listing":

@@ -643,6 +643,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--resend-missing-only` | off       | with the hole ledger, a retry asks only the IDs still missing rather than the whole first frame                       |
 | `--overheard-recheck` | off         | after an overheard fill completes a pull, re-check the peer's advertised summary and open a listing hole if it still differs |
 | `--queue-busy-advert` | off         | queue an advert that arrives mid-exchange and pull the behind bucket next, instead of dropping it                      |
+| `--per-peer-serve-budget` | off    | cap one requester's item frames at half the serve window (15 per 10 min), leaving the rest for late requesters          |
 | `--window-aware-capacity` | off     | size the whole-window sketch as `max(writes, min(window count, 48))` and enable the known-over-capacity decode skip; on with `--mvp`, `--no-window-aware-capacity` is the write-driven control |
 | `--mvp`               | off         | the shipped MVP as one switch: the ledger, serve-once, both cooldowns, window-aware capacity, the over-capacity skip, addressed items, and the 20 s / 30-per-10-min serve pacer drained round-robin with a fair share |
 | `--preload-drop`      | 0.0         | bench warm start: share of the shared preload each archive drops, seeded per archive and only where another reachable archive keeps the object; 0 is off |

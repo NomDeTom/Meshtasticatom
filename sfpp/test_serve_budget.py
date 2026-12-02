@@ -6,6 +6,7 @@ Hand-computed from SfppServe.cpp's serveBudgetAvailable and drainOneEnumFrame.
 import unittest
 
 from . import bench
+from .campaign import PER_PEER_SERVE_FRAMES, SERVE_WINDOW_FRAMES, SERVE_WINDOW_MS
 
 
 def _campaign(*flags):
@@ -90,6 +91,43 @@ class Budget(unittest.TestCase):
         # At 600 s it has aged out, so one more may go.
         self._drain(600_000.0)
         self.assertEqual(len(self.sent), 31)
+
+    def test_the_switch_caps_a_greedy_requester_at_half_the_window(self):
+        c = _campaign("--per-peer-serve-budget")
+        try:
+            server = next(iter(c.servers.values()))
+            c._tx_allowed = lambda *args, **kwargs: True
+            sent = []
+
+            def emit(src, kind, payload, length, dst=None, hop_limit=None, **kwargs):
+                sent.append((kind, dst))
+                return True
+
+            c._emit_sr = emit
+            c.mesh.now = 0.0
+            for _ in range(30):
+                c._queue_served_frame(
+                    server,
+                    100,
+                    "sr:item_frame",
+                    {"src": server.index, "dst": 100},
+                    80,
+                    100,
+                    None,
+                )
+            for step in range(30):
+                c.mesh.now = step * 20_000.0
+                server.serve_drain_scheduled = False
+                c._drain_serve_frame(server)
+            self.assertEqual(len(sent), PER_PEER_SERVE_FRAMES)
+            self.assertLess(len(sent), SERVE_WINDOW_FRAMES)
+            self.assertGreater(c.counters.serve_peer_capped, 0)
+            self.assertEqual(
+                c._per_requester_interval_ms(server),
+                SERVE_WINDOW_MS / PER_PEER_SERVE_FRAMES,
+            )
+        finally:
+            c.close()
 
     def test_a_refused_frame_spends_neither_the_budget_nor_the_fair_share(self):
         self.c._tx_allowed = lambda *args, **kwargs: False
