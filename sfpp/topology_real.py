@@ -2078,6 +2078,9 @@ def load_topology(path):
     ignore_relays = [
         [int(j) for j in (row.get("ignore_relays") or [])] for row in rows
     ]
+    foreign = [
+        dict(row.get("foreign") or {}) for row in rows
+    ]
     links = {
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
@@ -2146,6 +2149,7 @@ def load_topology(path):
         link_spread=spread,
         ignore_relays=ignore_relays,
         link_samples_ignored=samples_ignored,
+        foreign=foreign,
         calibration=calibration,
         fixed_geometry=True,
     )
