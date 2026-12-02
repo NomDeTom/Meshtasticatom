@@ -2625,13 +2625,23 @@ class Campaign:
                 # times in a tick and let that cost grow with the quarantined population.
                 key = (t0, t1, advert["capacity"])
                 entry = summaries.get(key)
+                settled_now = {
+                    row["sid"]
+                    for row in settled
+                    if self._settled_row_in_window(row, t0, t1)
+                }
                 if entry is None:
                     self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
+                    base = self._range_summary(server, t0, t1, advert["capacity"])
+                    local = base.copy()
+                    for row in settled:
+                        if row["sid"] in settled_now:
+                            local.add(row["sid"], row["checksum"])
                     entry = {
-                        "base": self._range_summary(
-                            server, t0, t1, advert["capacity"]
-                        ),
+                        "base": base,
                         "included": set(current_held),
+                        "local": local,
+                        "settled": settled_now,
                     }
                     summaries[key] = entry
                 else:
@@ -2639,21 +2649,39 @@ class Campaign:
                     removed = entry["included"] - current_held
                     for message_hash in added:
                         if self._row_in_window(server, message_hash, t0, t1):
-                            entry["base"].add(
-                                self._sid(message_hash),
-                                checksum_contribution(message_hash),
-                            )
+                            sid = self._sid(message_hash)
+                            contribution = checksum_contribution(message_hash)
+                            entry["base"].add(sid, contribution)
+                            entry["local"].add(sid, contribution)
                     for message_hash in removed:
                         if self._row_in_window(server, message_hash, t0, t1):
-                            entry["base"].remove(
-                                self._sid(message_hash),
-                                checksum_contribution(message_hash),
-                            )
+                            sid = self._sid(message_hash)
+                            contribution = checksum_contribution(message_hash)
+                            entry["base"].remove(sid, contribution)
+                            entry["local"].remove(sid, contribution)
                     entry["included"] = current_held
-                local = entry["base"].copy()
-                for row in settled:
-                    if self._settled_row_in_window(row, t0, t1):
-                        local.add(row["sid"], row["checksum"])
+                    by_sid = {
+                        row["sid"]: row
+                        for row in settled
+                        if self._settled_row_in_window(row, t0, t1)
+                    }
+                    for sid in settled_now - entry["settled"]:
+                        entry["local"].add(sid, by_sid[sid]["checksum"])
+                    for sid in entry["settled"] - settled_now:
+                        # The row is gone; its checksum is no longer in the list, so rebuild once.
+                        self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
+                        base = self._range_summary(server, t0, t1, advert["capacity"])
+                        local = base.copy()
+                        for row in settled:
+                            if row["sid"] in settled_now:
+                                local.add(row["sid"], row["checksum"])
+                        entry["base"] = base
+                        entry["local"] = local
+                        entry["settled"] = set(settled_now)
+                        break
+                    else:
+                        entry["settled"] = settled_now
+                local = entry["local"]
                 if local.count + 1 != advert["count"]:
                     continue
                 difference = (
