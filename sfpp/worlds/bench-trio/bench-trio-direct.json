@@ -1,5 +1,5 @@
 {
- "schema": "sfpp-topology-v3",
+ "schema": "sfpp-topology-v4",
  "preset": "SHORT_FAST",
  "region": "EU_868",
  "node_count": 3,
@@ -11,28 +11,108 @@
   "noise_median_db": -109.17,
   "floor_db": -10.0,
   "raw_selected": "bench",
-  "source": "b1/20261126-182016 rx-narrow-* jsonl, medians per direction"
+  "source": "t22 20261130-215436 on1 bundle; frozen bench-trio link values retained where the bundle has no line/direct distinction"
  },
  "observed": {
-  "builder": "bench-trio",
+  "builder": "bench2sim+t22",
   "sources": {
-   "bench": "/home/user/mesh-corpus/sfpp-bench/runs/b1/20261126-182016",
-   "cells": "T22 and T9c, direct"
+   "cells": "T22 and T9c, direct",
+   "bundle": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim"
   },
-  "archives": [0, 1, 2],
-  "recorded_snr_db": 0.0
+  "archives": [
+   0,
+   1,
+   2
+  ],
+  "recorded_snr_db": 0.0,
+  "source_bundle": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim"
  },
  "nodes": [
-  {"index": 0, "x": 0.0, "y": 0.0, "role": "REPEATER", "archive": true},
-  {"index": 1, "x": 8.0, "y": 0.0, "role": "REPEATER", "archive": true},
-  {"index": 2, "x": 4.0, "y": 6.0, "role": "REPEATER", "archive": true}
+  {
+   "index": 0,
+   "x": 0.0,
+   "y": 0.0,
+   "role": "REPEATER",
+   "archive": true,
+   "ignore_relays": []
+  },
+  {
+   "index": 1,
+   "x": 8.0,
+   "y": 0.0,
+   "role": "REPEATER",
+   "archive": true,
+   "ignore_relays": []
+  },
+  {
+   "index": 2,
+   "x": 4.0,
+   "y": 6.0,
+   "role": "REPEATER",
+   "archive": true,
+   "ignore_relays": []
+  }
  ],
  "links": [
-  {"a": 0, "b": 1, "snr": 14.5, "samples": 60, "min_snr": 13.25, "max_snr": 15.0},
-  {"a": 1, "b": 0, "snr": 10.375, "samples": 58, "min_snr": 6.75, "max_snr": 12.25},
-  {"a": 0, "b": 2, "snr": 8.5, "samples": 59, "min_snr": 3.75, "max_snr": 9.75},
-  {"a": 2, "b": 0, "snr": 12.0, "samples": 60, "min_snr": 11.25, "max_snr": 12.75},
-  {"a": 1, "b": 2, "snr": 4.0, "samples": 60, "min_snr": 2.0, "max_snr": 5.5},
-  {"a": 2, "b": 1, "snr": 5.0, "samples": 60, "min_snr": 4.0, "max_snr": 6.5}
+  {
+   "a": 0,
+   "b": 1,
+   "snr": 0.5,
+   "samples": 36,
+   "min_snr": 0.0,
+   "max_snr": 1.25,
+   "samples_ignored": 0,
+   "snr_sd": 0.3878
+  },
+  {
+   "a": 1,
+   "b": 0,
+   "snr": 2.25,
+   "samples": 55,
+   "min_snr": 2.0,
+   "max_snr": 2.75,
+   "samples_ignored": 0,
+   "snr_sd": 0.1938
+  },
+  {
+   "a": 0,
+   "b": 2,
+   "snr": 6.75,
+   "samples": 36,
+   "min_snr": 4.75,
+   "max_snr": 7.25,
+   "samples_ignored": 0,
+   "snr_sd": 0.5227
+  },
+  {
+   "a": 2,
+   "b": 0,
+   "snr": 4.0,
+   "samples": 40,
+   "min_snr": 3.5,
+   "max_snr": 4.25,
+   "samples_ignored": 0,
+   "snr_sd": 0.1576
+  },
+  {
+   "a": 1,
+   "b": 2,
+   "snr": 12.0,
+   "samples": 55,
+   "min_snr": 11.0,
+   "max_snr": 12.75,
+   "samples_ignored": 0,
+   "snr_sd": 0.3089
+  },
+  {
+   "a": 2,
+   "b": 1,
+   "snr": 13.0,
+   "samples": 40,
+   "min_snr": 12.25,
+   "max_snr": 13.5,
+   "samples_ignored": 0,
+   "snr_sd": 0.2493
+  }
  ]
 }
