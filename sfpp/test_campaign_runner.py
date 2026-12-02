@@ -443,6 +443,55 @@ class RequestAdvertRule(unittest.TestCase):
         self.assertEqual(decisions[0]["decision"], "reply-seq")
 
 
+class Stall(unittest.TestCase):
+    def _job(self, tmp):
+        return {
+            "kind": "on",
+            "cell": "standard",
+            "arm": "a",
+            "seed": 1,
+            "path": Path(tmp) / "out.json",
+            "args": [],
+        }
+
+    def test_a_run_that_burns_cpu_without_sim_progress_is_stalled(self):
+        spec = _spec()
+        spec["stall_cpu_s"] = 0.2
+        spec["timeout_s"] = 60
+        with tempfile.TemporaryDirectory() as tmp:
+            command = [
+                sys.executable,
+                "-u",
+                "-c",
+                "print('progress sim_s=0', flush=True)\nwhile True: x = 1",
+            ]
+            with mock.patch.object(CR, "command_for", return_value=command):
+                outcome = CR.run_job(
+                    spec, Path(tmp), sys.executable, self._job(tmp), use_systemd=False
+                )
+        self.assertEqual(outcome["status"], 125)
+        self.assertIn("CPU-s", outcome["reason"])
+        self.assertLess(outcome["seconds"], 10)
+
+    def test_a_starved_run_is_not_stalled_when_cpu_does_not_move(self):
+        spec = _spec()
+        spec["stall_cpu_s"] = 0.1
+        spec["timeout_s"] = 60
+        with tempfile.TemporaryDirectory() as tmp:
+            command = [
+                sys.executable,
+                "-u",
+                "-c",
+                "import time; print('progress sim_s=0', flush=True); time.sleep(2)",
+            ]
+            with mock.patch.object(CR, "command_for", return_value=command):
+                outcome = CR.run_job(
+                    spec, Path(tmp), sys.executable, self._job(tmp), use_systemd=False
+                )
+        self.assertEqual(outcome["status"], 0)
+        self.assertIsNone(outcome["reason"])
+
+
 class Manifest(unittest.TestCase):
     def test_the_manifest_names_commit_content_world_spec_and_host(self):
         spec = _spec()

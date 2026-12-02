@@ -23,7 +23,7 @@ import socket
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -190,6 +190,7 @@ def normalize(spec):
     out.setdefault("rule", None)
     out.setdefault("allow_dirty", False)
     out.setdefault("allow_python_decoder", False)
+    out.setdefault("stall_cpu_s", 300)
     out.setdefault("world", "reference")
     out.setdefault("snapshot_root", "/home/user/Meshtasticatom-wt")
     out["base"] = args_of(out["base"])
@@ -499,7 +500,7 @@ def pending(spec, jobs):
 
 def command_for(spec, snapshot, python, job):
     tool = "sfpp.bench" if spec["tool"] == "bench" else "sfpp.campaign"
-    args = [python, "-m", tool] + job["args"]
+    args = [python, "-u", "-m", tool] + job["args"]
     if spec["tool"] == "campaign":
         args += ["--no-charts"]
     args += ["--seed", str(job["seed"]), "--out", str(job["path"])]
@@ -531,6 +532,47 @@ def scoped_command(args, spec, cwd, log):
     ]
 
 
+def _process_cpu_s(pid):
+    """The child's own CPU seconds, from /proc; None when /proc cannot be read."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        fields = text[text.rfind(")") + 2 :].split()
+        ticks = os.sysconf("SC_CLK_TCK")
+        return (int(fields[11]) + int(fields[12])) / float(ticks)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _last_sim_s(path):
+    """The last sim_s in the log's progress lines, or None before the first line."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 8192))
+            text = handle.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    for line in reversed(text.splitlines()):
+        for part in line.split():
+            if part.startswith("sim_s="):
+                try:
+                    return float(part[6:])
+                except ValueError:
+                    continue
+    return None
+
+
+def _kill_tree(process):
+    try:
+        os.killpg(os.getpgid(process.pid), 15)
+    except OSError:
+        try:
+            process.terminate()
+        except OSError:
+            pass
+
+
 def run_job(spec, snapshot, python, job, use_systemd=True):
     path = Path(job["path"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -540,37 +582,83 @@ def run_job(spec, snapshot, python, job, use_systemd=True):
     if job["kind"] == "off" and not Path(job["roles_from"]).exists():
         return {"job": job, "status": 3, "reason": "the on run this control replays is missing"}
     started = time.time()
+    stall_cpu_s = float(spec.get("stall_cpu_s") or 0)
+    last_sim = None
+    last_progress_cpu = 0.0
+    reason = None
+    status = 0
     with open(log, "w", encoding="utf-8") as handle:
         try:
-            result = subprocess.run(
+            process = subprocess.Popen(
                 command,
                 cwd=None if use_systemd else str(snapshot),
                 stdout=handle,
                 stderr=subprocess.STDOUT,
-                timeout=spec["timeout_s"] + 180,
+                start_new_session=True,
             )
-            status = result.returncode
-        except subprocess.TimeoutExpired:
-            status = 124
         except OSError as exc:
             handle.write(f"{exc}\n")
-            status = 127
-    return {"job": job, "status": status, "seconds": round(time.time() - started, 1)}
+            return {"job": job, "status": 127, "seconds": round(time.time() - started, 1)}
+        while True:
+            code = process.poll()
+            if code is not None:
+                status = code
+                break
+            elapsed = time.time() - started
+            if elapsed > spec["timeout_s"] + 180:
+                _kill_tree(process)
+                status = 124
+                reason = "TIMEOUT"
+                break
+            cpu = _process_cpu_s(process.pid)
+            sim = _last_sim_s(log)
+            if cpu is not None:
+                if sim != last_sim:
+                    last_sim = sim
+                    last_progress_cpu = cpu
+                elif stall_cpu_s and cpu - last_progress_cpu > stall_cpu_s:
+                    _kill_tree(process)
+                    status = 125
+                    reason = f"STALLED: no sim progress for {int(stall_cpu_s)} CPU-s"
+                    break
+            time.sleep(1)
+        process.wait()
+    if reason:
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(f"{reason}\n")
+    return {
+        "job": job,
+        "status": status,
+        "seconds": round(time.time() - started, 1),
+        "reason": reason,
+    }
 
 
 def execute(spec, snapshot, python, jobs, use_systemd=True, progress=None):
-    """Run the pending jobs, at most `parallel` at once. Returns every result."""
+    """Run the pending jobs, at most `parallel` at once. The first failure stops the campaign."""
     results = []
+    pending = list(jobs)
+    failed = False
     with ThreadPoolExecutor(max_workers=spec["parallel"]) as pool:
-        futures = {
-            pool.submit(run_job, spec, snapshot, python, job, use_systemd): job
-            for job in jobs
-        }
-        for future in as_completed(futures):
-            outcome = future.result()
-            results.append(outcome)
-            if progress:
-                progress(outcome)
+        running = {}
+        while (pending or running) and not failed:
+            while pending and len(running) < spec["parallel"] and not failed:
+                job = pending.pop(0)
+                running[pool.submit(run_job, spec, snapshot, python, job, use_systemd)] = job
+            if not running:
+                break
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in done:
+                outcome = future.result()
+                running.pop(future, None)
+                results.append(outcome)
+                if progress:
+                    progress(outcome)
+                if outcome.get("status") != 0:
+                    failed = True
+            if failed:
+                pending.clear()
+                print("first failure stops the campaign", flush=True)
     return results
 
 

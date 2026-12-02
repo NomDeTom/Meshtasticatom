@@ -904,6 +904,25 @@ def whole_window_capacity(rule, writes, window_count, observed):
     return max(4, min(48, capacity))
 
 
+def progress_line(
+    sim_s, total_s, started_wall, now_wall, started_cpu=0.0, now_cpu=0.0, counters=None
+):
+    """The runner's one-line progress signal: position, rate, CPU per sim hour and work."""
+    elapsed = max(now_wall - started_wall, 1e-9)
+    wall = time.strftime("%H:%M:%S", time.localtime(now_wall))
+    cpu = max(now_cpu - started_cpu, 0.0)
+    cpu_per_sim_h = cpu / (sim_s / 3600.0) if sim_s > 0 else 0.0
+    parts = [
+        f"progress sim_s={sim_s:.0f} of {total_s:.0f}",
+        f"wall={wall}",
+        f"rate={sim_s / elapsed:.1f}",
+        f"cpu_per_sim_h={cpu_per_sim_h:.2f}",
+    ]
+    if counters:
+        parts.extend(f"{key}={value}" for key, value in counters.items())
+    return " ".join(parts)
+
+
 class Campaign:
     def __init__(self, opts, seed):
         # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
@@ -1411,6 +1430,14 @@ class Campaign:
         self.hole_ledger = bool(getattr(opts, "hole_ledger", False))
         self.retry_jitter = bool(getattr(opts, "retry_jitter", False))
         self.hole_ledgers = {}
+        # Per-archive summaries for the quarantine settle. They are valid for one 300 s quantum
+        # and are dropped when the store or the settled rows change, so the tick can run every
+        # 10 s without rebuilding a window summary for every peer on every tick.
+        self._settle_cache = {}
+        # Work counters reported in the progress line; they make a growing per-tick cost visible.
+        self._ledger_ticks = 0
+        self._settle_calls = 0
+        self._settle_summaries = 0
         self.ledger_salt = {}
         self.ledger_inflight = {}
         self.ledger_tick_ms = 10_000.0
@@ -2598,10 +2625,33 @@ class Campaign:
         ledger = self.hole_ledgers.get(server.index)
         if ledger is None or not self.mvp:
             return
+        self._settle_calls = getattr(self, "_settle_calls", 0) + 1
         now = self.mesh.now
         settled = server.settled_quarantined
+        # Every due row from one peer reads the same advert and the same local window. The cache
+        # is per quantum and holds the held-only summary: a new text updates it by one member,
+        # and a settled row is added to a copy. Rebuilding from the whole store on every new text
+        # was the last cost that grew with the day.
+        quantum = int(now // WINDOW_QUANTUM_MS)
+        cache_map = getattr(self, "_settle_cache", None)
+        if cache_map is None:
+            cache_map = self._settle_cache = {}
+        cache = cache_map.get(server.index)
+        if cache is None or cache["quantum"] != quantum:
+            cache = {"quantum": quantum, "summaries": {}, "checked": {}}
+            cache_map[server.index] = cache
+        summaries = cache["summaries"]
+        current_held = set(server.held)
+        settled_sids = {row["sid"] for row in settled}
+        settled_sig = tuple(sorted(settled_sids))
+        held_sig = (
+            len(server.held),
+            int(getattr(server, "write_count", 0)),
+            int(getattr(server, "next_counter", 0)),
+        )
+        differences = {}
         for due in ledger.collect_quarantined(now):
-            if any(row["sid"] == due["sid"] for row in settled):
+            if due["sid"] in settled_sids:
                 continue
             for peer in ledger.sources_for(due["root"], due["sid"]):
                 advert = self.peer_advert.get((server.index, peer))
@@ -2613,20 +2663,93 @@ class Campaign:
                 t0, t1 = self._quantum_window_bounds(
                     window_ms, self.window_margin_ms, advert.get("shift", 0)
                 )
-                local = self._range_summary(
-                    server,
+                # The local summary is the server's, not the peer's: the same window and
+                # capacity give the same held set for every peer. Keying by peer rebuilt it ten
+                # times in a tick and let that cost grow with the quarantined population.
+                key = (t0, t1, advert["capacity"])
+                check_key = (bytes(due["root"]), int(due["sid"]), int(peer))
+                advert_sig = (
+                    int(advert["count"]),
+                    int(advert["checksum"]),
+                    int(advert["capacity"]),
+                    int(advert.get("shift", 0)),
                     t0,
                     t1,
-                    advert["capacity"],
-                    include_settled=True,
                 )
+                check_sig = (advert_sig, held_sig, settled_sig)
+                if cache["checked"].get(check_key) == check_sig:
+                    continue
+                cache["checked"][check_key] = check_sig
+                entry = summaries.get(key)
+                settled_now = {
+                    row["sid"]
+                    for row in settled
+                    if self._settled_row_in_window(row, t0, t1)
+                }
+                if entry is None:
+                    self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
+                    base = self._range_summary(server, t0, t1, advert["capacity"])
+                    local = base.copy()
+                    for row in settled:
+                        if row["sid"] in settled_now:
+                            local.add(row["sid"], row["checksum"])
+                    entry = {
+                        "base": base,
+                        "included": set(current_held),
+                        "local": local,
+                        "settled": settled_now,
+                    }
+                    summaries[key] = entry
+                else:
+                    added = current_held - entry["included"]
+                    removed = entry["included"] - current_held
+                    for message_hash in added:
+                        if self._row_in_window(server, message_hash, t0, t1):
+                            sid = self._sid(message_hash)
+                            contribution = checksum_contribution(message_hash)
+                            entry["base"].add(sid, contribution)
+                            entry["local"].add(sid, contribution)
+                    for message_hash in removed:
+                        if self._row_in_window(server, message_hash, t0, t1):
+                            sid = self._sid(message_hash)
+                            contribution = checksum_contribution(message_hash)
+                            entry["base"].remove(sid, contribution)
+                            entry["local"].remove(sid, contribution)
+                    entry["included"] = current_held
+                    by_sid = {
+                        row["sid"]: row
+                        for row in settled
+                        if self._settled_row_in_window(row, t0, t1)
+                    }
+                    for sid in settled_now - entry["settled"]:
+                        entry["local"].add(sid, by_sid[sid]["checksum"])
+                    for sid in entry["settled"] - settled_now:
+                        # The row is gone; its checksum is no longer in the list, so rebuild once.
+                        self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
+                        base = self._range_summary(server, t0, t1, advert["capacity"])
+                        local = base.copy()
+                        for row in settled:
+                            if row["sid"] in settled_now:
+                                local.add(row["sid"], row["checksum"])
+                        entry["base"] = base
+                        entry["local"] = local
+                        entry["settled"] = set(settled_now)
+                        break
+                    else:
+                        entry["settled"] = settled_now
+                local = entry["local"]
                 if local.count + 1 != advert["count"]:
                     continue
-                difference = (
-                    advert["sketch"].sketch().decode()
-                    if local.count == 0
-                    else local.difference(advert["sketch"].sketch())
-                )
+                diff_key = (key, advert["count"], advert["checksum"])
+                if diff_key in differences:
+                    difference = differences[diff_key]
+                else:
+                    difference = (
+                        advert["sketch"].sketch().decode()
+                        if local.count == 0
+                        else local.difference(advert["sketch"].sketch())
+                    )
+                    differences[diff_key] = difference
                 if difference is None or set(difference) != {due["sid"]}:
                     continue  # another difference rides along
                 stamp = now - due["age_s"] * 1000
@@ -2637,6 +2760,13 @@ class Campaign:
                         "stamp_ms": max(0.0, float(stamp)),
                     }
                 )
+                settled_sids.add(due["sid"])
+                # The local summary gained this settled row. Update the cached differences by
+                # toggling the same member, and remember it so the next tick does not add it again.
+                entry["settled"].add(due["sid"])
+                for stale, cached in list(differences.items()):
+                    if stale[0] == key and cached is not None:
+                        differences[stale] = set(cached) ^ {due["sid"]}
                 break
         server.settled_quarantined = [
             row
@@ -2646,6 +2776,7 @@ class Campaign:
 
     def _ledger_tick(self):
         """The firmware's runOnce: only the ledger launches requests, one in flight per hole."""
+        self._ledger_ticks += 1
         now = self.mesh.now
         for observer, ledger in list(self.hole_ledgers.items()):
             server = self.servers.get(observer)
@@ -2656,6 +2787,7 @@ class Campaign:
             )
             if window_s > 0:
                 ledger.expire(now, window_s)
+            # The firmware settles quarantined holes on the puller's tick, not on an advert.
             self._settle_quarantined(server)
             due = ledger.next_due(now)
             if due is None:
@@ -8316,8 +8448,25 @@ class Campaign:
             return {"name": self.scenario.name, "path": None, "sha256": None}
         return {"name": f"generated:{getattr(self.opts, 'topology', 'uniform')}", "path": None, "sha256": None}
 
+    def _work_counters(self):
+        holes = quarantined = 0
+        for ledger in self.hole_ledgers.values():
+            holes += len(ledger.holes)
+            quarantined += sum(
+                1 for hole in ledger.holes if getattr(hole, "state", None) == "quarantined"
+            )
+        return {
+            "events": self.mesh.events_processed,
+            "ledger_ticks": self._ledger_ticks,
+            "settle_calls": self._settle_calls,
+            "summaries": self._settle_summaries,
+            "holes": holes,
+            "quarantined": quarantined,
+        }
+
     def run(self):
         started = time.time()
+        started_cpu = time.process_time()
         if os.environ.get("SFPP_TRACE_OUT"):
             self._enable_trace(os.environ["SFPP_TRACE_OUT"])
         self.generator.bin_ms = self.bin_ms
@@ -8403,6 +8552,40 @@ class Campaign:
 
         if self.holdoff_adverts and self.passive_archives and not self.holdoff_from_return:
             self.start_hybrid_holdoff()
+        # A progress line is the runner's stall signal, and an unbuffered log is the difference
+        # between a slow run and an empty one. Sim minutes, not wall.
+        every_ms = 15 * 60 * 1000.0
+        total_s = self.duration_ms / 1000.0
+
+        def progress():
+            print(
+                progress_line(
+                    self.mesh.now / 1000.0,
+                    total_s,
+                    started,
+                    time.time(),
+                    started_cpu,
+                    time.process_time(),
+                    self._work_counters(),
+                ),
+                flush=True,
+            )
+            if self.mesh.now + every_ms <= self.duration_ms:
+                self.mesh.at(self.mesh.now + every_ms, progress)
+
+        print(
+            progress_line(
+                0,
+                total_s,
+                started,
+                time.time(),
+                started_cpu,
+                time.process_time(),
+                self._work_counters(),
+            ),
+            flush=True,
+        )
+        self.mesh.at(every_ms, progress)
         self.mesh.run(self.duration_ms + 900_000)
         self.final_audit_failures = 0 if self.opts.baseline else self._final_audit()
         return self._report(time.time() - started)

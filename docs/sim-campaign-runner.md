@@ -179,6 +179,23 @@ systemd-run --user --scope -q -p MemoryMax=1500M -p MemorySwapMax=512M -- \
 
 Use `--no-systemd` where systemd-run is unavailable (a container or a test).
 
+## Progress, stalls and failure
+
+Every run is launched with `python -u`, and the simulator prints
+`progress sim_s=<reached> of <total>` at the start and every 15 simulated minutes. That is what
+turns an empty log into a measured one: a run that is slow and a run that is stuck no longer look
+alike.
+
+The runner watches the log's last write. If it does not change for `stall_s` seconds (default
+1200, twenty minutes), the run's process group is killed and the outcome is `STALLED`
+(status 125), distinct from the wall-clock `TIMEOUT` (124). The **first** `STALLED` or failed run
+stops the campaign: no further jobs are submitted, so a broken configuration cannot burn the rest
+of the queue. Running jobs finish; queued jobs are dropped. The summary lists the failure and the
+reason.
+
+A spec can set `stall_s` explicitly. Keep it comfortably above the slowest legitimate gap between
+progress lines, which is one 15-simulated-minute step.
+
 ## The manifest and the summary
 
 `manifest.json` is written before the first run: campaign name and question, full commit and short
