@@ -100,6 +100,24 @@ class NotHeld(unittest.TestCase):
         finally:
             c.close()
 
+    def test_an_unknown_item_request_gets_a_not_held_reply(self):
+        c = _campaign()
+        try:
+            c.mesh.now = 1_000.0
+            server = c.servers[OBSERVER]
+            sent = []
+            c._send_served = (
+                lambda srv, kind, payload, *a, **k: sent.append((kind, payload))
+            )
+            c._recv_item_request(
+                server, {"src": PEER, "bucket": 0, "ids": [7]}
+            )
+            self.assertEqual([kind for kind, _ in sent], ["sr:not_held"])
+            self.assertEqual(sent[0][1]["ids"], [7])
+            self.assertEqual(sent[0][1]["dst"], PEER)
+        finally:
+            c.close()
+
     def test_a_not_held_id_leaves_the_peers_loss_sample(self):
         # SfppPuller.cpp:687-696 erases the ID from the pull and counts it in byOthers.
         c = _campaign()
