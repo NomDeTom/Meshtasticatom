@@ -4761,6 +4761,38 @@ class BlockDescriptions(unittest.TestCase):
             seen[text] = name
 
 
+class ReceiverBands(unittest.TestCase):
+    def test_delivery_reads_each_receiver_band_once(self):
+        mesh = small_mesh(nodes=8, seed=5, area=3000.0)
+        tx_node = next(i for i in range(len(mesh.nodes)) if mesh.neighbours[i])
+        audience = list(mesh.neighbours[tx_node])
+        other = next(i for i in audience)
+        tx = M.Transmission(
+            M.Packet(1, tx_node, 1, 40), tx_node, 0.0, 100.0, M.CLIENT
+        )
+        floors = {node: -100.0 - node for node in [tx_node] + audience}
+        cad_calls = []
+        sensitivity_calls = []
+        seen = []
+        mesh._cad_floor_at = (
+            lambda node, start, end: cad_calls.append(node) or floors[node]
+        )
+        mesh._sensitivity_at = (
+            lambda node, start, end: sensitivity_calls.append(node) or -200.0
+        )
+        mesh._survives_capture = (
+            lambda tx, rx, rssi, interferers, floor, duct=0.0: seen.append(
+                (rx, floor)
+            )
+            or True
+        )
+        mesh._receive = lambda *args, **kwargs: None
+        mesh._deliver(tx)
+        self.assertEqual(sorted(cad_calls), sorted([tx_node] + audience))
+        self.assertEqual(sorted(sensitivity_calls), sorted(audience))
+        self.assertEqual(dict(seen)[other], floors[other])
+
+
 class MechanicsDocument(unittest.TestCase):
     """MECHANICS.md states constants and firmware pins. A figure a reader trusts has to be checkable.
 
