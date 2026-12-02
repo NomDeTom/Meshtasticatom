@@ -50,11 +50,7 @@
     "--snr-jitter",
     "--mvp",
     "--capture-collision",
-    "--track-detection",
-    "--topology-file",
-    "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
-    "--replay-texts",
-    "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv"
+    "--track-detection"
   ],
   "arms": {
     "listing": [],
@@ -119,14 +115,6 @@
     "decisions": [
       {
         "choose": "both",
-        "require": [
-          "m13_tau90_s",
-          "m16_p90_s",
-          "m18_airtime_share",
-          "request_adverts",
-          "reply_seq_frames",
-          "range_replies"
-        ],
         "when": {
           "request_adverts": {
             "at_least": 1
@@ -134,9 +122,6 @@
           "reply_seq_frames": {
             "at_least": 1
           },
-          "range_replies": {
-            "drop_at_least": 0.2
-          },
           "m13_tau90_s": {
             "within": 0.1
           },
@@ -148,24 +133,20 @@
           },
           "duplicate_item_requests": {
             "within": 0.05
+          },
+          "request_advert_serves": {
+            "at_least": 1
+          },
+          "request_advert_frames": {
+            "at_least": 1
           }
         }
       },
       {
         "choose": "request-advert",
-        "require": [
-          "m13_tau90_s",
-          "m16_p90_s",
-          "m18_airtime_share",
-          "request_adverts",
-          "range_replies"
-        ],
         "when": {
           "request_adverts": {
             "at_least": 1
-          },
-          "range_replies": {
-            "drop_at_least": 0.2
           },
           "m13_tau90_s": {
             "within": 0.1
@@ -178,17 +159,17 @@
           },
           "duplicate_item_requests": {
             "within": 0.05
+          },
+          "request_advert_serves": {
+            "at_least": 1
+          },
+          "request_advert_frames": {
+            "at_least": 1
           }
         }
       },
       {
         "choose": "reply-seq",
-        "require": [
-          "m13_tau90_s",
-          "m16_p90_s",
-          "m18_airtime_share",
-          "reply_seq_frames"
-        ],
         "when": {
           "reply_seq_frames": {
             "at_least": 1

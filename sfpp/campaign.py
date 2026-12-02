@@ -1406,6 +1406,7 @@ class Campaign:
         self.listing_cooldown_ms = 900_000.0
         self.last_listing_ms = {}
         self.ledger_listing_ids = {}
+        self.ledger_listing_bounds = {}
         self.ledger_requests = {}
         self.ledger_peer_difference = {}
         if self.hole_ledger:
@@ -2235,7 +2236,7 @@ class Campaign:
                 added += 1
         return added
 
-    def _ledger_note_listing(self, server, peer, ids=1, delay_ms=0.0):
+    def _ledger_note_listing(self, server, peer, ids=1, delay_ms=0.0, t0=None, t1=None):
         """An undecodable mismatch is a listing hole with short ID 0, unless this peer is already
         an open hole's source. A repeated listing waits out the listing cooldown."""
         ledger = self._ledger_for(server.index)
@@ -2248,6 +2249,8 @@ class Campaign:
             self.root_hash, 0, peer, 0, now, delay_ms=delay_ms
         )
         self.ledger_listing_ids[(server.index, 0)] = max(1, int(ids))
+        if t0 is not None and t1 is not None:
+            self.ledger_listing_bounds[(server.index, 0)] = (float(t0), float(t1))
         hole = ledger.find(self.root_hash, 0)
         sent_at = self.last_listing_ms.get(server.index)
         if hole is not None and sent_at is not None:
@@ -2428,7 +2431,9 @@ class Campaign:
         )
 
     def _ledger_send_listing(self, server, sid, peer):
-        bounds = self._window_bounds()
+        bounds = self.ledger_listing_bounds.get((server.index, sid))
+        if bounds is None:
+            bounds = self._window_bounds()
         if bounds is None:
             self.hole_ledgers[server.index].failed(
                 self.root_hash, sid, self.mesh.now
@@ -2450,8 +2455,10 @@ class Campaign:
         if serve_direct:
             self.reply_next = (self.reply_next % 127) + 1
             request_id = self.reply_next
-            # The plan's c = d + slack, bounded by the 48-element ceiling.
-            capacity = min(48, max(4, int(ids) + 2))
+            # One frame's 48-element ceiling. A small gap's d+slack is enough only when the two
+            # sets are aligned; edge and own-only rows make the symmetric difference larger, so
+            # the request advert uses the full ceiling and the holder still decodes it.
+            capacity = 48
             sent = self._send_request_advert(
                 server, peer, t0, t1, capacity, request_id
             )
@@ -5035,11 +5042,11 @@ class Campaign:
             # The count gap is the per-peer arm's first observation when the advert cannot be
             # decoded; without it the controller never leaves the write-driven starting point.
             self.ledger_peer_difference[(server.index, peer)] = ids
-            self._ledger_note_listing(server, peer, ids=ids)
+            self._ledger_note_listing(server, peer, ids=ids, t0=t0, t1=t1)
             return
         source = self.servers.get(peer)
         if source is None:
-            self._ledger_note_listing(server, peer, ids=ids)
+            self._ledger_note_listing(server, peer, ids=ids, t0=t0, t1=t1)
             return
         peer_window = float(
             payload.get("window_ms") or self.window_ms or 0.0
@@ -5204,7 +5211,7 @@ class Campaign:
             # peerW > ownW: do not decode; the shared set is listed instead (SfppExchange.cpp:242-244).
             if self.hole_ledger:
                 self._ledger_note_listing(
-                    server, peer, ids=max(1, int(payload["count"]))
+                    server, peer, ids=max(1, int(payload["count"])), t0=t0, t1=t1
                 )
             else:
                 self._start_window_range(server, peer, *bounds, capacity)
@@ -5287,7 +5294,7 @@ class Campaign:
             # peerW > ownW: do not decode; the shared set is listed instead (SfppExchange.cpp:242-244).
             if self.hole_ledger:
                 self._ledger_note_listing(
-                    server, peer, ids=max(1, int(payload["count"]))
+                    server, peer, ids=max(1, int(payload["count"])), t0=t0, t1=t1
                 )
             else:
                 self._start_window_range(server, peer, *bounds, capacity)
