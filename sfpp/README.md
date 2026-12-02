@@ -380,18 +380,16 @@ the model detail.
 | `--phy-loss-min-success` | unset  | floor on the curve's success probability |
 | `--phy-loss-max-success` | unset  | ceiling on the curve's success probability |
 
-**Noise and interference.** `--noise-model thermal` derives the floor from kTB for the preset's
-bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` and
-`--noise-floor-tau-ms` are the *per-node static* floor, distinct from the moving field's
-`--noise-profile`, `--noise-sigma-db` and `--noise-tau-ms`.
+**Noise.** `--noise-model thermal` derives the floor from kTB for the preset's bandwidth; `fixed`
+reproduces the vendored constant. `--noise-floor-dbm` pins the median; the moving field's own
+`--noise-profile`, `--noise-sigma-db` and `--noise-tau-ms` are separate. External interference, the
+per-node static floor, the connectivity map, the channel-utilisation gate, `PACKET_HISTORY_MAX` and
+the DCR/DTP proposals belong to the vendored `lib` path; `sfpp.mesh` does not read them, so they
+have no campaign switch.
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--noise-floor-dbm` | derived | median noise floor in dBm; unset derives it from kTB for the preset's bandwidth |
-| `--noise-floor-sigma-db` | unset  | spread of the per-node static noise floor, in dB |
-| `--noise-floor-tau-ms` | unset  | coherence time of the static floor, in ms |
-| `--interference-level` | unset  | long-run share of time a foreign transmitter holds a node's channel, in [0, 1] |
-| `--interference-busy-ms` | derived | mean length of one foreign busy stretch in ms; unset derives it from a full frame |
 
 **Links, shadowing and path loss.**
 
@@ -416,16 +414,6 @@ bandwidth; `fixed` reproduces the vendored constant. `--noise-floor-sigma-db` an
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--preamble-symbols` | unset  | LoRa preamble symbols |
-| `--connectivity-map` / `--no-connectivity-map` | on | the reachability optimisation |
-| `--connectivity-map-margin-db` | unset  | RSSI margin the map keeps over sensitivity |
-| `--channel-util-tx-limit-percent` | unset  | utilisation above which periodic traffic is not originated |
-| `--channel-util-polite-limit-percent` | unset  | the polite share of that gate |
-| `--channel-util-gate` / `--no-channel-util-gate` | on | the firmware's channel-utilisation transmit gate |
-| `--channel-util-retry-ms` | unset  | how long a gated module waits before trying again |
-| `--channel-util-gate-polite` / `--no-channel-util-gate-polite` | on | use the polite limit rather than the hard one |
-| `--channel-utilization-periods` | unset  | ten-second buckets in the audible-air window |
-| `--utilization-tx-periods` | unset  | one-minute buckets in the own-transmission window |
-| `--packet-history-max` | unset  | `PacketHistory` capacity, the duplicate-suppression ring |
 
 **World: terrain and clutter.** The scenario or topology file decides whether these run; the
 switches tune the models when it does.
@@ -441,27 +429,10 @@ switches tune the models when it does.
 | `--clutter-open-loss-db-per-km` | unset  | open land-cover excess loss per km |
 | `--clutter-max-loss-db` | unset  | largest excess loss land cover may add |
 
-**SF++ protocol and the coded/power proposals.** `--dcr` and `--dtp` turn on behaviour no release
-ships; the report lists them under `proposals`.
+**SF++ protocol.** The campaign's SF++ switches are catalogued in the
+[simulator user guide](../docs/sim-user-guide.md). The Dynamic Coding Rate and Dynamic TX Power
+proposals live in the vendored `lib` path, not in `sfpp.mesh`, so no campaign switch turns them on.
 
-| Flag | Default | Meaning |
-| ---- | ------- | ------- |
-| `--dcr` / `--no-dcr` | off | Dynamic Coding Rate: choose the CR per packet from local pressure |
-| `--dcr-min-cr` | unset  | lowest CR the policy may use |
-| `--dcr-max-cr` | unset  | highest CR the policy may use |
-| `--dcr-user-min-cr` | unset  | operator's own CR floor |
-| `--dcr-cr8-airtime-limit-percent` | unset  | CR8 airtime share above which DCR backs off |
-| `--dcr-idle-util-percent` | unset  | utilisation at or below which the channel counts idle |
-| `--dcr-busy-util-percent` | unset  | utilisation at or above which the channel counts busy |
-| `--dcr-congested-util-percent` | unset  | utilisation at or above which it counts congested |
-| `--dcr-busy-queue-depth` | unset  | queue depth at which the node counts busy |
-| `--dcr-congested-queue-depth` | unset  | queue depth at which the node counts congested |
-| `--dtp` / `--no-dtp` | off | Dynamic TX Power: lower power per addressed packet, never above the ceiling |
-| `--dtp-max-power-drop-db` | unset  | largest drop DTP may apply |
-| `--dtp-power-step-db` | unset  | one DTP power step |
-| `--dtp-min-tx-power-dbm` | unset | lowest power DTP may choose |
-| `--dtp-strong-link-margin-db` | unset  | margin over sensitivity at which a link counts strong |
-| `--dtp-very-strong-link-margin-db` | unset  | margin over sensitivity at which a link counts very strong |
 ### 4.4 Offered load
 
 | Flag                                          | Default       | Meaning                                                                                                                                      |
