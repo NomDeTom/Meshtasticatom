@@ -245,7 +245,14 @@ def world_identity(spec, snapshot=None):
                     "path": str(path),
                     "sha256": hashlib.sha256(data).hexdigest(),
                 }, []
-            if arg == "--scenario" and index + 1 < len(base):
+            # For a bench spec `--scenario` is the T2/T6 cell, not a place. Only a campaign
+            # treats it as the world, so a bench base that also names a topology file must not
+            # have the cell win the identity.
+            if (
+                arg == "--scenario"
+                and spec.get("tool") != "bench"
+                and index + 1 < len(base)
+            ):
                 return {"name": f"scenario:{base[index + 1]}", "path": None, "sha256": None}, []
         return {"name": "named in base", "path": None, "sha256": None}, []
     if world in (None, "none", False):
@@ -596,6 +603,7 @@ def metrics_of(result):
     per_text = bonus.get("nodes_per_text") or {}
     sfpp = result.get("sfpp") or {}
     by_kind = traffic.get("airtime_by_kind") or {}
+    scorecard_kinds = (card.get("airtime") or {}).get("by_kind_s") or {}
     out = {
         "sfpp_airtime_s": round(airtime, 3) if airtime is not None else None,
         "m18_airtime_share": None if sfpp_off else (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
@@ -615,6 +623,9 @@ def metrics_of(result):
         "airtime_text_s": by_kind.get("text"),
         "airtime_position_s": by_kind.get("position"),
         "airtime_telemetry_s": by_kind.get("telemetry"),
+        # Adverts alone, not all SF++ traffic: a cadence switch spends this and the rest of the
+        # protocol is the cost it has to keep paying.
+        "advert_airtime_s": scorecard_kinds.get("sr:advert"),
     }
     latency = result.get("delivery_latency_ms") or {}
     out["latency_p50_s"] = (
@@ -623,6 +634,12 @@ def metrics_of(result):
     out["latency_p90_s"] = (
         round(latency["p90"] / 1000.0, 3) if _number(latency.get("p90")) else None
     )
+    # When an object reached one archive and another first asked for it. --track-detection
+    # records it; it is the metric a quieter advert cadence can spend.
+    detection = result.get("detection_latency") or {}
+    out["detection_pairs"] = detection.get("pairs")
+    out["detection_p50_s"] = detection.get("p50_s")
+    out["detection_p90_s"] = detection.get("p90_s")
     for key, value in by_kind.items():
         out.setdefault(f"airtime_{key}_s", value)
     return out
