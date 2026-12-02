@@ -230,6 +230,18 @@ class SecondClass(unittest.TestCase):
         finally:
             c.close()
 
+    def test_the_second_class_keeps_its_rate_when_text_is_replayed(self):
+        # The replay sets text_scale to zero to suppress synthetic text; the class arm is measured.
+        c = _campaign("--archive-class", "position")
+        try:
+            c.generator.text_scale = 0.0
+            c.generator.schedule(1_200_000.0)
+            c.mesh.run(1_200_000.0)
+            self.assertGreater(c.generator.originated["position"], 0)
+            self.assertEqual(c.generator.originated["text"], 0)
+        finally:
+            c.close()
+
     def test_a_queued_text_frame_is_served_before_a_position_frame(self):
         c = _campaign("--archive-class", "position")
         try:
