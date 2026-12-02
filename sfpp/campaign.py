@@ -1402,6 +1402,10 @@ class Campaign:
         # Hole ledger: one per archive, off unless asked for.
         self.hole_ledger = bool(getattr(opts, "hole_ledger", False))
         self.hole_ledgers = {}
+        # Per-archive summaries for the quarantine settle. They are valid for one 300 s quantum
+        # and are dropped when the store or the settled rows change, so the tick can run every
+        # 10 s without rebuilding a window summary for every peer on every tick.
+        self._settle_cache = {}
         self.ledger_salt = {}
         self.ledger_inflight = {}
         self.ledger_tick_ms = 10_000.0
@@ -2564,10 +2568,37 @@ class Campaign:
             return
         now = self.mesh.now
         settled = server.settled_quarantined
-        # Every due row from one peer reads the same advert and the same local window. Building
-        # the summary once per (peer, window, capacity) rather than once per due row is what kept
-        # a day-long run from spending minutes in this tick (the 2026-12-02 timeout).
-        summaries = {}
+        # Every due row from one peer reads the same advert and the same local window. The cache
+        # is per quantum, not per call: the ledger tick must still settle, but a summary is only
+        # rebuilt when a row arrives or a hole settles. Without this the tick rescanned the day's
+        # store for every peer every 10 s and the rate fell as the run grew.
+        quantum = int(now // WINDOW_QUANTUM_MS)
+        # O(1) in the store: the counters move on every insert and reassignment, and the length
+        # catches an eviction. Hashing every held row here was itself a growing per-tick cost.
+        fingerprint = (
+            len(server.held),
+            int(getattr(server, "write_count", 0)),
+            int(getattr(server, "next_counter", 0)),
+            len(settled),
+            tuple(row["sid"] for row in settled),
+            len(getattr(server, "tombstones", ()) or ()),
+        )
+        cache_map = getattr(self, "_settle_cache", None)
+        if cache_map is None:
+            cache_map = self._settle_cache = {}
+        cache = cache_map.get(server.index)
+        if (
+            cache is None
+            or cache["quantum"] != quantum
+            or cache["fingerprint"] != fingerprint
+        ):
+            cache = {
+                "quantum": quantum,
+                "fingerprint": fingerprint,
+                "summaries": {},
+            }
+            cache_map[server.index] = cache
+        summaries = cache["summaries"]
         settled_sids = {row["sid"] for row in settled}
         for due in ledger.collect_quarantined(now):
             if due["sid"] in settled_sids:
