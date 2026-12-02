@@ -662,6 +662,7 @@ class Server:
         self.enum_queue_last_used = {}
         self.enum_serve_window_start = {}
         self.enum_serve_sent = {}
+        self.lane_times = {"client": [], "archive": []}
         self.serve_drain_scheduled = False
         # Quarantined holes the peer's advert proves are its only difference, settled as matched.
         self.settled_quarantined = []
@@ -1441,6 +1442,12 @@ class Campaign:
         # MeshPacket.recovered: a delivered recovery's serving archive, its age claim and whether
         # the frame claimed the original was verified. rx_time stays the delivery instant.
         self.recovered_deliveries = []
+        self.client_page_cap = int(getattr(opts, "client_page_cap", 50))
+        self.client_lane = (
+            None if getattr(opts, "client_lane", "none") == "none"
+            else int(getattr(opts, "client_lane"))
+        )
+        self.client_sessions = []
         # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
         # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
         self.frame_slots = {}
@@ -3666,6 +3673,7 @@ class Campaign:
         if is_text:
             self.heard_text[node.index].add(message_hash)
             self.live_text[node.index].add(message_hash)
+            self._note_client_held(node.index, message_hash)
         if node.index not in self.servers:
             self._note_held(node.index, message_hash, "live")
         watch = self.observers.get(node.index)
@@ -4053,6 +4061,13 @@ class Campaign:
             node.index, message_hash, int(packet.payload.get("heard_ago_s", 0))
         )
 
+    def _note_client_held(self, node_index, message_hash):
+        for session in self.client_sessions:
+            if session["client"] != node_index:
+                continue
+            if message_hash in session["missing"] and message_hash not in session["held"]:
+                session["held"][message_hash] = self.mesh.now
+
     def _file_bystander(
         self,
         node_index,
@@ -4067,6 +4082,7 @@ class Campaign:
         if message_hash not in self.heard_text[node_index]:
             self.heard_text[node_index].add(message_hash)
             self._note_held(node_index, message_hash, path)
+            self._note_client_held(node_index, message_hash)
             self.counters.bystander_pickups += 1
             self.pickups_per_node[node_index] += 1
             self.recovered_deliveries.append(
@@ -5821,7 +5837,7 @@ class Campaign:
         fair_share_ms = SERVE_WINDOW_MS / fair_share
         return max(round_robin, fair_share_ms)
 
-    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit):
+    def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit, lane=None):
         """Queue one item frame for a requester; the drain sends one frame per turn."""
         text = getattr(self, "text_campaign", None)
         if text is not None:
@@ -5851,6 +5867,7 @@ class Campaign:
                 "dst": dst,
                 "hop_limit": hop_limit,
                 "priority": priority,
+                "lane": lane or "archive",
             }
         )
         self._schedule_serve_drain(server, self.mesh.now)
@@ -5916,6 +5933,37 @@ class Campaign:
                 0,
             )
             frame = queue[picked]
+            lane = frame.get("lane", "archive")
+            if self.client_lane is not None:
+                now_ms = self.mesh.now
+                for key in ("client", "archive"):
+                    server.lane_times[key] = [
+                        t for t in server.lane_times[key]
+                        if t > now_ms - SERVE_WINDOW_MS
+                    ]
+                other = "archive" if lane == "client" else "client"
+                other_waiting = any(
+                    any(
+                        q.get("lane", "archive") == other
+                        for q in (server.enum_tx_queues.get(r) or ())
+                    )
+                    for r in server.enum_queue_order
+                )
+                cap = (
+                    self.client_lane
+                    if lane == "client"
+                    else SERVE_WINDOW_FRAMES - self.client_lane
+                )
+                if len(server.lane_times[lane]) >= cap and other_waiting:
+                    when = (
+                        min(server.lane_times[lane]) + SERVE_WINDOW_MS
+                        if server.lane_times[lane]
+                        else now + 1.0
+                    )
+                    deferred_until = (
+                        when if deferred_until is None else min(deferred_until, when)
+                    )
+                    continue
             if self.util_gate and not self._tx_allowed(server.index, frame["kind"]):
                 # The drain slot is spent; the serve budget and the queue are not.
                 server.pacer.spend_slot(now)
@@ -5932,6 +5980,7 @@ class Campaign:
                 check=False,
             )
             queue.pop(picked)
+            server.lane_times[lane].append(now)
             server.enum_serve_sent[requester] = server.enum_serve_sent.get(requester, 0) + 1
             server.enum_queue_cursor = (index + 1) % len(server.enum_queue_order)
             if any(server.enum_tx_queues.get(r) for r in server.enum_queue_order):
@@ -5941,7 +5990,15 @@ class Campaign:
             self._schedule_serve_drain(server, max(now + 1.0, deferred_until))
 
     def _send_served(
-        self, server, kind, payload, length, dst=None, hop_limit=None, requester=None
+        self,
+        server,
+        kind,
+        payload,
+        length,
+        dst=None,
+        hop_limit=None,
+        requester=None,
+        lane=None,
     ):
         """Put one served frame on the air through this archive's single pacer.
 
@@ -5953,7 +6010,7 @@ class Campaign:
             return
         if self.mvp and requester is not None:
             self._queue_served_frame(
-                server, requester, kind, payload, length, dst, hop_limit
+                server, requester, kind, payload, length, dst, hop_limit, lane=lane
             )
             return
         if not self.util_gate:
@@ -6004,7 +6061,7 @@ class Campaign:
             src, kind, payload, length, dst=dst, hop_limit=hop_limit, **gate_kw
         )
 
-    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False):
+    def _send_frame(self, server, peer_index, message_hash, heard_ago_s, index, total, part, meta, bucket=None, reply_hops=None, force_broadcast=False, lane=None):
         body = FRAME_ENVELOPE_META if meta else FRAME_ENVELOPE_REST
         length = body + len(part)
         obj = self.generator.objects[message_hash]
@@ -6054,13 +6111,20 @@ class Campaign:
                 length,
                 hop_limit=self._reply_hop_limit(reply_hops),
                 requester=peer_index,
+                **({"lane": lane} if lane is not None else {}),
             )
             return
         self._send_served(
-            server, "sr:item_frame", payload, length, dst=peer_index, requester=peer_index
+            server,
+            "sr:item_frame",
+            payload,
+            length,
+            dst=peer_index,
+            requester=peer_index,
+            **({"lane": lane} if lane is not None else {}),
         )
 
-    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False):
+    def _send_object(self, server, peer_index, message_hash, only_indexes=None, bucket=None, reply_hops=None, force_broadcast=False, lane=None):
         """Replay one object as ITEM_FRAMEs. `only_indexes` answers a missing-frame request."""
         if not self._may_serve_row(server, message_hash, peer_index):
             return
@@ -6107,6 +6171,7 @@ class Campaign:
                 bucket=bucket,
                 reply_hops=reply_hops,
                 force_broadcast=force_broadcast,
+                **({"lane": lane} if lane is not None else {}),
             )
 
     def _wage_may_serve(self, server, message_hash, payload):
@@ -7068,6 +7133,7 @@ class Campaign:
                         down + self.rng.uniform(0.0, 2.0 * outage_hours) * 3600_000.0,
                     )
                     state["outage_until"] = until
+                    state["last_request_ms"] = down
                     self.client_metrics["outages"] += 1
                     self.mesh.at(down, lambda n=node: self.mesh.take_down(n))
                     self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
@@ -7090,18 +7156,35 @@ class Campaign:
         archive = self._nearest_archive(node)
         selection = getattr(self.opts, "client_request_selection", "nearest")
         request_id = self.mesh.new_packet_id()
-        have = list(self.heard_text[node])
+        state["request_id"] = request_id
         payload = {
             "src": node,
             "dst": archive if selection == "nearest" else None,
             "request_id": request_id,
             "broadcast": selection != "nearest",
-            "since_ms": state["last_request_ms"],
+            "since_s": int(state["last_request_ms"] / 1000.0),
             "max_items": CLIENT_REQUEST_MAX_ITEMS,
             "cursor": state["cursor"],
-            "have": have,
         }
-        length = CLIENT_REQUEST_BYTES + 4 * len(have)
+        length = CLIENT_REQUEST_BYTES
+        if state["cursor"] == 0:
+            since = float(state["last_request_ms"])
+            reachable = set()
+            for other in self.servers.values():
+                if other.index not in self.absent_servers:
+                    reachable.update(
+                        h
+                        for h in other.held
+                        if self.generator.objects[h].rx_time >= since
+                    )
+            self.client_sessions.append(
+                {
+                    "client": node,
+                    "start_ms": self.mesh.now,
+                    "missing": reachable - set(self.heard_text[node]),
+                    "held": {},
+                }
+            )
         state["pending_ms"] = self.mesh.now
         self.client_metrics["requests"] += 1
         self.client_metrics["request_bytes"] += length
@@ -7157,36 +7240,86 @@ class Campaign:
         )
         self._serve_client_request(server, payload)
 
-    def _serve_client_request(self, server, payload):
-        requester = payload["src"]
-        have = set(payload.get("have") or [])
-        since = float(payload.get("since_ms", 0.0))
-        items = [
-            h
-            for h in server.held
-            if h not in have
-            and self.generator.objects[h].rx_time >= since
-        ]
-        items.sort(key=lambda h: self.generator.objects[h].rx_time)
-        cursor = max(0, int(payload.get("cursor", 0)))
-        limit = min(CLIENT_REQUEST_MAX_ITEMS, int(payload.get("max_items", 50)))
-        page = items[cursor : cursor + limit]
-        for message_hash in page:
-            self._send_object(server, requester, message_hash)
-        remaining = max(0, len(items) - cursor - len(page))
-        length = SR_ENVELOPE + 8
+    def _send_request_done(
+        self, server, requester, request, served, deferred, remaining, cursor, retry
+    ):
         self._sr_send(
             server.index,
             "sr:request_done",
             {
                 "src": server.index,
                 "dst": requester,
-                "served": len(page),
+                "request_id": request.get("request_id"),
+                "served": served,
+                "deferred": deferred,
                 "remaining": remaining,
-                "cursor": cursor + len(page),
+                "cursor": cursor,
+                "retry_after_s": retry,
             },
-            length,
+            SR_ENVELOPE + 8,
             dst=requester,
+        )
+
+    def _serve_client_request(self, server, payload):
+        """Page the window, newest first; the client dedups what it already holds.
+
+        CLIENT_REQUEST's since_s/max_items/cursor and REQUEST_DONE's served/deferred/remaining/
+        cursor/retry_after_s are the landed wire (SketchWire.cpp:414-507 at c385a3274).
+        """
+        requester = payload["src"]
+        since = float(payload.get("since_s", 0)) * 1000.0
+        items = [
+            h
+            for h in server.held
+            if self.generator.objects[h].rx_time >= since
+        ]
+        items.sort(
+            key=lambda h: self.generator.objects[h].rx_time, reverse=True
+        )
+        cursor = max(0, int(payload.get("cursor", 0)))
+        limit = min(
+            self.client_page_cap,
+            int(payload.get("max_items", 0)) or self.client_page_cap,
+        )
+        # A full client lane is a busy answer: nothing is queued, and the client retries.
+        if (
+            self.client_lane is not None
+            and len(server.lane_times["client"]) >= self.client_lane
+        ):
+            self._send_request_done(
+                server,
+                requester,
+                payload,
+                0,
+                0,
+                max(0, len(items) - cursor),
+                cursor,
+                max(1, int(SERVE_WINDOW_MS / 1000.0)),
+            )
+            return
+        page = items[cursor : cursor + limit]
+        served = 0
+        deferred = 0
+        for message_hash in page:
+            decision = self._serve_once_decision(
+                server, self._sid(message_hash), 0, requester
+            )
+            if decision == "skip":
+                deferred += 1
+                continue
+            self._send_object(server, requester, message_hash, lane="client")
+            served += 1
+        remaining = max(0, len(items) - cursor - len(page))
+        retry = max(1, int(self.serve_cooldown_ms / 1000.0)) if deferred else 0
+        self._send_request_done(
+            server,
+            requester,
+            payload,
+            served,
+            deferred,
+            remaining,
+            cursor + len(page),
+            retry,
         )
 
     def _recv_request_done(self, node, payload):
@@ -7211,6 +7344,17 @@ class Campaign:
         state = self.client_requests.get(node.index)
         if state is None:
             return
+        request_id = int(payload.get("request_id", 0) or 0)
+        if request_id and state.get("request_id") not in (None, request_id):
+            return
+        retry = float(payload.get("retry_after_s", 0) or 0)
+        if retry > 0:
+            # Deferred by serve-once or the lane: ask for the same page again later.
+            self.mesh.at(
+                self.mesh.now + retry * 1000.0,
+                lambda: self._client_request(node.index),
+            )
+            return
         if payload.get("remaining", 0) > 0:
             state["cursor"] = int(payload.get("cursor", 0))
             self.mesh.at(
@@ -7220,6 +7364,45 @@ class Campaign:
         else:
             state["cursor"] = 0
             state["last_request_ms"] = self.mesh.now
+
+    def _client_m23(self):
+        rows = []
+        for session in self.client_sessions:
+            missing = session["missing"]
+            held = session["held"]
+            waits = sorted(
+                held[h] - session["start_ms"]
+                for h in missing
+                if h in held and held[h] >= session["start_ms"]
+            )
+            size = len(missing)
+            entry = {"client": session["client"], "missing": size, "held": len(waits)}
+            import math
+
+            for label, share in (
+                ("tau_50_s", 0.5),
+                ("tau_90_s", 0.9),
+                ("tau_100_s", 1.0),
+            ):
+                need = math.ceil(share * size - 1e-9)
+                entry[label] = (
+                    round(waits[need - 1] / 1000.0, 1)
+                    if size and len(waits) >= need
+                    else None
+                )
+            entry["completeness"] = (
+                round(len(waits) / size, 4) if size else None
+            )
+            rows.append(entry)
+        if not rows:
+            return None
+        taus = [r["tau_90_s"] for r in rows if r["tau_90_s"] is not None]
+        comps = [r["completeness"] for r in rows if r["completeness"] is not None]
+        return {
+            "sessions": len(rows),
+            "tau90_s": round(sum(taus) / len(taus), 1) if taus else None,
+            "completeness": round(sum(comps) / len(comps), 4) if comps else None,
+        }
 
     def _client_report(self):
         latencies = sorted(self.client_metrics["recovered_latency_ms"])
@@ -7251,6 +7434,7 @@ class Campaign:
                 else None
             ),
             "recovered_marker": self._recovered_marker_report(),
+            "m23": self._client_m23(),
         }
 
     def _recovered_marker_report(self):
@@ -9297,6 +9481,19 @@ def build_parser():
         type=int,
         default=1,
         help="outages per selected client, spaced through the run (P3/S6)",
+    )
+    ap.add_argument(
+        "--client-page-cap",
+        type=int,
+        default=50,
+        choices=(20, 50),
+        help="archive-side page cap for a client request; the app's ask is clamped to it",
+    )
+    ap.add_argument(
+        "--client-lane",
+        default="none",
+        choices=("none", "10", "20"),
+        help="client replies' share of the 30-frame serve window; none is today's shared budget",
     )
     ap.add_argument(
         "--stretch",

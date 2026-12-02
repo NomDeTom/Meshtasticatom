@@ -1,0 +1,162 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "client-requests",
+  "question": "Do the page cap and the client lane give an ordinary node its session catch-up without slowing archive repair, on the observed v4 world under the MVP and the capture-aware collision model?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "6,12",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--client-requests-per-hour",
+    "0.5",
+    "--client-fraction",
+    "1.0",
+    "--client-outage-hours",
+    "6",
+    "--client-outages",
+    "2",
+    "--client-request-selection",
+    "nearest",
+    "--topology-file",
+    "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
+    "--replay-texts",
+    "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv",
+    "--pacer-max-frames",
+    "30"
+  ],
+  "arms": {
+    "today": [],
+    "cap20-lane20": [
+      "--client-page-cap",
+      "20",
+      "--client-lane",
+      "20"
+    ],
+    "cap20-lane10": [
+      "--client-page-cap",
+      "20",
+      "--client-lane",
+      "10"
+    ],
+    "cap50-lane20": [
+      "--client-page-cap",
+      "50",
+      "--client-lane",
+      "20"
+    ],
+    "cap50-lane10": [
+      "--client-page-cap",
+      "50",
+      "--client-lane",
+      "10"
+    ]
+  },
+  "cells": {
+    "standard": [],
+    "damaged": [
+      "--preload-drop",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-client-requests-{sha}",
+  "paired": true,
+  "no_absence": true,
+  "charts": false,
+  "rule": {
+    "baseline": "today",
+    "default": "cap20-lane20",
+    "decisions": [
+      {
+        "choose": "cap20-lane20",
+        "require": [
+          "m23_tau90_s",
+          "m23_completeness",
+          "m13_tau90_s",
+          "m16_p90_s",
+          "m18_airtime_share",
+          "sfpp_airtime_s"
+        ],
+        "when": {
+          "m23_tau90_s": {
+            "drop_at_least": 0.1
+          },
+          "m23_completeness": {
+            "within": 0.02
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m16_p90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.05
+          },
+          "sfpp_airtime_s": {
+            "within": 0.0
+          }
+        }
+      }
+    ]
+  },
+  "note": "The client is a returning user: 0.5 requests/hour and 6 h outages, so the first page exceeds the cap. At 6/h the missing set stays under the page cap and the arms converge."
+}

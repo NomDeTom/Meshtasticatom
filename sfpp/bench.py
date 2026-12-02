@@ -899,6 +899,9 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "baseline": report.get("baseline"),
     }
     out.update(extra)
+    if getattr(c.opts, "client_requests_per_hour", 0.0):
+        # The client run's M23 is in the campaign's client report; a run without clients is unchanged.
+        out["client"] = report.get("client")
     if getattr(c, "archive_class", "none") != "none":
         # Only the class arm carries this, so a text-only run's JSON is unchanged.
         out["by_class"] = report.get("by_class")
@@ -2078,6 +2081,19 @@ def main(argv=None):
         metavar="NAME=VALUE",
         help="set a Config attribute for the cell, repeatable; forwarded to the campaign",
     )
+    ap.add_argument("--client-requests-per-hour", type=float, default=0.0)
+    ap.add_argument("--client-fraction", type=float, default=0.1)
+    ap.add_argument(
+        "--client-request-selection",
+        default="nearest",
+        choices=("nearest", "broadcast", "claim"),
+    )
+    ap.add_argument("--client-outage-hours", type=float, default=0.0)
+    ap.add_argument("--client-outages", type=int, default=1)
+    ap.add_argument("--client-page-cap", type=int, default=50, choices=(20, 50))
+    ap.add_argument("--pacer-max-frames", type=int, default=0)
+    ap.add_argument("--client-lane", default="none", choices=("none", "10", "20"))
+
     ap.add_argument(
         "--capture-collision",
         action="store_true",
@@ -2203,6 +2219,22 @@ def main(argv=None):
     extra = []
     for override in args.conf:
         extra += ["--conf", override]
+    if args.client_requests_per_hour:
+        extra += ["--client-requests-per-hour", str(args.client_requests_per_hour)]
+    if args.client_fraction != 0.1:
+        extra += ["--client-fraction", str(args.client_fraction)]
+    if args.client_request_selection != "nearest":
+        extra += ["--client-request-selection", args.client_request_selection]
+    if args.client_outage_hours:
+        extra += ["--client-outage-hours", str(args.client_outage_hours)]
+    if args.client_outages != 1:
+        extra += ["--client-outages", str(args.client_outages)]
+    if args.client_page_cap != 50:
+        extra += ["--client-page-cap", str(args.client_page_cap)]
+    if args.pacer_max_frames:
+        extra += ["--pacer-max-frames", str(args.pacer_max_frames)]
+    if args.client_lane != "none":
+        extra += ["--client-lane", args.client_lane]
     if args.capture_collision:
         extra.append("--capture-collision")
     for cls in args.archive_class:
