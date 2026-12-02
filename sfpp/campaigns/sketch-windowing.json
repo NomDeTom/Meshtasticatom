@@ -64,23 +64,29 @@
       "per-peer",
       "--no-window-aware-capacity"
     ],
-    "range": [
-      "--range-arm",
-      "B"
+    "range-split": [
+      "--fallback",
+      "range-split"
     ],
-    "paged-listing": [
-      "--frame-ids-per-listing",
-      "10"
+    "staged": [
+      "--fallback",
+      "staged"
+    ],
+    "extension": [
+      "--fallback",
+      "extension"
+    ],
+    "interval": [
+      "--fallback",
+      "interval"
     ],
     "scaled": [
       "--advert-cadence",
       "scaled"
     ],
     "combination": [
-      "--range-arm",
-      "B",
-      "--frame-ids-per-listing",
-      "10",
+      "--fallback",
+      "staged",
       "--advert-cadence",
       "scaled"
     ]
