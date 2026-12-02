@@ -1061,6 +1061,7 @@ def _t2_replay(c, arm, preset, rows, away_archive, away_h, no_absence=False):
             ]
             if target in c.servers:
                 SC.register_return(c, target)
+                c.register_class_returns(target)
             c.mesh.bring_up(target)
             c.absent_servers.discard(target)
             c.start_range_catchup(target)
@@ -1287,6 +1288,7 @@ def scenario_t2(
         def back(t=target):
             if t in c.servers:
                 SC.register_return(c, t)
+                c.register_class_returns(t)
             c.mesh.bring_up(t)
             c.start_range_catchup(t)
             if second_phase:
@@ -1325,6 +1327,7 @@ def scenario_t2(
             def back_again(t=target):
                 if t in c.servers:
                     SC.register_return(c, t)
+                    c.register_class_returns(t)
                 c.mesh.bring_up(t)
                 c.start_range_catchup(t)
                 c.start_enum_catchup(t)
@@ -2074,9 +2077,15 @@ def main(argv=None):
     )
     ap.add_argument(
         "--archive-class",
-        default="none",
-        choices=("none", "position", "telemetry", "nodeinfo"),
-        help="archive one more content class beside text; forwarded to the campaign",
+        action="append",
+        default=[],
+        choices=("position", "telemetry", "nodeinfo"),
+        help="archive one more content class beside text; repeatable, forwarded to the campaign",
+    )
+    ap.add_argument(
+        "--advertise-class",
+        action="store_true",
+        help="send routine adverts for the archived second class; forwarded to the campaign",
     )
     ap.add_argument(
         "--capture-threshold-db",
@@ -2186,8 +2195,10 @@ def main(argv=None):
         extra += ["--conf", override]
     if args.capture_collision:
         extra.append("--capture-collision")
-    if args.archive_class != "none":
-        extra += ["--archive-class", args.archive_class]
+    for cls in args.archive_class:
+        extra += ["--archive-class", cls]
+    if args.advertise_class:
+        extra.append("--advertise-class")
     if args.capture_threshold_db is not None:
         extra += ["--capture-threshold-db", str(args.capture_threshold_db)]
     if args.payload_overlap_loss is not None:

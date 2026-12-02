@@ -207,11 +207,13 @@ class AdvertRequestAndNotHeld(unittest.TestCase):
 class SecondClass(unittest.TestCase):
     """The volume run's arm: one more class in the archive beside text."""
 
-    def test_the_arm_holds_text_and_position_and_the_advert_declares_both(self):
+    def test_the_arm_holds_text_and_position_in_separate_sets(self):
         c = _campaign("--archive-class", "position")
         try:
             c.mesh.now = NOW_MS
             server = next(iter(c.servers.values()))
+            proxy = c.class_campaigns["position"]
+            class_server = proxy.servers[server.index]
             text = c.generator._make_object(
                 server.index, c.mesh.new_packet_id(), 10, kind="text"
             )
@@ -223,10 +225,58 @@ class SecondClass(unittest.TestCase):
                 c.generator.class_order.setdefault(obj.kind, []).append(
                     obj.message_hash
                 )
-                c._archive_text(server, obj.message_hash, path="own")
+            c._archive_text(server, text.message_hash, path="own")
+            proxy._archive_text(class_server, position.message_hash, path="own")
             self.assertIn(text.message_hash, server.held)
-            self.assertIn(position.message_hash, server.held)
+            self.assertNotIn(position.message_hash, server.held)
+            self.assertIn(position.message_hash, class_server.held)
+            self.assertNotEqual(c.root_hash, proxy.root_hash)
             self.assertEqual(c.archived_mask, 3)
+        finally:
+            c.close()
+
+    def test_each_class_has_its_own_sketch_hole_and_advert(self):
+        c = _campaign("--archive-class", "position", "--advert-arm", "W")
+        try:
+            c.mesh.now = NOW_MS
+            server = next(iter(c.servers.values()))
+            proxy = c.class_campaigns["position"]
+            class_server = proxy.servers[server.index]
+            for kind, target in (("text", c), ("position", proxy)):
+                obj = c.generator._make_object(
+                    server.index, c.mesh.new_packet_id(), 10, kind=kind
+                )
+                c.generator.objects[obj.message_hash] = obj
+                c.generator.class_order.setdefault(kind, []).append(
+                    obj.message_hash
+                )
+                target._archive_text(
+                    server if kind == "text" else class_server,
+                    obj.message_hash,
+                    path="own",
+                )
+            text_summary = server.window_summary(4, 4, 16)
+            class_summary = class_server.window_summary(4, 4, 16)
+            self.assertNotEqual(text_summary.checksum, class_summary.checksum)
+
+            text_ledger = c._ledger_for(server.index)
+            class_ledger = proxy._ledger_for(server.index)
+            peer = next(i for i in c.servers if i != server.index)
+            text_ledger.note_hole(c.root_hash, 7, peer, 0, c.mesh.now)
+            class_ledger.note_hole(proxy.root_hash, 7, peer, 0, c.mesh.now)
+            text_ledger.strike(c.root_hash, 7, peer, c.mesh.now)
+            self.assertTrue(text_ledger.quarantined(c.root_hash, 7))
+            self.assertFalse(class_ledger.quarantined(proxy.root_hash, 7))
+
+            sent = []
+            proxy._advert_send = (
+                lambda server, payload, length, polite=True: sent.append(payload)
+                or True
+            )
+            proxy._advertise_whole_window(class_server)
+            self.assertTrue(sent)
+            self.assertEqual(sent[0]["content_class"], 3)
+            self.assertEqual(sent[0]["archived_classes"], 3)
         finally:
             c.close()
 

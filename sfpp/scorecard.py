@@ -132,6 +132,10 @@ def view_from_campaign(c):
         "class_returns": {
             kind: list(rows) for kind, rows in getattr(c, "class_returns", {}).items()
         },
+        "class_first_held": {
+            kind: proxy.first_held
+            for kind, proxy in getattr(c, "class_campaigns", {}).items()
+        },
         "hops_to_archive": c.mesh.hops_from(archives) if archives else {},
         "archive_reach": {
             a: set(c.mesh.hops_from([a])) for a in archives
@@ -627,6 +631,7 @@ def class_session_catchup(view):
     for kind, returns in (view.get("class_returns") or {}).items():
         part = dict(view)
         part["returns"] = returns
+        part["first_held"] = (view.get("class_first_held") or {}).get(kind, {})
         out[kind] = session_catchup(part)
     return out
 

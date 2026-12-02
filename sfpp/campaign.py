@@ -239,7 +239,7 @@ def _traffic_class(opts, cls):
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
             cls = replace(cls, per_hour=3600.0 / float(seconds))
-    if cls.name == getattr(opts, "archive_class", "none"):
+    if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
 
@@ -1231,10 +1231,24 @@ class Campaign:
                 self.mesh.nodes[i].originates_dm = False
         # The second archived class, if the run asks for one. Text is always archived; the
         # others are contention unless named here. `archived_kinds` is what the archive files.
-        self.archive_class = getattr(opts, "archive_class", "none")
-        self.archived_kinds = {"text"}
-        if self.archive_class != "none":
-            self.archived_kinds.add(self.archive_class)
+        requested = [
+            kind
+            for kind in (getattr(opts, "archive_class", []) or [])
+            if kind
+        ]
+        self.archive_classes = list(dict.fromkeys(requested))
+        self.archive_class = (
+            self.archive_classes[0]
+            if len(self.archive_classes) == 1
+            else ("all" if self.archive_classes else "none")
+        )
+        # The class this campaign's own protocol speaks. Text is the parent campaign; each second
+        # class gets a proxy campaign with its own servers, sketches, holes and adverts.
+        self.content_class = CONTENT_CLASS_TEXT
+        self.class_campaign = None
+        self.class_campaigns = {}
+        self.advertise_class = bool(getattr(opts, "advertise_class", False))
+        self.archived_kinds = {"text"} | set(self.archive_classes)
         self.archived_mask = 0
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
@@ -1442,6 +1456,7 @@ class Campaign:
         self.mesh.on_receive = self._on_receive
         self.mesh.on_originate = self._on_originate
         self.mesh.on_transmit = self._on_sr_transmit
+        self._place_class_campaigns()
 
     # ---- setup ------------------------------------------------------------------------
 
@@ -2638,6 +2653,23 @@ class Campaign:
             self._peer_prune(observer)
 
     def _on_receive(self, node, packet, rssi, snr):
+        # The second class has its own proxy campaign; route its live packets and its SF++ frames
+        # there so a class sketch, hole or advert is never compared with text's.
+        if self.class_campaigns:
+            proxy = self.class_campaigns.get(packet.kind)
+            if proxy is not None:
+                proxy._on_receive(node, packet, rssi, snr)
+                return
+            if (
+                packet.kind
+                and packet.kind.startswith("sr:")
+                and packet.payload is not None
+            ):
+                cls = int(packet.payload.get("content_class", CONTENT_CLASS_TEXT))
+                for proxy in self.class_campaigns.values():
+                    if cls == proxy.content_class:
+                        proxy._on_receive(node, packet, rssi, snr)
+                        return
         self._note_class_reception(node, packet)
         if (
             self.dm_transport == "transport"
@@ -3566,6 +3598,10 @@ class Campaign:
 
         It is not a reception: the delivery and bystander counters are untouched.
         """
+        proxy = self.class_campaigns.get(packet.kind)
+        if proxy is not None:
+            proxy._on_originate(node, packet)
+            return
         if packet.kind not in self.archived_kinds or packet.payload is None:
             return
         self._note_collision(packet.payload)
@@ -4524,7 +4560,7 @@ class Campaign:
         SfppExchange.cpp:650 ignores a request for another class; an addressed request only the
         archive it names answers.
         """
-        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
             return
         dst = payload.get("dst")
         if dst is not None and dst != server.index:
@@ -4552,7 +4588,7 @@ class Campaign:
         if payload.get("dst") != server.index:
             return
         ids = payload.get("ids") or []
-        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
             return
         ledger = self.hole_ledgers.get(server.index)
         if ledger is None:
@@ -4632,7 +4668,7 @@ class Campaign:
         if seq is not None:
             payload["seq"] = seq
         # Text-only is the absent field on the wire, so these add no bytes at this firmware.
-        payload["content_class"] = CONTENT_CLASS_TEXT
+        payload["content_class"] = self.content_class
         payload["archived_classes"] = self.archived_mask
         if self.wage:
             payload["R"] = server.declared_retention_h
@@ -4712,7 +4748,7 @@ class Campaign:
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
         self._note_peer_advert(server.index, peer)
-        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
         if "archived_classes" in payload:
             server.peer_archived_classes[peer] = int(payload["archived_classes"])
@@ -5572,6 +5608,11 @@ class Campaign:
 
     def _queue_served_frame(self, server, requester, kind, payload, length, dst, hop_limit):
         """Queue one item frame for a requester; the drain sends one frame per turn."""
+        text = getattr(self, "text_campaign", None)
+        if text is not None:
+            return text._queue_served_frame(
+                text.servers[server.index], requester, kind, payload, length, dst, hop_limit
+            )
         last_used = server.enum_queue_last_used
         server.enum_tx_queues.setdefault(requester, [])
         if requester not in server.enum_queue_order:
@@ -5629,12 +5670,21 @@ class Campaign:
             self._schedule_serve_drain(server, ready)
             return
         fair_share = max(1, SERVE_WINDOW_FRAMES // len(server.enum_queue_order))
+        # Step 5: text is drained before any non-text frame anywhere in the archive's queues.
+        text_waiting = any(
+            any(frame.get("priority", 0) == 0 for frame in server.enum_tx_queues.get(r, ()))
+            for r in server.enum_queue_order
+        )
         deferred_until = None
         for step in range(len(server.enum_queue_order)):
             index = (server.enum_queue_cursor + step) % len(server.enum_queue_order)
             requester = server.enum_queue_order[index]
             queue = server.enum_tx_queues.get(requester)
             if not queue:
+                continue
+            if text_waiting and not any(
+                frame.get("priority", 0) == 0 for frame in queue
+            ):
                 continue
             start = server.enum_serve_window_start.get(requester)
             if start is None or now - start >= SERVE_WINDOW_MS:
@@ -5772,8 +5822,8 @@ class Campaign:
                 else obj.stamp_ms if self.object_time == "stamped" else None
             ),
         }
-        if obj.kind != "text":
-            payload["content_class"] = CONTENT_CLASS.get(obj.kind, CONTENT_CLASS_TEXT)
+        if self.content_class != CONTENT_CLASS_TEXT:
+            payload["content_class"] = self.content_class
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
         if peer_index in self.client_requests:
@@ -5859,7 +5909,7 @@ class Campaign:
         return True
 
     def _recv_item_request(self, server, payload, hops=None):
-        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
         peer = self.servers[payload["src"]] if payload["src"] in self.servers else None
         requester = payload["src"]
@@ -6363,7 +6413,7 @@ class Campaign:
         return per_frame
 
     def _recv_enum_request(self, server, payload):
-        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
@@ -6408,7 +6458,7 @@ class Campaign:
         """
         if self.hole_ledger:
             self._ledger_extend(server.index, payload.get("src"))
-        if int(payload.get("content_class", CONTENT_CLASS_TEXT)) != CONTENT_CLASS_TEXT:
+        if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
         bucket = payload["bucket"]
         peer = payload["src"]
@@ -7281,6 +7331,19 @@ class Campaign:
                 start = self.rng.uniform(0, server.interval_ms)
                 self.mesh.at(start, lambda s=server: self._tick(s))
 
+        if (
+            self.class_campaign is not None
+            and self.advertise_class
+            and not self.opts.baseline
+        ):
+            # A class is normally advertised on request only; this switch prices routine class
+            # adverts in the volume run. The proxy's tick carries the class on every advert.
+            proxy = self.class_campaign
+            for server in proxy.servers.values():
+                server.interval_ms = self.opts.advert_interval_s * 1000.0
+                start = self.rng.uniform(0, server.interval_ms)
+                self.mesh.at(start, lambda s=server: proxy._tick(s))
+
         if self.holdoff_adverts and self.passive_archives and not self.holdoff_from_return:
             self.start_hybrid_holdoff()
         self.mesh.run(self.duration_ms + 900_000)
@@ -7799,12 +7862,13 @@ class Campaign:
         The volume run needs the class's own cost beside text's. The shared-set model keeps one
         store for every archived class, so this reads the same first-held times by object class.
         """
-        order = self.generator.class_order.get(kind) or []
+        source = self.class_campaigns.get(kind, self)
+        order = source.generator.class_order.get(kind) or []
         live = {"live", "own"}
-        archives = sorted(i for i in self.servers if i not in self.absent_servers)
+        archives = sorted(i for i in source.servers if i not in self.absent_servers)
         first_any = {}
         for i in archives:
-            rows = self.first_held.get(i, {})
+            rows = source.first_held.get(i, {})
             for h in order:
                 row = rows.get(h)
                 if row is not None:
@@ -7812,7 +7876,7 @@ class Campaign:
         lags = []
         never = 0
         for i in archives:
-            rows = self.first_held.get(i, {})
+            rows = source.first_held.get(i, {})
             for h in order:
                 if h not in first_any:
                     continue
@@ -8280,9 +8344,112 @@ class Campaign:
             out.append(within / (n - 1))
         return out
 
+    def _place_class_campaigns(self):
+        """Give each archived class its own servers, sketches, holes and adverts.
+
+        Text stays the campaign the run has always built. Each class gets a proxy campaign sharing
+        the mesh, generator, RNG and counters, but with per-class servers under a class root: so
+        its window summary, holes, settled set and adverts cannot touch text's or each other's.
+        """
+        if not self.archive_classes or not self.servers:
+            return
+        import hashlib
+
+        for kind in self.archive_classes:
+            proxy = object.__new__(Campaign)
+            proxy.__dict__ = dict(self.__dict__)
+            proxy.class_campaign = None
+            proxy.class_campaigns = {}
+            proxy.text_campaign = self
+            proxy.content_class = CONTENT_CLASS[kind]
+            proxy.archived_kinds = {kind}
+            proxy.archived_mask = self.archived_mask
+            proxy.servers = {}
+            for i, server in self.servers.items():
+                store = SfppStore(
+                    os.path.join(self.db_dir, f"s{i}-{kind}.db"), i
+                )
+                cs = Server(i, store, self.opts)
+                cs.sid_fn = self._sid
+                for attr in (
+                    "retention_ms",
+                    "window_ms",
+                    "declared_retention_h",
+                    "declared_window_h",
+                    "clock_offset_ms",
+                    "liar",
+                    "item_body_max",
+                    "frame_slots",
+                ):
+                    setattr(cs, attr, getattr(server, attr))
+                proxy.servers[i] = cs
+            proxy.root_hash = hashlib.sha256(
+                self.root_hash + kind.encode()
+            ).digest()[:16]
+            for attr in (
+                "hole_ledgers",
+                "ledger_inflight",
+                "ledger_pulls",
+                "ledger_listing_ids",
+                "last_listing_ms",
+                "ledger_requests",
+                "ledger_peer_difference",
+                "peer_advert",
+                "advert_seq",
+                "peer_pacing",
+                "recent_serves",
+                "detection",
+            ):
+                setattr(proxy, attr, type(getattr(self, attr))())
+            proxy.ledger_pull_next = 0
+            proxy.session_returns = []
+            proxy.class_returns = {}
+            proxy.first_held = {}
+            proxy.heard_text = {i: set() for i in range(self.opts.nodes)}
+            proxy.live_text = {i: set() for i in range(self.opts.nodes)}
+            proxy.pickups_per_node = [0] * self.opts.nodes
+            proxy.observers = {}
+            proxy.preload_hashes = set()
+            proxy.chain = None
+            self.class_campaigns[kind] = proxy
+        self.class_campaign = (
+            self.class_campaigns[self.archive_classes[0]]
+            if self.archive_classes
+            else None
+        )
+
+    def register_class_returns(self, archive):
+        """Each class's recoverable set at an archive return, for its own M13."""
+        for kind, proxy in self.class_campaigns.items():
+            scored = [
+                h
+                for h in dict.fromkeys(
+                    proxy.generator.class_order.get(kind, ())
+                )
+                if h not in proxy.preload_hashes
+            ]
+            held = proxy.servers[archive].held
+            others = set()
+            for index, server in proxy.servers.items():
+                if index != archive and index not in self.absent_servers:
+                    others.update(server.held)
+            missed = [h for h in scored if h not in held]
+            recoverable = [h for h in missed if h in others]
+            self.class_returns.setdefault(kind, []).append(
+                {
+                    "archive": archive,
+                    "t_return_ms": float(self.mesh.now),
+                    "missed": len(missed),
+                    "recoverable": recoverable,
+                }
+            )
+
     def close(self):
         for server in self.servers.values():
             server.store.close()
+        for proxy in getattr(self, "class_campaigns", {}).values():
+            for server in proxy.servers.values():
+                server.store.close()
         shutil.rmtree(self.db_dir, ignore_errors=True)
 
 
@@ -8636,9 +8803,15 @@ def build_parser():
     )
     ap.add_argument(
         "--archive-class",
-        default="none",
-        choices=("none", "position", "telemetry", "nodeinfo"),
-        help="archive one more content class beside text, in the same set; the volume run's arm",
+        action="append",
+        default=[],
+        choices=("position", "telemetry", "nodeinfo"),
+        help="archive one more content class beside text, in its own class set; repeatable",
+    )
+    ap.add_argument(
+        "--advertise-class",
+        action="store_true",
+        help="send routine adverts for the archived second class as well as text",
     )
     ap.add_argument(
         "--diurnal",
