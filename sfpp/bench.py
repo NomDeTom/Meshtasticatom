@@ -2083,6 +2083,7 @@ def main(argv=None):
     ap.add_argument("--client-outage-hours", type=float, default=0.0)
     ap.add_argument("--client-outages", type=int, default=1)
     ap.add_argument("--client-page-cap", type=int, default=50, choices=(20, 50))
+    ap.add_argument("--pacer-max-frames", type=int, default=0)
     ap.add_argument("--client-lane", default="none", choices=("none", "10", "20"))
 
     ap.add_argument(
@@ -2220,6 +2221,8 @@ def main(argv=None):
         extra += ["--client-outages", str(args.client_outages)]
     if args.client_page_cap != 50:
         extra += ["--client-page-cap", str(args.client_page_cap)]
+    if args.pacer_max_frames:
+        extra += ["--pacer-max-frames", str(args.pacer_max_frames)]
     if args.client_lane != "none":
         extra += ["--client-lane", args.client_lane]
     if args.capture_collision:
