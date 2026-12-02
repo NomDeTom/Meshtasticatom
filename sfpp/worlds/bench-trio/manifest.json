@@ -1,15 +1,15 @@
 {
  "schema": "sfpp-bench-trio-v1",
  "sim_base_commit": "3513676",
- "bench_source": "/home/user/mesh-corpus/sfpp-bench/runs/b1/20261126-182016",
+ "bench_source": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim",
  "worlds": {
   "bench-trio-line": {
    "path": "sfpp/worlds/bench-trio/bench-trio-line.json",
-   "sha256": "b9251c06463011eff02881410a87e04455e8f723b4a21774387d31b9b63b564e"
+   "sha256": "2554c126cf1148f0fd1624ff8a14b933eab28744a091d3e6b91a6ed21e37508c"
   },
   "bench-trio-direct": {
    "path": "sfpp/worlds/bench-trio/bench-trio-direct.json",
-   "sha256": "c9e892ddeceb04ec99bba4c755a979ae1218bd89267006856ce3fa659b3112aa"
+   "sha256": "87e16043782ed066397d70b171ecc6b0920a059c621f8be060d3c57491a1e635"
   }
  },
  "texts": {

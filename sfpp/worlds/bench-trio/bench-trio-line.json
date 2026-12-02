@@ -11,13 +11,13 @@
   "noise_median_db": -109.17,
   "floor_db": -10.0,
   "raw_selected": "bench",
-  "source": "b1/20261126-182016 for 0-2/1-2; t22 20261130-215436 on1 bundle for 0-1 and snr_sd"
+  "source": "t22 20261130-215436 on1 bundle; frozen bench-trio link values retained where the bundle has no line/direct distinction"
  },
  "observed": {
   "builder": "bench2sim+t22",
   "sources": {
-   "bench": "/home/user/mesh-corpus/sfpp-bench/runs/b1/20261126-182016",
-   "line": "t10-control.sh, setline.sh pi"
+   "line": "t10-control.sh, setline.sh pi",
+   "bundle": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim"
   },
   "archives": [
    0,
