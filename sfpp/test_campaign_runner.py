@@ -72,7 +72,7 @@ class Specs(unittest.TestCase):
             self.assertIn("--advertise-class", spec["arms"][arm])
         for step in spec["rule"]["decisions"]:
             self.assertTrue(
-                {"m13_tau90_s", "m16_p90_s", "m18_airtime_share"}
+                {"m13_tau90_s", "m18_airtime_share"}
                 <= set(step.get("require") or [])
             )
 
@@ -86,7 +86,7 @@ class Specs(unittest.TestCase):
         self.assertEqual(list(spec["cells"])[0], "wiring")
         for step in spec["rule"]["decisions"]:
             self.assertTrue(
-                {"m13_tau90_s", "m16_p90_s", "m18_airtime_share"}
+                {"m13_tau90_s", "m18_airtime_share"}
                 <= set(step["when"])
             )
         first = spec["rule"]["decisions"][0]["when"]

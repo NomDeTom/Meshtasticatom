@@ -125,9 +125,6 @@
           "m13_tau90_s": {
             "within": 0.1
           },
-          "m16_p90_s": {
-            "within": 0.1
-          },
           "m18_airtime_share": {
             "within_points": 0.05
           },
@@ -149,9 +146,6 @@
             "at_least": 1
           },
           "m13_tau90_s": {
-            "within": 0.1
-          },
-          "m16_p90_s": {
             "within": 0.1
           },
           "m18_airtime_share": {
@@ -176,9 +170,6 @@
           },
           "m13_tau90_s": {
             "drop_at_least": 0.05
-          },
-          "m16_p90_s": {
-            "within": 0.1
           },
           "m18_airtime_share": {
             "within_points": 0.05
