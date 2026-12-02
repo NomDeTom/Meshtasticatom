@@ -1,0 +1,316 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "switch-sensitivity",
+  "question": "Which named setup switches actually move a headline metric of the SF++ campaign path?",
+  "tool": "campaign",
+  "world": "reference",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "2",
+    "--region",
+    "EU_N_868",
+    "--preset",
+    "NARROW_SLOW"
+  ],
+  "arms": {
+    "baseline": [],
+    "channel-num": [
+      "--channel-num",
+      "2"
+    ],
+    "antenna-gain-dbi": [
+      "--antenna-gain-dbi",
+      "12"
+    ],
+    "antenna-height-m": [
+      "--antenna-height-m",
+      "10"
+    ],
+    "configured-tx-power": [
+      "--configured-tx-power",
+      "5"
+    ],
+    "capture-collision": [
+      "--capture-collision"
+    ],
+    "capture-threshold-db": [
+      "--capture-threshold-db",
+      "3"
+    ],
+    "payload-overlap-loss": [
+      "--payload-overlap-loss",
+      "0.5"
+    ],
+    "phy-loss": [
+      "--no-phy-loss"
+    ],
+    "phy-loss-model": [
+      "--phy-loss-model",
+      "snr_payload_v1"
+    ],
+    "phy-loss-transition-db": [
+      "--phy-loss-transition-db",
+      "3"
+    ],
+    "phy-loss-reference-bytes": [
+      "--phy-loss-reference-bytes",
+      "80"
+    ],
+    "phy-loss-long-packet-db-per-100b": [
+      "--phy-loss-long-packet-db-per-100b",
+      "2"
+    ],
+    "phy-loss-min-success": [
+      "--phy-loss-min-success",
+      "0.2"
+    ],
+    "phy-loss-max-success": [
+      "--phy-loss-max-success",
+      "0.9"
+    ],
+    "noise-floor-dbm": [
+      "--noise-floor-dbm",
+      "-100"
+    ],
+    "noise-floor-sigma-db": [
+      "--noise-floor-sigma-db",
+      "3"
+    ],
+    "noise-floor-tau-ms": [
+      "--noise-floor-tau-ms",
+      "30000"
+    ],
+    "link-shadowing": [
+      "--no-link-shadowing"
+    ],
+    "shadowing-mean-db": [
+      "--shadowing-mean-db",
+      "3"
+    ],
+    "shadowing-stddev-db": [
+      "--shadowing-stddev-db",
+      "3"
+    ],
+    "radio-asymmetry-db": [
+      "--radio-asymmetry-db",
+      "6"
+    ],
+    "path-loss-gamma": [
+      "--path-loss-gamma",
+      "3"
+    ],
+    "path-loss-d0-m": [
+      "--path-loss-d0-m",
+      "10"
+    ],
+    "path-loss-lpld0-db": [
+      "--path-loss-lpld0-db",
+      "100"
+    ],
+    "path-loss-distance-floor-m": [
+      "--path-loss-distance-floor-m",
+      "1"
+    ],
+    "fspl-excess-n": [
+      "--fspl-excess-n",
+      "3"
+    ],
+    "fspl-excess-db": [
+      "--fspl-excess-db",
+      "10"
+    ],
+    "fspl-excess-sigma-db": [
+      "--fspl-excess-sigma-db",
+      "3"
+    ],
+    "reported-snr-min-db": [
+      "--reported-snr-min-db",
+      "-20"
+    ],
+    "reported-snr-max-db": [
+      "--reported-snr-max-db",
+      "10"
+    ],
+    "interference-level": [
+      "--interference-level",
+      "0.5"
+    ],
+    "interference-busy-ms": [
+      "--interference-busy-ms",
+      "250"
+    ],
+    "preamble-symbols": [
+      "--preamble-symbols",
+      "8"
+    ],
+    "connectivity-map": [
+      "--no-connectivity-map"
+    ],
+    "connectivity-map-margin-db": [
+      "--connectivity-map-margin-db",
+      "3"
+    ],
+    "channel-util-tx-limit-percent": [
+      "--channel-util-tx-limit-percent",
+      "20"
+    ],
+    "channel-util-polite-limit-percent": [
+      "--channel-util-polite-limit-percent",
+      "10"
+    ],
+    "channel-util-gate": [
+      "--no-channel-util-gate"
+    ],
+    "channel-util-retry-ms": [
+      "--channel-util-retry-ms",
+      "1000"
+    ],
+    "channel-util-gate-polite": [
+      "--no-channel-util-gate-polite"
+    ],
+    "channel-utilization-periods": [
+      "--channel-utilization-periods",
+      "3"
+    ],
+    "utilization-tx-periods": [
+      "--utilization-tx-periods",
+      "30"
+    ],
+    "packet-history-max": [
+      "--packet-history-max",
+      "100"
+    ],
+    "terrain-max-loss-db": [
+      "--terrain-max-loss-db",
+      "0"
+    ],
+    "terrain-profile-samples": [
+      "--terrain-profile-samples",
+      "8"
+    ],
+    "terrain-fresnel-clearance": [
+      "--terrain-fresnel-clearance",
+      "0.3"
+    ],
+    "clutter-urban-loss-db-per-km": [
+      "--clutter-urban-loss-db-per-km",
+      "8"
+    ],
+    "clutter-suburban-loss-db-per-km": [
+      "--clutter-suburban-loss-db-per-km",
+      "4"
+    ],
+    "clutter-forest-loss-db-per-km": [
+      "--clutter-forest-loss-db-per-km",
+      "5"
+    ],
+    "clutter-open-loss-db-per-km": [
+      "--clutter-open-loss-db-per-km",
+      "1"
+    ],
+    "clutter-max-loss-db": [
+      "--clutter-max-loss-db",
+      "10"
+    ],
+    "dcr": [
+      "--dcr"
+    ],
+    "dcr-min-cr": [
+      "--dcr-min-cr",
+      "4"
+    ],
+    "dcr-max-cr": [
+      "--dcr-max-cr",
+      "7"
+    ],
+    "dcr-user-min-cr": [
+      "--dcr-user-min-cr",
+      "6"
+    ],
+    "dcr-cr8-airtime-limit-percent": [
+      "--dcr-cr8-airtime-limit-percent",
+      "5"
+    ],
+    "dcr-idle-util-percent": [
+      "--dcr-idle-util-percent",
+      "1"
+    ],
+    "dcr-busy-util-percent": [
+      "--dcr-busy-util-percent",
+      "5"
+    ],
+    "dcr-congested-util-percent": [
+      "--dcr-congested-util-percent",
+      "15"
+    ],
+    "dcr-busy-queue-depth": [
+      "--dcr-busy-queue-depth",
+      "2"
+    ],
+    "dcr-congested-queue-depth": [
+      "--dcr-congested-queue-depth",
+      "4"
+    ],
+    "dtp": [
+      "--dtp"
+    ],
+    "dtp-max-power-drop-db": [
+      "--dtp-max-power-drop-db",
+      "6"
+    ],
+    "dtp-power-step-db": [
+      "--dtp-power-step-db",
+      "2"
+    ],
+    "dtp-min-tx-power-dbm": [
+      "--dtp-min-tx-power-dbm",
+      "5"
+    ],
+    "dtp-strong-link-margin-db": [
+      "--dtp-strong-link-margin-db",
+      "10"
+    ],
+    "dtp-very-strong-link-margin-db": [
+      "--dtp-very-strong-link-margin-db",
+      "15"
+    ]
+  },
+  "cells": {
+    "mesh": [
+      "--protocol",
+      "none"
+    ],
+    "mvp": [
+      "--protocol",
+      "enum",
+      "--mvp",
+      "--servers",
+      "2",
+      "--advert-interval-s",
+      "60"
+    ],
+    "capture": [
+      "--protocol",
+      "none",
+      "--capture-collision"
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-switch-sensitivity-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "baseline": "baseline",
+    "default": "baseline",
+    "decisions": []
+  },
+  "note": "The dry run is expected to list identical arms: that is the inert set. The full run writes the per-switch deltas and INERT flags."
+}

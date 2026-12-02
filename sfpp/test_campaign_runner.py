@@ -10,6 +10,7 @@ from unittest import mock
 
 from . import campaign_runner as CR
 from . import reference_world as RW
+from . import setup as S
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,6 +46,34 @@ def _row(**extra):
 
 
 class Specs(unittest.TestCase):
+    def test_the_advert_cadence_spec_names_the_observed_v4_world_and_the_mvp(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "advert-cadence.json"))
+        self.assertEqual(spec["tool"], "bench")
+        self.assertIn("--mvp", spec["base"])
+        self.assertIn("--capture-collision", spec["base"])
+        self.assertIn("--track-detection", spec["base"])
+        self.assertIn(
+            "/home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v4.json", spec["base"]
+        )
+        self.assertIn(
+            "/home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/"
+            "nyc-replay-busiest24h-unique.csv",
+            spec["base"],
+        )
+        self.assertEqual(sorted(spec["arms"]), ["fixed", "scaled"])
+        self.assertEqual(spec["rule"]["baseline"], "fixed")
+        self.assertEqual(spec["rule"]["default"], "fixed")
+
+    def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
+        spec = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
+        )
+        named = {switch.option.lstrip("-") for switch in S.SWITCHES}
+        self.assertEqual(set(spec["arms"]) - {"baseline"}, named)
+        self.assertEqual(sorted(spec["cells"]), ["capture", "mesh", "mvp"])
+        self.assertIn("--mvp", spec["cells"]["mvp"])
+        self.assertIn("--capture-collision", spec["cells"]["capture"])
+
     def test_json_and_yaml_parse_to_the_same_spec(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = _spec()
@@ -188,6 +217,30 @@ class IdenticalArms(unittest.TestCase):
         self.assertEqual(CR.identical_arms(results), [])
 
 
+class Metrics(unittest.TestCase):
+    def test_detection_latency_is_a_named_metric(self):
+        """A cadence rule must be able to bound the latency a quieter advert spends."""
+        result = _row(
+            detection_latency={"pairs": 41, "p50_s": 120.0, "p90_s": 900.0, "mean_s": 180.0},
+            scorecard={
+                "airtime": {
+                    "per_node": {"sfpp_s": [1.0, 2.0]},
+                    "by_kind_s": {"sr:advert": 312.5, "sr:item_frame": 9000.0},
+                }
+            },
+        )
+        metrics = CR.metrics_of(result)
+        self.assertEqual(metrics["detection_pairs"], 41)
+        self.assertEqual(metrics["detection_p50_s"], 120.0)
+        self.assertEqual(metrics["detection_p90_s"], 900.0)
+        self.assertEqual(metrics["advert_airtime_s"], 312.5)
+
+    def test_an_untracked_run_has_no_detection_metric(self):
+        metrics = CR.metrics_of(_row())
+        self.assertIsNone(metrics["detection_p50_s"])
+        self.assertIsNone(metrics["detection_p90_s"])
+
+
 class Rule(unittest.TestCase):
     def _means(self):
         return {
@@ -282,6 +335,24 @@ class Manifest(unittest.TestCase):
 
 
 class World(unittest.TestCase):
+    def test_a_bench_cell_scenario_does_not_hide_the_topology_file(self):
+        """T2 is the cell; the observed world is the --topology-file that follows it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            topology = Path(tmp) / "topology-ne-observed-v4.json"
+            topology.write_text('{"node_count": 1}', encoding="utf-8")
+            spec = _spec(
+                base=[
+                    "--scenario", "T2",
+                    "--topology-file", str(topology),
+                    "--replay-texts", "replay.csv",
+                ]
+            )
+            world, args = CR.world_identity(spec)
+        self.assertEqual(world["name"], "topology:topology-ne-observed-v4")
+        self.assertEqual(world["path"], str(topology))
+        self.assertTrue(world["sha256"])
+        self.assertEqual(args, [])
+
     def test_reference_resolves_inside_the_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             topology = Path(tmp) / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"

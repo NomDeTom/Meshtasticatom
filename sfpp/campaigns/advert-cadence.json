@@ -1,0 +1,139 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "advert-cadence",
+  "question": "Does the reach- and demand-scaled advert cadence cut SF++ airtime without costing detection, catch-up, delivery latency or reach, on the observed v4 world under the MVP and the capture-aware collision model?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "6,12",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "/home/user/mesh-corpus/nemesh/derived/topology-ne-observed-v4.json",
+    "--replay-texts",
+    "/home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/nyc-replay-busiest24h-unique.csv"
+  ],
+  "arms": {
+    "fixed": [],
+    "scaled": [
+      "--advert-cadence",
+      "scaled"
+    ]
+  },
+  "cells": {
+    "standard": [],
+    "damaged": [
+      "--preload-drop",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-advert-cadence-{sha}",
+  "paired": true,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "baseline": "fixed",
+    "default": "fixed",
+    "decisions": [
+      {
+        "choose": "scaled",
+        "when": {
+          "advert_airtime_s": {
+            "drop_at_least": 0.2
+          },
+          "sfpp_airtime_s": {
+            "within": 0.0
+          },
+          "detection_p50_s": {
+            "within": 0.1
+          },
+          "detection_p90_s": {
+            "within": 0.1
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m16_p90_s": {
+            "within": 0.1
+          },
+          "reach_per_text": {
+            "within": 0.02,
+            "lower_is_better": false
+          },
+          "m22_p50_nodes_per_text": {
+            "within": 0.02,
+            "lower_is_better": false
+          },
+          "m14_texts_reached": {
+            "within": 0.02,
+            "lower_is_better": false
+          },
+          "latency_p50_s": {
+            "within": 0.1
+          },
+          "latency_p90_s": {
+            "within": 0.1
+          }
+        }
+      }
+    ]
+  }
+}

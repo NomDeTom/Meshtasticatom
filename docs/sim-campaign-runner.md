@@ -126,6 +126,21 @@ Run it with the observed world instead of the reference one by naming it in `bas
 --replay-texts /home/user/mesh-corpus/nemesh/derived/same-day/observed-v4/nyc-replay-busiest24h-unique.csv
 ```
 
+## The switch-sensitivity check
+
+`sfpp/campaigns/switch-sensitivity.json` runs one arm per named setup switch on the committed
+reference world, two hours and two seeds. The `mesh` cell runs them with SF++ off; the `mvp` cell
+runs the SF++-block switches against an `--mvp` baseline. A dry run is expected to report identical
+arms: that is the list of switches that change nothing on the campaign path. The full run writes
+one result per arm and cell; read it with
+
+```bash
+python -m sfpp.sensitivity /home/user/Meshtasticatom-sim-results/sim-switch-sensitivity-<sha>
+```
+
+which writes `sensitivity.json` and `sensitivity.md`: per switch and cell, the headline metrics that
+moved and by how much against `baseline`, and `inert: true` where nothing did.
+
 ## The dry run
 
 `--dry-run` keeps one seed and one cell, runs every arm, and **fails when two arms produced
