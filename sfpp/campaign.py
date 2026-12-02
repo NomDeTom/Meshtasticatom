@@ -851,7 +851,8 @@ def apply_mvp(opts):
     preset meant.
     """
     opts.hole_ledger = True
-    opts.serve_once = "skip"
+    if getattr(opts, "serve_once", None) is None:
+        opts.serve_once = "skip"
     opts.serve_cooldown_s = 900.0
     opts.listing_cooldown_s = 900.0
     if getattr(opts, "advert_window_capacity", None) is None:
@@ -1369,8 +1370,10 @@ class Campaign:
         # token -> one in-flight pull, for the round-trip sample at its end.
         self.ledger_pulls = {}
         self.ledger_pull_next = 0
-        # Serve-once: the firmware's servedToAnother/noteServed table, one per archive.
-        self.serve_once = getattr(opts, "serve_once", "off")
+        # Serve-once: the firmware's servedToAnother/noteServed table, one per archive. Unset
+        # follows the ledger default (skip under --mvp); an explicit off is respected.
+        self._serve_once_raw = getattr(opts, "serve_once", None)
+        self.serve_once = self._serve_once_raw or "off"
         self.serve_cooldown_ms = 1000.0 * float(
             getattr(opts, "serve_cooldown_s", 900.0)
         )
@@ -1391,7 +1394,7 @@ class Campaign:
         if self.hole_ledger:
             # The MVP defaults the firmware wiring turns on with the ledger, unless the caller
             # named a capacity rule explicitly.
-            if self.serve_once == "off":
+            if self._serve_once_raw is None:
                 self.serve_once = "skip"
             if not (self._window_aware_explicit or self._capacity_explicit):
                 self.advert_window_capacity_adaptive = True
@@ -9786,7 +9789,7 @@ def build_parser():
     )
     ap.add_argument(
         "--serve-once",
-        default="off",
+        default=None,
         choices=("off", "skip", "broadcast-once"),
         help="skip an object already served to another requester inside the cooldown, or answer "
         "the second requester with one broadcast serve and then the cooldown",
