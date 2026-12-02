@@ -438,7 +438,9 @@ class Generator:
         """Lay every originated packet onto the mesh's event queue."""
         for cls in self.mix:
             if cls.archived:
-                rate = cls.per_hour * self.text_scale
+                # `text_scale` is the replay's text suppressor. A second archived class is the
+                # arm being measured, so its own rate is not scaled away with the text.
+                rate = cls.per_hour * (self.text_scale if cls.name == "text" else 1.0)
             else:
                 # An operator-set interval for every device class, or the per-class mix. Congestion
                 # scaling and the region throttle still apply on top of either.
