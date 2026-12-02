@@ -478,6 +478,8 @@ ships; the report lists them under `proposals`.
 | `--client-fraction`                            | 0.1           | share of non-archive nodes that are clients when requests are enabled                                                |
 | `--client-outage-hours`                        | 0.0           | mean length of a client outage, drawn 0..2x. **An assumption**, not a measured distribution; calibrate from D7 |
 | `--client-outages`                             | 1             | outages per selected client, spaced through the run (P3/S6 presence)                                                     |
+| `--client-page-cap`                            | 50            | archive-side page cap for a client request; the app's ask is clamped to it                                               |
+| `--client-lane`                                | none          | client replies' share of the 30-frame serve window (10 or 20); none is today's shared budget                            |
 | `--range-arm`                                  | off           | Q2e on-demand stamped-time range sketch: off, A (broadcast reply) or B (archive decodes)                               |
 | `--fallback`                                   | listing       | whole-window mismatch fallback: `listing` (today), `range-split` (analysis §2.6), `staged` (§2.5), `extension` (§2.4) or `interval` (§2.3) |
 | `--fallback-capacity`                          | 0             | force the fallback sketch capacity instead of the advert's; 0 keeps the advert's                                       |
