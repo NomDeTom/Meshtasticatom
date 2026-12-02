@@ -2706,9 +2706,12 @@ class Campaign:
                     }
                 )
                 settled_sids.add(due["sid"])
-                # The local summary for this window changed: its cached differences are stale.
-                for stale in [k for k in differences if k[0] == key]:
-                    del differences[stale]
+                # The local summary gained this settled row. Update the cached differences by
+                # toggling the same member, and remember it so the next tick does not add it again.
+                entry["settled"].add(due["sid"])
+                for stale, cached in list(differences.items()):
+                    if stale[0] == key and cached is not None:
+                        differences[stale] = set(cached) ^ {due["sid"]}
                 break
         server.settled_quarantined = [
             row
