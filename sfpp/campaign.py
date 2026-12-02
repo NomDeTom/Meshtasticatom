@@ -963,6 +963,7 @@ class Campaign:
         self.window_summary = getattr(opts, "window_summary", "off")
         self.hole_found_adverts = []
         self.fallback_arm = getattr(opts, "fallback", "listing")
+        self.fallback_capacity = int(getattr(opts, "fallback_capacity", 0) or 0)
         self.fallback_stats = {
             "arm": self.fallback_arm,
             "calls": 0,
@@ -4840,6 +4841,8 @@ class Campaign:
         §2.4 (the peer's sums c+1..c'); interval is §2.3 (a sketch over the shared interval).
         The frames are charged through _sr_send, and only peer-only IDs become holes.
         """
+        if self.fallback_capacity:
+            capacity = self.fallback_capacity
         ids = max(1, abs(int(payload.get("count", 0)) - local.count))
         if self.fallback_arm == "listing":
             # The count gap is the per-peer arm's first observation when the advert cannot be
@@ -9799,6 +9802,12 @@ def build_parser():
         help="whole-window mismatch fallback: today's listing; hash-prefix range split "
         "(analysis §2.6); staged range listing with remainder decode (§2.5); sketch extension "
         "(§2.4); interval sketch request (§2.3)",
+    )
+    ap.add_argument(
+        "--fallback-capacity",
+        type=int,
+        default=0,
+        help="force the fallback sketch capacity instead of the advert's own; 0 keeps the advert's",
     )
     ap.add_argument(
         "--range-capacity",

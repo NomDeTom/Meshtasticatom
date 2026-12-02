@@ -2002,6 +2002,7 @@ def main(argv=None):
         choices=("listing", "range-split", "staged", "extension", "interval"),
         help="whole-window mismatch fallback (analysis §2.3-§2.6)",
     )
+    ap.add_argument("--fallback-capacity", type=int, default=0)
     ap.add_argument("--range-capacity", default="32", choices=("32", "adaptive"))
     ap.add_argument("--passive-bystander", type=int, default=0)
     ap.add_argument("--advert-arm", default="B", choices=("B", "W"))
@@ -2270,6 +2271,8 @@ def main(argv=None):
         extra += ["--range-arm", args.range_arm]
     if args.fallback != "listing":
         extra += ["--fallback", args.fallback]
+    if args.fallback_capacity:
+        extra += ["--fallback-capacity", str(args.fallback_capacity)]
     if args.range_capacity != "32":
         extra += ["--range-capacity", args.range_capacity]
     if args.passive_bystander:
