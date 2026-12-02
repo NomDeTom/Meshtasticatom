@@ -412,6 +412,37 @@ class Rule(unittest.TestCase):
         self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
 
 
+class RequestAdvertRule(unittest.TestCase):
+    def _rule(self):
+        return CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "request-advert.json")
+        )["rule"]
+
+    def _base(self):
+        return {
+            "request_adverts": 0,
+            "request_advert_serves": 0,
+            "request_advert_frames": 0,
+            "reply_seq_frames": 0,
+            "m13_tau90_s": 100.0,
+            "m18_airtime_share": 0.4,
+            "duplicate_item_requests": 0,
+        }
+
+    def test_the_rule_can_choose_the_request_advert_alone(self):
+        listing = self._base()
+        arm = dict(self._base(), request_adverts=1, request_advert_serves=1,
+                   request_advert_frames=1, m13_tau90_s=101.0, m18_airtime_share=0.2)
+        decisions = CR.apply_rule(self._rule(), {"cell": {"listing": listing, "request-advert": arm}})
+        self.assertEqual(decisions[0]["decision"], "request-advert")
+
+    def test_the_rule_can_choose_numbered_replies_alone(self):
+        listing = self._base()
+        arm = dict(self._base(), reply_seq_frames=1, m13_tau90_s=90.0)
+        decisions = CR.apply_rule(self._rule(), {"cell": {"listing": listing, "reply-seq": arm}})
+        self.assertEqual(decisions[0]["decision"], "reply-seq")
+
+
 class Manifest(unittest.TestCase):
     def test_the_manifest_names_commit_content_world_spec_and_host(self):
         spec = _spec()
