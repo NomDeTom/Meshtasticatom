@@ -64,6 +64,18 @@ class Specs(unittest.TestCase):
         self.assertEqual(spec["rule"]["baseline"], "fixed")
         self.assertEqual(spec["rule"]["default"], "fixed")
 
+    def test_the_content_classes_spec_advertises_its_class_and_requires_the_guards(self):
+        spec = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "content-classes.json")
+        )
+        for arm in ("text-position", "text-telemetry", "text-nodeinfo", "text-all"):
+            self.assertIn("--advertise-class", spec["arms"][arm])
+        for step in spec["rule"]["decisions"]:
+            self.assertTrue(
+                {"m13_tau90_s", "m16_p90_s", "m18_airtime_share"}
+                <= set(step.get("require") or [])
+            )
+
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")

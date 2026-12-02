@@ -7277,6 +7277,9 @@ class Campaign:
         self._start_counter_sampling()
         if self.hole_ledger:
             self.mesh.at(0.0, self._ledger_tick)
+            # Each class proxy has its own hole ledger; it needs its own tick to pull.
+            for proxy in self.class_campaigns.values():
+                self.mesh.at(0.0, proxy._ledger_tick)
         if getattr(self.opts, "trace_interval_s", 0):
             self.mesh.start_adaptive_trace(
                 interval_ms=self.opts.trace_interval_s * 1000.0,
