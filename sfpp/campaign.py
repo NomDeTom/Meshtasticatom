@@ -1481,6 +1481,7 @@ class Campaign:
             "closed": 0,
             "missing": set(),
             "served_objects": set(),
+            "airtime_ms": 0.0,
         }
         self.claimed_requests = set()
         self.absent_servers = set()
@@ -6387,6 +6388,8 @@ class Campaign:
             payload["reply_withheld"] = int(not_held) | (int(skipped) << 8)
         if reply_seq is not None and self.reply_seq:
             self.counters.reply_seq_frames += 1
+        if direct:
+            self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(length)
         self.counters.frames_sent += 1
         self.counters.provide_bytes += length
         if peer_index in self.client_requests:
@@ -7545,6 +7548,9 @@ class Campaign:
             "manual_0hop": True,
         }
         self.manual_catchup_state["requests"] += 1
+        self.manual_catchup_state["airtime_ms"] += self.mesh.airtime_ms(
+            CLIENT_REQUEST_BYTES
+        )
         self.client_metrics["requests"] += 1
         self.client_metrics["request_bytes"] += CLIENT_REQUEST_BYTES
         self._sr_send(
@@ -7910,6 +7916,7 @@ class Campaign:
             "served_objects": len(state["served_objects"]),
             "neighbours_filed": len(state["filed"]),
             "holes_closed": state["closed"],
+            "airtime_s": round(state["airtime_ms"] / 1000.0, 1),
         }
 
     def _client_report(self):

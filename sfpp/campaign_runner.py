@@ -620,6 +620,7 @@ def metrics_of(result):
         "manual_served_objects": (result.get("manual_catchup") or {}).get("served_objects"),
         "manual_neighbours_filed": (result.get("manual_catchup") or {}).get("neighbours_filed"),
         "manual_holes_closed": (result.get("manual_catchup") or {}).get("holes_closed"),
+        "manual_airtime_s": (result.get("manual_catchup") or {}).get("airtime_s"),
         "m11_busiest_node_channel_util_p90": d19.get("busiest_node_channel_util_p90"),
         "delivery_ratio": baseline.get("text_on_air_mean"),
         "reach_per_text": baseline.get("text_reception_mean"),
