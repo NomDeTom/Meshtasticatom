@@ -278,6 +278,12 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(metrics["detection_p90_s"])
 
 
+class Metrics(unittest.TestCase):
+    def test_range_replies_are_read_from_the_top_level(self):
+        row = {"sim_version": "1", "seed": 1, "scenario": "T2", "range_replies": 12}
+        self.assertEqual(CR.metrics_of(row)["range_replies"], 12)
+
+
 class Rule(unittest.TestCase):
     def _means(self):
         return {
