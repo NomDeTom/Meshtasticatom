@@ -176,6 +176,23 @@ class RequestAdvertCapacity(unittest.TestCase):
         finally:
             c.close()
 
+    def test_the_listing_hole_sizes_from_the_count_gap(self):
+        c = _campaign("--request-advert")
+        try:
+            c.mesh.now = 1_000.0
+            c.ledger_listing_ids[(OBSERVER, 0)] = 25
+            c._ledger_for(OBSERVER)
+            sizes = []
+            c._send_request_advert = (
+                lambda srv, peer, t0, t1, capacity, request_id: sizes.append(capacity) or True
+            )
+            c._ledger_pull_begin = lambda *a, **k: None
+            c._ledger_track = lambda *a, **k: None
+            c._ledger_send_listing(c.servers[OBSERVER], 0, PEER)
+            self.assertEqual(sizes, [27])
+        finally:
+            c.close()
+
     def test_the_q2e_probe_stays_at_four(self):
         c = _campaign()
         try:

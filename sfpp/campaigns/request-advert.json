@@ -107,7 +107,7 @@
   "timeout_s": 5400,
   "output": "/home/user/Meshtasticatom-sim-results/sim-request-advert-{sha}",
   "paired": true,
-  "no_absence": false,
+  "no_absence": true,
   "charts": false,
   "rule": {
     "baseline": "listing",
