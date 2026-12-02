@@ -144,8 +144,9 @@ class SettleCache(unittest.TestCase):
         C.Campaign._settle_quarantined(c, server)
         self.assertEqual(len(calls), 1)
 
-    def test_a_new_row_invalidates_the_cache(self):
+    def test_a_new_row_updates_the_cache_without_a_rebuild(self):
         c = C.Campaign.__new__(C.Campaign)
+        c.generator = SimpleNamespace(objects={})
         c.mesh = SimpleNamespace(now=1_000_000.0)
         c.mvp = True
         c.root_hash = b"root"
@@ -169,11 +170,13 @@ class SettleCache(unittest.TestCase):
             return FakeLocal()
 
         c._range_summary = summary
-        server = SimpleNamespace(index=4, settled_quarantined=[], held={})
+        server = SimpleNamespace(
+            index=4, settled_quarantined=[], held={}, row_reference={}
+        )
         C.Campaign._settle_quarantined(c, server)
         server.held[b"new"] = 1
         C.Campaign._settle_quarantined(c, server)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

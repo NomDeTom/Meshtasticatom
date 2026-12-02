@@ -2593,34 +2593,19 @@ class Campaign:
         now = self.mesh.now
         settled = server.settled_quarantined
         # Every due row from one peer reads the same advert and the same local window. The cache
-        # is per quantum, not per call: the ledger tick must still settle, but a summary is only
-        # rebuilt when a row arrives or a hole settles. Without this the tick rescanned the day's
-        # store for every peer every 10 s and the rate fell as the run grew.
+        # is per quantum and holds the held-only summary: a new text updates it by one member,
+        # and a settled row is added to a copy. Rebuilding from the whole store on every new text
+        # was the last cost that grew with the day.
         quantum = int(now // WINDOW_QUANTUM_MS)
-        # O(1) in the store: the counters move on every insert and reassignment, and the length
-        # catches an eviction. Hashing every held row here was itself a growing per-tick cost.
-        fingerprint = (
-            len(server.held),
-            int(getattr(server, "write_count", 0)),
-            int(getattr(server, "next_counter", 0)),
-            len(getattr(server, "tombstones", ()) or ()),
-        )
         cache_map = getattr(self, "_settle_cache", None)
         if cache_map is None:
             cache_map = self._settle_cache = {}
         cache = cache_map.get(server.index)
-        if (
-            cache is None
-            or cache["quantum"] != quantum
-            or cache["fingerprint"] != fingerprint
-        ):
-            cache = {
-                "quantum": quantum,
-                "fingerprint": fingerprint,
-                "summaries": {},
-            }
+        if cache is None or cache["quantum"] != quantum:
+            cache = {"quantum": quantum, "summaries": {}}
             cache_map[server.index] = cache
         summaries = cache["summaries"]
+        current_held = set(server.held)
         settled_sids = {row["sid"] for row in settled}
         for due in ledger.collect_quarantined(now):
             if due["sid"] in settled_sids:
@@ -2639,13 +2624,33 @@ class Campaign:
                 # capacity give the same held set for every peer. Keying by peer rebuilt it ten
                 # times in a tick and let that cost grow with the quarantined population.
                 key = (t0, t1, advert["capacity"])
-                local = summaries.get(key)
-                if key not in summaries:
+                entry = summaries.get(key)
+                if entry is None:
                     self._settle_summaries = getattr(self, "_settle_summaries", 0) + 1
-                    summaries[key] = self._range_summary(
-                        server, t0, t1, advert["capacity"]
-                    )
-                local = summaries[key].copy()
+                    entry = {
+                        "base": self._range_summary(
+                            server, t0, t1, advert["capacity"]
+                        ),
+                        "included": set(current_held),
+                    }
+                    summaries[key] = entry
+                else:
+                    added = current_held - entry["included"]
+                    removed = entry["included"] - current_held
+                    for message_hash in added:
+                        if self._row_in_window(server, message_hash, t0, t1):
+                            entry["base"].add(
+                                self._sid(message_hash),
+                                checksum_contribution(message_hash),
+                            )
+                    for message_hash in removed:
+                        if self._row_in_window(server, message_hash, t0, t1):
+                            entry["base"].remove(
+                                self._sid(message_hash),
+                                checksum_contribution(message_hash),
+                            )
+                    entry["included"] = current_held
+                local = entry["base"].copy()
                 for row in settled:
                     if self._settled_row_in_window(row, t0, t1):
                         local.add(row["sid"], row["checksum"])
