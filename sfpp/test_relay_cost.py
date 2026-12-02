@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from . import bench
 from . import campaign as C
+from . import campaign_runner as CR
 
 HOUR = 3600_000.0
 ARCHIVES = (4, 6, 9)
@@ -317,6 +318,57 @@ class RelayCostSwitches(unittest.TestCase):
             self.assertEqual(c.counters.hop_by_reach_frames, 0)
         finally:
             c.close()
+
+
+class RelayCostSummary(unittest.TestCase):
+    def test_metrics_of_surfaces_the_liveness_counters(self):
+        bench_result = {
+            "sfpp": {"relay_dedupe_dropped": 2, "hop_by_reach_frames": 5}
+        }
+        metrics = CR.metrics_of(bench_result)
+        self.assertEqual(metrics["relay_dedupe_dropped"], 2)
+        self.assertEqual(metrics["hop_by_reach_frames"], 5)
+        campaign_result = {
+            "counters": {
+                "relay_dedupe_dropped": 3,
+                "hop_by_reach_frames": 7,
+                "serve_peer_capped": 1,
+                "range_listings_sent": 4,
+                "range_listing_replies": 4,
+                "range_listing_frames": 6,
+                "range_listing_holes": 2,
+                "doomed_decode_skips": 9,
+            }
+        }
+        metrics = CR.metrics_of(campaign_result)
+        self.assertEqual(metrics["hop_by_reach_frames"], 7)
+        self.assertEqual(metrics["serve_peer_capped"], 1)
+        self.assertEqual(metrics["range_listing_holes"], 2)
+        self.assertEqual(metrics["doomed_decode_skips"], 9)
+
+    def test_the_spec_rule_passes_on_the_on_cell_counters(self):
+        with open("sfpp/campaigns/relay-cost.json", encoding="utf-8") as handle:
+            spec = CR.normalize(json.load(handle))
+        base = {
+            "m18_airtime_share": 1.0,
+            "m13_tau90_s": 100.0,
+            "m16_p90_s": 100.0,
+            "relay_dedupe_dropped": 0,
+            "hop_by_reach_frames": 0,
+        }
+        on = dict(base)
+        on.update(m18_airtime_share=0.7, relay_dedupe_dropped=4, hop_by_reach_frames=9)
+        decisions = CR.apply_rule(
+            spec["rule"], {"standard": {"off": base, "both": on}}
+        )
+        self.assertEqual(decisions[0]["decision"], "both")
+        # Without the counters the machinery looks inert and the rule keeps the baseline.
+        inert = dict(base)
+        inert.update(m18_airtime_share=0.7)
+        decisions = CR.apply_rule(
+            spec["rule"], {"standard": {"off": base, "both": inert}}
+        )
+        self.assertEqual(decisions[0]["decision"], "off")
 
 
 if __name__ == "__main__":
