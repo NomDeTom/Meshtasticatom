@@ -443,6 +443,9 @@ class Counters:
         "enum_on_demand",
         "adverts_dropped_busy",
         "busy_adverts_queued",
+        "resend_missing_only",
+        "overheard_recheck",
+        "queue_busy_advert",
         "sid_collisions_met",
         "sid_collision_adverts",
         "wrong_decodes_met",
@@ -2165,6 +2168,7 @@ class Campaign:
         record["remaining"].discard(sid)
         if not record["remaining"]:
             if getattr(self.opts, "overheard_recheck", False) and source != record["peer"]:
+                self.counters.overheard_recheck += 1
                 ledger = self.hole_ledgers.get(observer)
                 advert = self.peer_advert.get((observer, record["peer"]))
                 server = self.servers.get(observer)
@@ -5880,6 +5884,8 @@ class Campaign:
         server.busy_adverts.sort(key=lambda x: -x[0])
         del server.busy_adverts[8:]
         self.counters.busy_adverts_queued += 1
+        if getattr(self.opts, "queue_busy_advert", False):
+            self.counters.queue_busy_advert += 1
 
     def _drain_busy_adverts(self, server):
         if not getattr(self.opts, "queue_busy_advert", False) and getattr(self.opts, "busy_adverts", "firmware") != "8g":
@@ -5981,6 +5987,7 @@ class Campaign:
             return  # the gate retry owns it; do not register a second retry
         server.enum_pending_items[(peer_index, bucket)] = {
             "ids": set(wanted),
+            "wanted": set(wanted),
             "retries": 0,
             "fallback": True,
             "salt": salt,
@@ -6915,7 +6922,10 @@ class Campaign:
             if state.get("fallback"):
                 self._start_enum_pull(server, peer, bucket, state.get("salt", 0))
             return
-        ids = sorted(state["ids"] if getattr(self.opts, "resend_missing_only", False) else state["ids"])
+        missing_only = getattr(self.opts, "resend_missing_only", False)
+        ids = sorted(state["ids"] if missing_only else state.get("wanted", state["ids"]))
+        if missing_only:
+            self.counters.resend_missing_only += 1
         # The retry was historically one frame and was not charged as a new request; a fixed
         # lever makes each retry frame visible in the request counters.
         sent = self._send_item_request(
@@ -7208,6 +7218,7 @@ class Campaign:
                 return
             server.enum_pending_items[(peer, bucket)] = {
                 "ids": set(ids),
+                "wanted": set(ids),
                 "retries": 0,
             }
             self.mesh.at(

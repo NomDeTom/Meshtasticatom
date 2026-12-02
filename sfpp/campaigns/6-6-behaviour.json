@@ -43,6 +43,7 @@
   },
   "cells": {
     "busy": ["--extra-loss", "0.05"],
+    "queue-busy": ["--n", "20", "--away-h", "0.1,0.2", "--hours", "1", "--servers", "4"],
     "damaged": ["--preload-drop", "0.25"]
   },
   "seeds": [1, 2, 3, 4, 5],
