@@ -2629,6 +2629,8 @@ class Campaign:
             )
             if window_s > 0:
                 ledger.expire(now, window_s)
+            # The firmware settles quarantined holes on the puller's tick, not on an advert.
+            self._settle_quarantined(server)
             due = ledger.next_due(now)
             if due is None:
                 continue
@@ -5206,10 +5208,6 @@ class Campaign:
                 "window_ms": float(matched_window_ms),
                 "capacity": capacity,
             }
-            # The settle is evidence-driven: a new advert is the only thing that can prove a
-            # quarantined hole matched. Running it on the ledger tick re-tried every quarantined
-            # row ten times a simulated minute and was the 2026-12-02 timeout.
-            self._settle_quarantined(server)
         else:
             t0, t1 = bounds
             local = self._range_summary(server, t0, t1, capacity)
