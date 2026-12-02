@@ -58,6 +58,24 @@ class RequestAdvert(unittest.TestCase):
         finally:
             c.close()
 
+    def test_the_request_advert_is_its_own_message(self):
+        c = _campaign("--request-advert")
+        try:
+            c.mesh.now = 1_000.0
+            sent = []
+            c._sr_send = lambda src, kind, payload, length, *a, **k: sent.append(
+                (kind, payload)
+            ) or True
+            c._send_request_advert(c.servers[OBSERVER], PEER, 0.0, 1_000.0, 27, 7)
+            self.assertEqual(sent[0][0], "sr:request_advert")
+            self.assertEqual(sent[0][1]["c"], 27)
+            self.assertEqual(sent[0][1]["request_id"], 7)
+            self.assertIn("sketch", sent[0][1])
+            self.assertNotIn("serve_direct", sent[0][1])
+            self.assertEqual(c.counters.request_adverts, 1)
+        finally:
+            c.close()
+
     def test_a_decodable_gap_is_served_directly(self):
         c = _campaign("--request-advert")
         try:
@@ -72,26 +90,54 @@ class RequestAdvert(unittest.TestCase):
             summary = c._range_summary(peer, t0, t1, 4)
             sent = []
             c._send_object = lambda srv, p, h, **k: sent.append((h, k))
-            c._recv_range_request(
+            c._recv_request_advert(
                 server,
                 {
                     "src": PEER,
                     "dst": OBSERVER,
-                    "requester": PEER,
                     "t0": -1000,
                     "t1": 10,
                     "c": 4,
-                    "count": summary.count,
-                    "checksum": summary.checksum,
                     "sketch": summary,
-                    "serve_direct": True,
                     "request_id": 9,
+                    "content_class": c.content_class,
                 },
             )
             self.assertEqual(len(sent), 1)
             self.assertEqual(sent[0][1]["reply_total"], 1)
             self.assertEqual(sent[0][1]["request_id"], 9)
             self.assertEqual(c.counters.request_advert_serves, 1)
+        finally:
+            c.close()
+
+    def test_a_gap_above_capacity_falls_back(self):
+        c = _campaign("--request-advert")
+        try:
+            c.mesh.now = 1_000.0
+            server = c.servers[OBSERVER]
+            peer = c.servers[PEER]
+            for _ in range(6):
+                obj = _object(c, OBSERVER)
+                c._archive_text(server, obj.message_hash, path="own")
+            t0, t1 = -1_000_000.0, 10_000.0
+            summary = c._range_summary(peer, t0, t1, 4)
+            sent = []
+            c._send_object = lambda srv, p, h, **k: sent.append((h, k))
+            c._recv_request_advert(
+                server,
+                {
+                    "src": PEER,
+                    "dst": OBSERVER,
+                    "t0": -1000,
+                    "t1": 10,
+                    "c": 4,
+                    "sketch": summary,
+                    "request_id": 9,
+                    "content_class": c.content_class,
+                },
+            )
+            self.assertEqual(sent, [])
+            self.assertEqual(c.counters.request_advert_fallbacks, 1)
         finally:
             c.close()
 
