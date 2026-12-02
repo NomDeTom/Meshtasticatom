@@ -451,6 +451,9 @@ def apply_overrides(conf, overrides):
         except (TypeError, ValueError) as exc:
             raise OverrideError(f"--conf {name}={raw!r}: {exc}") from None
         applied[name] = value
+    # Which settings a campaign named, as opposed to the Config defaults. A model that keeps its
+    # historical defaults uses this to stay bit-identical unless the run asked for the setting.
+    conf._explicit_overrides = set(applied)
     if "MODEM_PRESET" in applied or "CHANNEL_NUM" in applied:
         # FREQ is derived at construction, so a later preset or slot change must recompute it.
         try:

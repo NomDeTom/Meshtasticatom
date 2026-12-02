@@ -122,20 +122,30 @@ class Flags(unittest.TestCase):
             opts(
                 "--hours", "1", "--nodes", "8", "--area", "1000", "--seed", "2",
                 "--no-charts", "--capture-collision", "--capture-threshold-db", "4.5",
-                "--interference-level", "0.2", "--interference-busy-ms", "250",
             ),
             2,
         )
         try:
             self.assertTrue(campaign.conf.CAPTURE_COLLISION_MODEL_ENABLED)
             self.assertEqual(campaign.conf.COLLISION_CAPTURE_THRESHOLD_DB, 4.5)
-            self.assertEqual(campaign.conf.INTERFERENCE_LEVEL, 0.2)
-            self.assertEqual(campaign.conf.INTERFERENCE_MEAN_BUSY_MS, 250)
             self.assertEqual(
                 campaign.conf_fingerprint, S.fingerprint(campaign.conf_overrides)
             )
         finally:
             campaign.close()
+
+    def test_an_unmodelled_vendored_setting_fails_loudly(self):
+        from .campaign import Campaign
+
+        with self.assertRaises(SystemExit) as caught:
+            Campaign(
+                opts(
+                    "--hours", "0.1", "--nodes", "8", "--area", "1000", "--seed", "2",
+                    "--no-charts", "--allow-dirty", "--interference-level", "0.2",
+                ),
+                2,
+            )
+        self.assertIn("not modelled on the sfpp.mesh path", str(caught.exception))
 
     def test_conf_beats_a_named_flag_for_the_same_attribute(self):
         from .campaign import Campaign

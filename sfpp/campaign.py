@@ -1154,6 +1154,19 @@ class Campaign:
             # A bad name or value is a one-line refusal, not a traceback through the constructor.
             raise SystemExit(f"setup: {exc}") from None
         self.conf_fingerprint = SETUP.fingerprint(self.conf_overrides)
+        explicit = getattr(self.conf, "_explicit_overrides", set())
+        for name in (
+            "INTERFERENCE_LEVEL",
+            "INTERFERENCE_MEAN_BUSY_MS",
+            "ENABLE_CONNECTIVITY_MAP",
+            "CONNECTIVITY_MAP_RSSI_MARGIN",
+            "CHANNEL_UTIL_TX_RETRY_MSEC",
+        ):
+            if name in explicit:
+                raise SystemExit(
+                    f"{name} is not modelled on the sfpp.mesh path; the vendored lib path reads "
+                    "it. Remove the setting from this campaign."
+                )
         if self.scenario is not None and self.scenario.fixed_geometry:
             # The place decides the count. Overwritten rather than ignored: every per-node
             # structure is sized from it, and the report records opts as the run. MODEL.md.
