@@ -1891,6 +1891,7 @@ def main(argv=None):
         help="signature policy for the archives alone; passed to the campaign",
     )
     ap.add_argument("--signing-policy-map", default="")
+    ap.add_argument("--broadcast-interval-s", type=float, default=None)
     ap.add_argument("--short-id-salt", default="none", choices=("none", "per-advert"))
     ap.add_argument("--ground-collision", action="store_true")
     ap.add_argument(
@@ -2256,6 +2257,8 @@ def main(argv=None):
         extra += ["--archive-signature-policy", args.archive_signature_policy]
     if args.signing_policy_map:
         extra += ["--signing-policy-map", args.signing_policy_map]
+    if args.broadcast_interval_s is not None:
+        extra += ["--broadcast-interval-s", str(args.broadcast_interval_s)]
     for cls in args.archive_class:
         extra += ["--archive-class", cls]
     if args.advertise_class:
