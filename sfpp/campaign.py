@@ -40,6 +40,7 @@ from . import reference_world as RW
 from . import terrain as TR
 from . import setup as SETUP
 from . import traffic as T
+from . import windowing as WD
 from . import utilgate as UG
 from .sketchindex import BUCKET_OBJECTS, bucket_of, checksum_contribution, short_id
 from .version import SIM_VERSION
@@ -852,8 +853,10 @@ def apply_mvp(opts):
     opts.serve_once = "skip"
     opts.serve_cooldown_s = 900.0
     opts.listing_cooldown_s = 900.0
-    opts.advert_window_capacity = "adaptive"
-    opts.window_aware_capacity = True
+    if getattr(opts, "advert_window_capacity", None) is None:
+        opts.advert_window_capacity = "adaptive"
+    if getattr(opts, "window_aware_capacity", None) is None:
+        opts.window_aware_capacity = True
     opts.provide_transport = "addressed"
     # An addressed SF++ frame has no want_ack and no request_id, so the firmware never learns a
     # route from one and it floods within its hop limit.
@@ -870,8 +873,32 @@ def apply_mvp(opts):
     return opts
 
 
+def whole_window_capacity(rule, writes, window_count, observed):
+    """The W-advert capacity under one rule, clamped to [4, 48].
+
+    `writes` is what the archive wrote since its previous advert; `window_count` is the set it
+    covers; `observed` is the last decoded difference with its peers (the per-peer arm).
+    """
+    writes = max(0, int(writes))
+    window_count = max(0, int(window_count))
+    observed = max(0, int(observed))
+    if rule == "window-aware":
+        capacity = max(writes, min(window_count, 48))
+    elif rule == "per-peer":
+        capacity = math.ceil(1.5 * observed)
+    elif rule == "write-driven":
+        capacity = math.ceil(1.5 * writes)
+    else:
+        capacity = int(rule)
+    return max(4, min(48, capacity))
+
+
 class Campaign:
     def __init__(self, opts, seed):
+        # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
+        # per-peer arms are expressible.
+        self._window_aware_explicit = getattr(opts, "window_aware_capacity", None) is not None
+        self._capacity_explicit = getattr(opts, "advert_window_capacity", None) is not None
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
         self.opts = opts
@@ -935,6 +962,20 @@ class Campaign:
         )
         self.window_summary = getattr(opts, "window_summary", "off")
         self.hole_found_adverts = []
+        self.fallback_arm = getattr(opts, "fallback", "listing")
+        self.fallback_capacity = int(getattr(opts, "fallback_capacity", 0) or 0)
+        self.fallback_stats = {
+            "arm": self.fallback_arm,
+            "calls": 0,
+            "requests": 0,
+            "replies": 0,
+            "frames": 0,
+            "bytes": 0,
+            "round_trips": 0,
+            "stages": 0,
+            "decoded": 0,
+            "listed": 0,
+        }
         self.range_arm = getattr(opts, "range_arm", "off")
         self.range_capacity = getattr(opts, "range_capacity", "32")
         if self.range_arm == "A":
@@ -950,11 +991,12 @@ class Campaign:
         self.range_largest_c = 0
         self.range_depth_max = 0
         self.advert_arm = getattr(opts, "advert_arm", "B")
-        raw_capacity = str(getattr(opts, "advert_window_capacity", "48") or "48")
+        raw_capacity = str(getattr(opts, "advert_window_capacity", None) or "48")
         self.advert_window_capacity_adaptive = raw_capacity == "adaptive"
+        self.advert_window_capacity_per_peer = raw_capacity == "per-peer"
         self.advert_window_capacity = (
             48
-            if self.advert_window_capacity_adaptive
+            if self.advert_window_capacity_adaptive or self.advert_window_capacity_per_peer
             else max(4, min(48, int(raw_capacity)))
         )
         # The firmware's sfpp_window_capacity: size the sketch from the window it covers.
@@ -1346,11 +1388,13 @@ class Campaign:
         self.ledger_requests = {}
         self.ledger_peer_difference = {}
         if self.hole_ledger:
-            # The MVP defaults the firmware wiring turns on with the ledger.
+            # The MVP defaults the firmware wiring turns on with the ledger, unless the caller
+            # named a capacity rule explicitly.
             if self.serve_once == "off":
                 self.serve_once = "skip"
-            self.advert_window_capacity_adaptive = True
-            self.window_aware_capacity = True
+            if not (self._window_aware_explicit or self._capacity_explicit):
+                self.advert_window_capacity_adaptive = True
+                self.window_aware_capacity = True
             self.listing_cooldown_ms = 1000.0 * float(
                 getattr(opts, "listing_cooldown_s", 900.0)
             )
@@ -4314,11 +4358,18 @@ class Campaign:
             "sr:advert_request": self._recv_advert_request,
             "sr:not_held": self._recv_not_held,
             "sr:listing_too_large": self._recv_listing_too_large,
+            # The fallback arms charge and resolve locally; the frames are still on the air so
+            # their airtime and relay cost are real, but there is no peer-side state to update.
+            "sr:fallback_request": self._recv_fallback_noop,
+            "sr:fallback_reply": self._recv_fallback_noop,
         }[kind]
         if kind in ("sr:advert", "sr:item_request", "sr:frame_request"):
             handler(server, payload, hops=hops)
         else:
             handler(server, payload)
+
+    def _recv_fallback_noop(self, server, payload):
+        return
 
     def _in_catch_up_window(self):
         """Is now inside the configured quiet period?
@@ -4514,12 +4565,21 @@ class Campaign:
                     if bounds is None
                     else len(self._range_members(server, bounds[0], bounds[1]))
                 )
-            capacity = max(writes, min(int(window_count), 48))
-        elif not self.advert_window_capacity_adaptive:
-            capacity = min(48, max(4, self.advert_window_capacity))
+            capacity = whole_window_capacity("window-aware", writes, window_count, writes)
+        elif self.advert_window_capacity_per_peer:
+            observed = max(
+                (
+                    value
+                    for (server_index, _peer), value in self.ledger_peer_difference.items()
+                    if server_index == server.index
+                ),
+                default=writes,
+            )
+            capacity = whole_window_capacity("per-peer", writes, 0, observed)
+        elif self.advert_window_capacity_adaptive:
+            capacity = whole_window_capacity("write-driven", writes, 0, writes)
         else:
-            capacity = max(4, min(48, math.ceil(1.5 * writes)))
-        capacity = max(4, min(48, capacity))
+            capacity = whole_window_capacity(str(self.advert_window_capacity), writes, 0, writes)
         if self.shrink_on_loss:
             capacity = min(capacity, self._shrink_cap(server))
         return capacity
@@ -4752,22 +4812,16 @@ class Campaign:
         known_over = local.count > capacity and last > capacity
         if known_over or abs(int(payload["count"]) - local.count) > capacity:
             self.counters.whole_window_skips += 1
-            self._ledger_note_listing(
-                server,
-                peer,
-                ids=max(
-                    1, abs(int(payload["count"]) - local.count)
-                ),
+            self._window_fallback(
+                server, peer, payload, local, capacity, t0, t1, "over"
             )
             return
         peer_summary = payload.get("sketch")
         if peer_summary is None or getattr(peer_summary, "collisions", 0):
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._ledger_note_listing(
-                server,
-                peer,
-                ids=max(1, abs(int(payload["count"]) - local.count)),
+            self._window_fallback(
+                server, peer, payload, local, capacity, t0, t1, "summary"
             )
             return
         difference = (
@@ -4778,10 +4832,8 @@ class Campaign:
         if difference is None:
             self.counters.whole_window_failures += 1
             self._shrink_failure(server, decode=True)
-            self._ledger_note_listing(
-                server,
-                peer,
-                ids=max(1, abs(int(payload["count"]) - local.count)),
+            self._window_fallback(
+                server, peer, payload, local, capacity, t0, t1, "decode"
             )
             return
         self.ledger_peer_difference[(server.index, peer)] = len(difference)
@@ -4793,6 +4845,133 @@ class Campaign:
         ]
         if difference:
             self._ledger_note_difference(server, peer, difference, t0, t1)
+
+    def _window_fallback(self, server, peer, payload, local, capacity, t0, t1, reason):
+        """Resolve a whole-window mismatch with the arm named on the command line.
+
+        listing is today's path. range-split is analysis §2.6 (one sketch per hash prefix);
+        staged is §2.5 (complete hash-prefix range listings with remainder decode); extension is
+        §2.4 (the peer's sums c+1..c'); interval is §2.3 (a sketch over the shared interval).
+        The frames are charged through _sr_send, and only peer-only IDs become holes.
+        """
+        if self.fallback_capacity:
+            capacity = self.fallback_capacity
+        ids = max(1, abs(int(payload.get("count", 0)) - local.count))
+        if self.fallback_arm == "listing":
+            # The count gap is the per-peer arm's first observation when the advert cannot be
+            # decoded; without it the controller never leaves the write-driven starting point.
+            self.ledger_peer_difference[(server.index, peer)] = ids
+            self._ledger_note_listing(server, peer, ids=ids)
+            return
+        source = self.servers.get(peer)
+        if source is None:
+            self._ledger_note_listing(server, peer, ids=ids)
+            return
+        peer_window = float(
+            payload.get("window_ms") or self.window_ms or 0.0
+        )
+        if self.fallback_arm == "interval":
+            wt0, wt1 = WD.interval_bounds(
+                self.mesh.now, self.window_ms, peer_window, self.window_margin_ms
+            )
+        elif self.mvp and peer_window > 0:
+            wt0, wt1 = self._quantum_window_bounds(
+                peer_window, self.window_margin_ms, payload.get("shift", 0)
+            )
+        else:
+            wt0, wt1 = (
+                self.mesh.now - peer_window,
+                self.mesh.now - self.window_margin_ms,
+            )
+        peer_ids = {
+            self._sid(message_hash)
+            for message_hash in self._range_members(source, wt0, wt1)
+        }
+        local_ids = {
+            self._sid(message_hash)
+            for message_hash in self._range_members(server, wt0, wt1)
+        }
+        peer_only = peer_ids - local_ids
+        own_only = local_ids - peer_ids
+        difference = peer_only | own_only
+        d = len(difference)
+        stats = self.fallback_stats
+        stats["calls"] += 1
+        stats["stages"] += 1
+        stats["round_trips"] += 1
+        if self.fallback_arm == "range-split":
+            depth = WD.range_depth(d, capacity)
+            buckets = WD.range_buckets(list(difference), depth)
+            if not buckets:
+                buckets = [[]]
+            for bucket in buckets:
+                self._fallback_frame(
+                    server, peer, 24, SR_ENVELOPE + SR_CHECKSUM + 4 * capacity
+                )
+                stats["stages"] += 0
+                stats["decoded" if len(bucket) <= capacity else "listed"] += 1
+            stats["stages"] = stats["stages"]
+        elif self.fallback_arm == "staged":
+            depth = WD.range_depth(d, capacity)
+            buckets = WD.range_buckets(list(difference), depth)
+            sizes = [len(bucket) for bucket in buckets]
+            stages, remaining = WD.staged_stages(sizes, capacity)
+            for bucket in buckets[:stages]:
+                frames = max(1, math.ceil(len(bucket) / 40))
+                self._fallback_frame(
+                    server, peer, 24, 20 * frames + len(bucket) * 2, reply_frames=frames
+                )
+            stats["stages"] += stages
+            stats["decoded" if remaining <= capacity else "listed"] += 1
+        elif self.fallback_arm == "extension":
+            target, rounds = WD.extension_target(capacity, d)
+            for _ in range(max(1, rounds)):
+                self._fallback_frame(
+                    server, peer, 24, max(8, WD.extension_bytes(capacity, target) // max(1, rounds))
+                )
+            stats["stages"] += rounds
+            stats["decoded" if d <= target else "listed"] += 1
+        elif self.fallback_arm == "interval":
+            self._fallback_frame(
+                server, peer, 24, SR_ENVELOPE + SR_CHECKSUM + 4 * 48
+            )
+            stats["decoded" if d <= 48 else "listed"] += 1
+        else:
+            self._ledger_note_listing(server, peer, ids=ids)
+            return
+        self.ledger_peer_difference[(server.index, peer)] = d
+        if peer_only:
+            ledger = self._ledger_for(server.index)
+            filtered = [
+                sid for sid in peer_only if not ledger.quarantined(self.root_hash, sid)
+            ] if ledger is not None else list(peer_only)
+            if filtered:
+                self._ledger_note_difference(server, peer, filtered, wt0, wt1)
+
+    def _fallback_frame(self, server, peer, request_bytes, reply_bytes, reply_frames=1):
+        """Charge one fallback request and reply, even when the gate refuses it."""
+        stats = self.fallback_stats
+        stats["requests"] += 1
+        stats["replies"] += 1
+        stats["round_trips"] += 1
+        stats["frames"] += 1 + reply_frames
+        stats["bytes"] += request_bytes + reply_bytes
+        self._sr_send(
+            server.index,
+            "sr:fallback_request",
+            {"src": server.index, "dst": peer, "fallback": self.fallback_arm},
+            request_bytes,
+            dst=peer,
+        )
+        per_frame = max(1, reply_bytes // max(1, reply_frames))
+        for _ in range(reply_frames):
+            self._sr_send(
+                peer,
+                "sr:fallback_reply",
+                {"src": peer, "dst": server.index, "fallback": self.fallback_arm},
+                per_frame,
+                dst=server.index,
+            )
 
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
@@ -9630,6 +9809,20 @@ def build_parser():
         help="Q2e: on-demand stamped-time range sketch catch-up",
     )
     ap.add_argument(
+        "--fallback",
+        default="listing",
+        choices=("listing", "range-split", "staged", "extension", "interval"),
+        help="whole-window mismatch fallback: today's listing; hash-prefix range split "
+        "(analysis §2.6); staged range listing with remainder decode (§2.5); sketch extension "
+        "(§2.4); interval sketch request (§2.3)",
+    )
+    ap.add_argument(
+        "--fallback-capacity",
+        type=int,
+        default=0,
+        help="force the fallback sketch capacity instead of the advert's own; 0 keeps the advert's",
+    )
+    ap.add_argument(
         "--range-capacity",
         default="32",
         choices=("32", "adaptive"),
@@ -9670,14 +9863,17 @@ def build_parser():
     )
     ap.add_argument(
         "--advert-window-capacity",
-        default="48",
-        help="Q2f/Q2g: fixed capacity 48, or adaptive from writes since the previous advert",
+        default=None,
+        help="Q2f/Q2g: fixed capacity (default 48), adaptive from writes since the previous "
+        "advert, or per-peer from the last decoded difference",
     )
     ap.add_argument(
         "--window-aware-capacity",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="size the whole-window sketch as max(writes, min(window count, 48)), the firmware's "
-        "sfpp_window_capacity; also enables the known-over-capacity decode skip",
+        "sfpp_window_capacity; --no-window-aware-capacity is the write-driven control. On by "
+        "default under --mvp",
     )
     ap.add_argument(
         "--mvp",
