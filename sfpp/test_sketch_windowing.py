@@ -39,6 +39,7 @@ class Spec(unittest.TestCase):
         self.assertIn("per-peer", spec["arms"]["per-peer"])
         for arm in ("range-split", "staged", "extension", "interval"):
             self.assertIn(arm, spec["arms"])
+            self.assertIn("--fallback", spec["arms"][arm])
         self.assertIn("--capture-collision", spec["base"])
         self.assertEqual(spec["seeds"], list(range(1, 11)))
         self.assertEqual(

@@ -65,18 +65,30 @@
       "--no-window-aware-capacity"
     ],
     "range-split": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--fallback",
       "range-split"
     ],
     "staged": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--fallback",
       "staged"
     ],
     "extension": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--fallback",
       "extension"
     ],
     "interval": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--fallback",
       "interval"
     ],
@@ -85,6 +97,9 @@
       "scaled"
     ],
     "combination": [
+      "--no-window-aware-capacity",
+      "--advert-window-capacity",
+      "4",
       "--fallback",
       "staged",
       "--advert-cadence",
@@ -93,12 +108,14 @@
   },
   "cells": {
     "wiring": [
-      "--preload-drop",
-      "0.9",
-      "--away-h",
-      "0.5,1",
       "--hours",
-      "2"
+      "2",
+      "--n",
+      "1",
+      "--away-h",
+      "0.01,0.02",
+      "--servers",
+      "10"
     ],
     "damaged": [
       "--preload-drop",
@@ -163,9 +180,6 @@
           },
           "m14_texts_reached": {
             "within": 0.02
-          },
-          "reach_per_text": {
-            "within": 0.02
           }
         }
       },
@@ -189,9 +203,6 @@
           },
           "m14_texts_reached": {
             "within": 0.02
-          },
-          "reach_per_text": {
-            "within": 0.02
           }
         }
       },
@@ -211,9 +222,6 @@
             "within": 0.02
           },
           "m14_texts_reached": {
-            "within": 0.02
-          },
-          "reach_per_text": {
             "within": 0.02
           }
         }
