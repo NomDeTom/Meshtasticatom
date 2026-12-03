@@ -604,6 +604,19 @@ class NewGates(unittest.TestCase):
 
 
 class FourSuccesses(unittest.TestCase):
+    def test_unfinished_admin_sessions_are_not_failures_or_observations(self):
+        # RED before the fix: the success rate divided by the scheduled sessions, so a censored
+        # session read as a failure and the 20-observation floor counted it as an observation.
+        admin = {"1": {"sessions": 3, "session_completed": 2, "unfinished": 1}}
+        self.assertEqual(C.admin_success_rate(admin), 1.0)
+        self.assertEqual(C.admin_scored(admin), 2)
+        # Older reports carry no unfinished: scored == scheduled, so they read as before.
+        old = {"1": {"sessions": 3, "session_completed": 2}}
+        self.assertEqual(C.admin_success_rate(old), round(2 / 3, 4))
+        self.assertEqual(C.admin_scored(old), 3)
+        self.assertFalse(C._has_denominator([{"metrics": {"admin_scored": 2}}], "admin"))
+        self.assertTrue(C._has_denominator([{"metrics": {"admin_scored": 20}}], "admin"))
+
     def test_admin_is_weighted_by_sessions_not_averaged_over_hops(self):
         # Two hop distances, one with fifty sessions and one with two. Averaging the rates would
         # weight them equally: (1.0 + 0.0) / 2 = 0.5, against the true 50/52.
