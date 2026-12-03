@@ -1029,6 +1029,7 @@ def metrics_of(result):
         "relay_dedupe_dropped": counter("relay_dedupe_dropped"),
         "hop_by_reach_frames": counter("hop_by_reach_frames"),
         "reply_hop_limited_frames": counter("reply_hop_limited_frames"),
+        "broadcast_item_frames": counter("broadcast_item_frames"),
         "serve_peer_capped": counter("serve_peer_capped"),
         "range_listings_sent": counter("range_listings_sent"),
         "range_listing_replies": counter("range_listing_replies"),
