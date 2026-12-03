@@ -469,15 +469,25 @@ def plan(spec, out, commit, world_args):
                 )
     if spec["paired"]:
         # An arm that changes the protocol (`--arm`) is its own world for scorecard, so it needs
-        # its own off control. An arm that only changes a flag on one protocol shares it.
+        # its own off control. An arm that only changes a flag on one protocol shares it. In a
+        # matrix job the shared control belongs to exactly one job: the arm named by
+        # `matrix_control`, so the other arm jobs write no off file at all.
         per_arm = any(
             flag in spec["arms"][arm]
             for arm in arms
             for flag in ("--arm", "--protocol")
         )
+        marker = spec.get("matrix_control", "auto")
         for cell in cells:
             for seed in spec["seeds"]:
-                control_arms = arms if per_arm else arms[:1]
+                if per_arm:
+                    control_arms = arms
+                elif marker == "auto" or marker is None:
+                    control_arms = arms[:1]
+                elif marker in arms:
+                    control_arms = [marker]
+                else:
+                    control_arms = []
                 for arm in control_arms:
                     name = f"{cell}__s{seed:02d}"
                     off_path = (

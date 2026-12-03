@@ -124,3 +124,83 @@ class Preflight(unittest.TestCase):
             with mock.patch.object(module, "CR", stub):
                 module.preflight(args)
         self.assertNotEqual(built["tree"], built["snap"])
+
+
+class MatrixJob(unittest.TestCase):
+    def _args(self, arm="request-plus-1", cell="standard", seed="1"):
+        return argparse.Namespace(
+            spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json"),
+            cell=[cell], arm=[arm], seed=[seed],
+            commit="abc", snapshot_root="/tmp/snap", out="/tmp/out",
+        )
+
+    def test_a_matrix_job_runs_only_its_own_arm(self):
+        module = _load()
+        args = self._args()
+        if hasattr(module, "_matrix_spec"):
+            spec = module._matrix_spec(args)
+        else:  # the pre-fix code: the runner then re-adds the role arms
+            spec = module._trim(module._spec(args), args)
+        spec = module.CR.normalize(spec)
+        self.assertEqual(list(spec["arms"]), ["request-plus-1"])
+        jobs = [job for job in module.CR.plan(spec, Path("/tmp/out"), "abc", []) if job["kind"] == "on"]
+        self.assertEqual({job["arm"] for job in jobs}, {"request-plus-1"})
+
+    def test_only_the_control_arm_job_writes_the_shared_off(self):
+        module = _load()
+
+        def make(args):
+            if hasattr(module, "_matrix_spec"):
+                return module._matrix_spec(args)
+            return module._trim(module._spec(args), args)
+
+        control = module.CR.normalize(make(self._args(arm="fixed")))
+        other = module.CR.normalize(make(self._args(arm="request-plus-1")))
+        control_off = [j for j in module.CR.plan(control, Path("/tmp/out"), "abc", []) if j["kind"] == "off"]
+        other_off = [j for j in module.CR.plan(other, Path("/tmp/out"), "abc", []) if j["kind"] == "off"]
+        self.assertEqual(len(control_off), 1)
+        self.assertEqual(other_off, [])
+
+    def test_merge_ignores_bookkeeping_but_refuses_a_real_difference(self):
+        import json as _json
+        module = _load()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            one = root / "artifacts" / "job-0" / "fixed"
+            two = root / "artifacts" / "job-1" / "fixed"
+            one.mkdir(parents=True)
+            two.mkdir(parents=True)
+            base = {"sim_version": "1", "scenario": "T2", "arm": "fixed", "seed": 1,
+                    "cell": "standard__s01", "wall_seconds": 1.0,
+                    "stamp": {"at_utc": "a"}, "scorecard": {"x": 1}}
+            (one / "standard__s01.json").write_text(_json.dumps(base))
+            shifted = dict(base, wall_seconds=99.0, stamp={"at_utc": "b"})
+            (two / "standard__s01.json").write_text(_json.dumps(shifted))
+            args = argparse.Namespace(artifacts=str(root / "artifacts"), out=str(root / "out"))
+            module.merge(args)
+            self.assertTrue((root / "out" / "fixed" / "standard__s01.json").is_file())
+            (two / "standard__s01.json").write_text(
+                _json.dumps(dict(shifted, scorecard={"x": 2}))
+            )
+            with self.assertRaises(SystemExit):
+                module.merge(args)
+
+
+class PlanRoles(unittest.TestCase):
+    def test_selecting_arms_keeps_the_role_arms_in_the_matrix(self):
+        import io
+        from contextlib import redirect_stdout
+
+        module = _load()
+        args = argparse.Namespace(
+            spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json"),
+            cell=["standard", "damaged"],
+            arm=["fixed", "request-plus-1"],
+            seed=["1", "2"],
+        )
+        out = io.StringIO()
+        with redirect_stdout(out):
+            module.plan(args)
+        rows = __import__("json").loads(out.getvalue().splitlines()[0])
+        self.assertEqual(len(rows), 2 * (2 + 1) * 2)
+        self.assertEqual({row["arm"] for row in rows}, {"fixed", "request-plus-1", "no-sfpp"})
