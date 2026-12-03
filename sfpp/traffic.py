@@ -271,12 +271,16 @@ class Generator:
         congestion_pivot=CONGESTION_PIVOT,
         row_age_uncertainty_ms=0,
         no_time_reference_fraction=0.0,
+        drop_classes=(),
     ):
         self.mesh = mesh
         self.rng = rng
         self.root_hash = root_hash
         self.mix = mix
         self.text_scale = text_scale
+        # Classes the run takes off the air. The emitter sample and every schedule draw stay on
+        # the stream; only the emission is suppressed, so the other classes stay paired.
+        self.drop_classes = frozenset(drop_classes or ())
         preset = mesh.conf.current_preset
         # Device broadcasts stretch with mesh size and user text does not, under whichever era's
         # throttle the mesh's own profile carries. adaptive vs static: MODEL.md.
@@ -469,6 +473,7 @@ class Generator:
             # Non-homogeneous Poisson by thinning: generate at peak, keep with weight(t)/peak.
             # The right arrival process, rather than a rescaled uniform one.
             mean_gap_ms = 3600_000.0 / (rate * peak)
+            dropped = cls.name in self.drop_classes
             for node in self.emitters[cls.name]:
                 t = self.rng.expovariate(1.0 / mean_gap_ms)
                 while t < duration_ms:
@@ -477,10 +482,10 @@ class Generator:
                         hour = (self.start_hour + t / 3600_000.0) % 24
                         keep = self.rng.random() < diurnal_weight(self.diurnal, hour) / peak
                     if keep:
-                        self._schedule_one(node, cls, t, adaptive=adaptive)
+                        self._schedule_one(node, cls, t, adaptive=adaptive, dropped=dropped)
                     t += self.rng.expovariate(1.0 / mean_gap_ms)
 
-    def _schedule_one(self, node, cls, when, adaptive=False):
+    def _schedule_one(self, node, cls, when, adaptive=False, dropped=False):
         size = self._size(cls)
 
         def emit(node=node, cls=cls, size=size):
@@ -504,6 +509,8 @@ class Generator:
                     self.dm_no_addressable += 1
                     return
                 target = self.rng.choice(peers)
+                if dropped:
+                    return
                 packet = self.mesh.originate(
                     node,
                     cls.portnum,
@@ -532,6 +539,11 @@ class Generator:
                 self._note_origination(cls.name)
                 return
             if cls.archived:
+                if dropped:
+                    # The object entropy is drawn here too, so a dropped class leaves the stream
+                    # where it would have been for every class after it.
+                    self.rng.randbytes(size)
+                    return
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, payload=None
                 )
@@ -546,6 +558,8 @@ class Generator:
                 if cls.name == "text":
                     self.text_order.append(obj.message_hash)
             else:
+                if dropped:
+                    return
                 self.mesh.originate(node, cls.portnum, size, kind=cls.name)
             self.originated[cls.name] += 1
             self._note_origination(cls.name)
