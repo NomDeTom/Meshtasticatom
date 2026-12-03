@@ -38,6 +38,7 @@ IGNORED_KEYS = {
     "stamp",
     "stamp_start",
     "stamp_end",
+    "transport",
     "transport_commit",
     "commit",
     "short_sha",
@@ -76,7 +77,16 @@ def _identity(row):
         if re.fullmatch(r"s\d+", part) and index:
             cell = parts[index - 1]
             break
-    return (row.get("scenario"), row.get("arm"), row.get("seed"), row.get("baseline"), cell)
+    # A campaign report's `baseline` is its report block, not the control flag; only a bool can
+    # name a run identity, and a dict here made the identity unhashable.
+    baseline = row.get("baseline")
+    return (
+        row.get("scenario"),
+        row.get("arm"),
+        row.get("seed"),
+        baseline if isinstance(baseline, bool) else None,
+        cell,
+    )
 
 
 def _collect(root):

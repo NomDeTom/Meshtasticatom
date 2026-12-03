@@ -3586,10 +3586,12 @@ class Mesh:
         # The transmitter first: its own transmission occupied its channel too, and charging it here
         # rather than at start keeps every interval arriving in end order.
         self.nodes[tx.tx_node].sense_busy(tx.start, tx.end)
-        cad_floors = {}
+        # One band object per receiver for this frame: the CAD floor and the decode sensitivity
+        # read the same static noise and excursion, so compute them together and reuse both.
+        bands = {}
         for rx in audience:
             floor = self._cad_floor_at(rx, tx.start, tx.end)
-            cad_floors[rx] = floor
+            bands[rx] = (floor, self._sensitivity_at(rx, tx.start, tx.end))
             if tx_rssi[rx] + lift >= floor:
                 self.nodes[rx].sense_busy(tx.start, tx.end)
 
@@ -3600,7 +3602,7 @@ class Mesh:
             # The band this receiver is in for this frame, not the mesh's median. A NoiseField
             # excursion used to arrive only as an RSSI penalty inside the PER curve, so it could
             # fail a packet but never take a link down - the same asymmetry the vendored path had.
-            sensitivity = self._sensitivity_at(rx, tx.start, tx.end)
+            sensitivity = bands[rx][1]
             if rssi < sensitivity:
                 # A link at rest that this frame's band has taken away. Separated from a failed PER
                 # draw because it is a different mechanism with a different remedy: no coding rate
@@ -3620,7 +3622,7 @@ class Mesh:
                     trace["audience"][str(rx)] = "half_duplex"
                 continue
             if not self._survives_capture(
-                tx, rx, rssi, interferers, cad_floors[rx], duct
+                tx, rx, rssi, interferers, bands[rx][0], duct
             ):
                 self.stats["lost_to_collision"] += 1
                 if trace is not None:
