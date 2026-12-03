@@ -172,7 +172,7 @@ def main(argv=None):
         p.add_argument("--cell", action="append", default=[])
         p.add_argument("--arm", action="append", default=[])
         p.add_argument("--seed", action="append", default=[])
-        p.add_argument("--out", required=(name != "plan"))
+        p.add_argument("--out", required=(name not in ("plan", "preflight")))
         p.add_argument("--snapshot-root", default=None)
         p.add_argument("--oracle", default=None)
         p.add_argument("--python", default=sys.executable)
