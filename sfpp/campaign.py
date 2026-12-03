@@ -1548,6 +1548,7 @@ class Campaign:
             "placement_error_ms": [],
             "claims": 0,
             "claim_suppressed": 0,
+            "first_serve_ms": None,
         }
         # MeshPacket.recovered: a delivered recovery's serving archive, its age claim and whether
         # the frame claimed the original was verified. rx_time stays the delivery instant.
@@ -6333,11 +6334,9 @@ class Campaign:
         for requester in list(server.enum_tx_queues):
             queue = server.enum_tx_queues[requester]
             if not queue or now - server.enum_queue_last_used.get(requester, now) >= SERVE_REQUESTER_TTL_MS:
-                # The firmware erases an empty requester, so a later ask starts a fresh entry.
+                # The firmware erases the empty queue but keeps RequesterShare (sent and item
+                # counts) until the serve window rolls; a re-ask must not reset the deficit.
                 del server.enum_tx_queues[requester]
-                server.enum_serve_window_start.pop(requester, None)
-                server.enum_serve_sent.pop(requester, None)
-                server.enum_serve_items_sent.pop(requester, None)
                 server.enum_queue_last_used.pop(requester, None)
         server.enum_queue_order = [
             requester
@@ -7848,7 +7847,8 @@ class Campaign:
         count = max(1, round(len(candidates) * fraction))
         chosen = self.rng.sample(candidates, min(count, len(candidates)))
         mean_gap = 3600_000.0 / rate
-        for node in chosen:
+        stagger_ms = max(0.0, float(getattr(self.opts, "client_stagger_s", 0.0) or 0.0)) * 1000.0
+        for position, node in enumerate(sorted(chosen)):
             state = {
                 "cursor": 0,
                 "last_request_ms": 0.0,
@@ -7873,6 +7873,9 @@ class Campaign:
                     self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
                     last_up = max(last_up, until)
                 first = last_up + first
+            if position:
+                first += stagger_ms
+            state["first_request_ms"] = first
             self.mesh.at(first, lambda n=node: self._client_request(n))
 
     def _nearest_archive(self, node):
@@ -8019,6 +8022,10 @@ class Campaign:
         cursor/retry_after_s are the landed wire (SketchWire.cpp:414-507 at c385a3274).
         """
         requester = payload["src"]
+        first = self.client_metrics.get("first_serve_ms")
+        self.client_metrics["first_serve_ms"] = (
+            self.mesh.now if first is None else min(first, self.mesh.now)
+        )
         since = float(payload.get("since_s", 0)) * 1000.0
         items = [
             h
@@ -8233,6 +8240,21 @@ class Campaign:
             ),
             "recovered_marker": self._recovered_marker_report(),
             "m23": self._client_m23(),
+            "first_requests": [
+                {
+                    "client": node,
+                    "at_s": round(state["first_request_ms"] / 1000.0, 1),
+                }
+                for node, state in sorted(self.client_requests.items())
+                if state.get("first_request_ms") is not None
+            ],
+            "late_after_serve": (
+                bool(self.client_metrics["first_serve_ms"] is not None)
+                and any(
+                    state.get("first_request_ms", 0) > self.client_metrics["first_serve_ms"]
+                    for state in self.client_requests.values()
+                )
+            ),
         }
 
     def _recovered_marker_report(self):
@@ -10355,6 +10377,12 @@ def build_parser():
         default=0.0,
         help="mean length of a client outage, drawn 0..2x; an assumption, not a measured "
         "distribution",
+    )
+    ap.add_argument(
+        "--client-stagger-s",
+        type=float,
+        default=0.0,
+        help="delay every chosen client after the first by this many seconds",
     )
     ap.add_argument(
         "--client-outages",

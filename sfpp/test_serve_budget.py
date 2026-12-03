@@ -129,6 +129,18 @@ class Budget(unittest.TestCase):
         self.assertEqual(tail[4], 100)
         self.assertGreater(self.c.counters.serve_fair_deferred, 0)
 
+    def test_an_empty_queue_keeps_the_item_count_until_the_window_rolls(self):
+        self.c.opts.serve_deficit_burst = 1
+        self._enqueue(100, 5)
+        for step in range(5):
+            self._drain(step * 20_000.0)
+        self.assertEqual(self.server.enum_serve_items_sent.get(100), 5)
+        self._drain(100_000.0)  # the queue is empty and removed ...
+        self.assertEqual(self.server.enum_serve_items_sent.get(100), 5)  # ... but its share stays
+        self._enqueue(100, 1)
+        self._drain(120_000.0)
+        self.assertEqual(self.server.enum_serve_items_sent.get(100), 6)
+
     def test_a_lone_requester_is_not_held_by_the_deficit(self):
         self.c.opts.serve_deficit_burst = 1
         self._enqueue(100, 30)
