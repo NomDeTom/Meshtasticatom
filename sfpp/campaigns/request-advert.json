@@ -178,5 +178,14 @@
         }
       }
     ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "listing",
+    "test": [
+      "request-advert",
+      "reply-seq",
+      "both"
+    ]
   }
 }

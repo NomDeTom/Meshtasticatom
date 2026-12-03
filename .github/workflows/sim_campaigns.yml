@@ -281,10 +281,23 @@ jobs:
           $PYTHON .github/scripts/campaign_matrix.py collate "${args[@]}" \
             | tee "$RUNNER_TEMP/result.txt"
 
+      - name: Name the results artifact
+        id: results
+        run: |
+          set -euo pipefail
+          name="$($PYTHON - <<'PY'
+          import json, os
+          data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "out", "campaign-results.json")))
+          print("results-%s-%s" % (data.get("campaign", "campaign"), (data.get("commit") or "")[:7]))
+          PY
+          )"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "$name"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: campaign-${{ github.run_id }}
-          path: ${{ runner.temp }}/out
+          name: ${{ steps.results.outputs.name }}
+          path: ${{ runner.temp }}/out/campaign-results.json
           if-no-files-found: error
           retention-days: 30
 

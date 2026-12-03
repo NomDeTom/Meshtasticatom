@@ -163,6 +163,51 @@ def load_spec(path):
     return data
 
 
+def _role_names(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    return []
+
+
+def _add_role_arms(spec):
+    """Give the no-SF++ and SF++ baselines their own arms when the spec lacks them."""
+    roles = spec.get("roles")
+    if not isinstance(roles, dict):
+        return
+    no_sfpp = roles.get("no_sfpp")
+    if isinstance(no_sfpp, str) and no_sfpp not in spec["arms"]:
+        spec["arms"][no_sfpp] = ["--baseline"]
+    sfpp = roles.get("sfpp")
+    if isinstance(sfpp, str) and sfpp not in spec["arms"]:
+        spec["arms"][sfpp] = []
+
+
+def validate_roles(spec):
+    """A comparison needs three named roles: the no-SF++ control, the SF++ baseline and the tests."""
+    if not spec.get("rule"):
+        return
+    roles = spec.get("roles")
+    if not isinstance(roles, dict):
+        raise SpecError("a campaign with a rule needs roles: no_sfpp, sfpp and test")
+    problems = []
+    for role in ("no_sfpp", "sfpp"):
+        name = roles.get(role)
+        if not isinstance(name, str) or not name:
+            problems.append(f"{role} is not named")
+        elif name not in spec["arms"]:
+            problems.append(f"{role} names {name!r}, which is not an arm")
+    tests = _role_names(roles.get("test"))
+    if not tests:
+        problems.append("test names no arm")
+    for name in tests:
+        if name not in spec["arms"]:
+            problems.append(f"test names {name!r}, which is not an arm")
+    if problems:
+        raise SpecError("; ".join(problems))
+
+
 def normalize(spec):
     """Fill defaults and validate one spec into the form the rest of the module uses."""
     if not isinstance(spec, dict):
@@ -188,6 +233,7 @@ def normalize(spec):
     out.setdefault("view", True)
     out.setdefault("events", None)
     out.setdefault("rule", None)
+    out.setdefault("roles", None)
     out.setdefault("allow_dirty", False)
     out.setdefault("allow_python_decoder", False)
     out.setdefault("stall_cpu_s", 300)
@@ -196,6 +242,7 @@ def normalize(spec):
     out["base"] = args_of(out["base"])
     out["arms"] = _named(out["arms"], "arms")
     out["cells"] = _named(out["cells"], "cells")
+    _add_role_arms(out)
     out["seeds"] = expand_seeds(out["seeds"])
     out["parallel"] = max(1, int(out["parallel"]))
     out["timeout_s"] = int(out["timeout_s"])
@@ -1159,6 +1206,7 @@ def run_main(argv=None):
     if args.allow_dirty:
         spec["allow_dirty"] = True
     if args.dry_run:
+        validate_roles(spec)
         if args.cell:
             if args.cell not in spec["cells"]:
                 raise SpecError(f"unknown cell {args.cell!r}")
@@ -1274,8 +1322,8 @@ def run_main(argv=None):
     if spec.get("view") and not args.no_view:
         from . import results_view
 
-        page, _figures = results_view.write(out)
-        print(f"wrote {page}")
+        path = results_view.write_results(out)
+        print(f"wrote {path}")
     if failures:
         events_line(spec["events"], f"{spec['name']} FAILED {len(failures)} run(s) out={out}")
         print(f"{len(failures)} failed; see {out / 'summary.json'}", file=sys.stderr)

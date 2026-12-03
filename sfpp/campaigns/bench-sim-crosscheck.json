@@ -134,5 +134,12 @@
       "baseline_store": "exact"
     }
   },
-  "note": "Worlds: line sha256 f3c08eeffbd48fb2d8194a8cd6608903969a79ce9c6756cf7535a7b9608712b1; direct sha256 2ab816da76b971df69bebba4b95328c3c9beec01cf774740c87903d5a81870ec. Calibration only; no decision reads it. Return 15 s after the injecter in every cell (t10-control.sh:119, t22-serve-once.sh:83, t9c.sh); the shared 0.0042 h is that measured bench value. t9c uses 150 B because 200 B cannot be signed under Strict; t9c-drop leaves the writer Balanced so the 200 B unsigned broadcast shows the Strict receiver drop. t9c keeps the bench t9c.sh parameters (150 B, default advert capacity and frame body); --broadcast-interval-s 60 stands in for the NodeInfo warm-up the bench hosts already have from earlier cells. The SF++ port is signable under Strict (mesh.py signable_destination), which is the request-path fix."
+  "note": "Worlds: line sha256 f3c08eeffbd48fb2d8194a8cd6608903969a79ce9c6756cf7535a7b9608712b1; direct sha256 2ab816da76b971df69bebba4b95328c3c9beec01cf774740c87903d5a81870ec. Calibration only; no decision reads it. Return 15 s after the injecter in every cell (t10-control.sh:119, t22-serve-once.sh:83, t9c.sh); the shared 0.0042 h is that measured bench value. t9c uses 150 B because 200 B cannot be signed under Strict; t9c-drop leaves the writer Balanced so the 200 B unsigned broadcast shows the Strict receiver drop. t9c keeps the bench t9c.sh parameters (150 B, default advert capacity and frame body); --broadcast-interval-s 60 stands in for the NodeInfo warm-up the bench hosts already have from earlier cells. The SF++ port is signable under Strict (mesh.py signable_destination), which is the request-path fix.",
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "sfpp",
+    "test": [
+      "on"
+    ]
+  }
 }

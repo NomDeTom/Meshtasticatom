@@ -77,4 +77,4 @@ class Trim(unittest.TestCase):
         spec = module._spec(argparse.Namespace(spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json")))
         trimmed = module._trim(spec, self._args(cell=["standard", "damaged"], arm=[]))
         self.assertEqual(sorted(trimmed["cells"]), ["damaged", "standard"])
-        self.assertEqual(list(trimmed["arms"]), ["fixed", "request-plus-2", "request-plus-1"])
+        self.assertEqual(list(trimmed["arms"]), ["fixed", "request-plus-2", "request-plus-1", "no-sfpp"])

@@ -122,5 +122,12 @@
         }
       }
     ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "off",
+    "test": [
+      "on"
+    ]
   }
 }

@@ -227,5 +227,19 @@
         }
       }
     ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "today",
+    "test": [
+      "write-driven",
+      "per-peer",
+      "range-split",
+      "staged",
+      "extension",
+      "interval",
+      "scaled",
+      "combination"
+    ]
   }
 }

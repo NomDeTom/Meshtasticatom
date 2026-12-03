@@ -135,5 +135,12 @@
         }
       }
     ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "fixed",
+    "test": [
+      "scaled"
+    ]
   }
 }
