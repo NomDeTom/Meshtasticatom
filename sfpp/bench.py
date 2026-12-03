@@ -807,6 +807,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "relay_dedupe_dropped",
                 "hop_by_reach_frames",
                 "serve_peer_capped",
+                "serve_fair_deferred",
                 "range_listings_sent",
                 "range_listing_replies",
                 "range_listing_frames",
@@ -2038,6 +2039,7 @@ def main(argv=None):
     ap.add_argument("--overheard-recheck", action="store_true")
     ap.add_argument("--queue-busy-advert", action="store_true")
     ap.add_argument("--per-peer-serve-budget", action="store_true")
+    ap.add_argument("--serve-deficit-burst", type=int, default=0)
     ap.add_argument(
         "--window-summary",
         default="off",
@@ -2376,6 +2378,8 @@ def main(argv=None):
         extra.append("--sfpp-hop-by-reach")
     if args.per_peer_serve_budget:
         extra.append("--per-peer-serve-budget")
+    if args.serve_deficit_burst:
+        extra += ["--serve-deficit-burst", str(args.serve_deficit_burst)]
     if args.range_arm != "off":
         extra += ["--range-arm", args.range_arm]
     if args.fallback != "listing":

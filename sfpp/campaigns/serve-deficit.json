@@ -1,0 +1,151 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "serve-deficit",
+  "question": "Does a per-peer item-frame deficit let a late client catch up without harming archive repair or SF++ airtime?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "1,2",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--client-requests-per-hour",
+    "0.5",
+    "--client-fraction",
+    "1.0",
+    "--client-outage-hours",
+    "6",
+    "--client-outages",
+    "2",
+    "--client-request-selection",
+    "nearest",
+    "--pacer-max-frames",
+    "30",
+    "--topology-file",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--replay-texts",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv"
+  ],
+  "arms": {
+    "fixed": [
+      "--per-peer-serve-budget"
+    ],
+    "deficit": [
+      "--serve-deficit-burst",
+      "1"
+    ],
+    "plain": []
+  },
+  "cells": {
+    "standard": [],
+    "damaged": [
+      "--preload-drop",
+      "0.25"
+    ],
+    "late": [
+      "--client-outages",
+      "2",
+      "--client-outage-hours",
+      "0.2",
+      "--client-request-selection",
+      "nearest"
+    ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "fixed",
+    "test": [
+      "deficit"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-serve-deficit-{sha}",
+  "paired": true,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "baseline": "fixed",
+    "default": "fixed",
+    "decisions": [
+      {
+        "choose": "deficit",
+        "when": {
+          "serve_fair_deferred": {
+            "at_least": 1
+          },
+          "m13_tau90_s": {
+            "within": 0.1
+          },
+          "m16_p90_s": {
+            "within": 0.1
+          },
+          "m18_airtime_share": {
+            "within_points": 0.1
+          }
+        },
+        "require": [
+          "serve_fair_deferred",
+          "m13_tau90_s",
+          "m16_p90_s",
+          "m18_airtime_share"
+        ]
+      }
+    ]
+  }
+}

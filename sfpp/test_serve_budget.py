@@ -115,6 +115,28 @@ class Budget(unittest.TestCase):
         self.assertEqual([dst for _, dst in self.sent].count(200), 5)
         self.assertGreater(self.c.counters.serve_peer_capped, 0)
 
+    def test_the_deficit_holds_a_peer_ahead_of_a_late_requester(self):
+        self.c.opts.serve_deficit_burst = 1
+        self._enqueue(100, 30)
+        for step in range(5):
+            self._drain(step * 20_000.0)
+        self.assertEqual([dst for _, dst in self.sent].count(100), 5)
+        self._enqueue(200, 5)
+        for step in range(5, 10):
+            self._drain(step * 20_000.0)
+        tail = [dst for _, dst in self.sent][5:10]
+        self.assertEqual(tail[:4], [200, 200, 200, 200])
+        self.assertEqual(tail[4], 100)
+        self.assertGreater(self.c.counters.serve_fair_deferred, 0)
+
+    def test_a_lone_requester_is_not_held_by_the_deficit(self):
+        self.c.opts.serve_deficit_burst = 1
+        self._enqueue(100, 30)
+        for step in range(30):
+            self._drain(step * 20_000.0)
+        self.assertEqual(len(self.sent), SERVE_WINDOW_FRAMES)
+        self.assertEqual(self.c.counters.serve_fair_deferred, 0)
+
     def test_a_refused_frame_spends_neither_the_budget_nor_the_fair_share(self):
         self.c._tx_allowed = lambda *args, **kwargs: False
         self._enqueue(100)

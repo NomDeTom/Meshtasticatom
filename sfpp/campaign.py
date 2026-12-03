@@ -447,6 +447,7 @@ class Counters:
         "relay_dedupe_dropped",
         "hop_by_reach_frames",
         "serve_peer_capped",
+        "serve_fair_deferred",
         "adverts_dropped_busy",
         "busy_adverts_queued",
         "resend_missing_only",
@@ -6391,12 +6392,26 @@ class Campaign:
                 and server.enum_serve_items_sent.get(requester, 0)
                 >= PER_PEER_SERVE_FRAMES
             )
+            burst = int(getattr(self.opts, "serve_deficit_burst", 0) or 0)
+            deficit_deferred = False
+            if burst and item and other_pending:
+                waiting = [
+                    server.enum_serve_items_sent.get(other, 0)
+                    for other in server.enum_queue_order
+                    if server.enum_tx_queues.get(other)
+                ]
+                if waiting and server.enum_serve_items_sent.get(requester, 0) > min(waiting) + burst:
+                    deficit_deferred = True
             if (
                 server.enum_serve_sent.get(requester, 0) >= fair_share
                 or per_peer_capped
+                or deficit_deferred
             ):
                 if per_peer_capped:
                     self.counters.serve_peer_capped += 1
+                if deficit_deferred:
+                    self.counters.serve_fair_deferred += 1
+                    continue  # let the behind peer take this turn
                 roll = start + SERVE_WINDOW_MS
                 deferred_until = roll if deferred_until is None else min(deferred_until, roll)
                 continue
@@ -10861,6 +10876,12 @@ def build_parser():
         "--per-peer-serve-budget",
         action="store_true",
         help="cap one requester's item frames at half the serve window, leaving the rest for others",
+    )
+    ap.add_argument(
+        "--serve-deficit-burst",
+        type=int,
+        default=0,
+        help="hold an item frame when its peer is this many ahead of the least-served waiting peer",
     )
     ap.add_argument(
         "--window-summary",
