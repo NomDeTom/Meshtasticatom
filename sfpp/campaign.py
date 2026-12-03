@@ -444,6 +444,7 @@ class Counters:
         "relay_dedupe_dropped",
         "hop_by_reach_frames",
         "reply_hop_limited_frames",
+        "broadcast_item_frames",
         "adverts_dropped_busy",
         "busy_adverts_queued",
         "resend_missing_only",
@@ -6807,6 +6808,7 @@ class Campaign:
         if peer_index in self.client_requests:
             self.client_metrics["reply_bytes"] += length
         if self.opts.provide_transport == "broadcast" or force_broadcast:
+            self.counters.broadcast_item_frames += 1
             # Broadcast costs the neighbourhood a relay and pays it back; whether that trade is
             # worth it is what the bystander counters measure.
             self._send_served(
