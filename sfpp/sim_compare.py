@@ -109,6 +109,15 @@ def _diff(left, right, path, differences, limit):
         for key in sorted(set(left) | set(right)):
             if _ignored(key):
                 continue
+            if path == "opts" and key == "drop_class":
+                # An absent key and an empty list both mean no class was dropped. The option
+                # arrived after older runs, so it is bookkeeping, not a treatment.
+                if not left.get(key) and not right.get(key):
+                    continue
+            if key == "dcr_changed" and not left.get(key) and not right.get(key):
+                # A counter that never incremented is zero whether or not the run records it.
+                # The key arrived with the counter, so an absent one and a recorded 0 match.
+                continue
             child = f"{path}.{key}" if path else str(key)
             if key not in left:
                 differences.append((child, "<absent>", right[key]))
