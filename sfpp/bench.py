@@ -920,6 +920,8 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
             for i in range(len(c.mesh.nodes))
         },
         "report_baseline": report.get("baseline"),
+        # The report builds this; without the copy every campaign's latency metric reads None.
+        "delivery_latency_ms": report.get("delivery_latency_ms"),
         "traffic": report.get("traffic"),
     }
     out.update(extra)
