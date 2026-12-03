@@ -36,6 +36,15 @@ class Preset(unittest.TestCase):
         finally:
             c.close()
 
+    def test_an_explicit_broadcast_transport_survives_the_preset(self):
+        # The preset's transport is the default the firmware ships; an arm that asks for
+        # broadcast to price it must not be silently rewritten to addressed.
+        c = _campaign("--mvp", "--provide-transport", "broadcast")
+        try:
+            self.assertEqual(c.opts.provide_transport, "broadcast")
+        finally:
+            c.close()
+
     def test_the_result_records_what_the_preset_meant(self):
         c = _campaign("--mvp")
         try:
