@@ -346,6 +346,10 @@ class Scenario:
     # What --unlock-scenario released, so a recorded attribute stops outranking the flags. Held
     # rather than deleted: the snapshot's own values still belong in the report.
     unlocked: tuple = ()
+    # The preset the file's link SNRs were observed at (e.g. NARROW_SLOW). None for a synthetic
+    # scenario or an older file: the run preset's own floor then applies, as before. At the end
+    # of the dataclass so no existing positional construction shifts.
+    link_reference_preset: str = None
 
     def __len__(self):
         return len(self.points)

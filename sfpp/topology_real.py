@@ -2146,6 +2146,7 @@ def load_topology(path):
         roles=roles,
         archives=archives,
         links=links,
+        link_reference_preset=payload.get("preset"),
         link_spread=spread,
         ignore_relays=ignore_relays,
         link_samples_ignored=samples_ignored,

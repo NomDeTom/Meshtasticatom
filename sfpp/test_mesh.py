@@ -4556,3 +4556,53 @@ class MechanicsDocument(unittest.TestCase):
         )
         # Nothing audible at all is never a collision.
         self.assertTrue(mesh._survives_capture(tx, 1, mesh.rssi[0][1], [], floor))
+
+
+class PresetReferenceBandwidth(unittest.TestCase):
+    """An observed SNR belongs to the bandwidth it was measured at."""
+
+    def test_a_link_observed_at_narrow_slow_loses_the_bandwidth_ratio(self):
+        # NARROW_SLOW is 62.5 kHz; SHORT_FAST is 250 kHz, four times the noise bandwidth.
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        mesh = M.build(
+            conf,
+            2,
+            2000.0,
+            random.Random(1),
+            min_dist=10.0,
+            fixed_links={(0, 1): 0.0, (1, 0): 0.0},
+            link_reference_preset="NARROW_SLOW",
+        )
+        expected = 10.0 * math.log10(62_500.0 / 250_000.0)  # -6.0206 dB
+        self.assertAlmostEqual(mesh.rssi[0][1] - conf.NOISE_LEVEL, expected, places=4)
+        self.assertAlmostEqual(mesh.rssi[1][0] - conf.NOISE_LEVEL, expected, places=4)
+
+    def test_a_world_without_a_reference_keeps_the_old_snr(self):
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        mesh = M.build(
+            conf,
+            2,
+            2000.0,
+            random.Random(1),
+            min_dist=10.0,
+            fixed_links={(0, 1): -3.0, (1, 0): -3.0},
+        )
+        self.assertAlmostEqual(mesh.rssi[0][1] - conf.NOISE_LEVEL, -3.0, places=6)
+
+    def test_bw250_sf12_uses_ldro(self):
+        from lib.phy import airtime
+
+        conf = M.make_config(preset="BW250_SF12", region="EU_868")
+        preset = conf.current_preset
+        self.assertEqual((preset["bw"], preset["sf"], preset["cr"]), (250e3, 12, 5))
+        # 2^12 / 250 kHz = 16.384 ms, at the radio's auto-LDRO threshold.
+        tsym = (2.0 ** 12) / 250e3
+        self.assertGreaterEqual(tsym * 1000.0, 16.0)
+        payload = 51
+        pl = payload + conf.HEADERLENGTH
+        # LDRO on: the payload symbol count divides by (sf - 2), not sf.
+        symbols = 8 + max(
+            math.ceil((8.0 * pl - 4.0 * 12 + 28 + 16) / (4.0 * (12 - 2))) * 5, 0
+        )
+        expected = ((conf.NPREAM + 4.25) * tsym + symbols * tsym) * 1000.0
+        self.assertAlmostEqual(airtime(conf, 12, 5, payload, 250e3), expected, places=6)

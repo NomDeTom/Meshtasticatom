@@ -1303,6 +1303,11 @@ class Campaign:
                 if self.scenario is not None and self.scenario.links
                 else None
             ),
+            link_reference_preset=(
+                getattr(self.scenario, "link_reference_preset", None)
+                if self.scenario is not None
+                else None
+            ),
             link_spread=(
                 self.scenario.link_spread if self.scenario is not None else None
             ),

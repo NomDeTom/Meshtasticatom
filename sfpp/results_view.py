@@ -308,6 +308,68 @@ def _paired_delta(rows, cell, left, right, key, seeds):
     return _interval(diffs)
 
 
+def functional_limits(campaign):
+    """The highest load still functional, per preset and arm, when the rule names the criteria.
+
+    The cells are named `<preset><separator><load>` (e.g. SF12-L0.5). A level is functional when
+    the arm's mean delivery is at least `delivery_share_min` of the reach ceiling, its latency p90
+    is at most `latency_p90_s_max`, and its busiest-node utilisation p90 is at most
+    `busiest_node_util_p90_max`. Missing metrics are not evidence, so they fail the level.
+    """
+    cfg = (campaign.get("rule") or {}).get("functional")
+    if not isinstance(cfg, dict):
+        return None
+    separator = str(cfg.get("cell_load_separator") or "-L")
+    share_min = float(cfg.get("delivery_share_min", 0.5))
+    latency_max = float(cfg.get("latency_p90_s_max", 60.0))
+    util_max = float(cfg.get("busiest_node_util_p90_max", 25.0))
+    grouped = {}
+    for entry in campaign["entries"]:
+        if entry["kind"] != "on":
+            continue
+        preset, found, load_text = entry["cell"].rpartition(separator)
+        if not found:
+            continue
+        try:
+            load = float(load_text)
+        except ValueError:
+            continue
+        grouped.setdefault((preset, entry["arm"]), {}).setdefault(load, []).append(entry["metrics"])
+    limits = {}
+    for (preset, arm), by_load in sorted(grouped.items()):
+        levels = {}
+        for load, rows in sorted(by_load.items()):
+            def mean(key):
+                values = [row.get(key) for row in rows if isinstance(row.get(key), (int, float))]
+                return statistics.mean(values) if values else None
+
+            delivery = mean("reach_per_text")
+            ceiling = mean("reach_ceiling")
+            latency = mean("latency_p90_s")
+            util = mean("busiest_node_util_p90")
+            ratio = delivery / ceiling if delivery is not None and ceiling not in (None, 0) else None
+            ok = (
+                ratio is not None
+                and ratio >= share_min
+                and latency is not None
+                and latency <= latency_max
+                and util is not None
+                and util <= util_max
+            )
+            levels[load] = {
+                "functional": bool(ok),
+                "delivery_share": None if ratio is None else round(ratio, 4),
+                "latency_p90_s": None if latency is None else round(latency, 3),
+                "busiest_node_util_p90": None if util is None else round(util, 3),
+            }
+        passing = [load for load, row in levels.items() if row["functional"]]
+        limits.setdefault(preset, {})[arm] = {
+            "highest_load": max(passing) if passing else None,
+            "levels": {str(load): row for load, row in sorted(levels.items())},
+        }
+    return limits
+
+
 def build_results(campaign):
     """The campaign-results.json payload: roles, means with CIs, the two deltas and the decision."""
     roles = _roles(campaign)
@@ -401,6 +463,7 @@ def build_results(campaign):
         "roles": roles,
         "cells": cells,
         "per_seed": per_seed,
+        "functional": functional_limits(campaign),
     }
 
 

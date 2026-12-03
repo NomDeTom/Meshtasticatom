@@ -1,0 +1,451 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "preset-load",
+  "question": "On the observed uk-mesh-region, which 250 kHz SF works, and how much offered load can it take before flood delivery, latency or the busiest-node utilisation stops being functional?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "6",
+    "--region",
+    "EU_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "1,2",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--replay-texts",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv"
+  ],
+  "arms": {
+    "mvp": []
+  },
+  "cells": {
+    "SF12-L0.5": [
+      "--preset",
+      "BW250_SF12",
+      "--text-per-hour",
+      "0.6",
+      "--position-interval-s",
+      "1800",
+      "--telemetry-interval-s",
+      "3600"
+    ],
+    "SF12-L1": [
+      "--preset",
+      "BW250_SF12",
+      "--text-per-hour",
+      "1.2",
+      "--position-interval-s",
+      "900",
+      "--telemetry-interval-s",
+      "1800"
+    ],
+    "SF12-L2": [
+      "--preset",
+      "BW250_SF12",
+      "--text-per-hour",
+      "2.4",
+      "--position-interval-s",
+      "450",
+      "--telemetry-interval-s",
+      "900"
+    ],
+    "SF12-L4": [
+      "--preset",
+      "BW250_SF12",
+      "--text-per-hour",
+      "4.8",
+      "--position-interval-s",
+      "225",
+      "--telemetry-interval-s",
+      "450"
+    ],
+    "SF12-L8": [
+      "--preset",
+      "BW250_SF12",
+      "--text-per-hour",
+      "9.6",
+      "--position-interval-s",
+      "112.5",
+      "--telemetry-interval-s",
+      "225"
+    ],
+    "SF12-L16": [
+      "--preset",
+      "BW250_SF12",
+      "--text-per-hour",
+      "19.2",
+      "--position-interval-s",
+      "56.25",
+      "--telemetry-interval-s",
+      "112.5"
+    ],
+    "SF11-L0.5": [
+      "--preset",
+      "LONG_FAST",
+      "--text-per-hour",
+      "0.6",
+      "--position-interval-s",
+      "1800",
+      "--telemetry-interval-s",
+      "3600"
+    ],
+    "SF11-L1": [
+      "--preset",
+      "LONG_FAST",
+      "--text-per-hour",
+      "1.2",
+      "--position-interval-s",
+      "900",
+      "--telemetry-interval-s",
+      "1800"
+    ],
+    "SF11-L2": [
+      "--preset",
+      "LONG_FAST",
+      "--text-per-hour",
+      "2.4",
+      "--position-interval-s",
+      "450",
+      "--telemetry-interval-s",
+      "900"
+    ],
+    "SF11-L4": [
+      "--preset",
+      "LONG_FAST",
+      "--text-per-hour",
+      "4.8",
+      "--position-interval-s",
+      "225",
+      "--telemetry-interval-s",
+      "450"
+    ],
+    "SF11-L8": [
+      "--preset",
+      "LONG_FAST",
+      "--text-per-hour",
+      "9.6",
+      "--position-interval-s",
+      "112.5",
+      "--telemetry-interval-s",
+      "225"
+    ],
+    "SF11-L16": [
+      "--preset",
+      "LONG_FAST",
+      "--text-per-hour",
+      "19.2",
+      "--position-interval-s",
+      "56.25",
+      "--telemetry-interval-s",
+      "112.5"
+    ],
+    "SF10-L0.5": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--text-per-hour",
+      "0.6",
+      "--position-interval-s",
+      "1800",
+      "--telemetry-interval-s",
+      "3600"
+    ],
+    "SF10-L1": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--text-per-hour",
+      "1.2",
+      "--position-interval-s",
+      "900",
+      "--telemetry-interval-s",
+      "1800"
+    ],
+    "SF10-L2": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--text-per-hour",
+      "2.4",
+      "--position-interval-s",
+      "450",
+      "--telemetry-interval-s",
+      "900"
+    ],
+    "SF10-L4": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--text-per-hour",
+      "4.8",
+      "--position-interval-s",
+      "225",
+      "--telemetry-interval-s",
+      "450"
+    ],
+    "SF10-L8": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--text-per-hour",
+      "9.6",
+      "--position-interval-s",
+      "112.5",
+      "--telemetry-interval-s",
+      "225"
+    ],
+    "SF10-L16": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--text-per-hour",
+      "19.2",
+      "--position-interval-s",
+      "56.25",
+      "--telemetry-interval-s",
+      "112.5"
+    ],
+    "SF9-L0.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--text-per-hour",
+      "0.6",
+      "--position-interval-s",
+      "1800",
+      "--telemetry-interval-s",
+      "3600"
+    ],
+    "SF9-L1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--text-per-hour",
+      "1.2",
+      "--position-interval-s",
+      "900",
+      "--telemetry-interval-s",
+      "1800"
+    ],
+    "SF9-L2": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--text-per-hour",
+      "2.4",
+      "--position-interval-s",
+      "450",
+      "--telemetry-interval-s",
+      "900"
+    ],
+    "SF9-L4": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--text-per-hour",
+      "4.8",
+      "--position-interval-s",
+      "225",
+      "--telemetry-interval-s",
+      "450"
+    ],
+    "SF9-L8": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--text-per-hour",
+      "9.6",
+      "--position-interval-s",
+      "112.5",
+      "--telemetry-interval-s",
+      "225"
+    ],
+    "SF9-L16": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--text-per-hour",
+      "19.2",
+      "--position-interval-s",
+      "56.25",
+      "--telemetry-interval-s",
+      "112.5"
+    ],
+    "SF8-L0.5": [
+      "--preset",
+      "SHORT_SLOW",
+      "--text-per-hour",
+      "0.6",
+      "--position-interval-s",
+      "1800",
+      "--telemetry-interval-s",
+      "3600"
+    ],
+    "SF8-L1": [
+      "--preset",
+      "SHORT_SLOW",
+      "--text-per-hour",
+      "1.2",
+      "--position-interval-s",
+      "900",
+      "--telemetry-interval-s",
+      "1800"
+    ],
+    "SF8-L2": [
+      "--preset",
+      "SHORT_SLOW",
+      "--text-per-hour",
+      "2.4",
+      "--position-interval-s",
+      "450",
+      "--telemetry-interval-s",
+      "900"
+    ],
+    "SF8-L4": [
+      "--preset",
+      "SHORT_SLOW",
+      "--text-per-hour",
+      "4.8",
+      "--position-interval-s",
+      "225",
+      "--telemetry-interval-s",
+      "450"
+    ],
+    "SF8-L8": [
+      "--preset",
+      "SHORT_SLOW",
+      "--text-per-hour",
+      "9.6",
+      "--position-interval-s",
+      "112.5",
+      "--telemetry-interval-s",
+      "225"
+    ],
+    "SF8-L16": [
+      "--preset",
+      "SHORT_SLOW",
+      "--text-per-hour",
+      "19.2",
+      "--position-interval-s",
+      "56.25",
+      "--telemetry-interval-s",
+      "112.5"
+    ],
+    "SF7-L0.5": [
+      "--preset",
+      "SHORT_FAST",
+      "--text-per-hour",
+      "0.6",
+      "--position-interval-s",
+      "1800",
+      "--telemetry-interval-s",
+      "3600"
+    ],
+    "SF7-L1": [
+      "--preset",
+      "SHORT_FAST",
+      "--text-per-hour",
+      "1.2",
+      "--position-interval-s",
+      "900",
+      "--telemetry-interval-s",
+      "1800"
+    ],
+    "SF7-L2": [
+      "--preset",
+      "SHORT_FAST",
+      "--text-per-hour",
+      "2.4",
+      "--position-interval-s",
+      "450",
+      "--telemetry-interval-s",
+      "900"
+    ],
+    "SF7-L4": [
+      "--preset",
+      "SHORT_FAST",
+      "--text-per-hour",
+      "4.8",
+      "--position-interval-s",
+      "225",
+      "--telemetry-interval-s",
+      "450"
+    ],
+    "SF7-L8": [
+      "--preset",
+      "SHORT_FAST",
+      "--text-per-hour",
+      "9.6",
+      "--position-interval-s",
+      "112.5",
+      "--telemetry-interval-s",
+      "225"
+    ],
+    "SF7-L16": [
+      "--preset",
+      "SHORT_FAST",
+      "--text-per-hour",
+      "19.2",
+      "--position-interval-s",
+      "56.25",
+      "--telemetry-interval-s",
+      "112.5"
+    ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "mvp"
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "memory_swap_max": "512M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/preset-load-{sha}",
+  "paired": true,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "functional": {
+      "cell_load_separator": "-L",
+      "delivery_share_min": 0.5,
+      "latency_p90_s_max": 60,
+      "busiest_node_util_p90_max": 25
+    }
+  },
+  "caveat": "The observed links are NARROW_SLOW (62.5 kHz, SF8) SNRs. At 250 kHz, SF12 (3.98 dB) and SF11 (1.48 dB) are more sensitive than the reference, so links below the NARROW_SLOW floor - which were never observed - cannot appear for them: their results are a lower bound. SF10 (1.02 dB less sensitive), SF9, SF8 and SF7 are not affected.",
+  "hours_note": "6 h is enough for SF11..SF7. SF12's 8x and 16x cells may need 12 h for a stable latency p90: its 16.38 ms symbol (LDRO on) is about four times SF9's airtime."
+}

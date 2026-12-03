@@ -60,6 +60,7 @@ HEADLINE = (
 HIGHER_IS_BETTER = {
     "delivery_ratio",
     "reach_per_text",
+    "reach_ceiling",
     "m14_texts_reached",
     "m22_p50_nodes_per_text",
     "m23_completeness",
@@ -810,6 +811,7 @@ def metrics_of(result):
         "m11_busiest_node_channel_util_p90": d19.get("busiest_node_channel_util_p90"),
         "delivery_ratio": baseline.get("text_on_air_mean"),
         "reach_per_text": baseline.get("text_reception_mean"),
+        "reach_ceiling": baseline.get("reach_ceiling_mean"),
         "channel_utilisation": traffic.get("channel_utilisation"),
         "busiest_node_util_p90": d19.get("busiest_node_channel_util_p90"),
         "collisions": traffic.get("lost_to_collision"),
