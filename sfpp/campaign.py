@@ -3098,13 +3098,15 @@ class Campaign:
         return counter
 
     def _object_time_ms(self, server, message_hash):
-        key = (server.index, message_hash)
-        fact = self.row_facts.get(key)
-        if fact is not None and fact[0] is not None:
-            return fact[0]
         obj = self.generator.objects.get(message_hash)
         if obj is None:
             return self.mesh.now
+        # A recovered object can rewrite stamp_ms (first filing and _apply_stamp), so the stamp is
+        # part of the key: a lower stamp must not read a stale time back.
+        key = (server.index, message_hash, obj.stamp_ms)
+        fact = self.row_facts.get(key)
+        if fact is not None and fact[0] is not None:
+            return fact[0]
         if self.object_time == "stamped" and obj.stamp_ms is not None:
             base = float(obj.stamp_ms)
         else:
@@ -3328,11 +3330,11 @@ class Campaign:
         windowAges already subtracts the global margin from the far edge, and rowWithinWindow
         subtracts rowAge's margin (global + the row's) once more, so the far edge is inset twice.
         """
-        key = (server.index, message_hash)
+        obj = self.generator.objects.get(message_hash)
+        key = (server.index, message_hash, getattr(obj, "stamp_ms", None))
         fact = self.row_facts.get(key)
         if fact is not None and fact[1] is not None:
             return fact[1]
-        obj = self.generator.objects.get(message_hash)
         extra = float(getattr(obj, "age_margin_ms", 0) or 0)
         value = self.window_margin_ms + extra
         if fact is None:

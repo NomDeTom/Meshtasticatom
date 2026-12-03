@@ -39,6 +39,13 @@ class RowFacts(unittest.TestCase):
         C.Campaign._object_time_ms(fake, two, "h")
         self.assertEqual(fake.calls, 2)
 
+    def test_a_rewritten_stamp_invalidates_the_time(self):
+        fake = self._campaign()
+        server = types.SimpleNamespace(index=1, clock_offset_ms=0.0)
+        self.assertEqual(C.Campaign._object_time_ms(fake, server, "h"), 1002.0)
+        fake.generator.objects["h"].stamp_ms = 2000.0
+        self.assertEqual(C.Campaign._object_time_ms(fake, server, "h"), 2002.0)
+
     def test_age_margin_is_cached(self):
         fake = self._campaign()
         server = types.SimpleNamespace(index=1, clock_offset_ms=0.0)
