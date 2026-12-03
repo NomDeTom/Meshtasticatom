@@ -1,0 +1,41 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "equivalence-band",
+  "question": "Does the band hoist change any number on a cell whose noise and ducting move the band?",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "2",
+    "--region",
+    "EU_N_868",
+    "--preset",
+    "NARROW_SLOW",
+    "--servers",
+    "6",
+    "--snr-jitter"
+  ],
+  "arms": {
+    "fixed": []
+  },
+  "cells": {
+    "band": [
+      "--noise-profile",
+      "all",
+      "--duct-per-hour",
+      "6"
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-equivalence-band-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false
+}
