@@ -9308,17 +9308,30 @@ class Campaign:
             loss.append(1.0 - (held / sent) if sent else 0.0)
             live.append(len(set(texts) & self.live_text[i]) / sent if sent else 0.0)
         busy_p90 = 0.0
+        busy_index = None
         for i in range(len(self.mesh.nodes)):
             samples = sorted(self._util_samples[i])
             if samples:
-                busy_p90 = max(
-                    busy_p90,
-                    samples[min(len(samples) - 1, int(0.9 * (len(samples) - 1)))],
-                )
+                value = samples[min(len(samples) - 1, int(0.9 * (len(samples) - 1)))]
             else:
-                busy_p90 = max(
-                    busy_p90, self.mesh.nodes[i].channel_utilization_percent(self.mesh.now)
-                )
+                value = self.mesh.nodes[i].channel_utilization_percent(self.mesh.now)
+            if busy_index is None or value > busy_p90:
+                busy_p90 = value
+                busy_index = i
+        # The hotspot's identity, so a single hub can be told from a busy mesh. Degree is the
+        # topology's distinct neighbours where the world carries fixed links.
+        degree = None
+        role = None
+        if busy_index is not None:
+            links = getattr(self.mesh, "fixed_links", None) or {}
+            neighbours = set()
+            for (a, b) in links:
+                if a == busy_index:
+                    neighbours.add(b)
+                elif b == busy_index:
+                    neighbours.add(a)
+            degree = len(neighbours) if links else None
+            role = self.mesh.nodes[busy_index].role
         scored = len(ordinary) >= 10 and bool(texts)
         return {
             "window_s": round(window_ms / 1000.0, 1),
@@ -9338,6 +9351,9 @@ class Campaign:
             else None,
             "live_text_mean": round(statistics.mean(live), 4) if scored and live else None,
             "busiest_node_channel_util_p90": round(busy_p90, 3),
+            "busiest_node_index": busy_index,
+            "busiest_node_degree": degree,
+            "busiest_node_role": role,
         }
 
     @staticmethod
