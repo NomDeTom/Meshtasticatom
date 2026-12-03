@@ -46,6 +46,9 @@ IGNORED_KEYS = {
     "sim_version",
     "cell",
     "world",
+    "summary_cache_hits",
+    "summary_cache_misses",
+    "summary_cache_invalidations",
 }
 IGNORED_SUFFIXES = ("_path", "_paths", "_file", "_files", "_host", "_hostname", "_at_utc")
 
