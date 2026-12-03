@@ -3331,7 +3331,12 @@ class Campaign:
         subtracts rowAge's margin (global + the row's) once more, so the far edge is inset twice.
         """
         obj = self.generator.objects.get(message_hash)
-        key = (server.index, message_hash, getattr(obj, "stamp_ms", None))
+        key = (
+            server.index,
+            message_hash,
+            getattr(obj, "stamp_ms", None),
+            getattr(obj, "age_margin_ms", 0),
+        )
         fact = self.row_facts.get(key)
         if fact is not None and fact[1] is not None:
             return fact[1]
