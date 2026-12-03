@@ -2148,6 +2148,7 @@ def main(argv=None):
     )
     ap.add_argument("--client-outage-hours", type=float, default=0.0)
     ap.add_argument("--client-stagger-s", type=float, default=0.0)
+    ap.add_argument("--client-first-request-s", type=float, default=None)
     ap.add_argument("--client-outages", type=int, default=1)
     ap.add_argument("--client-page-cap", type=int, default=50, choices=(20, 50))
     ap.add_argument("--pacer-max-frames", type=int, default=0)
@@ -2293,6 +2294,8 @@ def main(argv=None):
         extra += ["--client-outage-hours", str(args.client_outage_hours)]
     if args.client_stagger_s:
         extra += ["--client-stagger-s", str(args.client_stagger_s)]
+    if args.client_first_request_s is not None:
+        extra += ["--client-first-request-s", str(args.client_first_request_s)]
     if args.client_outages != 1:
         extra += ["--client-outages", str(args.client_outages)]
     if args.client_page_cap != 50:

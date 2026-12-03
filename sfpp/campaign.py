@@ -1514,6 +1514,7 @@ class Campaign:
         self.class_returns = {}
         # Client hydration: node -> request state, and the per-request metrics M1/M2/M3.
         self.client_requests = {}
+        self.client_stagger = None
         # Plan 6.5: N ordinary clients ask one in-range archive with hop limit 0. The clients are
         # kept off the air until the request, so their history has a real hole for the catch-up.
         self.manual_catchup_0hop = bool(getattr(opts, "manual_catchup_0hop", False))
@@ -7848,6 +7849,11 @@ class Campaign:
         chosen = self.rng.sample(candidates, min(count, len(candidates)))
         mean_gap = 3600_000.0 / rate
         stagger_ms = max(0.0, float(getattr(self.opts, "client_stagger_s", 0.0) or 0.0)) * 1000.0
+        early_s = getattr(self.opts, "client_first_request_s", None)
+        if stagger_ms:
+            # A late-client cell is exactly the early client and the one that follows its first
+            # serve; other clients would blur which pair the check is about.
+            chosen = sorted(chosen)[:2]
         for position, node in enumerate(sorted(chosen)):
             state = {
                 "cursor": 0,
@@ -7873,10 +7879,20 @@ class Campaign:
                     self.mesh.at(until, lambda n=node: self.mesh.bring_up(n))
                     last_up = max(last_up, until)
                 first = last_up + first
-            if position:
-                first += stagger_ms
+            if stagger_ms and position == 0:
+                first = float(early_s if early_s is not None else 60.0) * 1000.0
+            if stagger_ms and position == 1:
+                state["first_request_ms"] = None
+                continue
             state["first_request_ms"] = first
             self.mesh.at(first, lambda n=node: self._client_request(n))
+        if stagger_ms and len(chosen) >= 2:
+            self.client_stagger = {
+                "early": sorted(chosen)[0],
+                "late": sorted(chosen)[1],
+                "stagger_ms": stagger_ms,
+                "scheduled": False,
+            }
 
     def _nearest_archive(self, node):
         hops = self.mesh.hops_from([node])
@@ -8026,6 +8042,15 @@ class Campaign:
         self.client_metrics["first_serve_ms"] = (
             self.mesh.now if first is None else min(first, self.mesh.now)
         )
+        stagger = getattr(self, "client_stagger", None)
+        if stagger and not stagger["scheduled"] and requester == stagger["early"]:
+            late = stagger["late"]
+            late_state = self.client_requests.get(late)
+            if late_state is not None:
+                at = self.mesh.now + stagger["stagger_ms"]
+                late_state["first_request_ms"] = at
+                stagger["scheduled"] = True
+                self.mesh.at(at, lambda n=late: self._client_request(n))
         since = float(payload.get("since_s", 0)) * 1000.0
         items = [
             h
@@ -10383,6 +10408,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="delay every chosen client after the first by this many seconds",
+    )
+    ap.add_argument(
+        "--client-first-request-s",
+        type=float,
+        default=None,
+        help="fixed first request time for the early client in a stagger cell",
     )
     ap.add_argument(
         "--client-outages",

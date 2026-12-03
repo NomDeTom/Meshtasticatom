@@ -92,7 +92,9 @@
       "--client-outage-hours",
       "0",
       "--client-outages",
-      "1"
+      "1",
+      "--client-first-request-s",
+      "60"
     ]
   },
   "roles": {
