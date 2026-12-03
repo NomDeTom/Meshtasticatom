@@ -8660,6 +8660,11 @@ class Campaign:
             done = self.admin_completed[hops]
             tries = self.admin_attempts[hops]
             reasons = self.admin_failure[hops]
+            failed = sum(reasons.values())
+            # A session that starts in the last attempts x leg timeout cannot finish inside the
+            # run: censored by the run end, not a lost reply. Keep it out of the failure rates.
+            unfinished = sessions - done - failed
+            scored = sessions - unfinished
             out[str(hops)] = {
                 "sessions": sessions,
                 "requests_sent": tries,
@@ -8669,14 +8674,15 @@ class Campaign:
                 "request_delivered": self.admin_delivered[hops],
                 "session_completed": done,
                 # What the operator experiences: did the change take, within the attempts they made.
-                "success_rate": round(done / sessions, 4) if sessions else None,
+                "success_rate": round(done / scored, 4) if scored else None,
                 # Which attempt carried it. Everything in "1" means the retries are dead weight.
                 "completed_on_attempt": {
                     str(k): v for k, v in sorted(self.admin_on_attempt[hops].items())
                 },
                 # Once per failed session, on its last attempt, by the leg that did not land.
                 "failed_because": dict(reasons),
-                "failed": sum(reasons.values()),
+                "failed": failed,
+                "unfinished": unfinished,
             }
         return out
 

@@ -73,6 +73,7 @@ METRICS = {
     "missed_within_reach": ("baseline", "missed_within_reach"),
     "dm_composed": ("dm", "composed"),
     "admin_sessions": ("admin", "_sessions"),
+    "admin_scored": ("admin", "_scored"),
     "dm_no_key": ("dm", "no_key"),
     "dm_no_peer": ("dm", "no_addressable_peer"),
     "held_min": ("sfpp", "held_fraction_min"),
@@ -166,7 +167,7 @@ COSTS = ("advert_bytes", "sr_bytes", "sr_airtime", "bytes_on_air")
 # What a success needs before it may rank a block. Two admin sessions make one failure a 50%
 # swing; below the floor a measure is still reported, it just cannot rank. MODEL.md.
 MIN_OBSERVATIONS = {"dm": 20, "admin": 20}
-DENOMINATOR = {"dm": "dm_composed", "admin": "admin_sessions"}
+DENOMINATOR = {"dm": "dm_composed", "admin": "admin_scored"}
 
 # Cells differing by less than this on every recorded number are the same cell. Relative, and
 # over every number rather than the displayed few - MODEL.md.
@@ -224,22 +225,39 @@ def load_block(path):
 
 
 def admin_success_rate(admin):
-    """One admin figure across every hop distance probed, weighted by sessions attempted.
+    """One admin figure across every hop distance probed, weighted by scored sessions.
 
-    Averaging the rates would weight two sessions the same as fifty.
+    An unfinished session is censored by the run end, not a failure, so it leaves both the
+    numerator and the denominator. Averaging the rates would weight two sessions like fifty.
     """
     if not isinstance(admin, dict):
         return None
-    sessions = admin_sessions(admin)
+    scored = admin_scored(admin)
     completed = sum((v or {}).get("session_completed", 0) for v in admin.values())
-    return round(completed / sessions, 4) if sessions else None
+    return round(completed / scored, 4) if scored else None
 
 
 def admin_sessions(admin):
-    """Sessions the operator wanted, across every hop distance - the admin measure's denominator."""
+    """Sessions the operator wanted, across every hop distance - the scheduled count."""
     if not isinstance(admin, dict):
         return None
     return sum((v or {}).get("sessions", 0) for v in admin.values()) or None
+
+
+def admin_scored(admin):
+    """Sessions that could finish: scheduled minus those censored by the run end.
+
+    `unfinished` is absent in older reports, so they score exactly as before.
+    """
+    if not isinstance(admin, dict):
+        return None
+    return (
+        sum(
+            max(0, (v or {}).get("sessions", 0) - (v or {}).get("unfinished", 0))
+            for v in admin.values()
+        )
+        or None
+    )
 
 
 # campaign._dist's six. A mean alone hides the tail, and the tail is the point: on a stretched mesh
@@ -363,6 +381,8 @@ def metric(report, key):
         return admin_success_rate(report.get("admin"))
     if path == ("admin", "_sessions"):
         return admin_sessions(report.get("admin"))
+    if path == ("admin", "_scored"):
+        return admin_scored(report.get("admin"))
     node = report
     for step in path:
         if not isinstance(node, dict):
