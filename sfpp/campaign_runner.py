@@ -815,6 +815,9 @@ def metrics_of(result):
         "whole_window_skips": result.get("whole_window_skips"),
         "whole_window_failures": result.get("whole_window_failures"),
         "range_requests": result.get("range_requests", sfpp.get("range_requests")),
+        # Liveness: an arm whose fallback never ran must not pass its rule (the paged listing
+        # sends window enum requests, the range arm sends range probes).
+        "enum_requests": sfpp.get("enum_requests"),
         "range_replies": result.get("range_replies", sfpp.get("range_replies")),
         "range_splits": result.get("range_splits"),
         "range_decode_failures": result.get("range_decode_failures"),

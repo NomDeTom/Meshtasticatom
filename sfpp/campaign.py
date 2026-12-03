@@ -2569,8 +2569,11 @@ class Campaign:
         ids = self.ledger_listing_ids.get((server.index, sid), 1)
         per_frame = self.frame_ids_per_request or 40
         frames = max(1, math.ceil(ids / per_frame)) if self.mvp else ids
+        listing_kind = (
+            "sr:enum_request" if self.fallback_arm == "listing" else "sr:range_request"
+        )
         if self.util_gate and not self._tx_allowed(
-            server.index, "sr:range_request", polite=True
+            server.index, listing_kind, polite=True
         ):
             self._ledger_release(server, [sid])
             return
@@ -2589,7 +2592,16 @@ class Campaign:
                 self._ledger_release(server, [sid])
                 return
         else:
-            self._start_window_listing(server, peer, t0, t1)
+            if self.fallback_arm == "listing":
+                self._start_window_listing(server, peer, t0, t1)
+            else:
+                self._start_window_range(server, peer, t0, t1, capacity)
+                state = self.range_state.get(server.index)
+                if self.util_gate and (
+                    state is None or state.get("outstanding") is None
+                ):
+                    self._ledger_release(server, [sid])
+                    return
         self.last_listing_ms[server.index] = self.mesh.now
         if self.mvp:
             self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)

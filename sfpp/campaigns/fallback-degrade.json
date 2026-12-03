@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "fallback-degrade",
-  "question": "When the whole-window advert cannot decode, does the firmware's paged short-ID listing repair a damaged archive where the range fallback leaves it unrepairable, across damage 5/15/25/40%?",
+  "question": "1.7 validation across damage: does the firmware's paged short-ID listing repair a damaged archive where the old range fallback stops, at damage 5/15/25/40%?",
   "tool": "bench",
   "world": "none",
   "schedule": false,
@@ -105,7 +105,8 @@
       {
         "choose": "listing",
         "require": [
-          "reach_per_text"
+          "reach_per_text",
+          "enum_requests"
         ],
         "when": {
           "no_worse": [
@@ -114,9 +115,16 @@
           ],
           "m18_airtime_share": {
             "within_points": 0.1
+          },
+          "enum_requests": {
+            "at_least": 1
+          },
+          "fallback_calls": {
+            "at_most": 0
           }
         }
       }
     ]
-  }
+  },
+  "note": "The firmware's 255-page listing_too_large cap is out of reach here: the shared window is about 400 IDs (256 preload + the replay) and pages at up to 40 IDs, so about 10 pages; the cap needs about 10,200 IDs, i.e. roughly 320 preload buckets at 40% damage."
 }
