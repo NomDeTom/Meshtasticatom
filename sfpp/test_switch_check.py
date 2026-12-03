@@ -100,3 +100,29 @@ class Check(unittest.TestCase):
             )
             self.assertEqual(failures, [])
             self.assertIn("refused", (root / "out" / "switch-check.md").read_text())
+
+    def test_campaign_effect_counters_fire(self):
+        # Both switches act through a counter under another name: DCR's CR changes and the
+        # transmitter-limit's blocked sends. Reading the arm name alone left them UNPROVEN.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "runs", "baseline", _row(counter=None))
+            dcr = _row(counter=None)
+            dcr["traffic"] = {"dcr_changed": 4}
+            _write(root / "runs", "dcr", dcr)
+            util = _row(counter=None)
+            util["traffic"] = {"channel_util_blocked_sends": 9}
+            _write(root / "runs", "channel-util-tx-limit-percent", util)
+            failures, _lines = SC.check(
+                campaign=root / "runs",
+                expect={"dcr", "channel-util-tx-limit-percent"},
+                out=root / "out",
+            )
+            self.assertEqual(failures, [])
+            text = (root / "out" / "switch-check.md").read_text()
+            for arm in ("dcr", "channel-util-tx-limit-percent"):
+                line = next(
+                    row for row in text.splitlines() if row.startswith(f"| {arm} |")
+                )
+                self.assertIn("| y |", line)
+                self.assertNotIn("UNPROVEN", line)

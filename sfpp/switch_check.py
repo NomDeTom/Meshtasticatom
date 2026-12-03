@@ -20,6 +20,12 @@ SPECIAL = {
     "provide-transport": "provide_transport",
     "reply-hop-limit": "reply_hop_limited_frames",
 }
+# Campaign setup switches whose effect is counted under another name: DCR decisions that changed
+# the CR, and sends held back by the channel-utilisation transmitter limit.
+CAMPAIGN_COUNTERS = {
+    "dcr": "dcr_changed",
+    "channel-util-tx-limit-percent": "channel_util_blocked_sends",
+}
 DELIVERY = "delivery_ratio"
 REACH = "reach_per_text"
 AIRTIME = "sfpp_airtime_s"
@@ -78,6 +84,9 @@ def _counter(arm, row):
             "payload-overlap-loss": "capture_payload_losses",
         }[arm]
         return name, capture.get(name.replace("capture_", ""))
+    name = CAMPAIGN_COUNTERS.get(arm)
+    if name is not None:
+        return name, _value_for(name, row)
     name = SPECIAL.get(arm, arm.replace("-", "_"))
     return name, _value_for(name, row)
 
