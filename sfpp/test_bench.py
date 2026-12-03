@@ -472,6 +472,39 @@ class WindowListingModel(unittest.TestCase):
         self.assertTrue(payload.get("window"))
 
 
+class BusyWindowAdvertQueue(unittest.TestCase):
+    def _campaign(self):
+        return bench._campaign(
+            "enum", "SHORT_FAST", 0.1, 1, 60,
+            extra=["--mvp", "--advert-arm", "W", "--queue-busy-advert"],
+        )
+
+    def test_a_repeated_peer_replaces_its_queued_advert(self):
+        c = self._campaign()
+        try:
+            server = c.servers[sorted(c.servers)[0]]
+            peer = sorted(c.servers)[1]
+            c._queue_busy_window_advert(server, peer, {"src": peer, "mark": "old"})
+            c._queue_busy_window_advert(server, peer, {"src": peer, "mark": "new"})
+            queue = server.busy_window_adverts
+            self.assertEqual(len(queue), 1)
+            self.assertEqual(queue[0][1]["mark"], "new")
+        finally:
+            c.close()
+
+    def test_the_oldest_queued_advert_is_evicted(self):
+        c = self._campaign()
+        try:
+            server = c.servers[sorted(c.servers)[0]]
+            for peer in range(100, 109):
+                c._queue_busy_window_advert(server, peer, {"src": peer})
+            queue = server.busy_window_adverts
+            self.assertEqual(len(queue), 8)
+            self.assertNotIn(100, [peer for peer, _ in queue])
+            self.assertIn(108, [peer for peer, _ in queue])
+        finally:
+            c.close()
+
 class BusyWindowAdvert(unittest.TestCase):
     def test_a_busy_whole_window_advert_is_queued_when_asked(self):
         c = bench._campaign(
@@ -483,7 +516,10 @@ class BusyWindowAdvert(unittest.TestCase):
             server = c.servers[servers[0]]
             peer = servers[1]
             c.window_exchange = "per-node"
-            c.window_exchange_deadline[server.index] = c.mesh.now + 60_000.0
+            c.ledger_pulls[0] = {
+                "observer": server.index,
+                "deadline_ms": c.mesh.now + 60_000.0,
+            }
             c._recv_whole_window_advert(
                 server,
                 {"src": peer, "content_class": c.content_class, "whole_window": True},

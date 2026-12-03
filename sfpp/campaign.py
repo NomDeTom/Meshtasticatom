@@ -5489,9 +5489,10 @@ class Campaign:
             server.peer_archived_classes[peer] = int(payload["archived_classes"])
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
+        if getattr(self.opts, "queue_busy_advert", False) and self._pull_in_flight(server):
+            self._queue_busy_window_advert(server, peer, payload)
+            return
         if self._window_busy(server, peer):
-            if getattr(self.opts, "queue_busy_advert", False):
-                self._queue_busy_window_advert(server, peer, payload)
             return
         if self._window_suppressed(server, payload):
             return
@@ -5659,37 +5660,66 @@ class Campaign:
             polite=True,
         )
 
-    def _queue_busy_window_advert(self, server, peer, payload):
-        """Hold a whole-window advert that arrived while the exchange was busy.
+    def _pull_in_flight(self, server):
+        """Whether this node has a pull outstanding, the firmware's puller_.pullInFlight()."""
+        if self.range_state.get(server.index, {}).get("outstanding") is not None:
+            return True
+        if getattr(server, "pending_exchanges", None):
+            return True
+        return any(
+            record.get("observer") == server.index
+            for record in self.ledger_pulls.values()
+        )
 
-        The bucket path has queued busy adverts since 6.6; the shipping whole-window advert
-        returned before that check, so the flag was inert on this path.
+    def _busy_window_drain_at(self, server):
+        """When the current pull is expected to end, not the window exchange's idle deadline."""
+        candidates = [
+            record["deadline_ms"]
+            for record in self.ledger_pulls.values()
+            if record.get("observer") == server.index
+            and record.get("deadline_ms") is not None
+        ]
+        candidates.extend(getattr(server, "pending_exchanges", {}).values())
+        exchange = self.window_exchange_deadline.get(server.index)
+        if exchange is not None:
+            candidates.append(exchange)
+        when = min(candidates) if candidates else self.mesh.now + 30_000.0
+        return max(when, self.mesh.now + 1_000.0)
+
+    def _queue_busy_window_advert(self, server, peer, payload):
+        """Hold a whole-window advert that arrived while a pull was in flight.
+
+        SfppExchange.cpp:167-177 (26f43f9cb): the same peer's queued advert is replaced (newest
+        wins) and a full queue drops its oldest entry; drainQueuedAdverts re-handles it once no
+        pull is in flight (StoreForwardPlusPlus.cpp:172).
         """
         queue = getattr(server, "busy_window_adverts", None)
         if queue is None:
             queue = server.busy_window_adverts = []
-        if any(queued_peer == peer for queued_peer, _ in queue):
-            return
+        for index, (queued_peer, _) in enumerate(queue):
+            if queued_peer == peer:
+                del queue[index]
+                break
         queue.append((peer, dict(payload)))
-        del queue[8:]
+        if len(queue) > 8:
+            queue.pop(0)
         self.counters.queue_busy_advert += 1
-        when = self.window_exchange_deadline.get(server.index)
-        if when is None:
-            when = self.mesh.now + 30_000.0
-        self.mesh.at(when, lambda: self._drain_busy_window_adverts(server))
+        self.mesh.at(
+            self._busy_window_drain_at(server),
+            lambda: self._drain_busy_window_adverts(server),
+        )
 
     def _drain_busy_window_adverts(self, server):
         queue = getattr(server, "busy_window_adverts", None)
         if not queue:
             return
-        peer, payload = queue.pop(0)
-        if self._window_busy(server, peer):
-            queue.insert(0, (peer, payload))
-            when = self.window_exchange_deadline.get(server.index)
-            if when is None:
-                when = self.mesh.now + 30_000.0
-            self.mesh.at(when, lambda: self._drain_busy_window_adverts(server))
+        if self._pull_in_flight(server):
+            self.mesh.at(
+                self._busy_window_drain_at(server),
+                lambda: self._drain_busy_window_adverts(server),
+            )
             return
+        peer, payload = queue.pop(0)
         self._handle_whole_window_advert(server, peer, dict(payload))
 
     def _window_busy(self, server, peer):
