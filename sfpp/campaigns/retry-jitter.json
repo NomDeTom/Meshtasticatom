@@ -51,18 +51,6 @@
     "--mvp",
     "--capture-collision",
     "--track-detection",
-    "--client-requests-per-hour",
-    "0.5",
-    "--client-fraction",
-    "1.0",
-    "--client-outage-hours",
-    "6",
-    "--client-outages",
-    "2",
-    "--client-request-selection",
-    "nearest",
-    "--pacer-max-frames",
-    "30",
     "--topology-file",
     "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
     "--replay-texts",
@@ -83,7 +71,7 @@
       "--hours",
       "6",
       "--preload-drop",
-      "0.25"
+      "0.05"
     ]
   },
   "seeds": [
@@ -118,6 +106,9 @@
           },
           "retry_jitter_draws": {
             "at_least": 1
+          },
+          "collisions": {
+            "drop_at_least": 0.05
           }
         }
       }

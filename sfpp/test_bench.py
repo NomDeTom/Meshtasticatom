@@ -207,6 +207,10 @@ class RealTopologyReplay(unittest.TestCase):
         self.assertEqual(result["replay"]["away_archive"], 0)
         self.assertEqual(result["replay"]["away_h"], [0.005, 0.012])
         self.assertIsNotNone(result["catchup_s"])
+        # A bench row must carry the latency distribution its metrics read; the report built it but
+        # _result did not copy it, so every campaign's latency metric came out None.
+        self.assertIn("delivery_latency_ms", result)
+        self.assertIsNotNone(result["delivery_latency_ms"])
         self.assertEqual(len(result["archive_channels"]), 2)
         self.assertEqual(
             set(result["replay"]["live_text_by_archive"]), {"0", "1"}

@@ -101,6 +101,52 @@ class Specs(unittest.TestCase):
         self.assertIn("sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv", spec["base"])
         self.assertFalse(any(str(item).startswith("/home/") for item in spec["base"]))
 
+    def test_the_retry_jitter_spec_does_not_take_its_replay_senders_offline(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json"))
+        # The cells are 6 h. --client-outage-hours 6 draws each client's first outage over 0..12 h
+        # and clips it to the run, so with --client-fraction 1.0 every non-archive node is down from
+        # t=0. The replay senders are those nodes, so almost nothing is composed. Client serving
+        # belongs to a serving campaign, not this one.
+        self.assertNotIn("--client-requests-per-hour", spec["base"])
+        self.assertNotIn("--client-outage-hours", spec["base"])
+
+    def test_the_retry_jitter_damaged_cell_stays_within_the_whole_window_capacity(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json"))
+        cell = spec["cells"]["damaged"]
+        fraction = float(cell[cell.index("--preload-drop") + 1])
+        # The whole-window advert decodes a set difference, not just a count gap. Independent
+        # per-archive holes at F leave about 2F(1-F) of the preload different, and a 25% start
+        # (~96 of 256) is past the 32..48 sketch capacity, so every advert fell back and the
+        # range reply was dropped as over-capacity: the returning archive repaired nothing and
+        # M13 was censored. 5% keeps the difference decodable (~26) and the cell repairable.
+        self.assertLessEqual(fraction, 0.05)
+
+    def test_the_retry_jitter_rule_requires_collisions_to_fall(self):
+        rule = CR.normalize(
+            CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json")
+        )["rule"]
+        means = {
+            "busy": {
+                "off": {
+                    "m13_tau90_s": 100.0,
+                    "m16_p90_s": 100.0,
+                    "m18_airtime_share": 0.40,
+                    "retry_jitter_draws": 0,
+                    "collisions": 1000,
+                },
+                "on": {
+                    "m13_tau90_s": 90.0,
+                    "m16_p90_s": 90.0,
+                    "m18_airtime_share": 0.40,
+                    "retry_jitter_draws": 10,
+                    "collisions": 900,
+                },
+            }
+        }
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "on")
+        means["busy"]["on"]["collisions"] = 1100
+        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "off")
+
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
