@@ -4101,6 +4101,44 @@ class AdaptiveCongestion(unittest.TestCase):
         mesh.nodes[0].log_airtime(0.0, 0.9 * 60000.0)  # 90% busy
         self.assertGreater(gen.node_congestion(0), 1.0)
 
+    def test_nodeinfo_is_not_congestion_scaled(self):
+        # The firmware's nodeinfo broadcast is unscaled (NodeInfoModule.cpp:131/171/249); only the
+        # position and telemetry intervals take congestionScalingCoefficient.
+        import random
+
+        from . import traffic as T
+
+        mesh = small_mesh(nodes=80, seed=2)
+        gen = T.Generator(
+            mesh,
+            random.Random(1),
+            bytes(range(16)),
+            mix=(T.Class("nodeinfo", T.NODEINFO_APP, 60.0, 40, 8, 1.0, congestion_scaled=False),),
+            congestion_input="truesize",
+        )
+        self.assertGreater(gen.congestion, 1.0, "80 nodes is over the pivot")
+        gen.schedule(60_000)
+        mesh.run(60_000)
+        # 60/node/hour over 80 nodes for one minute is ~80, not 80/coefficient.
+        self.assertGreater(gen.originated["nodeinfo"], 50)
+
+    def test_router_roles_are_not_congestion_scaled(self):
+        # Default.cpp:41-51 returns the configured/default interval for ROUTER and ROUTER_LATE (and
+        # SENSOR/TRACKER/TAK_TRACKER, which the mesh here does not model) before any coefficient.
+        import random
+
+        from . import traffic as T
+
+        mesh = small_mesh(nodes=60, seed=2)
+        gen = T.Generator(mesh, random.Random(1), bytes(range(16)), congestion_input="truesize")
+        self.assertGreater(gen.congestion, 1.0, "60 nodes is over the pivot")
+        mesh.nodes[0].role = M.ROUTER
+        mesh.nodes[1].role = M.ROUTER_LATE
+        mesh.nodes[2].role = M.CLIENT
+        self.assertEqual(gen.node_congestion(0), 1.0, "ROUTER")
+        self.assertEqual(gen.node_congestion(1), 1.0, "ROUTER_LATE")
+        self.assertGreater(gen.node_congestion(2), 1.0, "CLIENT")
+
     def test_static_mode_keeps_one_coefficient_for_the_whole_mesh(self):
         import random
 

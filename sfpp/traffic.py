@@ -25,6 +25,8 @@ TELEMETRY_APP = 67
 # firmware changing.
 CLIENT = "CLIENT"
 CLIENT_MUTE = "CLIENT_MUTE"
+ROUTER = "ROUTER"
+ROUTER_LATE = "ROUTER_LATE"
 
 HASH_SIZE = 16  # SFPP_HASH_SIZE
 BROADCAST = 0xFFFFFFFF
@@ -42,13 +44,17 @@ class Class:
     # Addressed to one peer rather than broadcast. A DM is PKI-encrypted and asks for an ack, so it
     # exercises next-hop routing and the retry ladder where a broadcast exercises the flood.
     directed: bool = False
+    # Default.cpp:41-51 exempts the router roles (and SENSOR/TRACKER/TAK_TRACKER, which the mesh
+    # here does not model) from the congestion coefficient. The nodeinfo broadcast is exempt for
+    # every role (NodeInfoModule.cpp:131/171/249).
+    congestion_scaled: bool = True
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
 DEFAULT_MIX = (
-    Class("position", POSITION_APP, 4.0, 20, 4, 1.0),
-    Class("telemetry", TELEMETRY_APP, 2.0, 24, 6, 1.0),
-    Class("nodeinfo", NODEINFO_APP, 1.0, 40, 8, 1.0),
+    Class("position", POSITION_APP, 1.0, 20, 4, 1.0),
+    Class("telemetry", TELEMETRY_APP, 1.0, 24, 6, 1.0),
+    Class("nodeinfo", NODEINFO_APP, 0.33, 40, 8, 1.0, congestion_scaled=False),
     Class("text", TEXT_MESSAGE_APP, 1.2, 53, 20, 0.4, archived=True),
     # Direct messages. Rate 0 by default: --dm-per-hour turns them on, because every result
     # published before they existed was measured without them and they are not free.
@@ -169,6 +175,10 @@ def diurnal_weight(shape, hour_of_day):
     weights = DIURNAL[shape]
     return weights[int(hour_of_day) % 24] / (sum(weights) / 24.0)
 
+
+# Roles Default.cpp:41-51 leaves unscaled. The firmware also lists SENSOR, TRACKER and TAK_TRACKER;
+# this mesh has no such roles, so the corpus tail is folded into CLIENT.
+UNSCALED_ROLES = (ROUTER, ROUTER_LATE)
 
 # Default.h congestionScalingCoefficient, 2.5 and 2.6: the per-node throttle depends on the modem
 # preset, and the two shortest presets switch it off entirely rather than throttling at all.
@@ -400,11 +410,18 @@ class Generator:
             chosen = rng.sample(range(node_count), count)
             self.emitters[cls.name] = set(chosen)
 
+    def _unscaled_role(self, node_index):
+        """Whether this node's role is outside Default.cpp's congestion scaling."""
+        return self.mesh.nodes[node_index].role in UNSCALED_ROLES
+
     def node_congestion(self, node_index):
         """The coefficient this node would apply right now, from its own view of the mesh.
 
         `congestion_input` chooses what that view is, which is the point of the arm - MODEL.md.
+        A router role returns 1.0 before any mode: the firmware never scales it.
         """
+        if self._unscaled_role(node_index):
+            return 1.0
         if self.congestion_mode != "adaptive":
             return self.congestion
         node = self.mesh.nodes[node_index]
@@ -441,29 +458,36 @@ class Generator:
     def schedule(self, duration_ms):
         """Lay every originated packet onto the mesh's event queue."""
         for cls in self.mix:
+            base = None
             if cls.archived:
                 # `text_scale` is the replay's text suppressor. A second archived class is the
                 # arm being measured, so its own rate is not scaled away with the text.
                 rate = cls.per_hour * (self.text_scale if cls.name == "text" else 1.0)
             else:
                 # An operator-set interval for every device class, or the per-class mix. Congestion
-                # scaling and the region throttle still apply on top of either.
+                # scaling and the region throttle still apply on top of either, except where the
+                # firmware exempts the class (nodeinfo) or the node's role (routers).
                 base = (
                     3600.0 / self.broadcast_interval_s
                     if self.broadcast_interval_s
                     else cls.per_hour
                 )
+                base = base / self.throttle.get(cls.name, 1)
                 # adaptive lays candidates down at the most permissive rate and thins at emit
                 # time; static divides the rate by one constant. MODEL.md.
-                rate = base / self.throttle.get(cls.name, 1)
-                rate = (
-                    rate / self.congestion_floor
-                    if self.congestion_mode == "adaptive"
-                    else rate / self.congestion
-                )
+                if not cls.congestion_scaled:
+                    rate = base
+                elif self.congestion_mode == "adaptive":
+                    rate = base / self.congestion_floor
+                else:
+                    rate = base / self.congestion
             if rate <= 0:
                 continue
-            adaptive = self.congestion_mode == "adaptive" and not cls.archived
+            adaptive = (
+                self.congestion_mode == "adaptive"
+                and not cls.archived
+                and cls.congestion_scaled
+            )
             diurnal = self.diurnal != "flat" and cls.name in self.diurnal_classes
             peak = (
                 max(DIURNAL[self.diurnal]) / (sum(DIURNAL[self.diurnal]) / 24.0)
@@ -472,9 +496,14 @@ class Generator:
             )
             # Non-homogeneous Poisson by thinning: generate at peak, keep with weight(t)/peak.
             # The right arrival process, rather than a rescaled uniform one.
-            mean_gap_ms = 3600_000.0 / (rate * peak)
             dropped = cls.name in self.drop_classes
             for node in self.emitters[cls.name]:
+                node_rate = rate
+                if base is not None and cls.congestion_scaled and not adaptive:
+                    # Static mode's one coefficient still leaves the router roles alone.
+                    if self._unscaled_role(node):
+                        node_rate = base
+                mean_gap_ms = 3600_000.0 / (node_rate * peak)
                 t = self.rng.expovariate(1.0 / mean_gap_ms)
                 while t < duration_ms:
                     keep = True

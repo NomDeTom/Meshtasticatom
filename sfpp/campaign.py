@@ -215,9 +215,9 @@ PER_NODE_DETAIL_MAX_NODES = 256
 
 # The traffic mix. NodeInfo is every three hours in the firmware's defaults, not hourly.
 MIX = (
-    T.Class("position", T.POSITION_APP, 4.0, 20, 4, 1.0),
-    T.Class("telemetry", T.TELEMETRY_APP, 2.0, 24, 6, 1.0),
-    T.Class("nodeinfo", T.NODEINFO_APP, 0.33, 40, 8, 1.0),
+    T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0),
+    T.Class("telemetry", T.TELEMETRY_APP, 1.0, 24, 6, 1.0),
+    T.Class("nodeinfo", T.NODEINFO_APP, 0.33, 40, 8, 1.0, congestion_scaled=False),
     T.Class("text", T.TEXT_MESSAGE_APP, 1.2, 53, 20, 0.4, archived=True),
     # Rate filled in from --dm-per-hour; zero here so a run that does not ask for DMs is identical
     # to every run made before they existed.
@@ -10542,13 +10542,13 @@ def build_parser():
         "--position-interval-s",
         type=float,
         default=None,
-        help="a device's position broadcast interval; 900 s is 4 per hour, the mix's default",
+        help="a device's position broadcast interval; 3600 s is 1 per hour, the firmware default",
     )
     ap.add_argument(
         "--telemetry-interval-s",
         type=float,
         default=None,
-        help="a device's telemetry broadcast interval; 1800 s is 2 per hour, the mix's default",
+        help="a device's telemetry broadcast interval; 3600 s is 1 per hour, the firmware default",
     )
     ap.add_argument(
         "--nodeinfo-interval-s",
