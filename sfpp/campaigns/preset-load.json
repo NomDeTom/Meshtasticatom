@@ -429,7 +429,7 @@
       "cell_load_separator": "-L",
       "delivery_share_min": 0.5,
       "latency_p90_s_max": 60,
-      "busiest_node_util_p90_max": 25
+      "node_util_p90_max": 25
     }
   },
   "caveat": "The observed links are NARROW_SLOW (62.5 kHz, SF8) SNRs. At 250 kHz, SF12 (3.98 dB) and SF11 (1.48 dB) are more sensitive than the reference, so links below the NARROW_SLOW floor - which were never observed - cannot appear for them: their results are a lower bound. SF10 (1.02 dB less sensitive), SF9, SF8 and SF7 are not affected.",

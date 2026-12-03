@@ -251,6 +251,7 @@ ALWAYS_METRICS = (
     "latency_p90_s",
     "collisions",
     "channel_utilisation",
+    "node_util_p90",
     "busiest_node_util_p90",
 )
 
@@ -313,8 +314,10 @@ def functional_limits(campaign):
 
     The cells are named `<preset><separator><load>` (e.g. SF12-L0.5). A level is functional when
     the arm's mean delivery is at least `delivery_share_min` of the reach ceiling, its latency p90
-    is at most `latency_p90_s_max`, and its busiest-node utilisation p90 is at most
-    `busiest_node_util_p90_max`. Missing metrics are not evidence, so they fail the level.
+    is at most `latency_p90_s_max`, and the 90th-percentile node mean channel utilisation is at
+    most `node_util_p90_max`. The busiest node's own time p90 is reported beside it as the hotspot:
+    one hub must not void a mesh whose nodes sit below the bound. Missing metrics are not
+    evidence, so they fail the level.
     """
     cfg = (campaign.get("rule") or {}).get("functional")
     if not isinstance(cfg, dict):
@@ -322,7 +325,7 @@ def functional_limits(campaign):
     separator = str(cfg.get("cell_load_separator") or "-L")
     share_min = float(cfg.get("delivery_share_min", 0.5))
     latency_max = float(cfg.get("latency_p90_s_max", 60.0))
-    util_max = float(cfg.get("busiest_node_util_p90_max", 25.0))
+    util_max = float(cfg.get("node_util_p90_max", 25.0))
     grouped = {}
     for entry in campaign["entries"]:
         if entry["kind"] != "on":
@@ -346,7 +349,8 @@ def functional_limits(campaign):
             delivery = mean("reach_per_text")
             ceiling = mean("reach_ceiling")
             latency = mean("latency_p90_s")
-            util = mean("busiest_node_util_p90")
+            util = mean("node_util_p90")
+            busiest_util = mean("busiest_node_util_p90")
             ratio = delivery / ceiling if delivery is not None and ceiling not in (None, 0) else None
             ok = (
                 ratio is not None
@@ -360,7 +364,8 @@ def functional_limits(campaign):
                 "functional": bool(ok),
                 "delivery_share": None if ratio is None else round(ratio, 4),
                 "latency_p90_s": None if latency is None else round(latency, 3),
-                "busiest_node_util_p90": None if util is None else round(util, 3),
+                "node_util_p90": None if util is None else round(util, 3),
+                "busiest_node_util_p90": None if busiest_util is None else round(busiest_util, 3),
             }
         passing = [load for load, row in levels.items() if row["functional"]]
         limits.setdefault(preset, {})[arm] = {

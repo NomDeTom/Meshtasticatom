@@ -55,13 +55,55 @@ class Writer(unittest.TestCase):
             self.assertIn("N", data["cells"]["quiet"]["metrics"]["delivery_ratio"]["arms"])
 
 class FunctionalLimit(unittest.TestCase):
+    def test_the_utilisation_criterion_is_the_node_p90_and_the_hotspot_is_shown(self):
+        # The rule bounds the 90th-percentile node mean utilisation, not the busiest node's time
+        # p90: one hub at 37.5% must not void a mesh whose nodes sit at 12.8% p90.
+        rule = {
+            "functional": {
+                "cell_load_separator": "-L",
+                "delivery_share_min": 0.5,
+                "latency_p90_s_max": 60,
+                "node_util_p90_max": 25,
+            }
+        }
+
+        def entry(cell, arm, share, latency, node_util, busiest):
+            return {
+                "kind": "on",
+                "cell": cell,
+                "arm": arm,
+                "seed": 1,
+                "metrics": {
+                    "reach_per_text": share,
+                    "reach_ceiling": 1.0,
+                    "latency_p90_s": latency,
+                    "node_util_p90": node_util,
+                    "busiest_node_util_p90": busiest,
+                },
+            }
+
+        campaign = {
+            "rule": rule,
+            "entries": [
+                entry("SF12-L1", "mvp", 0.60, 20, 12.8, 37.5),  # node p90 passes; hub reported
+                entry("SF12-L2", "mvp", 0.60, 20, 30.0, 5.0),   # node p90 fails
+            ],
+        }
+        limits = RV.functional_limits(campaign)
+        self.assertEqual(limits["SF12"]["mvp"]["highest_load"], 1.0)
+        row = limits["SF12"]["mvp"]["levels"]["1.0"]
+        self.assertTrue(row["functional"])
+        self.assertEqual(row["node_util_p90"], 12.8)
+        self.assertEqual(row["busiest_node_util_p90"], 37.5)
+        self.assertFalse(limits["SF12"]["mvp"]["levels"]["2.0"]["functional"])
+
     def test_the_highest_load_per_preset_and_arm(self):
         rule = {
             "functional": {
                 "cell_load_separator": "-L",
                 "delivery_share_min": 0.5,
                 "latency_p90_s_max": 60,
-                "busiest_node_util_p90_max": 25,
+                "node_util_p90_max": 25,
             }
         }
 
@@ -75,6 +117,7 @@ class FunctionalLimit(unittest.TestCase):
                     "reach_per_text": share,
                     "reach_ceiling": 1.0,
                     "latency_p90_s": latency,
+                    "node_util_p90": util,
                     "busiest_node_util_p90": util,
                 },
             }

@@ -326,6 +326,30 @@ class Metrics(unittest.TestCase):
         self.assertEqual(metrics["detection_p90_s"], 900.0)
         self.assertEqual(metrics["advert_airtime_s"], 312.5)
 
+    def test_node_utilisation_percentiles_and_the_busiest_identity(self):
+        row = _row(
+            traffic={
+                "channel_utilisation": 0.2,
+                "lost_to_collision": 3,
+                "rebroadcasts": 10,
+                "node_channel_util_percent": {
+                    "min": 1.0, "p10": 2.0, "median": 6.6, "mean": 8.0, "p90": 12.8, "max": 37.5
+                },
+            },
+            d19={
+                "busiest_node_channel_util_p90": 37.5,
+                "busiest_node_index": 7,
+                "busiest_node_degree": 9,
+                "busiest_node_role": "ROUTER",
+            },
+        )
+        metrics = CR.metrics_of(row)
+        self.assertEqual(metrics["node_util_p50"], 6.6)
+        self.assertEqual(metrics["node_util_p90"], 12.8)
+        self.assertEqual(metrics["busiest_node_index"], 7)
+        self.assertEqual(metrics["busiest_node_degree"], 9)
+        self.assertEqual(metrics["busiest_node_role"], "ROUTER")
+
     def test_an_untracked_run_has_no_detection_metric(self):
         metrics = CR.metrics_of(_row())
         self.assertIsNone(metrics["detection_p50_s"])
