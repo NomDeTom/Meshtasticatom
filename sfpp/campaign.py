@@ -1384,6 +1384,9 @@ class Campaign:
             self.rng,
             self.root_hash,
             mix=tuple(_traffic_class(opts, c) for c in MIX),
+            drop_classes=frozenset(
+                name for names in (getattr(opts, "drop_class", None) or []) for name in names
+            ),
             congestion_scaling=not opts.no_congestion_scaling,
             congestion_mode=getattr(opts, "congestion_mode", "adaptive"),
             online_cap=opts.max_num_nodes,
@@ -10138,6 +10141,21 @@ def _index_bytes(text):
     return int(index), int(value)
 
 
+DROP_CLASSES = ("position", "telemetry", "nodeinfo", "text", "dm")
+
+
+def _drop_classes(text):
+    """Parse `name[,name]` for the traffic classes a run removes from the air."""
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    unknown = [name for name in names if name not in DROP_CLASSES]
+    if unknown:
+        raise argparse.ArgumentTypeError(
+            "unknown traffic class: %s (choose from %s)"
+            % (", ".join(unknown), ", ".join(DROP_CLASSES))
+        )
+    return names
+
+
 def build_parser():
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
@@ -10432,6 +10450,15 @@ def build_parser():
         help="put DMs in the archive as well as on the air. Off by default: SF++ archives broadcast "
         "text on the primary channel, so by default a DM is contention the archive cannot help with, "
         "and turning this on measures a protocol change rather than the shipped one",
+    )
+    ap.add_argument(
+        "--drop-class",
+        action="append",
+        type=_drop_classes,
+        default=[],
+        metavar="NAME[,NAME]",
+        help="remove a traffic class from the air while keeping its schedule draws, so every "
+        "other class stays paired with the run without the flag; repeatable",
     )
     ap.add_argument(
         "--archive-class",
