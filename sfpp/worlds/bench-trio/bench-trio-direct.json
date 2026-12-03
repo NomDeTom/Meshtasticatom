@@ -16,16 +16,15 @@
  "observed": {
   "builder": "bench2sim+t22",
   "sources": {
-   "cells": "T22 and T9c, direct",
-   "bundle": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim"
+   "synthetic": true,
+   "provenance": "bench t22 bundle 20261130-215436"
   },
   "archives": [
    0,
    1,
    2
   ],
-  "recorded_snr_db": 0.0,
-  "source_bundle": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim"
+  "recorded_snr_db": 0.0
  },
  "nodes": [
   {
