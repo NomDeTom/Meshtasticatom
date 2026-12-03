@@ -758,10 +758,54 @@ class Charts(unittest.TestCase):
             self.assertIn("damaged", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class HashSeed(unittest.TestCase):
     def test_the_job_environment_pins_the_hash_seed(self):
         self.assertEqual(CR.job_env()["PYTHONHASHSEED"], "0")
+class RunReuse(unittest.TestCase):
+    def _spec(self):
+        return CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+
+    def test_a_paired_campaign_links_the_no_sfpp_run_to_the_shared_control(self):
+        spec = self._spec()
+        jobs = CR.plan(spec, Path("/tmp/out"), "abc", [])
+        links = [job for job in jobs if job.get("kind") == "link"]
+        self.assertTrue(links)
+        self.assertEqual({job["arm"] for job in links}, {"no-sfpp"})
+        self.assertTrue(
+            any(str(job["source"]).endswith("off/standard__s01__off.json") for job in links)
+        )
+        self.assertFalse(any(job.get("kind") == "link" for job in CR.pending(spec, jobs)))
+
+    def test_materialize_links_writes_the_role_path_with_linked_from(self):
+        spec = self._spec()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            jobs = CR.plan(spec, out, "abc", [])
+            links = [job for job in jobs if job.get("kind") == "link"]
+            self.assertTrue(links)
+            for link in links:
+                source = Path(link["source"])
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(
+                    json.dumps({"sim_version": "1", "scenario": "T2", "invalid": False})
+                )
+            self.assertEqual(CR.materialize_links(spec, jobs), [])
+            link = links[0]
+            target = Path(link["path"])
+            self.assertTrue(target.is_file())
+            self.assertEqual(
+                json.loads(target.read_text())["linked_from"], str(link["source"])
+            )
+            for link in links:
+                target = Path(link["path"])
+                source = Path(link["source"])
+                if target.exists():
+                    target.unlink()
+                source.unlink()
+            failures = CR.materialize_links(spec, jobs)
+            self.assertEqual(len(failures), len(links))
+            self.assertIn("link source missing", failures[0]["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()

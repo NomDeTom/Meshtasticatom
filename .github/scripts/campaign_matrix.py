@@ -41,6 +41,10 @@ def plan(args):
         name = roles.get(role)
         if isinstance(name, str) and name in spec["arms"] and name not in arms:
             arms.append(name)
+    duplicate = CR.control_duplicate(spec)
+    if duplicate:
+        # Its own run repeats the shared off control; the collate links it instead of a job.
+        arms = [arm for arm in arms if arm != duplicate]
     seeds = [int(s) for s in _split(args.seed)] or list(spec["seeds"])
     for name, known, what in (
         ("cell", spec["cells"], cells),

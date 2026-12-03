@@ -202,5 +202,25 @@ class PlanRoles(unittest.TestCase):
         with redirect_stdout(out):
             module.plan(args)
         rows = __import__("json").loads(out.getvalue().splitlines()[0])
-        self.assertEqual(len(rows), 2 * (2 + 1) * 2)
-        self.assertEqual({row["arm"] for row in rows}, {"fixed", "request-plus-1", "no-sfpp"})
+        # The no-SF++ role is a matrix entry, but it repeats the shared off control in this
+        # paired campaign, so it is linked by the collate instead of run (run reuse).
+        self.assertEqual(len(rows), 2 * 2 * 2)
+        self.assertEqual({row["arm"] for row in rows}, {"fixed", "request-plus-1"})
+
+
+class MatrixReuse(unittest.TestCase):
+    def test_the_matrix_omits_the_run_that_duplicates_the_control(self):
+        import io
+        from contextlib import redirect_stdout
+
+        module = _load()
+        args = argparse.Namespace(
+            spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json"),
+            cell=[], arm=[], seed=[],
+        )
+        out = io.StringIO()
+        with redirect_stdout(out):
+            module.plan(args)
+        rows = __import__("json").loads(out.getvalue().splitlines()[0])
+        self.assertNotIn("no-sfpp", {row["arm"] for row in rows})
+        self.assertEqual(len(rows), 2 * 3 * 10)

@@ -447,6 +447,21 @@ def output_path(spec, out, arm, cell, seed, kind):
     return out / arm / f"{name}.json"
 
 
+def control_duplicate(spec):
+    """The role arm whose own run repeats the shared off control, or None."""
+    roles = spec.get("roles") or {}
+    no_sfpp = roles.get("no_sfpp")
+    arms = list(spec.get("arms") or {})
+    if not spec.get("paired") or not isinstance(no_sfpp, str) or no_sfpp not in arms:
+        return None
+    per_arm = any(
+        flag in (spec["arms"][arm] or [])
+        for arm in arms
+        for flag in ("--arm", "--protocol")
+    )
+    return None if per_arm else no_sfpp
+
+
 def plan(spec, out, commit, world_args):
     """Every job the campaign would run, on first and on resume."""
     jobs = []
@@ -527,6 +542,20 @@ def plan(spec, out, commit, world_args):
                                 + ["--no-absence"],
                             }
                         )
+    duplicate = control_duplicate(spec)
+    if duplicate:
+        off_paths = {
+            (job["cell"], job["seed"]): job["path"]
+            for job in jobs
+            if job["kind"] == "off"
+        }
+        for job in jobs:
+            if job["kind"] != "on" or job["arm"] != duplicate:
+                continue
+            source = off_paths.get((job["cell"], job["seed"]))
+            if source is not None:
+                job["kind"] = "link"
+                job["source"] = source
     return jobs
 
 
@@ -555,7 +584,38 @@ def output_valid(path, tool):
 
 def pending(spec, jobs):
     """Jobs whose output is absent or invalid. Resume is this function and nothing else."""
-    return [job for job in jobs if not output_valid(job["path"], spec["tool"])]
+    return [
+        job
+        for job in jobs
+        if job.get("kind") != "link" and not output_valid(job["path"], spec["tool"])
+    ]
+
+
+def materialize_links(spec, jobs):
+    """Write each link's target from its source result; a missing source is a failure."""
+    failures = []
+    for job in jobs:
+        if job.get("kind") != "link":
+            continue
+        target = Path(job["path"])
+        source = Path(job["source"])
+        if output_valid(target, spec["tool"]):
+            continue
+        if not output_valid(source, spec["tool"]):
+            failures.append(
+                {"job": job, "status": 3, "reason": f"link source missing: {source}"}
+            )
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(source, target)
+        except OSError:
+            target.write_bytes(source.read_bytes())
+        row = _json(target)
+        if isinstance(row, dict):
+            row["linked_from"] = str(source)
+            target.write_text(json.dumps(row, indent=1) + "\n", encoding="utf-8")
+    return failures
 
 
 def command_for(spec, snapshot, python, job):
@@ -1367,7 +1427,9 @@ def run_main(argv=None):
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
     # The spec travels with the results so the page can be rebuilt from this directory alone.
     (Path(out) / "spec.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
-    jobs = pending(spec, plan(spec, out, commit, world_args))
+    all_jobs = plan(spec, out, commit, world_args)
+    link_failures = materialize_links(spec, all_jobs) if args.no_run else []
+    jobs = pending(spec, all_jobs)
     print(f"{spec['name']}: {len(jobs)} pending jobs, world {world['name']}, snapshot {snapshot}")
     if args.plan:
         for job in jobs:
@@ -1376,8 +1438,8 @@ def run_main(argv=None):
 
     if not jobs and not (out / "summary.json").exists():
         print("everything is already finished")
-    if args.no_run and jobs:
-        failures = [
+    if args.no_run and (jobs or link_failures):
+        failures = link_failures + [
             {"job": job, "status": 3, "reason": "no result artifact for this job"}
             for job in jobs
         ]
@@ -1404,6 +1466,7 @@ def run_main(argv=None):
             use_systemd=not args.no_systemd, progress=_progress,
         )
         failures = [row for row in outcomes if row.get("status") != 0]
+    failures += materialize_links(spec, all_jobs)
 
     paired_paths = []
     if spec["paired"]:
