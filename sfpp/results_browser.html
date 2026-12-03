@@ -24,6 +24,8 @@ button.campaign { margin:4px 6px 4px 0; padding:5px 10px; border:1px solid var(-
   border-radius:5px; background:var(--panel); color:var(--ink); cursor:pointer; }
 button.campaign.on { border-color:var(--accent); }
 table { border-collapse:collapse; font-size:12px; margin:8px 0 16px; display:block; overflow-x:auto; }
+.legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11px; color:var(--muted); margin:6px 0; }
+.legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
 th,td { text-align:right; padding:4px 9px; border-bottom:1px solid var(--rule); white-space:nowrap; }
 th:first-child, td:first-child { text-align:left; }
 .muted { color:var(--muted); }
@@ -45,10 +47,10 @@ summary { cursor:pointer; font-weight:600; }
 </main>
 <script>
 const SCHEMA = "sfpp-campaign-results-v1";
+const HIGHER = new Set(["delivery_ratio","reach_per_text","m22_p50_nodes_per_text","m14_texts_reached","m23_completeness"]);
+const ROLE_COLOUR = { no_sfpp: "#4B4B4B", sfpp: "#0072B2", test: "#D55E00" };
+const ROLE_LABEL = { no_sfpp: "no SF++", sfpp: "SF++", test: "test" };
 const state = { campaigns: [] };
-const list = document.getElementById("list");
-const view = document.getElementById("view");
-const drop = document.getElementById("drop");
 
 function fmt(v, unit) {
   if (v === null || v === undefined) return "-";
@@ -57,51 +59,112 @@ function fmt(v, unit) {
   const places = unit === "share" || unit === "x" ? 3 : 2;
   return v.toFixed(places);
 }
-function ci(row, unit) {
-  if (!row) return "-";
-  if (row.lo === null || row.hi === null) return fmt(row.mean, unit);
-  return fmt(row.mean, unit) + " [" + fmt(row.lo, unit) + ", " + fmt(row.hi, unit) + "]";
+function betterText(key) { return HIGHER.has(key) ? "higher is better" : "lower is better"; }
+function metricRange(key, unit) {
+  if (["delivery_ratio","reach_per_text","m18_airtime_share"].includes(key)) return [0, 1];
+  if (["busiest_node_util_p90","m11_busiest_node_channel_util_p90"].includes(key) || unit === "%") return [0, 100];
+  return [0, Infinity];
 }
-function svg(metrics) {
+function clampRow(row, key, unit) {
+  if (!row) return null;
+  const [lo, hi] = metricRange(key, unit);
+  let low = row.lo, high = row.hi, clamped = false;
+  if (typeof low === "number" && low < lo) { low = lo; clamped = true; }
+  if (typeof high === "number" && high > hi) { high = hi; clamped = true; }
+  return Object.assign({}, row, {lo: low, hi: high, clamped: clamped});
+}
+function fmtInterval(row, key, unit) {
+  if (!row) return "-";
+  const mean = fmt(row.mean, unit);
+  if (row.n != null && row.n < 3) return mean + " (n=" + row.n + "; CI needs n≥3)";
+  if (row.lo == null || row.hi == null) return mean + " (n=" + (row.n ?? "?") + ")";
+  const c = clampRow(row, key, unit);
+  let text = mean + " [" + fmt(c.lo, unit) + ", " + fmt(c.hi, unit) + "] (n=" + row.n + ")";
+  if (c.clamped) text += " clamped";
+  return text;
+}
+function decisionText(d) {
+  d = d || {};
+  const arm = d.arm;
+  let reason = (d.reason || "").trim();
+  if (arm == null || arm === "") return "no verdict (rule: " + (reason || "none") + ")";
+  if (reason.indexOf(String(arm) + " ") === 0) reason = reason.slice(String(arm).length + 1);
+  return "decision: " + arm + (reason ? " - " + reason : "");
+}
+function roleOf(c, arm) {
+  if ((c.roles.no_sfpp || []).includes(arm)) return "no_sfpp";
+  if ((c.roles.sfpp || []).includes(arm)) return "sfpp";
+  return "test";
+}
+function svg(c, metrics) {
   const keys = Object.keys(metrics);
-  const width = 900, left = 190, rowH = 24, top = 18;
-  const height = top + keys.length * rowH + 20;
+  const width = 900, left = 220, right = 20, rowH = 34, top = 40;
+  const height = top + keys.length * rowH + 34;
+  const x = v => left + Math.max(0, Math.min(2, v)) / 2 * (width - left - right);
   let out = `<svg class="fig" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="metric comparison">`;
-  out += `<line x1="${left}" y1="${top}" x2="${left}" y2="${height-16}" stroke="var(--rule)"/>`;
+  for (const t of [0, 0.5, 1, 1.5, 2]) {
+    out += `<line x1="${x(t)}" y1="${top-8}" x2="${x(t)}" y2="${height-24}" stroke="var(--rule)"/>`;
+    out += `<text x="${x(t)}" y="${height-10}" text-anchor="middle" font-size="10" fill="var(--muted)">${t}</text>`;
+  }
+  out += `<text x="${(left + width - right) / 2}" y="${height-1}" text-anchor="middle" font-size="10" fill="var(--muted)">relative to SF++ = 1</text>`;
+  out += `<line x1="${x(1)}" y1="${top-8}" x2="${x(1)}" y2="${height-24}" stroke="var(--ink)" stroke-dasharray="3 2"/>`;
   keys.forEach((key, i) => {
     const m = metrics[key], y = top + i * rowH;
-    out += `<text x="0" y="${y+4}" font-size="11" fill="var(--ink)">${m.label}</text>`;
-    const arms = Object.keys(m.arms);
-    arms.forEach((arm, j) => {
+    const label = (m.label || key) + " (" + (m.better_text || betterText(key)) + ")";
+    out += `<text x="0" y="${y+4}" font-size="11" fill="var(--ink)">${label}</text>`;
+    const sfpp = (c.roles.sfpp || []).map(a => m.arms[a]).find(r => r && r.mean);
+    const base = sfpp ? sfpp.mean : null;
+    if (!base) {
+      out += `<text x="${left}" y="${y+4}" font-size="10" fill="var(--muted)">no SF++ mean</text>`;
+      return;
+    }
+    const arms = [...(c.roles.no_sfpp || []), ...(c.roles.sfpp || []), ...(c.roles.test || [])]
+      .filter((v, idx, all) => all.indexOf(v) === idx);
+    arms.forEach(arm => {
       const row = m.arms[arm];
-      if (!row || row.mean === null) return;
-      const base = m.arms[Object.keys(m.arms)[0]];
-      const scale = base && base.mean ? (row.mean / Math.max(Math.abs(base.mean), 1e-9)) : 1;
-      const x = left + Math.max(0, Math.min(1, scale / 2)) * (width - left - 20);
-      out += `<circle cx="${x.toFixed(1)}" cy="${y}" r="4" fill="var(--accent)"><title>${arm}: ${fmt(row.mean, m.unit)}</title></circle>`;
+      if (!row || row.mean == null) return;
+      const role = roleOf(c, arm);
+      const colour = ROLE_COLOUR[role] || ROLE_COLOUR.test;
+      const cRow = clampRow(row, key, m.unit || "raw");
+      const meanRatio = row.mean / base;
+      if (cRow.lo != null && cRow.hi != null) {
+        out += `<line x1="${x(cRow.lo / base)}" y1="${y}" x2="${x(cRow.hi / base)}" y2="${y}" stroke="${colour}" stroke-width="1.6" opacity="0.55"/>`;
+      }
+      const title = arm + ": " + ((m.display && m.display[arm]) || fmtInterval(row, key, m.unit || "raw"));
+      out += `<circle cx="${x(meanRatio)}" cy="${y}" r="4" fill="${colour}"><title>${title}</title></circle>`;
+      if (meanRatio > 2 || meanRatio < 0) {
+        out += `<text x="${x(meanRatio) + (meanRatio > 2 ? -14 : 8)}" y="${y+3}" font-size="9" fill="${colour}">${meanRatio > 2 ? "→" : "←"}</text>`;
+      }
     });
   });
   out += `</svg>`;
   return out;
+}
+function legend(c) {
+  const roles = ["no_sfpp","sfpp","test"].filter(r => (c.roles[r] || []).length);
+  return '<div class="legend">' + roles.map(r =>
+    `<span><i style="background:${ROLE_COLOUR[r]}"></i>${ROLE_LABEL[r]} ${JSON.stringify(c.roles[r])}</span>`
+  ).join("") + '</div>';
 }
 function renderCampaign(c) {
   let html = `<h2>${c.campaign} <span class="muted">${c.commit || ""}</span></h2>`;
   html += `<p>${c.question || ""}<br><span class="muted">world ${c.world?.name || "-"} ${c.world?.sha256 || ""}</span></p>`;
   html += `<p>roles: no SF++ ${JSON.stringify(c.roles.no_sfpp)}, SF++ ${JSON.stringify(c.roles.sfpp)}, test ${JSON.stringify(c.roles.test)}</p>`;
   for (const [cell, body] of Object.entries(c.cells)) {
-    html += `<h2>${cell}</h2>`;
-    html += `<table><tr><th>metric</th><th>no SF++</th><th>SF++</th><th>tests</th>`;
-    html += `<th>test - SF++ (mean [95% CI])</th><th>SF++ - no SF++</th></tr>`;
+    html += `<h2>${cell}</h2>` + legend(c);
+    html += `<table><tr><th>metric</th><th>no SF++</th><th>SF++</th><th>test</th>`;
+    html += `<th>test - SF++</th><th>SF++ - no SF++</th></tr>`;
     for (const [key, m] of Object.entries(body.metrics)) {
-      html += `<tr><td>${m.label}</td>`;
-      const no = c.roles.no_sfpp.map(a => ci(m.arms[a], m.unit)).join(", ") || "-";
-      const sf = c.roles.sfpp.map(a => ci(m.arms[a], m.unit)).join(", ") || "-";
-      const ts = c.roles.test.map(a => `${a}: ${ci(m.test_vs_sfpp[a], m.unit)}`).join("<br>") || "-";
-      html += `<td>${no}</td><td>${sf}</td><td>${c.roles.test.map(a => `${a}: ${ci(m.arms[a], m.unit)}`).join("<br>") || "-"}</td>`;
-      html += `<td>${ts}</td><td>${ci(m.sfpp_vs_no_sfpp, m.unit)}</td></tr>`;
+      html += `<tr><td>${m.label} (${m.better_text || betterText(key)})</td>`;
+      const cellText = (arm) => (m.display && m.display[arm]) || fmtInterval(m.arms[arm], key, m.unit || "raw");
+      const no = (c.roles.no_sfpp || []).map(a => cellText(a)).join("<br>") || "-";
+      const sf = (c.roles.sfpp || []).map(a => cellText(a)).join("<br>") || "-";
+      const ts = (c.roles.test || []).map(a => `${a}: ${(m.test_display && m.test_display[a]) || fmtInterval(m.test_vs_sfpp[a], key, m.unit || "raw")}`).join("<br>") || "-";
+      html += `<td>${no}</td><td>${sf}</td><td>${(c.roles.test || []).map(a => `${a}: ${cellText(a)}`).join("<br>") || "-"}</td>`;
+      html += `<td>${ts}</td><td>${m.sfpp_no_display || fmtInterval(m.sfpp_vs_no_sfpp, key, m.unit || "raw")}</td></tr>`;
     }
-    html += `</table>` + svg(body.metrics);
-    html += `<p>decision: <strong>${body.decision.arm ?? "-"}</strong> ${body.decision.reason || ""}</p>`;
+    html += `</table>` + svg(c, body.metrics);
+    html += `<p>${(body.decision && body.decision.display) || decisionText(body.decision)}</p>`;
     html += `<details><summary>Per-seed rows</summary><table><tr><th>metric</th><th>arm</th><th>seed</th><th>value</th></tr>`;
     for (const [key, arms] of Object.entries(c.per_seed?.[cell] || {})) {
       for (const [arm, seeds] of Object.entries(arms)) {
@@ -112,20 +175,21 @@ function renderCampaign(c) {
     }
     html += `</table></details>`;
   }
-  view.innerHTML = html;
+  document.getElementById("view").innerHTML = html;
 }
 function addCampaigns(text, name) {
   let data;
   try { data = JSON.parse(text); } catch (e) { return; }
   if (!data || data.schema !== SCHEMA) {
     if (name === "campaign-results.json") {
-      view.innerHTML = `<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`;
+      document.getElementById("view").innerHTML = `<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`;
     }
     return;
   }
   state.campaigns.push(data);
+  const list = document.getElementById("list");
   list.innerHTML = "";
-  state.campaigns.forEach((c, i) => {
+  state.campaigns.forEach((c) => {
     const b = document.createElement("button");
     b.className = "campaign";
     b.textContent = `${c.campaign} ${String(c.commit || "").slice(0, 7)}`;
@@ -146,7 +210,9 @@ function readFiles(files) {
     reader.readAsText(file);
   }
 }
-document.getElementById("folder").addEventListener("change", e => readFiles(e.target.files));
+const folder = document.getElementById("folder");
+const drop = document.getElementById("drop");
+folder.addEventListener("change", e => readFiles(e.target.files));
 for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, e => { e.preventDefault(); drop.classList.add("over"); });
 for (const type of ["dragleave", "drop"]) drop.addEventListener(type, e => { e.preventDefault(); drop.classList.remove("over"); });
 drop.addEventListener("drop", e => readFiles(e.dataTransfer.files));
