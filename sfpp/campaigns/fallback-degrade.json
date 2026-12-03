@@ -1,0 +1,122 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fallback-degrade",
+  "question": "When the whole-window advert cannot decode, does the firmware's paged short-ID listing repair a damaged archive where the range fallback leaves it unrepairable, across damage 5/15/25/40%?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "6",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "1,2",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--replay-texts",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv"
+  ],
+  "arms": {
+    "listing": [
+      "--fallback",
+      "listing"
+    ],
+    "range": [
+      "--fallback",
+      "range-split"
+    ]
+  },
+  "cells": {
+    "damage05": [
+      "--preload-drop",
+      "0.05"
+    ],
+    "damage15": [
+      "--preload-drop",
+      "0.15"
+    ],
+    "damage25": [
+      "--preload-drop",
+      "0.25"
+    ],
+    "damage40": [
+      "--preload-drop",
+      "0.40"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fallback-degrade-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "rule": {
+    "baseline": "range",
+    "default": "range",
+    "decisions": [
+      {
+        "choose": "listing",
+        "require": [
+          "reach_per_text"
+        ],
+        "when": {
+          "no_worse": [
+            "reach_per_text",
+            "sfpp_airtime_s"
+          ],
+          "m18_airtime_share": {
+            "within_points": 0.1
+          }
+        }
+      }
+    ]
+  }
+}
