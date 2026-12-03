@@ -1,6 +1,7 @@
 """The campaign results writer: one deterministic campaign-results.json from a fixed directory."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,3 +35,21 @@ class Writer(unittest.TestCase):
             out = Path(tmp) / "out"
             self.assertEqual(RV.main([str(FIXTURE), "--out", str(out)]), 0)
             self.assertTrue((out / "campaign-results.json").exists())
+
+    def test_a_no_sfpp_arm_marked_baseline_is_still_a_role(self):
+        # The bench marks a --baseline run with "baseline": true, so the no-SF++ arm's own results
+        # carry it too. That flag must not turn the arm into a paired off control and drop it.
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "in"
+            shutil.copytree(FIXTURE, source)
+            for path in (source / "N").glob("*.json"):
+                result = json.loads(path.read_text(encoding="utf-8"))
+                # The bench shape: `baseline` is a bool and the report's own baseline is beside it.
+                result["report_baseline"] = result.get("baseline")
+                result["baseline"] = True
+                path.write_text(json.dumps(result), encoding="utf-8")
+            out = Path(tmp) / "out"
+            path, _figures = RV.write(source, out)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["roles"]["no_sfpp"], ["N"])
+            self.assertIn("N", data["cells"]["quiet"]["metrics"]["delivery_ratio"]["arms"])
