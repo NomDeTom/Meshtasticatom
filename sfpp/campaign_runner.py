@@ -688,17 +688,49 @@ def execute(spec, snapshot, python, jobs, use_systemd=True, progress=None):
     failed = False
     with ThreadPoolExecutor(max_workers=spec["parallel"]) as pool:
         running = {}
+        finished_on = {}
         while (pending or running) and not failed:
+            deferred = []
             while pending and len(running) < spec["parallel"] and not failed:
                 job = pending.pop(0)
+                if job["kind"] == "off":
+                    dependency = str(job["roles_from"])
+                    if dependency not in finished_on:
+                        deferred.append(job)
+                        continue
+                    if not finished_on[dependency]:
+                        outcome = {
+                            "job": job,
+                            "status": 3,
+                            "reason": "the on run this control replays failed",
+                        }
+                        results.append(outcome)
+                        if progress:
+                            progress(outcome)
+                        failed = True
+                        break
                 running[pool.submit(run_job, spec, snapshot, python, job, use_systemd)] = job
+            pending[0:0] = deferred
             if not running:
+                if deferred and not failed:
+                    for job in deferred:
+                        outcome = {
+                            "job": job,
+                            "status": 3,
+                            "reason": "the on run this control replays is missing",
+                        }
+                        results.append(outcome)
+                        if progress:
+                            progress(outcome)
+                    failed = True
                 break
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for future in done:
                 outcome = future.result()
-                running.pop(future, None)
+                job = running.pop(future)
                 results.append(outcome)
+                if job["kind"] == "on":
+                    finished_on[str(job["path"])] = outcome.get("status") == 0
                 if progress:
                     progress(outcome)
                 if outcome.get("status") != 0:
