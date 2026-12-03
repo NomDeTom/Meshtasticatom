@@ -1245,8 +1245,6 @@ def run_main(argv=None):
         spec["allow_dirty"] = True
     if args.dry_run:
         validate_roles(spec)
-        if preflight(spec, snapshot, args.python, not args.no_systemd):
-            return 1
         if args.cell:
             if args.cell not in spec["cells"]:
                 raise SpecError(f"unknown cell {args.cell!r}")
@@ -1264,8 +1262,14 @@ def run_main(argv=None):
     world, world_args = world_identity(spec, snapshot if spec.get("world") == "reference" else None)
     out = Path(args.out) if args.out else _out_dir(spec, commit)
 
-    if args.preflight:
-        return 1 if preflight(spec, snapshot, args.python, not args.no_systemd) else 0
+    if args.preflight or args.dry_run:
+        full = normalize(load_spec(spec_path))
+        if args.allow_dirty:
+            full["allow_dirty"] = True
+        if preflight(full, snapshot, args.python, not args.no_systemd):
+            return 1
+        if args.preflight:
+            return 0
 
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
     # The spec travels with the results so the page can be rebuilt from this directory alone.
