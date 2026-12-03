@@ -105,3 +105,19 @@ class Compare(unittest.TestCase):
             differences, _ = C.compare(a, b)
             self.assertEqual(len(differences), 1)
             self.assertIn("dcr_changed", differences[0][0])
+
+    def test_an_absent_drop_class_still_flags_a_real_drop_list(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(opts={}))
+            self._write(b, "on/standard__s01.json", _row(opts={"drop_class": ["position"]}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("drop_class", differences[0][0])
+
+    def test_an_absent_dcr_counter_still_flags_a_nonzero_one(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(traffic={}))
+            self._write(b, "on/standard__s01.json", _row(traffic={"dcr_changed": 3}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("dcr_changed", differences[0][0])

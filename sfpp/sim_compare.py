@@ -53,6 +53,11 @@ IGNORED_KEYS = {
 }
 IGNORED_SUFFIXES = ("_path", "_paths", "_file", "_files", "_host", "_hostname", "_at_utc")
 
+# Keys that arrived after the baselines they are compared with, and the value each has when it
+# does nothing. Only a key absent on one side and at its own default on the other matches an
+# older run; a real value on either side is still a difference.
+BOOKKEEPING_DEFAULTS = {"drop_class": [], "dcr_changed": 0}
+
 
 def _ignored(key):
     name = str(key).lower()
@@ -109,15 +114,12 @@ def _diff(left, right, path, differences, limit):
         for key in sorted(set(left) | set(right)):
             if _ignored(key):
                 continue
-            if path == "opts" and key == "drop_class":
-                # An absent key and an empty list both mean no class was dropped. The option
-                # arrived after older runs, so it is bookkeeping, not a treatment.
-                if not left.get(key) and not right.get(key):
+            if key in BOOKKEEPING_DEFAULTS:
+                default = BOOKKEEPING_DEFAULTS[key]
+                if key not in left and right.get(key) == default:
                     continue
-            if key == "dcr_changed" and not left.get(key) and not right.get(key):
-                # A counter that never incremented is zero whether or not the run records it.
-                # The key arrived with the counter, so an absent one and a recorded 0 match.
-                continue
+                if key not in right and left.get(key) == default:
+                    continue
             child = f"{path}.{key}" if path else str(key)
             if key not in left:
                 differences.append((child, "<absent>", right[key]))
