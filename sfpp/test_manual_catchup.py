@@ -7,7 +7,8 @@ from . import bench
 
 def _campaign(*flags):
     return bench._campaign(
-        "enum", "SHORT_FAST", 0.6, 1, 60, extra=["--mvp", *flags]
+        "enum", "SHORT_FAST", 0.6, 1, 60,
+        extra=["--mvp", "--position-interval-s", "900", "--telemetry-interval-s", "1800", *flags],
     )
 
 

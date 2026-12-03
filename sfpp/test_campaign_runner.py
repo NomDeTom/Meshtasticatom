@@ -784,6 +784,27 @@ class Charts(unittest.TestCase):
             self.assertIn("damaged", text)
 
 
+class MixDefaults(unittest.TestCase):
+    def test_the_default_mix_is_the_firmware_hour(self):
+        from . import campaign as C
+        from . import traffic as T
+
+        for mix in (C.MIX, T.DEFAULT_MIX):
+            by = {cls.name: cls for cls in mix}
+            self.assertEqual(by["position"].per_hour, 1.0, "firmware 1 h position")
+            self.assertEqual(by["telemetry"].per_hour, 1.0, "firmware 1 h telemetry")
+            self.assertAlmostEqual(by["nodeinfo"].per_hour, 0.33, places=2, msg="3 h nodeinfo")
+            self.assertFalse(by["nodeinfo"].congestion_scaled)
+            self.assertFalse(by["dm"].congestion_scaled, "a DM is a person, like text")
+            self.assertAlmostEqual(by["position"].router_per_hour, 1.0 / 12, msg="12 h router position")
+            self.assertAlmostEqual(by["telemetry"].router_per_hour, 1.0 / 12, msg="12 h router telemetry")
+        ns = C.build_parser().parse_args([])
+        # The flags stay unset and inherit the mix: no second stale default to drift.
+        self.assertIsNone(ns.position_interval_s)
+        self.assertIsNone(ns.telemetry_interval_s)
+        self.assertEqual(C.build_parser().parse_args(["--density", "2"]).density, 2.0)
+
+
 class PresetLoadSpec(unittest.TestCase):
     def test_every_sf_cell_parses_for_the_campaign_tool(self):
         """The preflight check the batch lacked: one cell per SF under the spec's own tool."""

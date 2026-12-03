@@ -5850,6 +5850,11 @@ def build(
         muted = int(round(node_count * shares.get(CLIENT_MUTE, 0.0)))
         for i in rest[:muted]:
             nodes[i].role = CLIENT_MUTE
+        # The remaining share is CLIENT. Without this a topology whose recorded roles are not
+        # CLIENT (NE is all REPEATER) keeps those roles and the router exemption never applies.
+        if shares.get(CLIENT):
+            for i in rest[muted:]:
+                nodes[i].role = CLIENT
     else:
         taken = 0
         for fraction, role in (

@@ -1,0 +1,1557 @@
+{
+  "absent_busiest": false,
+  "advert_arm": "W",
+  "advert_bytes_d22": 40182,
+  "advert_capacity_distribution": {
+    "17-32": 0,
+    "33-48": 181,
+    "4-8": 0,
+    "9-16": 0
+  },
+  "advert_rotation": "round-robin",
+  "advert_window_adaptive": false,
+  "advert_window_capacity": 48,
+  "archive_channels": {
+    "3": {
+      "air_util_tx_percent": 0.185,
+      "channel_util_percent": 1.8,
+      "held_share": 1.0,
+      "held_texts": 42,
+      "live_text_share": 0.0,
+      "live_texts": 0
+    },
+    "4": {
+      "air_util_tx_percent": 0.141,
+      "channel_util_percent": 1.8,
+      "held_share": 1.0,
+      "held_texts": 42,
+      "live_text_share": 0.0,
+      "live_texts": 0
+    },
+    "6": {
+      "air_util_tx_percent": 0.185,
+      "channel_util_percent": 1.8,
+      "held_share": 1.0,
+      "held_texts": 42,
+      "live_text_share": 0.2381,
+      "live_texts": 10
+    }
+  },
+  "archives": {
+    "3": {
+      "retention_h": 48,
+      "rows": 42,
+      "tombstones": 0,
+      "window_h": 24
+    },
+    "4": {
+      "retention_h": 48,
+      "rows": 42,
+      "tombstones": 0,
+      "window_h": 24
+    },
+    "6": {
+      "retention_h": 48,
+      "rows": 42,
+      "tombstones": 0,
+      "window_h": 24
+    }
+  },
+  "arm": "enum",
+  "audit_mismatches": 0,
+  "authority": 3,
+  "baseline": false,
+  "behind": 1,
+  "behind_nodes": [
+    4
+  ],
+  "bucket_convergence": {
+    "bucket_pairs": 6,
+    "bucket_summary_agree": 6,
+    "bucket_summary_agree_share": 1.0
+  },
+  "bucket_fill": {
+    "archives": [
+      {
+        "closed": 0,
+        "empty_share": 0.0,
+        "largest": 32,
+        "largest_share": 0.7619,
+        "objects": 42,
+        "occupied": 2,
+        "server": 3,
+        "slots": 2
+      },
+      {
+        "closed": 0,
+        "empty_share": 0.0,
+        "largest": 32,
+        "largest_share": 0.7619,
+        "objects": 42,
+        "occupied": 2,
+        "server": 4,
+        "slots": 2
+      },
+      {
+        "closed": 0,
+        "empty_share": 0.0,
+        "largest": 32,
+        "largest_share": 0.7619,
+        "objects": 42,
+        "occupied": 2,
+        "server": 6,
+        "slots": 2
+      }
+    ],
+    "mode": "local"
+  },
+  "bucket_mode": "local",
+  "bucket_slots": 0,
+  "busy_adverts": "firmware",
+  "bystander_pickups": 0,
+  "bystander_recovered": {},
+  "bystander_requests": 0,
+  "calibration": false,
+  "catchup2_s": null,
+  "catchup_objects_held": {
+    "4": 10
+  },
+  "catchup_objects_injected": 10,
+  "catchup_s": 238.0,
+  "catchup_worst_s": 238.0,
+  "chain_link_bytes": 0,
+  "chain_scratch": "on",
+  "change_adverts": false,
+  "clock_skew_ms": 0.0,
+  "coordination": "leaderless",
+  "d19": {
+    "busiest_node_channel_util_p90": 2.35,
+    "busiest_node_degree": null,
+    "busiest_node_index": 0,
+    "busiest_node_role": "ROUTER",
+    "coverage_p10": null,
+    "live_text_mean": 0.2381,
+    "live_text_p10": null,
+    "never_held_share_mean": null,
+    "never_held_share_p90": null,
+    "ordinary_nodes": 10,
+    "scored": false,
+    "unscored_reason": "T2 is a catch-up cell, not a D19 population",
+    "window_s": 3600.0
+  },
+  "delivery_latency_ms": {
+    "max": 364745.7537,
+    "mean": 25602.3592,
+    "median": 122.864,
+    "min": 0.0,
+    "p10": 73.344,
+    "p90": 142.672
+  },
+  "duplicate_item_requests": 2,
+  "duplicate_serves": 0,
+  "enum_advert_sketch": true,
+  "extra_loss": 0.0,
+  "fallback": {
+    "arm": "listing",
+    "bytes": 0,
+    "calls": 0,
+    "decoded": 0,
+    "frames": 0,
+    "listed": 0,
+    "replies": 0,
+    "requests": 0,
+    "round_trips": 0,
+    "stages": 0
+  },
+  "final_audit_failures": 0,
+  "follower_airtime_percent": {
+    "0": 0.725,
+    "1": 0.012,
+    "10": 0.022,
+    "11": 0.016,
+    "12": 0.014,
+    "2": 0.022,
+    "3": 0.232,
+    "4": 0.25,
+    "5": 0.012,
+    "6": 0.236,
+    "7": 0.016,
+    "8": 0.019,
+    "9": 0.008
+  },
+  "frame_size_distribution": {
+    "0-32": 0,
+    "129-168": 0,
+    "169-233": 0,
+    "33-64": 0,
+    "65-128": 13
+  },
+  "holdoff_adverts": 0,
+  "hole_age_h": null,
+  "hole_found_adverts": [],
+  "hours": 1.0,
+  "item_dedupe": true,
+  "listen_only_archives": 0,
+  "m13_by_node": {
+    "4": 238.0
+  },
+  "m13_catchup_s_p50": 238.0,
+  "m13_catchup_s_p90": 238.0,
+  "m13_target_role": "archive-held",
+  "n": 10,
+  "no_absence": false,
+  "node_sr_tx_bytes": [
+    39263,
+    438,
+    876,
+    13455,
+    12501,
+    527,
+    13982,
+    746,
+    1533,
+    219,
+    876,
+    527,
+    657
+  ],
+  "node_tx_bytes": [
+    40742,
+    617,
+    950,
+    14100,
+    12584,
+    568,
+    14146,
+    746,
+    1617,
+    391,
+    979,
+    579,
+    770
+  ],
+  "nodes": 13,
+  "object_time": "stamped",
+  "overhear_fraction": 1.0,
+  "passive_archives": [],
+  "passive_share": "0",
+  "per_node_pickups": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "pi_tx_bytes": 13455,
+  "preload_buckets": 0,
+  "preload_drop": 0.0,
+  "preload_dropped": {},
+  "preset": "SHORT_FAST",
+  "provide_transport": "broadcast",
+  "pull_retry": false,
+  "range_arm": "off",
+  "range_capacity": "32",
+  "range_decode_failures": {
+    "checksum": 0,
+    "collision": 0,
+    "over_capacity": 0
+  },
+  "range_depth_max": 0,
+  "range_fallbacks": 0,
+  "range_largest_c": 0,
+  "range_partial_first": [],
+  "range_replies": 0,
+  "range_requests": 0,
+  "range_splits": 0,
+  "range_target": [],
+  "region": "EU_868",
+  "reorder_ms": 0.0,
+  "report_baseline": {
+    "missed_beyond_hop_limit": 0.0,
+    "missed_within_reach": 0.7985,
+    "reach_ceiling_mean": 1.0,
+    "text_on_air_max": 0.2381,
+    "text_on_air_mean": 0.2015,
+    "text_on_air_median": 0.2381,
+    "text_on_air_min": 0.0,
+    "text_overheard_max": 0.0,
+    "text_overheard_mean": 0.0,
+    "text_reception_max": 0.2381,
+    "text_reception_mean": 0.2015,
+    "text_reception_median": 0.2381,
+    "text_reception_min": 0.0
+  },
+  "retention_by_archive": {
+    "3": 48.0,
+    "4": 48.0,
+    "6": 48.0
+  },
+  "retention_hours": "48",
+  "returned_s": 480.0,
+  "roles": {
+    "absent": [],
+    "archives": [
+      3,
+      4,
+      6
+    ],
+    "authority": 3,
+    "joiner": null,
+    "ordinary": [
+      0,
+      1,
+      2,
+      5,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "targets": [
+      4
+    ],
+    "writer": 3
+  },
+  "scenario": "T2",
+  "scorecard": {
+    "airtime": {
+      "by_kind_s": {
+        "nodeinfo": 0.6,
+        "position": 1.6,
+        "sr:advert": 71.3,
+        "sr:item_frame": 2.8,
+        "sr:item_request": 0.3,
+        "telemetry": 1.4,
+        "text": 1.6
+      },
+      "channels": [
+        "0"
+      ],
+      "one_bucket": true,
+      "per_node": {
+        "all_s": [
+          36.4,
+          0.7,
+          0.9,
+          12.5,
+          11.1,
+          0.6,
+          12.5,
+          0.7,
+          1.5,
+          0.5,
+          0.9,
+          0.6,
+          0.8
+        ],
+        "node": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "sfpp_by_channel_s": {
+          "0": [
+            34.0,
+            0.4,
+            0.8,
+            11.7,
+            10.9,
+            0.5,
+            12.2,
+            0.7,
+            1.3,
+            0.2,
+            0.8,
+            0.5,
+            0.6
+          ]
+        },
+        "sfpp_by_preset_s": {
+          "SHORT_FAST": [
+            34.0,
+            0.4,
+            0.8,
+            11.7,
+            10.9,
+            0.5,
+            12.2,
+            0.7,
+            1.3,
+            0.2,
+            0.8,
+            0.5,
+            0.6
+          ]
+        },
+        "sfpp_s": [
+          34.0,
+          0.4,
+          0.8,
+          11.7,
+          10.9,
+          0.5,
+          12.2,
+          0.7,
+          1.3,
+          0.2,
+          0.8,
+          0.5,
+          0.6
+        ]
+      },
+      "phases": {
+        "edges_s": [
+          60.0,
+          480.0
+        ],
+        "names": [
+          "steady",
+          "absent",
+          "return"
+        ],
+        "sfpp_by_kind_s": [
+          {
+            "sr:advert": 1.5
+          },
+          {
+            "sr:advert": 5.3
+          },
+          {
+            "sr:advert": 64.5,
+            "sr:item_frame": 2.8,
+            "sr:item_request": 0.3
+          }
+        ],
+        "sfpp_s": [
+          1.5,
+          5.3,
+          67.6
+        ]
+      },
+      "presets": [
+        "SHORT_FAST"
+      ],
+      "sfpp_by_kind_s": {
+        "sr:advert": 71.3,
+        "sr:item_frame": 2.8,
+        "sr:item_request": 0.3
+      }
+    },
+    "archive_backlog": {
+      "archives": {
+        "3": {
+          "end": 0,
+          "max": 0,
+          "mean": 0,
+          "p90": 0,
+          "samples": 12
+        },
+        "4": {
+          "end": 0,
+          "max": 4,
+          "mean": 0.36,
+          "p90": 0,
+          "samples": 11
+        },
+        "6": {
+          "end": 0,
+          "max": 1,
+          "mean": 0.08,
+          "p90": 0,
+          "samples": 12
+        }
+      },
+      "step_s": 300.0
+    },
+    "archive_coverage": {
+      "archives": {
+        "3": {
+          "held_share": 1.0,
+          "held_texts": 10,
+          "live_share": 0.0,
+          "live_texts": 0,
+          "offline_s": 0.0,
+          "own_texts": 10
+        },
+        "4": {
+          "held_share": 1.0,
+          "held_texts": 10,
+          "live_share": 0.0,
+          "live_texts": 0,
+          "offline_s": 420.0,
+          "own_texts": 0
+        },
+        "6": {
+          "held_share": 1.0,
+          "held_texts": 10,
+          "live_share": 1.0,
+          "live_texts": 10,
+          "offline_s": 0.0,
+          "own_texts": 0
+        }
+      },
+      "ceiling": 1.0,
+      "held": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 3,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "in_no_archive": 0,
+      "live": {
+        "max": 1.0,
+        "mean": 0.3333,
+        "median": 0.0,
+        "min": 0.0,
+        "n": 3,
+        "p10": 0.0,
+        "p90": 0.0
+      },
+      "protocol_running": true,
+      "texts": 10
+    },
+    "archives": [
+      3,
+      4,
+      6
+    ],
+    "gate_activity": {
+      "channel_percent": 40.0,
+      "drain_retries": 0,
+      "duty_share": 0.5,
+      "enabled": false,
+      "polite_channel_percent": 25.0,
+      "refusals_by_kind": {},
+      "refusals_by_node": {},
+      "refusals_by_reason": {},
+      "refusals_total": 0
+    },
+    "history_repair": {
+      "archives": {
+        "3": {
+          "dropped": 0,
+          "held_end": 32,
+          "initial_held": 32,
+          "repairable": 32,
+          "series": [
+            {
+              "held": 32,
+              "share": 1.0,
+              "t_s": 0.0
+            },
+            {
+              "held": 32,
+              "share": 1.0,
+              "t_s": 3600.0
+            }
+          ],
+          "share_end": 1.0
+        },
+        "4": {
+          "dropped": 0,
+          "held_end": 32,
+          "initial_held": 32,
+          "repairable": 32,
+          "series": [
+            {
+              "held": 32,
+              "share": 1.0,
+              "t_s": 0.0
+            },
+            {
+              "held": 32,
+              "share": 1.0,
+              "t_s": 3600.0
+            }
+          ],
+          "share_end": 1.0
+        },
+        "6": {
+          "dropped": 0,
+          "held_end": 32,
+          "initial_held": 32,
+          "repairable": 32,
+          "series": [
+            {
+              "held": 32,
+              "share": 1.0,
+              "t_s": 0.0
+            },
+            {
+              "held": 32,
+              "share": 1.0,
+              "t_s": 3600.0
+            }
+          ],
+          "share_end": 1.0
+        }
+      },
+      "objects": 32,
+      "share_end": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 3,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "step_s": 3600.0
+    },
+    "mesh_counters": {
+      "airtime_ms": 79578.75200000001,
+      "bytes_on_air": 88789,
+      "dropped_to_backoff_cap": 0,
+      "dropped_unsigned_strict": 0,
+      "duty_blocked_sends": 0,
+      "lost_to_collision": 0,
+      "lost_to_half_duplex": 0,
+      "lost_to_phy": 40,
+      "nodes_brought_up": 1,
+      "nodes_taken_down": 1,
+      "queue_drops": 0,
+      "sends_while_offline": 7,
+      "transmissions": 513
+    },
+    "node_cost": {
+      "gate": {
+        "channel_percent": 40.0,
+        "duty_cycle_percent": 10.0,
+        "polite_channel_percent": 25.0,
+        "tx_percent": 5.0
+      },
+      "per_node": {
+        "chutil_ge_max_share": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "chutil_ge_polite_share": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "chutil_mean": [
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8,
+          1.8
+        ],
+        "chutil_p90": [
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35,
+          2.35
+        ],
+        "chutil_peak": [
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209,
+          3.209
+        ],
+        "duty_blocked": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "main_tx_s": [
+          36.4,
+          0.7,
+          0.9,
+          12.5,
+          11.1,
+          0.6,
+          12.5,
+          0.7,
+          1.5,
+          0.5,
+          0.9,
+          0.6,
+          0.8
+        ],
+        "polite_closed_share": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "send_closed_share": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "sfpp_tx_s": [
+          34.0,
+          0.4,
+          0.8,
+          11.7,
+          10.9,
+          0.5,
+          12.2,
+          0.7,
+          1.3,
+          0.2,
+          0.8,
+          0.5,
+          0.6
+        ],
+        "tx_ge_cap_share": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tx_ge_gate_share": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tx_mean": [
+          0.517,
+          0.011,
+          0.012,
+          0.185,
+          0.141,
+          0.006,
+          0.185,
+          0.007,
+          0.025,
+          0.008,
+          0.01,
+          0.004,
+          0.013
+        ],
+        "tx_peak": [
+          0.991,
+          0.02,
+          0.025,
+          0.342,
+          0.303,
+          0.016,
+          0.335,
+          0.018,
+          0.042,
+          0.013,
+          0.025,
+          0.016,
+          0.022
+        ]
+      },
+      "samples_every_s": 30.0,
+      "summary": {
+        "archive_nodes": 3,
+        "chutil_p90_max": 2.35,
+        "chutil_peak_max": 3.209,
+        "duty_blocked_total": 0,
+        "nodes_chutil_p90_ge_max": 0,
+        "nodes_chutil_p90_ge_polite": 0,
+        "nodes_tx_peak_ge_cap": 0,
+        "nodes_tx_peak_ge_gate": 0,
+        "polite_closed_archive_max": 0.0,
+        "polite_closed_archive_mean": 0.0,
+        "polite_closed_max": 0.0,
+        "polite_closed_mean": 0.0,
+        "send_closed_archive_max": 0.0,
+        "send_closed_archive_mean": 0.0,
+        "send_closed_max": 0.0,
+        "send_closed_mean": 0.0,
+        "sfpp_share_of_airtime": 0.936,
+        "top_sfpp_senders": [
+          {
+            "archive": false,
+            "node": 0,
+            "sfpp_share": 0.9341,
+            "sfpp_tx_s": 34.0,
+            "tx_peak": 0.991
+          },
+          {
+            "archive": true,
+            "node": 6,
+            "sfpp_share": 0.976,
+            "sfpp_tx_s": 12.2,
+            "tx_peak": 0.335
+          },
+          {
+            "archive": true,
+            "node": 3,
+            "sfpp_share": 0.936,
+            "sfpp_tx_s": 11.7,
+            "tx_peak": 0.342
+          },
+          {
+            "archive": true,
+            "node": 4,
+            "sfpp_share": 0.982,
+            "sfpp_tx_s": 10.9,
+            "tx_peak": 0.303
+          },
+          {
+            "archive": false,
+            "node": 8,
+            "sfpp_share": 0.8667,
+            "sfpp_tx_s": 1.3,
+            "tx_peak": 0.042
+          }
+        ],
+        "tx_peak_max": 0.991,
+        "tx_peak_max_node": 0
+      }
+    },
+    "ordinary_coverage": {
+      "duration_s": 3600.0,
+      "held_share_all": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 10,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "held_share_online_half": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 10,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "held_share_online_half_filing": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 10,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "held_share_online_half_not_filing": null,
+      "held_share_possible": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 10,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "held_share_reachable": {
+        "max": 1.0,
+        "mean": 1.0,
+        "median": 1.0,
+        "min": 1.0,
+        "n": 10,
+        "p10": 1.0,
+        "p90": 1.0
+      },
+      "nodes": 10,
+      "nodes_filing_overheard": 0,
+      "nodes_holding_none": 0,
+      "nodes_possible": 10,
+      "nodes_running_overhear_logic": 10,
+      "nodes_unreachable": 0,
+      "overheard_lag_s": null,
+      "per_node": {
+        "files_overheard": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "held": [
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10
+        ],
+        "held_possible": [
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10
+        ],
+        "held_share_possible": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "hops_to_archive": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "live": [
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10
+        ],
+        "node": [
+          0,
+          1,
+          2,
+          5,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "node_texts": {
+          "live": 100,
+          "nodes_filing_overheard": 0,
+          "overheard": 0,
+          "requested": 0,
+          "unit": "node-texts"
+        },
+        "offline_s": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "overheard": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "possible": [
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10,
+          10
+        ],
+        "requested": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "requested_lag_s": null,
+      "texts": 10,
+      "texts_by_path": {
+        "live": 100,
+        "overheard": 0,
+        "requested": 0
+      }
+    },
+    "overhearing_bonus": {
+      "lag_s": null,
+      "nodes_per_text": null,
+      "overheard_lag_s": null,
+      "texts_reached": 0,
+      "texts_reached_overheard": 0,
+      "texts_reached_requested": 0,
+      "unit": "distinct-texts",
+      "upper_bound": true
+    },
+    "repair_lag": {
+      "packet": {
+        "max_s": null,
+        "missing_after_1h": null,
+        "missing_after_1h_of": 0,
+        "missing_after_6h": null,
+        "missing_after_6h_of": 0,
+        "p50_s": null,
+        "p90_s": null,
+        "p99_s": null,
+        "pairs": 0,
+        "repaired": 0,
+        "unrepaired": 0
+      },
+      "session": {
+        "max_s": 364.7,
+        "missing_after_1h": null,
+        "missing_after_1h_of": 0,
+        "missing_after_6h": null,
+        "missing_after_6h_of": 0,
+        "p50_s": 327.3,
+        "p90_s": 354.7,
+        "p99_s": 354.7,
+        "pairs": 10,
+        "repaired": 10,
+        "unrepaired": 0
+      }
+    },
+    "scored_texts": 10,
+    "session_catchup": [
+      {
+        "archive": 4,
+        "censored": false,
+        "held_by_end": 10,
+        "missed": 10,
+        "recoverable": 10,
+        "t_return_s": 480.0,
+        "tau_100_s": 237.3,
+        "tau_50_s": 94.3,
+        "tau_90_s": 217.4
+      }
+    ],
+    "sfpp_share": {
+      "busiest_hour": {
+        "airtime_s": 79.2,
+        "airtime_share": 0.9342,
+        "bytes": 88351,
+        "bytes_share": 0.9639,
+        "sfpp_airtime_s": 74.0,
+        "sfpp_bytes": 85162,
+        "start_h": 0
+      },
+      "hours": [
+        {
+          "airtime_s": 79.2,
+          "airtime_share": 0.9342,
+          "bytes": 88351,
+          "bytes_share": 0.9639,
+          "sfpp_airtime_s": 74.0,
+          "sfpp_bytes": 85162,
+          "start_h": 0
+        },
+        {
+          "airtime_s": 0.4,
+          "airtime_share": 1.0,
+          "bytes": 438,
+          "bytes_share": 1.0,
+          "sfpp_airtime_s": 0.4,
+          "sfpp_bytes": 438,
+          "start_h": 1
+        }
+      ],
+      "run": {
+        "airtime_s": 79.6,
+        "airtime_share": 0.9347,
+        "bytes": 88789,
+        "bytes_share": 0.9641,
+        "sfpp_airtime_s": 74.4,
+        "sfpp_bytes": 85600
+      }
+    },
+    "transmissions": {
+      "airtime_s": 74.4,
+      "by_kind": {
+        "sr:advert": {
+          "airtime_s": 71.3,
+          "frames": 378,
+          "no_text": 378,
+          "redundant": 0,
+          "relay": 0,
+          "useful": 0
+        },
+        "sr:item_frame": {
+          "airtime_s": 2.8,
+          "frames": 30,
+          "no_text": 0,
+          "redundant": 3,
+          "relay": 17,
+          "useful": 10
+        },
+        "sr:item_request": {
+          "airtime_s": 0.3,
+          "frames": 6,
+          "no_text": 6,
+          "redundant": 0,
+          "relay": 0,
+          "useful": 0
+        }
+      },
+      "copies_after_first": {
+        "max": 4,
+        "mean": 2,
+        "median": 1.5,
+        "min": 1,
+        "n": 10,
+        "p10": 1,
+        "p90": 4,
+        "per_text": [
+          1,
+          3,
+          4,
+          1,
+          4,
+          2,
+          1,
+          1,
+          1,
+          2
+        ],
+        "total": 20
+      },
+      "duplicate_serves": 0,
+      "never_delivered_texts": 0,
+      "never_delivered_transmissions": 0,
+      "no_text": 384,
+      "preload_useful_frames": 0,
+      "redundant": 3,
+      "relay": 17,
+      "text_frames": 30,
+      "texts_carried": 10,
+      "texts_delivered": 10,
+      "total": 414,
+      "useful": 10
+    }
+  },
+  "second_hole_age_h": null,
+  "second_n": 0,
+  "second_returned_s": null,
+  "seed": 7,
+  "servers": 3,
+  "sfpp": {
+    "accepts_past_own_window": 0,
+    "advert_bytes": 39639,
+    "advert_bytes_d22": 40182,
+    "adverts": 181,
+    "chain_round_trips": 0,
+    "chase_bytes_0_6": 0,
+    "chase_bytes_12_24": 0,
+    "chase_bytes_6_12": 0,
+    "chase_bytes_gt24": 0,
+    "chase_requests_0_6": 0,
+    "chase_requests_12_24": 0,
+    "chase_requests_6_12": 0,
+    "chase_requests_gt24": 0,
+    "chase_unserved": 0,
+    "coded_bytes": 0,
+    "coded_frames": 0,
+    "coded_recovered": 0,
+    "doomed_decode_skips": 0,
+    "enum_provide_bytes": 0,
+    "enum_provides": 0,
+    "enum_request_bytes": 0,
+    "enum_requests": 0,
+    "enum_retries": 0,
+    "frame_filing_refused": 0,
+    "frames_resent": 0,
+    "frames_sent": 13,
+    "hop_by_reach_frames": 0,
+    "item_request_bytes": 148,
+    "item_requests": 6,
+    "item_retries": 0,
+    "objects_moved": 10,
+    "overheard_recheck": 0,
+    "paced_frames": 7,
+    "paced_wait_ms": 263289.95539063035,
+    "provide_bytes": 1157,
+    "provides": 13,
+    "queue_busy_advert": 0,
+    "range_listing_frames": 0,
+    "range_listing_holes": 0,
+    "range_listing_replies": 0,
+    "range_listings_sent": 0,
+    "relay_dedupe_dropped": 0,
+    "reply_hop_limited_frames": 0,
+    "reply_seq_early_finishes": 0,
+    "reply_seq_frames": 0,
+    "reply_seq_gap_reasks": 0,
+    "reply_seq_not_held": 0,
+    "reply_seq_skipped": 0,
+    "request_advert_fallbacks": 0,
+    "request_advert_frames": 0,
+    "request_advert_serves": 0,
+    "request_adverts": 0,
+    "requests_past_own_window": 0,
+    "resend_missing_only": 0,
+    "resurrection_suppressed": 0,
+    "resurrections": 0,
+    "retention_evicted": 0,
+    "serve_once_broadcasts": 0,
+    "serve_once_skipped": 0,
+    "serve_peer_capped": 0,
+    "serve_refused_missing": 0,
+    "serves_refused_own_window": 0,
+    "serves_refused_requester_scope": 0,
+    "sketch_decode_fail": 0,
+    "sketch_decode_ok": 0,
+    "sketch_provides": 0,
+    "sketch_requests": 0,
+    "stamp_refiles": 0,
+    "tomb_suppressed_requests": 0,
+    "tombstones_expired": 0,
+    "tombstones_held": 0,
+    "wage_no_overlap": 0,
+    "wage_scope_requests": 0,
+    "window_digest_buckets": 0,
+    "window_digest_bytes": 0,
+    "window_digest_replies": 0,
+    "window_digest_request_bytes": 0,
+    "window_digest_requests": 0,
+    "window_summary_mismatches": 0
+  },
+  "sfpp_enabled": true,
+  "shared_root": "000102030405060708090a0b0c0d0e0f",
+  "sketch_capacity": 4,
+  "snr_jitter": false,
+  "snr_jitter_default_sd": 1.5,
+  "snr_jitter_links": 0,
+  "sr_airtime_ms": 74365.7,
+  "sr_bytes": 40944,
+  "summary_cache_hits": 0,
+  "summary_cache_invalidations": 30,
+  "summary_cache_misses": 516,
+  "tombstones_held": 0,
+  "traffic": {
+    "acks_delivered": 0,
+    "acks_sent": 0,
+    "airtime_by_kind": {
+      "nodeinfo": 0.6,
+      "position": 1.6,
+      "sr:advert": 71.3,
+      "sr:item_frame": 2.8,
+      "sr:item_request": 0.3,
+      "telemetry": 1.4,
+      "text": 1.6
+    },
+    "airtime_ms": 79578.8,
+    "bytes_by_kind": {
+      "nodeinfo": 392,
+      "position": 750,
+      "sr:advert": 82782,
+      "sr:item_frame": 2670,
+      "sr:item_request": 148,
+      "telemetry": 727,
+      "text": 1320
+    },
+    "bytes_on_air": 88789,
+    "cancel_refused_by_role": 37,
+    "cancelled_by_weaker_relay": 0,
+    "cancelled_reach_lost": 0,
+    "channel_utilisation": 0.022,
+    "client_base_dupes_direct": 0,
+    "client_base_fillins": 0,
+    "congestion_coefficient": 1.0,
+    "congestion_input": "hotstore",
+    "cr_var_faster": 0,
+    "cr_var_no_basis": 0,
+    "cr_var_preset": 0,
+    "cr_var_slower": 0,
+    "deferrals": 133,
+    "dm_blocked_no_key": 0,
+    "dropped_downgrade": 0,
+    "dropped_ignored_relay": 0,
+    "dropped_nonstandard_portnum": 0,
+    "dropped_to_backoff_cap": 0,
+    "dropped_unsigned_strict": 0,
+    "dropped_unverifiable": 0,
+    "ducted_receptions": 0,
+    "ducted_transmissions": 0,
+    "duty_blocked_sends": 0,
+    "early_floods": 0,
+    "extra_repeats_suppressed": 0,
+    "extra_repeats_tolerated": 0,
+    "favourite_late_clamps": 0,
+    "hop_congested_rolls": 0,
+    "hop_congestion_ticks": 121,
+    "hop_dropped_full": 0,
+    "hop_limit_lowered": 0,
+    "hop_limit_preserved": 0,
+    "hop_limit_zeroed": 0,
+    "hop_rolls": 17,
+    "hop_samples": 2838,
+    "hop_unthrottled_rolls": 17,
+    "hop_upgrades": 0,
+    "hops_exhausted": 0,
+    "late_window_clamps": 0,
+    "links_severed": 0,
+    "lost_to_collision": 0,
+    "lost_to_half_duplex": 0,
+    "lost_to_noise_excursion": 0,
+    "lost_to_noise_floor": 0,
+    "lost_to_phy": 40,
+    "next_hop_ambiguous": 0,
+    "next_hop_fallbacks": 0,
+    "next_hop_learned": 0,
+    "next_hop_unicast": 0,
+    "next_hop_unresolved": 1,
+    "node_air_util_tx_percent": {
+      "max": 0.5165,
+      "mean": 0.0863,
+      "median": 0.0115,
+      "min": 0.0039,
+      "p10": 0.0058,
+      "p90": 0.1847
+    },
+    "node_channel_util_percent": {
+      "max": 1.7999,
+      "mean": 1.7999,
+      "median": 1.7999,
+      "min": 1.7999,
+      "p10": 1.7999,
+      "p90": 1.7999
+    },
+    "nodedb_evictions": 0,
+    "nodes_brought_up": 1,
+    "nodes_taken_down": 1,
+    "observed_senders": 11,
+    "opaque_relays": 0,
+    "originated": {
+      "dm": 0,
+      "nodeinfo": 5,
+      "position": 17,
+      "telemetry": 14,
+      "text": 0
+    },
+    "packets_by_kind": {
+      "nodeinfo": 10,
+      "position": 36,
+      "sr:advert": 378,
+      "sr:item_frame": 30,
+      "sr:item_request": 6,
+      "telemetry": 31,
+      "text": 22
+    },
+    "packets_refused_too_large_strict": 0,
+    "packets_signed": 0,
+    "packets_too_large_to_sign": 0,
+    "queue_drops": 0,
+    "rebroadcast_suppressed_by_mode": 0,
+    "rebroadcasts": 274,
+    "rebroadcasts_cancelled": 2493,
+    "rebroadcasts_queued": 2767,
+    "receptions": 6053,
+    "reliable_failures": 0,
+    "reliable_retx": 0,
+    "role_unavailable_in_version": 0,
+    "route_cache_hits": 0,
+    "route_cache_writes": 0,
+    "route_expired_failures": 0,
+    "route_expired_ttl": 0,
+    "routes_lost_to_eviction": 0,
+    "saved_by_quiet_band": 0,
+    "sends_while_offline": 7,
+    "signature_bootstraps": 0,
+    "text_objects": 42,
+    "tm_rate_limit_drops": 0,
+    "traceroute_replies": 0,
+    "traceroute_routes_learned": 0,
+    "traceroute_uncorroborated": 0,
+    "traceroutes_sent": 0,
+    "transmissions": 513,
+    "tx_power_var_broadcast_kept": 0,
+    "tx_power_var_db_saved": 0.0,
+    "tx_power_var_no_basis": 0,
+    "tx_power_var_reduced": 0,
+    "warm_demotions": 0,
+    "warm_evictions": 0,
+    "warm_promotions": 0,
+    "wiped_by_periodic": 0
+  },
+  "util_gate": false,
+  "wage": false,
+  "wage_standard_tiers": [],
+  "wage_tomb": false,
+  "whole_window_adverts": 181,
+  "whole_window_failures": 0,
+  "whole_window_skips": 0,
+  "window_exchange": "per-node",
+  "window_exchange_expired": 0,
+  "window_hours": 24.0,
+  "window_metrics": {
+    "bucket_summary_agree_share_w": 1.0,
+    "holes_accepted_lost": 0,
+    "holes_by_age": {
+      "0-6": 0,
+      "12-24": 0,
+      "6-12": 0,
+      ">24": 0
+    },
+    "margin_s": 300.0,
+    "objects_outside_w": {
+      "3": 0,
+      "4": 0,
+      "6": 0
+    },
+    "window_agree_share": 1.0,
+    "window_hours": 24.0
+  },
+  "window_summaries_suppressed": 0,
+  "window_summary": "off",
+  "world": {
+    "name": "generated:uniform",
+    "path": null,
+    "sha256": null
+  },
+  "writer": 3
+}

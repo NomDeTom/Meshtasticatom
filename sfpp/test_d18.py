@@ -88,13 +88,15 @@ class Metrics(unittest.TestCase):
         local = bench.scenario_t7(
             **{
                 **common,
-                "extra": ["--bucket-mode", "local", "--reorder-ms", "5000"],
+                "extra": ["--bucket-mode", "local", "--reorder-ms", "5000",
+                          "--position-interval-s", "900", "--telemetry-interval-s", "1800"],
             }
         )
         content = bench.scenario_t7(
             **{
                 **common,
-                "extra": ["--bucket-mode", "content", "--reorder-ms", "5000"],
+                "extra": ["--bucket-mode", "content", "--reorder-ms", "5000",
+                          "--position-interval-s", "900", "--telemetry-interval-s", "1800"],
             }
         )
         self.assertLess(

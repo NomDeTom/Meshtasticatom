@@ -213,15 +213,29 @@ WINDOW_QUANTUM_MS = 300_000.0
 # what a 500-node sweep does not need in every report.
 PER_NODE_DETAIL_MAX_NODES = 256
 
+def parse_role_assign(value):
+    """A `degree:<share>` role assignment, or SpecError. Off is the empty string."""
+    kind, sep, share = str(value).partition(":")
+    if not sep or kind != "degree":
+        raise ValueError(f"role-assign must be degree:<share>, got {value!r}")
+    try:
+        fraction = float(share)
+    except ValueError:
+        raise ValueError(f"role-assign share must be a number, got {share!r}") from None
+    if not 0.0 < fraction < 1.0:
+        raise ValueError(f"role-assign share must be between 0 and 1, got {fraction}")
+    return fraction
+
+
 # The traffic mix. NodeInfo is every three hours in the firmware's defaults, not hourly.
 MIX = (
-    T.Class("position", T.POSITION_APP, 4.0, 20, 4, 1.0),
-    T.Class("telemetry", T.TELEMETRY_APP, 2.0, 24, 6, 1.0),
-    T.Class("nodeinfo", T.NODEINFO_APP, 0.33, 40, 8, 1.0),
+    T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0, router_per_hour=1.0 / 12),
+    T.Class("telemetry", T.TELEMETRY_APP, 1.0, 24, 6, 1.0, router_per_hour=1.0 / 12),
+    T.Class("nodeinfo", T.NODEINFO_APP, 0.33, 40, 8, 1.0, congestion_scaled=False),
     T.Class("text", T.TEXT_MESSAGE_APP, 1.2, 53, 20, 0.4, archived=True),
     # Rate filled in from --dm-per-hour; zero here so a run that does not ask for DMs is identical
     # to every run made before they existed.
-    T.Class("dm", T.TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True),
+    T.Class("dm", T.TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True, congestion_scaled=False),
 )
 
 
@@ -242,6 +256,11 @@ def _traffic_class(opts, cls):
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
             cls = replace(cls, per_hour=3600.0 / float(seconds))
+            # A router's position cannot go below 12 h on the default channel; telemetry may.
+            if cls.name == "position":
+                cls = replace(cls, router_per_hour=3600.0 / max(float(seconds), 43200.0))
+            elif cls.name == "telemetry":
+                cls = replace(cls, router_per_hour=3600.0 / float(seconds))
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
@@ -1257,6 +1276,13 @@ class Campaign:
         else:
             duty_cycle_percent = float(self.conf.REGION["duty_cycle"])
         self.duty_cycle_percent = duty_cycle_percent
+        role_mix = getattr(opts, "role_mix", None) or None
+        role_placement = getattr(opts, "role_placement", "degree")
+        role_assign = getattr(opts, "role_assign", "") or ""
+        if role_assign:
+            share = parse_role_assign(role_assign)
+            role_mix = {M.ROUTER: share, M.CLIENT: 1.0 - share}
+            role_placement = "degree"
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -1274,7 +1300,7 @@ class Campaign:
             profile=_profile_for(opts),
             old_profile=getattr(opts, "old_profile", "legacy"),
             legacy_fraction=getattr(opts, "legacy_fraction", 0.0),
-            role_mix=getattr(opts, "role_mix", None) or None,
+            role_mix=role_mix,
             router_late_fraction=getattr(opts, "router_late_fraction", 0.0),
             client_base_fraction=getattr(opts, "client_base_fraction", 0.0),
             favourite_routers=getattr(opts, "favourite_routers", False),
@@ -1292,7 +1318,7 @@ class Campaign:
             signature_policy=signature_policy,
             platform_mix=getattr(opts, "platform_mix", "uniform"),
             siting_mix=getattr(opts, "siting_mix", "uniform"),
-            role_placement=getattr(opts, "role_placement", "degree"),
+            role_placement=role_placement,
             amplifier_mix=getattr(opts, "amplifier_mix", "none"),
             amplify_worst=getattr(opts, "amplify_worst", 0.0),
             stretch=getattr(opts, "stretch", 1.0),
@@ -1388,6 +1414,7 @@ class Campaign:
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
+            density=float(getattr(opts, "density", 1.0)),
             congestion_scaling=not opts.no_congestion_scaling,
             congestion_mode=getattr(opts, "congestion_mode", "adaptive"),
             online_cap=opts.max_num_nodes,
@@ -10542,13 +10569,31 @@ def build_parser():
         "--position-interval-s",
         type=float,
         default=None,
-        help="a device's position broadcast interval; 900 s is 4 per hour, the mix's default",
+        help="a device's position broadcast interval; 3600 s is 1 per hour, the firmware default. "
+        "Routers clamp to 12 h (43200 s) on the default channel",
     )
     ap.add_argument(
         "--telemetry-interval-s",
         type=float,
         default=None,
-        help="a device's telemetry broadcast interval; 1800 s is 2 per hour, the mix's default",
+        help="a device's telemetry broadcast interval; 3600 s is 1 per hour, the firmware default. "
+        "Routers default to 12 h, but an explicit value applies as configured",
+    )
+    ap.add_argument(
+        "--role-assign",
+        default="",
+        help="role assignment from the topology: 'degree:<share>' puts ROUTER on the top "
+        "<share> of nodes by distinct-neighbour count and CLIENT on the rest; off keeps the "
+        "world's recorded roles",
+    )
+    ap.add_argument(
+        "--density",
+        type=float,
+        default=1.0,
+        help="the load axis as mesh density: n times the senders on the same nodes. Every rate "
+        "is multiplied by n before congestion scaling, and the coefficient is read at n x "
+        "N_online (Default.h:119-158): clients rise by n x coef(N)/coef(nN), routers, "
+        "nodeinfo and texts by n. 1 is today's mesh",
     )
     ap.add_argument(
         "--nodeinfo-interval-s",

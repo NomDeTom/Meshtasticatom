@@ -1,7 +1,7 @@
 """Relay-cost campaign arms: reply hop limits and the peer-archive advert table.
 
 The default path must keep every value 38946c0 produced; the fixture under
-`fixtures/relaycost_default_38946c0.json` is that commit's result for the small seeded cell
+`fixtures/relaycost_default_2ba69c48.json` is that commit's result for the small seeded cell
 below, with only run metadata (commit, wall time, cell name, version) removed. Later bases add
 fields (the gate and code-stamp blocks); those are ignored, but no pre-existing value may move.
 """
@@ -73,10 +73,10 @@ class DefaultIsUnchanged(unittest.TestCase):
         else:
             self.assertEqual(expected, got, path)
 
-    def test_the_default_cell_matches_38946c0(self):
+    def test_the_default_cell_matches_2ba69c48(self):
         here = os.path.dirname(__file__)
         with open(
-            os.path.join(here, "fixtures", "relaycost_default_38946c0.json"),
+            os.path.join(here, "fixtures", "relaycost_default_2ba69c48.json"),
             encoding="utf-8",
         ) as handle:
             expected = json.load(handle)

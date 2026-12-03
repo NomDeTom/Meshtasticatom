@@ -25,6 +25,8 @@ TELEMETRY_APP = 67
 # firmware changing.
 CLIENT = "CLIENT"
 CLIENT_MUTE = "CLIENT_MUTE"
+ROUTER = "ROUTER"
+ROUTER_LATE = "ROUTER_LATE"
 
 HASH_SIZE = 16  # SFPP_HASH_SIZE
 BROADCAST = 0xFFFFFFFF
@@ -42,17 +44,24 @@ class Class:
     # Addressed to one peer rather than broadcast. A DM is PKI-encrypted and asks for an ack, so it
     # exercises next-hop routing and the retry ladder where a broadcast exercises the flood.
     directed: bool = False
+    # Default.cpp:41-51 exempts the router roles (and SENSOR/TRACKER/TAK_TRACKER, which the mesh
+    # here does not model) from the congestion coefficient. The nodeinfo broadcast is exempt for
+    # every role (NodeInfoModule.cpp:131/171/249).
+    congestion_scaled: bool = True
+    # ROUTER/ROUTER_LATE's own default for position and telemetry (Default.h:19-20,84-87). None
+    # leaves the class rate for every role; position is additionally clamped up to 12 h.
+    router_per_hour: float | None = None
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
 DEFAULT_MIX = (
-    Class("position", POSITION_APP, 4.0, 20, 4, 1.0),
-    Class("telemetry", TELEMETRY_APP, 2.0, 24, 6, 1.0),
-    Class("nodeinfo", NODEINFO_APP, 1.0, 40, 8, 1.0),
+    Class("position", POSITION_APP, 1.0, 20, 4, 1.0, router_per_hour=1.0 / 12),
+    Class("telemetry", TELEMETRY_APP, 1.0, 24, 6, 1.0, router_per_hour=1.0 / 12),
+    Class("nodeinfo", NODEINFO_APP, 0.33, 40, 8, 1.0, congestion_scaled=False),
     Class("text", TEXT_MESSAGE_APP, 1.2, 53, 20, 0.4, archived=True),
     # Direct messages. Rate 0 by default: --dm-per-hour turns them on, because every result
     # published before they existed was measured without them and they are not free.
-    Class("dm", TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True),
+    Class("dm", TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True, congestion_scaled=False),
 )
 
 
@@ -170,6 +179,10 @@ def diurnal_weight(shape, hour_of_day):
     return weights[int(hour_of_day) % 24] / (sum(weights) / 24.0)
 
 
+# Roles Default.cpp:41-51 leaves unscaled. The firmware also lists SENSOR, TRACKER and TAK_TRACKER;
+# this mesh has no such roles, so the corpus tail is folded into CLIENT.
+UNSCALED_ROLES = (ROUTER, ROUTER_LATE)
+
 # Default.h congestionScalingCoefficient, 2.5 and 2.6: the per-node throttle depends on the modem
 # preset, and the two shortest presets switch it off entirely rather than throttling at all.
 PRESET_THROTTLING_FACTOR = {
@@ -258,6 +271,7 @@ class Generator:
         root_hash,
         mix=DEFAULT_MIX,
         text_scale=1.0,
+        density=1.0,
         congestion_scaling=True,
         congestion_mode="adaptive",
         position_throttle=1,
@@ -281,6 +295,10 @@ class Generator:
         # Classes the run takes off the air. The emitter sample and every schedule draw stay on
         # the stream; only the emission is suppressed, so the other classes stay paired.
         self.drop_classes = frozenset(drop_classes or ())
+        # The load axis: n times the senders on the same mesh. Rates are multiplied before the
+        # congestion coefficient, and the coefficient is read at n x N_online, so a scaled class
+        # rises by n x coef(N)/coef(nN) while an unscaled one rises exactly n x.
+        self.density = max(0.0, float(density))
         preset = mesh.conf.current_preset
         # Device broadcasts stretch with mesh size and user text does not, under whichever era's
         # throttle the mesh's own profile carries. adaptive vs static: MODEL.md.
@@ -315,7 +333,8 @@ class Generator:
                     len(mesh.nodes)
                     if congestion_input == "truesize"
                     else min(len(mesh.nodes), online_cap)
-                ),
+                )
+                * self.density,
                 self.sf,
                 self.bw,
                 model=self.congestion_model,
@@ -400,11 +419,18 @@ class Generator:
             chosen = rng.sample(range(node_count), count)
             self.emitters[cls.name] = set(chosen)
 
+    def _unscaled_role(self, node_index):
+        """Whether this node's role is outside Default.cpp's congestion scaling."""
+        return self.mesh.nodes[node_index].role in UNSCALED_ROLES
+
     def node_congestion(self, node_index):
         """The coefficient this node would apply right now, from its own view of the mesh.
 
         `congestion_input` chooses what that view is, which is the point of the arm - MODEL.md.
+        A router role returns 1.0 before any mode: the firmware never scales it.
         """
+        if self._unscaled_role(node_index):
+            return 1.0
         if self.congestion_mode != "adaptive":
             return self.congestion
         node = self.mesh.nodes[node_index]
@@ -416,7 +442,7 @@ class Generator:
         else:
             online = min(node.num_online(self.mesh.now) + 1, self.online_cap)
         return congestion_coefficient(
-            online,
+            online * self.density,
             self.sf,
             self.bw,
             model=node.profile.congestion_model,
@@ -438,32 +464,40 @@ class Generator:
             return len(TEXT_LENGTH_COUNTS)
         return max(8, int(self.rng.gauss(cls.mean_bytes, cls.sigma_bytes)))
 
+    def class_rate(self, name, node_index):
+        """The offered per-node rate for a class and node, before the congestion coefficient.
+
+        Position and telemetry follow the firmware's router defaults: ROUTER/ROUTER_LATE send
+        12 h there, and an explicit position interval is clamped up to 12 h on the default
+        channel (Default.h:19-20,84-87; NodeDB.cpp:725-728). NodeInfo and DMs are unscaled user
+        or device traffic; text is the archived user traffic. Density multiplies every rate by n.
+        """
+        cls = next(c for c in self.mix if c.name == name)
+        if cls.archived:
+            return cls.per_hour * (self.text_scale if name == "text" else 1.0) * self.density
+        if name in ("position", "telemetry") and self._unscaled_role(node_index):
+            if self.broadcast_interval_s:
+                seconds = float(self.broadcast_interval_s)
+                if name == "position":
+                    seconds = max(seconds, 43200.0)
+                return 3600.0 / seconds * self.density / self.throttle.get(name, 1)
+            if cls.router_per_hour is not None:
+                return cls.router_per_hour * self.density / self.throttle.get(name, 1)
+        base = (
+            3600.0 / self.broadcast_interval_s
+            if self.broadcast_interval_s
+            else cls.per_hour
+        )
+        return base * self.density / self.throttle.get(name, 1)
+
     def schedule(self, duration_ms):
         """Lay every originated packet onto the mesh's event queue."""
         for cls in self.mix:
-            if cls.archived:
-                # `text_scale` is the replay's text suppressor. A second archived class is the
-                # arm being measured, so its own rate is not scaled away with the text.
-                rate = cls.per_hour * (self.text_scale if cls.name == "text" else 1.0)
-            else:
-                # An operator-set interval for every device class, or the per-class mix. Congestion
-                # scaling and the region throttle still apply on top of either.
-                base = (
-                    3600.0 / self.broadcast_interval_s
-                    if self.broadcast_interval_s
-                    else cls.per_hour
-                )
-                # adaptive lays candidates down at the most permissive rate and thins at emit
-                # time; static divides the rate by one constant. MODEL.md.
-                rate = base / self.throttle.get(cls.name, 1)
-                rate = (
-                    rate / self.congestion_floor
-                    if self.congestion_mode == "adaptive"
-                    else rate / self.congestion
-                )
-            if rate <= 0:
-                continue
-            adaptive = self.congestion_mode == "adaptive" and not cls.archived
+            adaptive = (
+                self.congestion_mode == "adaptive"
+                and not cls.archived
+                and cls.congestion_scaled
+            )
             diurnal = self.diurnal != "flat" and cls.name in self.diurnal_classes
             peak = (
                 max(DIURNAL[self.diurnal]) / (sum(DIURNAL[self.diurnal]) / 24.0)
@@ -472,9 +506,22 @@ class Generator:
             )
             # Non-homogeneous Poisson by thinning: generate at peak, keep with weight(t)/peak.
             # The right arrival process, rather than a rescaled uniform one.
-            mean_gap_ms = 3600_000.0 / (rate * peak)
             dropped = cls.name in self.drop_classes
             for node in self.emitters[cls.name]:
+                node_base = self.class_rate(cls.name, node)
+                if node_base <= 0:
+                    continue
+                # adaptive lays candidates down at the most permissive rate and thins at emit
+                # time; static divides the rate by one constant. MODEL.md.
+                if cls.archived or not cls.congestion_scaled:
+                    node_rate = node_base
+                elif adaptive:
+                    node_rate = node_base / self.congestion_floor
+                else:
+                    node_rate = node_base / (
+                        1.0 if self._unscaled_role(node) else self.congestion
+                    )
+                mean_gap_ms = 3600_000.0 / (node_rate * peak)
                 t = self.rng.expovariate(1.0 / mean_gap_ms)
                 while t < duration_ms:
                     keep = True

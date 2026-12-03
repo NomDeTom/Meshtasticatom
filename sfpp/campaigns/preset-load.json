@@ -38,7 +38,9 @@
     "--capture-collision",
     "--track-detection",
     "--topology-file",
-    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json"
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.28"
   ],
   "arms": {
     "mvp": []
