@@ -9,6 +9,8 @@ from pathlib import Path
 
 from . import bench
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 class M13Percentiles(unittest.TestCase):
     def test_p50_and_p90_follow_the_target_set(self):
@@ -433,3 +435,38 @@ class StrictCell(unittest.TestCase):
         )
         rows = result["scorecard"]["session_catchup"]
         self.assertTrue(any(row.get("held_by_end") for row in rows))
+
+
+
+class WindowListingModel(unittest.TestCase):
+    def test_a_window_listing_hole_asks_for_ids_not_a_range_sketch(self):
+        # A whole-window advert that cannot decode leaves a listing hole. The firmware answers a
+        # listing request with paged short IDs (SfppExchange.cpp:605-623); it never sends a range
+        # sketch, which is what _ledger_send_listing used to start.
+        c = bench._campaign(
+            "enum", "SHORT_FAST", 0.1, 1, 60,
+            extra=["--mvp", "--advert-arm", "W"],
+        )
+        try:
+            servers = sorted(c.servers)
+            server = c.servers[servers[0]]
+            peer = servers[1]
+            c.window_ms = c.window_ms or 24 * 3600_000.0
+            c.window_margin_ms = c.window_margin_ms or 300_000.0
+            c.ledger_listing_bounds[(server.index, 0)] = (
+                0.0,
+                c.window_ms - c.window_margin_ms,
+            )
+            c._ledger_for(server.index)
+            sent = []
+            c._sr_send = lambda node, kind, payload, length, **kw: (
+                sent.append((kind, payload)) or True
+            )
+            c.ledger_inflight.pop((server.index, 0), None)
+            c._ledger_send_listing(server, 0, peer)
+        finally:
+            c.close()
+        self.assertTrue(sent, "the listing hole sent nothing")
+        kind, payload = sent[0]
+        self.assertEqual(kind, "sr:enum_request")
+        self.assertTrue(payload.get("window"))

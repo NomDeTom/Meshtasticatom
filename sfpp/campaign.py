@@ -1457,6 +1457,8 @@ class Campaign:
         self.last_listing_ms = {}
         self.ledger_listing_ids = {}
         self.ledger_listing_bounds = {}
+        # Paged short-ID listing over a time window, as SfppExchange.cpp:605-623 sends it.
+        self.window_listings = {}
         self.ledger_requests = {}
         self.ledger_peer_difference = {}
         if self.hole_ledger:
@@ -2587,13 +2589,7 @@ class Campaign:
                 self._ledger_release(server, [sid])
                 return
         else:
-            self._start_window_range(server, peer, t0, t1, capacity)
-            state = self.range_state.get(server.index)
-            if self.util_gate and (
-                state is None or state.get("outstanding") is None
-            ):
-                self._ledger_release(server, [sid])
-                return
+            self._start_window_listing(server, peer, t0, t1)
         self.last_listing_ms[server.index] = self.mesh.now
         if self.mvp:
             self.hole_ledgers[server.index].charge_peer(peer, self.mesh.now)
@@ -5672,6 +5668,46 @@ class Campaign:
         self.window_exchange_trigger[server.index] = key
         return False
 
+    def _start_window_listing(self, server, peer, t0, t1):
+        """Ask for the peer's window as short-ID pages, as the firmware listing does.
+
+        SfppExchange.cpp:605-623 sends the shared window in pages of short IDs (a 255-page cap,
+        then listing_too_large); it never sends a range sketch, whose capacity is what the old
+        `_start_window_range` fallback hit and dropped.
+        """
+        self.window_listings[(server.index, peer)] = {
+            "t0": float(t0),
+            "t1": float(t1),
+            "pages": None,
+            "page": -1,
+            "ids": [],
+            "hashes": [],
+        }
+        length = SR_ENVELOPE + 8
+        payload = {
+            "src": server.index,
+            "dst": peer,
+            "window": True,
+            "t0_ms": float(t0),
+            "t1_ms": float(t1),
+        }
+
+        def send():
+            if not self._sr_send(
+                server.index,
+                "sr:enum_request",
+                payload,
+                length,
+                dst=peer,
+                **self._gate_kw(polite=True),
+            ):
+                self._gate_retry(send, server)
+                return
+            self.counters.enum_requests += 1
+            self.counters.enum_request_bytes += length
+
+        send()
+
     def _start_window_range(
         self, server, peer, t0, t1, capacity, serve_direct=False, request_id=None
     ):
@@ -7424,9 +7460,67 @@ class Campaign:
             requester=requester,
         )
 
+    def _answer_window_listing(self, server, payload):
+        """Page the shared-window short IDs; the firmware listing, not a range sketch.
+
+        SfppExchange.cpp:600-626: page at maxShortIdsPerFrame, refuse at 256+ pages or when the
+        per-requester queue would truncate (listing_too_large releases the pull, no partial).
+        """
+        requester = payload["src"]
+        t0 = float(payload["t0_ms"])
+        t1 = float(payload["t1_ms"])
+        members = sorted(
+            self._range_members(server, t0, t1),
+            key=lambda h: (
+                self.generator.objects[h].stamp_ms
+                if h in self.generator.objects
+                else 0
+            ),
+        )
+        ids = [self._sid(h) for h in members]
+        per_frame = self._listing_chunk_size()
+        pages = (len(ids) + per_frame - 1) // per_frame
+        queue_server = (
+            self.text_campaign.servers[server.index]
+            if getattr(self, "text_campaign", None) is not None
+            else server
+        )
+        queued = len(queue_server.enum_tx_queues.get(requester, ()))
+        if self.mvp and (pages > 255 or queued + pages > ENUM_TX_QUEUE_MAX):
+            self._signal_listing_too_large(server, requester)
+            return
+        broadcast = self.opts.provide_transport == "broadcast"
+        for start in range(0, max(1, len(ids)), per_frame):
+            chunk = ids[start : start + per_frame]
+            hashes = members[start : start + per_frame]
+            length = SR_ENVELOPE + 4 * len(chunk)
+            self.counters.enum_provides += 1
+            self.counters.enum_provide_bytes += length
+            self._send_served(
+                server,
+                "sr:enum_provide",
+                {
+                    "src": server.index,
+                    "dst": None if broadcast else requester,
+                    "window": True,
+                    "t0_ms": t0,
+                    "t1_ms": t1,
+                    "page": start // per_frame,
+                    "pages": max(1, pages),
+                    "ids": chunk,
+                    "hashes": hashes,
+                },
+                length,
+                dst=None if broadcast else requester,
+                requester=requester,
+            )
+
     def _recv_enum_request(self, server, payload):
         if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
+        if payload.get("window"):
+            self._answer_window_listing(server, payload)
+            return
         bucket = payload["bucket"]
         salt = int(payload.get("salt", 0))
         members = sorted(server.members(bucket))
@@ -7474,6 +7568,59 @@ class Campaign:
                 requester=payload["src"],
             )
 
+    def _recv_window_listing_page(self, server, payload):
+        """Assemble a window listing; on the last page request exactly the missing objects."""
+        peer = payload["src"]
+        key = (server.index, peer)
+        state = self.window_listings.get(key)
+        if state is None:
+            return
+        if (
+            state["t0"] != float(payload["t0_ms"])
+            or state["t1"] != float(payload["t1_ms"])
+        ):
+            return
+        page = int(payload.get("page", 0))
+        pages = int(payload.get("pages", 1))
+        if page == 0:
+            state["ids"] = []
+            state["hashes"] = []
+        state["pages"] = pages
+        state["page"] = page
+        state["ids"].extend(payload.get("ids") or [])
+        state["hashes"].extend(payload.get("hashes") or [])
+        if page + 1 < pages:
+            return
+        self.window_listings.pop(key, None)
+        ledger = self.hole_ledgers.get(server.index)
+        if ledger is not None:
+            ledger.filled(self.root_hash, 0)
+        entry = self.ledger_inflight.get((server.index, 0))
+        if entry is not None:
+            record = self.ledger_pulls.get(entry.get("pull"))
+            if record is not None:
+                record["rx"] = True
+                record["by_peer"] = max(record["by_peer"], 1)
+        self.ledger_inflight.pop((server.index, 0), None)
+        local = {
+            self._sid(h) for h in self._range_members(server, state["t0"], state["t1"])
+        }
+        wanted = []
+        for sid, message_hash in zip(state["ids"], state["hashes"]):
+            if message_hash in server.held or sid in local:
+                continue
+            wanted.append(message_hash)
+        wanted = self._item_hashes_to_request(server, wanted)
+        if wanted:
+            self._send_item_request(
+                server,
+                peer,
+                0,
+                [self._sid(h) for h in wanted],
+                extra={"window": True},
+                polite=True,
+            )
+
     def _recv_enum_provide(self, server, payload):
         """Explicit resolution: name what the peer has that we do not, and ask for exactly that.
 
@@ -7485,6 +7632,9 @@ class Campaign:
             self._ledger_extend(server.index, payload.get("src"))
         if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
+        if payload.get("window"):
+            self._recv_window_listing_page(server, payload)
+            return
         bucket = payload["bucket"]
         peer = payload["src"]
         salt = int(payload.get("salt", 0))
