@@ -3,7 +3,7 @@ r"""One scheduled sweep, read as a whole: what moved, what did nothing, and what
 `sweep.py` writes one JSON per block and prints a table per block. A scheduled run that covers every
 block produces 87 of those, which is more than anyone reads, so nothing in them is looked at until
 something has already gone wrong. This module reduces a whole run to two artefacts: `summary.json`,
-the machine-readable digest the explorer rolls up across runs, and `trend.md`, the page a person
+the machine-readable digest the results file uses across runs, and `trend.md`, the page a person
 actually opens.
 
 **Four measures of success, four denominators, not comparable to each other** (README §7.3). A
@@ -471,7 +471,7 @@ def cells_of(reports, per_node=False, maps=None, recipes=None):
             "seeds": [g.get("seed") for g in group],
             "metrics": {k: _mean([metric(g, k) for g in group]) for k in METRICS},
             # The six-number distributions behind the single numbers above. The digest is the only
-            # thing the rolling page reads, so a statistic that stops here is one nothing can ever
+            # thing the results file reads, so a statistic that stops here is one nothing can ever
             # show - and unlike a figure it cannot be regenerated once the raw run is dropped.
             "dist": mean_distributions(group),
         }
@@ -493,7 +493,7 @@ def cells_of(reports, per_node=False, maps=None, recipes=None):
             if key:
                 cell["recipe"] = key
         # Only when a value was run more than once - a single-seed run has no spread, and writing
-        # 0.0 there would let the explorer average a fiction into a real one later.
+        # 0.0 there would let a later rollup average a fiction into a real one.
         spread = {k: _sd([metric(g, k) for g in group]) for k in METRICS}
         cell["sd"] = {k: v for k, v in spread.items() if v is not None}
         cells.append(cell)
@@ -1283,7 +1283,7 @@ def main(argv=None):
         "--out", help="where to write summary.json and trend.md (default: --runs)"
     )
     ap.add_argument(
-        "--run-id", help="names the run in the digest and the explorer; default today"
+        "--run-id", help="names the run in the digest; default today"
     )
     ap.add_argument("--seed-base", help="recorded so the run can be replayed exactly")
     ap.add_argument(
@@ -1311,7 +1311,7 @@ def main(argv=None):
         help="carry each class's per-node reach vector into the digest, for the meshes small enough "
         "to read node by node (the run keeps one up to 256 nodes). Off by default: a vector per "
         "class per cell is nothing for one run and tens of megabytes across a season of scheduled "
-        "ones, and this digest is what the rolling page is built from",
+        "ones, and this digest is what the results file is built from",
     )
     ap.add_argument(
         "--maps",

@@ -1,4 +1,4 @@
-"""Tests for the scheduled run's digest and the rolling page built from it.
+"""Tests for the scheduled run's digest and the results file built from it.
 
 The reports here are hand-built rather than produced by a campaign run: a collator checked against
 the simulator's own output only proves the two agree, and the cases that matter are the ones a real

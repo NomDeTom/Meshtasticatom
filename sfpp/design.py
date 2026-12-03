@@ -28,7 +28,7 @@ each must reproduce `none` cell for cell; they are kept as arms because a cross 
 reproduce its own baseline is wired wrong and this is the cheapest way to notice.
 
 Output is the shape `sweep.py` writes - each report carrying `block`, `arm` and `value` - so
-`collate.py` and `explorer.py` read these runs through the same path as the block sweeps. Each
+`collate.py` reads these runs through the same path as the block sweeps. Each
 report also carries `mesh`, `rival` and `archive` as their own fields, so the cross can be
 re-tabulated along any axis without re-running anything.
 

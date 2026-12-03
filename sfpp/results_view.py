@@ -1,4 +1,4 @@
-"""One self-contained page for a finished campaign: what changed, by how much, and is it real.
+"""One results file for a finished campaign: what changed, by how much, and is it real.
 
 A campaign leaves result JSONs in one directory, and the questions a reader asks are always the
 same three. What did the campaign decide? For each metric, how far is each arm from the baseline,
@@ -29,7 +29,6 @@ from pathlib import Path
 from . import scorecard as SC
 from .campaign_runner import HIGHER_IS_BETTER, metrics_of
 
-PAGE = "view.html"
 FIGURES = "figures"
 
 # Okabe-Ito, safe for the common colour-vision deficiencies on light and dark backgrounds.

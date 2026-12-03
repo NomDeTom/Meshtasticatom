@@ -210,7 +210,7 @@ class SeriesChart(unittest.TestCase):
 
     def test_a_gap_is_not_bridged(self):
         """A bin with no denominator has no rate. A line drawn through it would be a trend through an
-        hour with no measurement in it - the same failure explorer.py's sparkline avoids."""
+        hour with no measurement in it - the same failure the retired explorer's sparkline avoided."""
         from . import autochart as AC
 
         panel = AC.Panel(0, "t", ["a", "b", "c"], lo=0.0, hi=1.0)

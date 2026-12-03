@@ -5,7 +5,7 @@
 #
 # This asks what a mechanism does, one arm at a time against a synthetic mesh. The companion
 # question - what happens over real ground, at several presets, with controls - is sim_sweep_matrix.
-# Both write into the same archive and the same rolling page.
+# Both write into the same archive and the same results tree.
 name: Sim Sweep (blocks)
 
 on:

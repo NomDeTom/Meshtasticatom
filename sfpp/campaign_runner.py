@@ -1195,7 +1195,7 @@ def run_main(argv=None):
     )
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--no-systemd", action="store_true")
-    parser.add_argument("--no-view", action="store_true", help="do not render view.html")
+    parser.add_argument("--no-view", action="store_true", help="do not write campaign-results.json")
     parser.add_argument("--cell", help="with --dry-run, use this cell instead of the first")
     parser.add_argument("--out", help="override the spec's output directory")
     parser.add_argument("--python", default=sys.executable)

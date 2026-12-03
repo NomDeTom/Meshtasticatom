@@ -1,5 +1,5 @@
 # Is the C++ decoder worth adopting? Manual, because it answers a question rather than guarding
-# anything - nothing here writes to the archive or the rolling page.
+# anything - nothing here writes to the archive or its results files.
 #
 # `Sketch.decode` is where a sketch costs anything: 62.9% of a 12-hour 150-node run, 75.5 s across
 # 199 calls. This runs the same cell twice, once each way, and asks two questions in order. Do the

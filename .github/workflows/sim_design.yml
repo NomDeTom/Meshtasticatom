@@ -41,7 +41,7 @@ on:
     # the gap worth closing. See sfpp/nextup.py. Dispatch with `mesh` to override.
     #
     # 04:40, an hour after the matrix rotation and clear of the nightly block sweep at 02:10 and the
-    # explorer at 06:20. The hour between matters: this and sim_sweep_matrix both used to fire at
+    # collate job at 06:20. The hour between matters: this and sim_sweep_matrix both used to fire at
     # 03:40 on Sunday, each file's comment reasoning only about the *nightly* sweep and neither
     # mentioning the other. Between them they can ask for 18 concurrent runners, and both are
     # `cancel-in-progress: false`, so the loser queues and burns part of its own timeout before its

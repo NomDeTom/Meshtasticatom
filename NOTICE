@@ -45,5 +45,5 @@ kept as separate commits for exactly that reason.
 
 ## What the output is
 
-A run's JSON, its text report and the explorer page are output of the program, not part of it. They
+A run's JSON, its text report and its results file are output of the program, not part of it. They
 describe a simulation and carry no measurement of any real network.

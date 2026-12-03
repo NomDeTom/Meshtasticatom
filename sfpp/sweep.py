@@ -56,7 +56,7 @@ DM_LADDER = ["--dm-transport", "transport", "--traceroute-per-hour", "1"]
 
 # --- how a block is named -----------------------------------------------------------------------
 #
-# A name is three things at once: the row identity the rolling page tracks a block by across runs, a
+# A name is three things at once: the row identity the results file tracks a block by across runs, a
 # path component (`figures/<block>.svg`, `reports/<block>.txt`, `<block>.json`), and something a
 # reader has to place at a glance. Names were once round letters - the order the questions were
 # asked - so F held both the degradation blocks and, much later, the future-radio ones, and R held
@@ -64,7 +64,7 @@ DM_LADDER = ["--dm-transport", "transport", "--traceroute-per-hour", "1"]
 #
 # A name carries its domain: `<DD>-<subject>[-<qualifier>]`, two-letter uppercase domain and a
 # lowercase kebab tail. Lowercase tails make two names that differ only in case impossible, which is
-# the one collision collate.safe_name cannot resolve for itself. No double dash - explorer.py reads
+# the one collision collate.safe_name cannot resolve for itself. No double dash - the retired explorer read
 # `<block>--<label>.svg` as a block's extra figure.
 DOMAINS = {
     "BL": "baseline and paired controls: the shipped default on a given mesh",

@@ -49,7 +49,7 @@ class FakeCampaign:
 
 
 class MapData(unittest.TestCase):
-    """The points-and-links form the rolling page draws from, against the SVG it mirrors."""
+    """The points-and-links form the retired rolling page drew from, against the SVG it mirrors."""
 
     def _mesh(self):
         # Margins chosen to straddle the fragile threshold, including the 4.5-5.0 dB band that
