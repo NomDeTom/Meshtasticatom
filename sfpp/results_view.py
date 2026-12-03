@@ -418,7 +418,7 @@ def write_results(directory, out=None):
     data = validate_results(build_results(load_campaign(directory)))
     out.mkdir(parents=True, exist_ok=True)
     path = out / "campaign-results.json"
-    path.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2, default=str, allow_nan=False) + "\n", encoding="utf-8")
     return path
 
 

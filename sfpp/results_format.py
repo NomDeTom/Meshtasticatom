@@ -26,7 +26,7 @@ def metric_range(key, unit="raw"):
         return 0.0, 1.0
     if key in PERCENT_METRICS or unit == "%":
         return 0.0, 100.0
-    return 0.0, float("inf")
+    return 0.0, None
 
 
 def _fmt(value, unit):
@@ -47,7 +47,7 @@ def clamp_interval(row, key, unit="raw"):
     clamped = False
     if isinstance(low, (int, float)) and low < lo:
         low, clamped = lo, True
-    if isinstance(high, (int, float)) and high > hi:
+    if isinstance(high, (int, float)) and hi is not None and high > hi:
         high, clamped = hi, True
     return dict(row, lo=low, hi=high, clamped=clamped)
 

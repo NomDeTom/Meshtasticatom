@@ -45,3 +45,19 @@ class Formatting(unittest.TestCase):
             data["cells"]["busy"]["decision"]["display"],
             "decision: B - kept delivery within the guard",
         )
+
+
+class StrictJson(unittest.TestCase):
+    def test_the_written_file_contains_no_non_finite_token(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        def refuse(token):
+            raise AssertionError(f"non-finite JSON token {token}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = RV.write_results("sfpp/fixtures/results_view", Path(tmp))
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("Infinity", text)
+            json.loads(text, parse_constant=refuse)

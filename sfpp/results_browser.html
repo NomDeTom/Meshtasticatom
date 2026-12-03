@@ -63,14 +63,14 @@ function betterText(key) { return HIGHER.has(key) ? "higher is better" : "lower 
 function metricRange(key, unit) {
   if (["delivery_ratio","reach_per_text","m18_airtime_share"].includes(key)) return [0, 1];
   if (["busiest_node_util_p90","m11_busiest_node_channel_util_p90"].includes(key) || unit === "%") return [0, 100];
-  return [0, Infinity];
+  return [0, null];
 }
 function clampRow(row, key, unit) {
   if (!row) return null;
   const [lo, hi] = metricRange(key, unit);
   let low = row.lo, high = row.hi, clamped = false;
   if (typeof low === "number" && low < lo) { low = lo; clamped = true; }
-  if (typeof high === "number" && high > hi) { high = hi; clamped = true; }
+  if (typeof high === "number" && hi !== null && high > hi) { high = hi; clamped = true; }
   return Object.assign({}, row, {lo: low, hi: high, clamped: clamped});
 }
 function fmtInterval(row, key, unit) {
@@ -179,11 +179,13 @@ function renderCampaign(c) {
 }
 function addCampaigns(text, name) {
   let data;
-  try { data = JSON.parse(text); } catch (e) { return; }
+  try { data = JSON.parse(text); }
+  catch (e) {
+    document.getElementById("view").innerHTML = `<p class="error">Could not read ${name}: ${e.message}</p>`;
+    return;
+  }
   if (!data || data.schema !== SCHEMA) {
-    if (name === "campaign-results.json") {
-      document.getElementById("view").innerHTML = `<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`;
-    }
+    document.getElementById("view").innerHTML = `<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`;
     return;
   }
   state.campaigns.push(data);
