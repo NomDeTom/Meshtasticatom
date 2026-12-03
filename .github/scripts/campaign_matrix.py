@@ -56,12 +56,15 @@ def plan(args):
 
 def _trim(spec, args):
     spec = dict(spec)
-    if args.cell:
-        spec["cells"] = {args.cell: spec["cells"][args.cell]}
-    if args.arm:
-        spec["arms"] = {args.arm: spec["arms"][args.arm]}
-    if args.seed:
-        spec["seeds"] = [args.seed]
+    cells = _split(args.cell)
+    if cells:
+        spec["cells"] = {cell: spec["cells"][cell] for cell in cells}
+    arms = _split(args.arm)
+    if arms:
+        spec["arms"] = {arm: spec["arms"][arm] for arm in arms}
+    seeds = _split(args.seed)
+    if seeds:
+        spec["seeds"] = [int(seed) for seed in seeds]
     spec["commit"] = args.commit
     spec["snapshot_root"] = args.snapshot_root
     spec["output"] = args.out

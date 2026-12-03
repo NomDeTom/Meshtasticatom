@@ -1,5 +1,6 @@
 """The Actions campaign collator: a failed job, missing artifact or refused verdict is named."""
 
+import argparse
 import importlib.util
 import unittest
 from pathlib import Path
@@ -51,3 +52,29 @@ class Problems(unittest.TestCase):
             "decision": [{"cell": "busy", "decision": "on", "reason": None}],
         }
         self.assertEqual(_load()._problems(summary), [])
+
+
+class Trim(unittest.TestCase):
+    def _args(self, **extra):
+        args = argparse.Namespace(
+            cell=["standard"], arm=["fixed"], seed=["1", "2"],
+            commit="abc", snapshot_root="/tmp/snap", out="/tmp/out",
+        )
+        for key, value in extra.items():
+            setattr(args, key, value)
+        return args
+
+    def test_a_cell_selector_is_a_list_not_a_dict_key(self):
+        module = _load()
+        spec = module._spec(argparse.Namespace(spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json")))
+        trimmed = module._trim(spec, self._args())
+        self.assertEqual(list(trimmed["cells"]), ["standard"])
+        self.assertEqual(list(trimmed["arms"]), ["fixed"])
+        self.assertEqual(trimmed["seeds"], [1, 2])
+
+    def test_several_cells_are_all_kept(self):
+        module = _load()
+        spec = module._spec(argparse.Namespace(spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json")))
+        trimmed = module._trim(spec, self._args(cell=["standard", "damaged"], arm=[]))
+        self.assertEqual(sorted(trimmed["cells"]), ["damaged", "standard"])
+        self.assertEqual(list(trimmed["arms"]), ["fixed", "request-plus-2", "request-plus-1"])
