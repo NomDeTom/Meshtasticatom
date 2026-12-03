@@ -875,7 +875,11 @@ def apply_mvp(opts):
         opts.advert_window_capacity = "adaptive"
     if getattr(opts, "window_aware_capacity", None) is None:
         opts.window_aware_capacity = True
-    opts.provide_transport = "addressed"
+    # The preset's transport is the firmware default, but an arm that explicitly asks for
+    # broadcast (to price it) must keep it; rewriting it made the R1 broadcast arm identical to
+    # mvp.
+    if opts.provide_transport == "dm":
+        opts.provide_transport = "addressed"
     # An addressed SF++ frame has no want_ack and no request_id, so the firmware never learns a
     # route from one and it floods within its hop limit.
     opts.dm_transport = "flood"
