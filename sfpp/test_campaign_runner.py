@@ -841,5 +841,22 @@ class StoreReuse(unittest.TestCase):
             )
 
 
+class RunReuseKey(unittest.TestCase):
+    def test_the_3_1_shape_links_to_its_control(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json"))
+        jobs = CR.plan(spec, Path("/tmp/out"), "abc", [])
+        links = [job for job in jobs if job.get("kind") == "link"]
+        self.assertTrue(links)
+        self.assertEqual({job["arm"] for job in links}, {"no-sfpp"})
+
+    def test_a_control_flag_that_changes_the_run_does_not_link(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+        spec = dict(spec)
+        spec["arms"] = dict(spec["arms"])
+        spec["arms"]["fixed"] = ["--text-per-hour", "2"]
+        jobs = CR.plan(spec, Path("/tmp/out"), "abc", [])
+        self.assertFalse([job for job in jobs if job.get("kind") == "link"])
+
+
 if __name__ == "__main__":
     unittest.main()

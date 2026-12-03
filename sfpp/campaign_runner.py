@@ -447,19 +447,29 @@ def output_path(spec, out, arm, cell, seed, kind):
     return out / arm / f"{name}.json"
 
 
+def _normalised_args(job):
+    """The run key's args: sorted, without the output and placement bookkeeping flags."""
+    drop = {"--out", "--roles-from", "--allow-dirty", "--decoder"}
+    return sorted(str(arg) for arg in job.get("args") or [] if str(arg) not in drop)
+
+
 def control_duplicate(spec):
-    """The role arm whose own run repeats the shared off control, or None."""
+    """The no-SF++ arm whose own run has the shared off control's run key, or None.
+
+    Within one campaign the sim stamp, world and seed are shared, so the key reduces to the
+    normalised args: the control arm's args plus --baseline against the no-SF++ arm's args.
+    """
     roles = spec.get("roles") or {}
     no_sfpp = roles.get("no_sfpp")
     arms = list(spec.get("arms") or {})
     if not spec.get("paired") or not isinstance(no_sfpp, str) or no_sfpp not in arms:
         return None
-    per_arm = any(
-        flag in (spec["arms"][arm] or [])
-        for arm in arms
-        for flag in ("--arm", "--protocol")
-    )
-    return None if per_arm else no_sfpp
+    control = next(iter(arms))
+    if sorted(list(spec["arms"][control]) + ["--baseline"]) == sorted(
+        list(spec["arms"][no_sfpp])
+    ):
+        return no_sfpp
+    return None
 
 
 def plan(spec, out, commit, world_args):
@@ -544,18 +554,20 @@ def plan(spec, out, commit, world_args):
                         )
     duplicate = control_duplicate(spec)
     if duplicate:
-        off_paths = {
-            (job["cell"], job["seed"]): job["path"]
+        controls = {
+            (job["cell"], job["seed"]): job
             for job in jobs
             if job["kind"] == "off"
         }
         for job in jobs:
             if job["kind"] != "on" or job["arm"] != duplicate:
                 continue
-            source = off_paths.get((job["cell"], job["seed"]))
-            if source is not None:
+            control = controls.get((job["cell"], job["seed"]))
+            if control is None:
+                continue
+            if _normalised_args(job) == _normalised_args(control):
                 job["kind"] = "link"
-                job["source"] = source
+                job["source"] = control["path"]
     return jobs
 
 
