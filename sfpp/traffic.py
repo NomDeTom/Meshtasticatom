@@ -268,6 +268,7 @@ class Generator:
         root_hash,
         mix=DEFAULT_MIX,
         text_scale=1.0,
+        density=1.0,
         congestion_scaling=True,
         congestion_mode="adaptive",
         position_throttle=1,
@@ -291,6 +292,10 @@ class Generator:
         # Classes the run takes off the air. The emitter sample and every schedule draw stay on
         # the stream; only the emission is suppressed, so the other classes stay paired.
         self.drop_classes = frozenset(drop_classes or ())
+        # The load axis: n times the senders on the same mesh. Rates are multiplied before the
+        # congestion coefficient, and the coefficient is read at n x N_online, so a scaled class
+        # rises by n x coef(N)/coef(nN) while an unscaled one rises exactly n x.
+        self.density = max(0.0, float(density))
         preset = mesh.conf.current_preset
         # Device broadcasts stretch with mesh size and user text does not, under whichever era's
         # throttle the mesh's own profile carries. adaptive vs static: MODEL.md.
@@ -325,7 +330,8 @@ class Generator:
                     len(mesh.nodes)
                     if congestion_input == "truesize"
                     else min(len(mesh.nodes), online_cap)
-                ),
+                )
+                * self.density,
                 self.sf,
                 self.bw,
                 model=self.congestion_model,
@@ -433,7 +439,7 @@ class Generator:
         else:
             online = min(node.num_online(self.mesh.now) + 1, self.online_cap)
         return congestion_coefficient(
-            online,
+            online * self.density,
             self.sf,
             self.bw,
             model=node.profile.congestion_model,
@@ -462,7 +468,11 @@ class Generator:
             if cls.archived:
                 # `text_scale` is the replay's text suppressor. A second archived class is the
                 # arm being measured, so its own rate is not scaled away with the text.
-                rate = cls.per_hour * (self.text_scale if cls.name == "text" else 1.0)
+                rate = (
+                    cls.per_hour
+                    * (self.text_scale if cls.name == "text" else 1.0)
+                    * self.density
+                )
             else:
                 # An operator-set interval for every device class, or the per-class mix. Congestion
                 # scaling and the region throttle still apply on top of either, except where the
@@ -472,6 +482,7 @@ class Generator:
                     if self.broadcast_interval_s
                     else cls.per_hour
                 )
+                base = base * self.density
                 base = base / self.throttle.get(cls.name, 1)
                 # adaptive lays candidates down at the most permissive rate and thins at emit
                 # time; static divides the rate by one constant. MODEL.md.

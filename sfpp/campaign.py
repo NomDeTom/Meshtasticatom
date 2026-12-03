@@ -1388,6 +1388,7 @@ class Campaign:
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
+            density=float(getattr(opts, "density", 1.0)),
             congestion_scaling=not opts.no_congestion_scaling,
             congestion_mode=getattr(opts, "congestion_mode", "adaptive"),
             online_cap=opts.max_num_nodes,
@@ -10549,6 +10550,15 @@ def build_parser():
         type=float,
         default=None,
         help="a device's telemetry broadcast interval; 3600 s is 1 per hour, the firmware default",
+    )
+    ap.add_argument(
+        "--density",
+        type=float,
+        default=1.0,
+        help="the load axis as mesh density: n times the senders on the same nodes. Every rate "
+        "is multiplied by n before congestion scaling, and the coefficient is read at n x "
+        "N_online (Default.h:119-158): clients rise by n x coef(N)/coef(nN), routers, "
+        "nodeinfo and texts by n. 1 is today's mesh",
     )
     ap.add_argument(
         "--nodeinfo-interval-s",

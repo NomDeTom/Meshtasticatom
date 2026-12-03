@@ -799,6 +799,7 @@ class MixDefaults(unittest.TestCase):
         # The flags stay unset and inherit the mix: no second stale default to drift.
         self.assertIsNone(ns.position_interval_s)
         self.assertIsNone(ns.telemetry_interval_s)
+        self.assertEqual(C.build_parser().parse_args(["--density", "2"]).density, 2.0)
 
 
 class PresetLoadSpec(unittest.TestCase):

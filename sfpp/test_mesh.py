@@ -4152,6 +4152,93 @@ class AdaptiveCongestion(unittest.TestCase):
         self.assertGreater(gen.congestion, 1.0)
 
 
+class Density(unittest.TestCase):
+    """--density: n times the senders on the same mesh, coefficient at n x N_online."""
+
+    def test_density_one_is_today(self):
+        import random
+
+        from . import traffic as T
+
+        meshes = [small_mesh(nodes=60, seed=2) for _ in range(2)]
+        gens = [
+            T.Generator(meshes[0], random.Random(1), bytes(range(16)), congestion_input="truesize"),
+            T.Generator(
+                meshes[1], random.Random(1), bytes(range(16)),
+                congestion_input="truesize", density=1.0,
+            ),
+        ]
+        self.assertEqual(gens[0].congestion, gens[1].congestion)
+        for gen, mesh in zip(gens, meshes):
+            gen.schedule(60_000)
+            mesh.run(60_000)
+        self.assertEqual(gens[0].originated, gens[1].originated)
+
+    def test_doubling_clients_follow_two_times_the_old_coefficient_over_the_new(self):
+        import random
+
+        from . import traffic as T
+
+        mix = (T.Class("position", T.POSITION_APP, 60.0, 20, 4, 1.0),)
+        meshes = [small_mesh(nodes=60, seed=2) for _ in range(2)]
+        gens = [
+            T.Generator(meshes[0], random.Random(1), bytes(range(16)), mix=mix, congestion_input="truesize"),
+            T.Generator(
+                meshes[1], random.Random(1), bytes(range(16)), mix=mix,
+                congestion_input="truesize", density=2.0,
+            ),
+        ]
+        coef1 = gens[0].node_congestion(0)
+        coef2 = gens[1].node_congestion(0)
+        self.assertGreater(coef2, coef1, "the coefficient rises with the doubled senders")
+        for gen, mesh in zip(gens, meshes):
+            gen.schedule(600_000)
+            mesh.run(600_000)
+        expected = 2.0 * coef1 / coef2
+        observed = gens[1].originated["position"] / gens[0].originated["position"]
+        self.assertAlmostEqual(observed, expected, delta=0.15 * expected)
+
+    def test_unscaled_nodeinfo_doubles_exactly(self):
+        import random
+
+        from . import traffic as T
+
+        mix = (T.Class("nodeinfo", T.NODEINFO_APP, 60.0, 40, 8, 1.0, congestion_scaled=False),)
+        meshes = [small_mesh(nodes=60, seed=2) for _ in range(2)]
+        gens = [
+            T.Generator(meshes[0], random.Random(1), bytes(range(16)), mix=mix, congestion_input="truesize"),
+            T.Generator(
+                meshes[1], random.Random(1), bytes(range(16)), mix=mix,
+                congestion_input="truesize", density=2.0,
+            ),
+        ]
+        for gen, mesh in zip(gens, meshes):
+            gen.schedule(600_000)
+            mesh.run(600_000)
+        ratio = gens[1].originated["nodeinfo"] / gens[0].originated["nodeinfo"]
+        self.assertAlmostEqual(ratio, 2.0, delta=0.15 * 2.0)
+
+    def test_texts_double_exactly(self):
+        import random
+
+        from . import traffic as T
+
+        mix = (T.Class("text", T.TEXT_MESSAGE_APP, 60.0, 53, 20, 0.4, archived=True),)
+        meshes = [small_mesh(nodes=60, seed=2) for _ in range(2)]
+        gens = [
+            T.Generator(meshes[0], random.Random(1), bytes(range(16)), mix=mix, congestion_input="truesize"),
+            T.Generator(
+                meshes[1], random.Random(1), bytes(range(16)), mix=mix,
+                congestion_input="truesize", density=2.0,
+            ),
+        ]
+        for gen, mesh in zip(gens, meshes):
+            gen.schedule(600_000)
+            mesh.run(600_000)
+        ratio = gens[1].originated["text"] / gens[0].originated["text"]
+        self.assertAlmostEqual(ratio, 2.0, delta=0.15 * 2.0)
+
+
 class KeyEconomics(unittest.TestCase):
     """What eviction costs: not a worse route, but no conversation until NodeInfo is heard again."""
 
