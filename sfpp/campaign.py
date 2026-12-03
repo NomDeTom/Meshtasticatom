@@ -441,6 +441,8 @@ class Counters:
         "collision_suspected",
         "enum_suppressed",
         "enum_on_demand",
+        "relay_dedupe_dropped",
+        "hop_by_reach_frames",
         "adverts_dropped_busy",
         "busy_adverts_queued",
         "resend_missing_only",
@@ -1319,6 +1321,10 @@ class Campaign:
             getattr(opts, "duty_cycle_percent", None) is not None
         )
         self.mesh.on_sr_loss = self._on_sr_loss
+        self.mesh.sfpp_relay_dedupe = bool(
+            getattr(opts, "sfpp_relay_dedupe", False)
+        )
+        self.mesh.on_sfpp_relay_dedupe = self._on_sfpp_relay_dedupe
         self.mesh.length_loss_model = self.length_loss_model
         self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
         self.mesh.steep_loss_exponent = self.steep_loss_exponent
@@ -2014,6 +2020,13 @@ class Campaign:
         if limit is not None:
             kwargs["hop_limit"] = limit
         return self._sr_send(server.index, "sr:advert", payload, length, **kwargs)
+
+    def _frame_hop_limit(self, reply_hops, hop_limit):
+        """An item frame's hop limit; --sfpp-hop-by-reach sizes it from the request's hops."""
+        if getattr(self.opts, "sfpp_hop_by_reach", False) and reply_hops is not None:
+            self.counters.hop_by_reach_frames += 1
+            return max(0, int(reply_hops)) + 1
+        return hop_limit
 
     def _reply_hop_limit(self, hops):
         """A broadcast reply's hop limit from the request's hops taken, or None for today's fixed."""
@@ -4985,6 +4998,9 @@ class Campaign:
             capacity = min(capacity, self._shrink_cap(server))
         return capacity
 
+    def _on_sfpp_relay_dedupe(self, node_index, packet):
+        self.counters.relay_dedupe_dropped += 1
+
     def _on_sr_loss(self, src, dst, kind):
         """One store-and-forward packet lost on the air, charged to the archive that sent it.
 
@@ -6544,6 +6560,7 @@ class Campaign:
         elif self.object_time == "stamped":
             length += 8
         self.frame_sizes.append(length)
+        hop_limit = self._frame_hop_limit(reply_hops, hop_limit)
         payload = {
             "src": server.index,
             "dst": peer_index,
@@ -10790,6 +10807,16 @@ def build_parser():
         "--pull-retry",
         action="store_true",
         help="Q6: retry a failed ENUM pull with 30 s doubling to 5 min, 8 attempts, giving up past W",
+    )
+    ap.add_argument(
+        "--sfpp-relay-dedupe",
+        action="store_true",
+        help="a relay drops an SF++ item frame it already relayed (same message hash and frame) in 10 s",
+    )
+    ap.add_argument(
+        "--sfpp-hop-by-reach",
+        action="store_true",
+        help="item frames use the requester's hops + 1 instead of the configured hop limit",
     )
     ap.add_argument(
         "--window-summary",

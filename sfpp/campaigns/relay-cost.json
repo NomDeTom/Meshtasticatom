@@ -1,0 +1,102 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "relay-cost",
+  "question": "Do SF++ relay dedupe and hops-to-requester + 1 cut item-frame relay airtime on the standard and busy observed cells without losing repair or delivery?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario", "T2",
+    "--arm", "enum",
+    "--preset", "NARROW_SLOW",
+    "--cadence", "production",
+    "--preload-buckets", "8",
+    "--change-adverts",
+    "--coordination", "leaderless",
+    "--object-time", "stamped",
+    "--window-margin-s", "300",
+    "--retention-rows", "0",
+    "--advert-arm", "W",
+    "--advert-window-capacity", "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours", "48",
+    "--window-hours", "24",
+    "--hours", "24",
+    "--region", "EU_N_868",
+    "--first-held-out", "auto",
+    "--away-archive", "0",
+    "--away-h", "6,12",
+    "--servers", "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file", "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
+    "--replay-texts", "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv"
+  ],
+  "arms": {
+    "off": [],
+    "relay-dedupe": ["--sfpp-relay-dedupe"],
+    "hop-by-reach": ["--sfpp-hop-by-reach"],
+    "both": ["--sfpp-relay-dedupe", "--sfpp-hop-by-reach"]
+  },
+  "cells": {
+    "standard": [],
+    "busy": ["--extra-loss", "0.05"]
+  },
+  "seeds": [1, 2, 3, 4, 5],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-relay-cost-{sha}",
+  "paired": true,
+  "no_absence": true,
+  "charts": false,
+  "metrics": [
+    "m18_airtime_share",
+    "m12_copies_after_first",
+    "m1_repair",
+    "m16_p90_s",
+    "m13_tau90_s",
+    "relay_dedupe_dropped",
+    "hop_by_reach_frames"
+  ],
+  "rule": {
+    "baseline": "off",
+    "default": "off",
+    "decisions": [
+      {
+        "choose": "both",
+        "when": {
+          "m18_airtime_share": {"drop_at_least": 0.2},
+          "m13_tau90_s": {"within": 0.1},
+          "m16_p90_s": {"within": 0.1},
+          "relay_dedupe_dropped": {"at_least": 1},
+          "hop_by_reach_frames": {"at_least": 1}
+        },
+        "require": ["m18_airtime_share", "m13_tau90_s", "m16_p90_s", "relay_dedupe_dropped", "hop_by_reach_frames"]
+      },
+      {
+        "choose": "hop-by-reach",
+        "when": {
+          "m18_airtime_share": {"drop_at_least": 0.2},
+          "m13_tau90_s": {"within": 0.1},
+          "m16_p90_s": {"within": 0.1},
+          "hop_by_reach_frames": {"at_least": 1}
+        },
+        "require": ["m18_airtime_share", "m13_tau90_s", "m16_p90_s", "hop_by_reach_frames"]
+      },
+      {
+        "choose": "relay-dedupe",
+        "when": {
+          "m18_airtime_share": {"drop_at_least": 0.2},
+          "m13_tau90_s": {"within": 0.1},
+          "m16_p90_s": {"within": 0.1},
+          "relay_dedupe_dropped": {"at_least": 1}
+        },
+        "require": ["m18_airtime_share", "m13_tau90_s", "m16_p90_s", "relay_dedupe_dropped"]
+      }
+    ]
+  }
+}

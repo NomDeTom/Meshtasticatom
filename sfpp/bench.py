@@ -731,7 +731,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "audit_mismatches": _bucket_audit(c),
         "final_audit_failures": c.final_audit_failures,
         "sfpp": {
-            k: getattr(c.counters, k)
+            k: getattr(c.counters, k, 0)
             for k in (
                 "adverts",
                 "advert_bytes",
@@ -804,6 +804,14 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "resend_missing_only",
                 "overheard_recheck",
                 "queue_busy_advert",
+                "relay_dedupe_dropped",
+                "hop_by_reach_frames",
+                "serve_peer_capped",
+                "range_listings_sent",
+                "range_listing_replies",
+                "range_listing_frames",
+                "range_listing_holes",
+                "doomed_decode_skips",
             )
         },
         "coordination": c.coordination,
@@ -2023,6 +2031,8 @@ def main(argv=None):
     )
     ap.add_argument("--sketch-capacity", type=int, default=0)
     ap.add_argument("--pull-retry", action="store_true")
+    ap.add_argument("--sfpp-relay-dedupe", action="store_true")
+    ap.add_argument("--sfpp-hop-by-reach", action="store_true")
     ap.add_argument("--resend-missing-only", action="store_true")
     ap.add_argument("--overheard-recheck", action="store_true")
     ap.add_argument("--queue-busy-advert", action="store_true")
@@ -2358,6 +2368,10 @@ def main(argv=None):
         extra += ["--sketch-capacity", str(args.sketch_capacity)]
     if args.pull_retry:
         extra.append("--pull-retry")
+    if args.sfpp_relay_dedupe:
+        extra.append("--sfpp-relay-dedupe")
+    if args.sfpp_hop_by_reach:
+        extra.append("--sfpp-hop-by-reach")
     if args.range_arm != "off":
         extra += ["--range-arm", args.range_arm]
     if args.fallback != "listing":
