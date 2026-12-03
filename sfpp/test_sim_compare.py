@@ -43,8 +43,9 @@ class Compare(unittest.TestCase):
 
     def test_wall_time_host_and_paths_are_ignored(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-            one = _row()
+            one = _row(transport="aaa")
             two = _row(
+                transport="bbb",
                 wall_seconds=99.0,
                 cpu_s=12.0,
                 host="other",

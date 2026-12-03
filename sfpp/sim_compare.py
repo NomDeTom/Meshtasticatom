@@ -38,6 +38,7 @@ IGNORED_KEYS = {
     "stamp",
     "stamp_start",
     "stamp_end",
+    "transport",
     "transport_commit",
     "commit",
     "short_sha",
