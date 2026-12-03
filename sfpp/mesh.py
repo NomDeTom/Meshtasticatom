@@ -2122,6 +2122,15 @@ EXTRA_PRESETS = {
         "sensitivity": -113.5,
         "cad_threshold": -116.5,
     },
+    # SF12 at 250 kHz, for the preset-load SF sweep: a 16.38 ms symbol turns the radio's auto LDRO
+    # on, so its airtime formula uses (sf - 2) payload symbols. kTB + 6 dB NF + the SF12 floor.
+    "BW250_SF12": {
+        "bw": 250e3,
+        "cr": 5,
+        "sf": 12,
+        "sensitivity": -134.02,
+        "cad_threshold": -137.02,
+    },
 }
 
 
@@ -2322,6 +2331,7 @@ class Mesh:
         opaque_hop_cost="current",
         zero_hop_relay="current",
         fixed_links=None,
+        link_reference_preset=None,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2365,6 +2375,9 @@ class Mesh:
         self.terrain = terrain
         # Directed pair -> SNR in dB, when a topology file has already decided the link graph.
         self.fixed_links = fixed_links
+        # The topology's own preset: its link SNRs were observed at this bandwidth. None for
+        # a synthetic world, which keeps the run preset's floor and the old behaviour.
+        self.link_reference_preset = link_reference_preset
         # Per-packet SNR jitter: off by default, and each directed link draws from its own stream
         # so enabling it cannot move the run's shared RNG. `link_spread` is the sd from the link's
         # own observations; anything absent uses the stated default.
@@ -2636,8 +2649,18 @@ class Mesh:
                 "pairs": 0,
                 "beyond_calibration": 0,
             }
+            reference_floor = conf.NOISE_LEVEL
+            if self.link_reference_preset:
+                reference = conf.MODEM_PRESETS.get(self.link_reference_preset)
+                if reference:
+                    # The observed SNR is at the reference preset and its noise floor. Build the
+                    # RSSI at the run's floor minus the bandwidth ratio, so the receiver SNR is
+                    # snr_obs - 10*log10(BW_run/BW_ref) whatever floor the run uses; run == ref
+                    # is the untouched floor.
+                    shift = thermal_noise_floor(conf.current_preset["bw"]) - thermal_noise_floor(reference["bw"])
+                    reference_floor = conf.NOISE_LEVEL - shift
             for (i, j), snr in self.fixed_links.items():
-                self.rssi[i][j] = float(snr) + conf.NOISE_LEVEL
+                self.rssi[i][j] = float(snr) + reference_floor
             self._finish_link_graph(sensitivity)
             return
 
@@ -5601,6 +5624,7 @@ def build(
     scenario=None,
     terrain=None,
     fixed_links=None,
+    link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
     duty_cycle_percent=None,
@@ -5743,6 +5767,7 @@ def build(
         opaque_hop_cost=opaque_hop_cost,
         zero_hop_relay=zero_hop_relay,
         fixed_links=fixed_links,
+        link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(
             link_spread

@@ -4556,3 +4556,95 @@ class MechanicsDocument(unittest.TestCase):
         )
         # Nothing audible at all is never a collision.
         self.assertTrue(mesh._survives_capture(tx, 1, mesh.rssi[0][1], [], floor))
+
+
+class PresetReferenceBandwidth(unittest.TestCase):
+    """An observed SNR belongs to the bandwidth it was measured at."""
+
+    def test_a_link_observed_at_narrow_slow_loses_the_bandwidth_ratio(self):
+        # NARROW_SLOW is 62.5 kHz; SHORT_FAST is 250 kHz, four times the noise bandwidth.
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        mesh = M.build(
+            conf,
+            2,
+            2000.0,
+            random.Random(1),
+            min_dist=10.0,
+            fixed_links={(0, 1): 0.0, (1, 0): 0.0},
+            link_reference_preset="NARROW_SLOW",
+        )
+        expected = 10.0 * math.log10(62_500.0 / 250_000.0)  # -6.0206 dB
+        self.assertAlmostEqual(mesh.rssi[0][1] - conf.NOISE_LEVEL, expected, places=4)
+        self.assertAlmostEqual(mesh.rssi[1][0] - conf.NOISE_LEVEL, expected, places=4)
+
+    def test_a_world_without_a_reference_keeps_the_old_snr(self):
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        mesh = M.build(
+            conf,
+            2,
+            2000.0,
+            random.Random(1),
+            min_dist=10.0,
+            fixed_links={(0, 1): -3.0, (1, 0): -3.0},
+        )
+        self.assertAlmostEqual(mesh.rssi[0][1] - conf.NOISE_LEVEL, -3.0, places=6)
+
+    def test_bw250_sf12_uses_ldro(self):
+        from lib.phy import airtime
+
+        conf = M.make_config(preset="BW250_SF12", region="EU_868")
+        preset = conf.current_preset
+        self.assertEqual((preset["bw"], preset["sf"], preset["cr"]), (250e3, 12, 5))
+        # 2^12 / 250 kHz = 16.384 ms, at the radio's auto-LDRO threshold.
+        tsym = (2.0 ** 12) / 250e3
+        self.assertGreaterEqual(tsym * 1000.0, 16.0)
+        payload = 51
+        pl = payload + conf.HEADERLENGTH
+        # LDRO on: the payload symbol count divides by (sf - 2), not sf.
+        symbols = 8 + max(
+            math.ceil((8.0 * pl - 4.0 * 12 + 28 + 16) / (4.0 * (12 - 2))) * 5, 0
+        )
+        expected = ((conf.NPREAM + 4.25) * tsym + symbols * tsym) * 1000.0
+        self.assertAlmostEqual(airtime(conf, 12, 5, payload, 250e3), expected, places=6)
+
+    def test_the_absolute_sensitivity_path_agrees_with_the_bandwidth_shift(self):
+        # A link observed 1 dB above the NARROW_SLOW (SF8, 62.5 kHz) demod floor: SNR -9.0 dB.
+        # The receiver decides through both the SNR/PER path and rssi-vs-effective_sensitivity.
+        from lib.phy import effective_sensitivity, required_snr_db
+
+        snr = required_snr_db(8) + 1.0  # -9.0 dB
+
+        def built(preset):
+            conf = M.make_config(preset=preset, region="EU_868")
+            mesh = M.build(
+                conf,
+                2,
+                2000.0,
+                random.Random(1),
+                min_dist=10.0,
+                fixed_links={(0, 1): snr, (1, 0): snr},
+                link_reference_preset="NARROW_SLOW",
+            )
+            return conf, mesh
+
+        # NARROW_SLOW: rssi -129.041 dBm vs sensitivity -130.04 dBm, +0.999 dB; decodes (p=0.693).
+        conf, mesh = built("NARROW_SLOW")
+        self.assertEqual((conf.current_preset["sf"], conf.current_preset["bw"]), (8, 62_500.0))
+        self.assertAlmostEqual(mesh.rssi[0][1], -129.041, places=3)
+        self.assertAlmostEqual(mesh.rssi[0][1] - effective_sensitivity(conf), 0.999, places=3)
+        self.assertGreater(mesh.delivery_probability(0, 1), 0.0)
+
+        # SF7/250 kHz: the wider channel costs 6.02 dB and SF7 gives back only 2.5 dB; rssi -129.041
+        # vs sensitivity -121.5, -7.541 dB; no decode (p=0.0).
+        conf, mesh = built("SHORT_FAST")
+        self.assertEqual((conf.current_preset["sf"], conf.current_preset["bw"]), (7, 250_000.0))
+        self.assertAlmostEqual(mesh.rssi[0][1] - effective_sensitivity(conf), -7.541, places=3)
+        self.assertEqual(mesh.delivery_probability(0, 1), 0.0)
+
+        # BW250_SF12 is more sensitive than the reference; this link is above the NARROW_SLOW floor
+        # so it is observed and must decode: rssi -129.041 vs -134.02, +4.979 dB (p=0.956). The
+        # lower-bound caveat only limits the sub-floor links the world never recorded.
+        conf, mesh = built("BW250_SF12")
+        self.assertEqual((conf.current_preset["sf"], conf.current_preset["bw"]), (12, 250_000.0))
+        self.assertAlmostEqual(mesh.rssi[0][1] - effective_sensitivity(conf), 4.979, places=3)
+        self.assertGreater(mesh.delivery_probability(0, 1), 0.0)

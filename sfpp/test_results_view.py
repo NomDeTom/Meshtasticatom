@@ -53,3 +53,43 @@ class Writer(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["roles"]["no_sfpp"], ["N"])
             self.assertIn("N", data["cells"]["quiet"]["metrics"]["delivery_ratio"]["arms"])
+
+class FunctionalLimit(unittest.TestCase):
+    def test_the_highest_load_per_preset_and_arm(self):
+        rule = {
+            "functional": {
+                "cell_load_separator": "-L",
+                "delivery_share_min": 0.5,
+                "latency_p90_s_max": 60,
+                "busiest_node_util_p90_max": 25,
+            }
+        }
+
+        def entry(cell, arm, share, latency, util):
+            return {
+                "kind": "on",
+                "cell": cell,
+                "arm": arm,
+                "seed": 1,
+                "metrics": {
+                    "reach_per_text": share,
+                    "reach_ceiling": 1.0,
+                    "latency_p90_s": latency,
+                    "busiest_node_util_p90": util,
+                },
+            }
+
+        campaign = {
+            "rule": rule,
+            "entries": [
+                entry("SF12-L0.5", "mvp", 0.60, 20, 10),
+                entry("SF12-L1", "mvp", 0.55, 30, 20),
+                entry("SF12-L2", "mvp", 0.60, 90, 10),  # latency fails
+                entry("SF12-L4", "mvp", 0.40, 20, 10),  # delivery share fails
+                entry("SF12-L0.5", "no-sfpp", 0.90, 20, 10),
+            ],
+        }
+        limits = RV.functional_limits(campaign)
+        self.assertEqual(limits["SF12"]["mvp"]["highest_load"], 1.0)
+        self.assertEqual(limits["SF12"]["no-sfpp"]["highest_load"], 0.5)
+        self.assertFalse(limits["SF12"]["mvp"]["levels"]["2.0"]["functional"])

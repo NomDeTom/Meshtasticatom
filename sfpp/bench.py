@@ -58,7 +58,7 @@ def _git_state():
         _GIT = (commit, dirty)
     return _GIT
 
-BENCH_PRESETS = ("SHORT_FAST", "MEDIUM_SLOW", "NARROW_SLOW")
+BENCH_PRESETS = ("SHORT_FAST", "SHORT_SLOW", "MEDIUM_FAST", "MEDIUM_SLOW", "LONG_FAST", "BW250_SF12", "NARROW_SLOW")
 ARMS = ("chain", "sketch", "detector", "enum", "coded")
 
 
