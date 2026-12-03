@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import scorecard as SC
 from .campaign_runner import HIGHER_IS_BETTER, metrics_of
+from . import results_format as RF
 
 FIGURES = "figures"
 
@@ -331,9 +332,24 @@ def build_results(campaign):
                 sfpp_vs_no = _paired_delta(
                     rows, cell, roles["sfpp"][0], roles["no_sfpp"][0], key, seeds
                 )
+            unit = METRIC[key].unit if key in METRIC else "raw"
             metric_rows[key] = {
                 "label": METRIC[key].label if key in METRIC else key,
-                "unit": METRIC[key].unit if key in METRIC else "raw",
+                "unit": unit,
+                "better": "higher" if key in HIGHER_IS_BETTER else "lower",
+                "better_text": RF.better_text(key),
+                "range": list(RF.metric_range(key, unit)),
+                "display": {
+                    arm: RF.format_value(row, key, unit)
+                    for arm, row in arm_rows.items()
+                },
+                "test_display": {
+                    arm: RF.format_value(row, key, unit)
+                    for arm, row in test_deltas.items()
+                },
+                "sfpp_no_display": RF.format_value(sfpp_vs_no, key, unit)
+                if sfpp_vs_no is not None
+                else "-",
                 "arms": arm_rows,
                 "test_vs_sfpp": test_deltas,
                 "sfpp_vs_no_sfpp": sfpp_vs_no,
@@ -350,6 +366,7 @@ def build_results(campaign):
             "decision": {
                 "arm": decision.get("decision"),
                 "reason": decision.get("reason"),
+                "display": RF.decision_text({"arm": decision.get("decision"), "reason": decision.get("reason")}),
             },
         }
     manifest = campaign["manifest"]
@@ -401,7 +418,7 @@ def write_results(directory, out=None):
     data = validate_results(build_results(load_campaign(directory)))
     out.mkdir(parents=True, exist_ok=True)
     path = out / "campaign-results.json"
-    path.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2, default=str, allow_nan=False) + "\n", encoding="utf-8")
     return path
 
 
