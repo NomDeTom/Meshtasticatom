@@ -5480,6 +5480,9 @@ class Campaign:
     def _recv_whole_window_advert(self, server, payload):
         peer = payload["src"]
         self._note_peer_advert(server.index, peer)
+        self._handle_whole_window_advert(server, peer, payload)
+
+    def _handle_whole_window_advert(self, server, peer, payload):
         if int(payload.get("content_class", self.content_class)) != self.content_class:
             return  # only text is archived so far
         if "archived_classes" in payload:
@@ -5487,6 +5490,8 @@ class Campaign:
         if self.shrink_on_loss:
             server.shrink_heard_total += 1
         if self._window_busy(server, peer):
+            if getattr(self.opts, "queue_busy_advert", False):
+                self._queue_busy_window_advert(server, peer, payload)
             return
         if self._window_suppressed(server, payload):
             return
@@ -5653,6 +5658,39 @@ class Campaign:
             difference,
             polite=True,
         )
+
+    def _queue_busy_window_advert(self, server, peer, payload):
+        """Hold a whole-window advert that arrived while the exchange was busy.
+
+        The bucket path has queued busy adverts since 6.6; the shipping whole-window advert
+        returned before that check, so the flag was inert on this path.
+        """
+        queue = getattr(server, "busy_window_adverts", None)
+        if queue is None:
+            queue = server.busy_window_adverts = []
+        if any(queued_peer == peer for queued_peer, _ in queue):
+            return
+        queue.append((peer, dict(payload)))
+        del queue[8:]
+        self.counters.queue_busy_advert += 1
+        when = self.window_exchange_deadline.get(server.index)
+        if when is None:
+            when = self.mesh.now + 30_000.0
+        self.mesh.at(when, lambda: self._drain_busy_window_adverts(server))
+
+    def _drain_busy_window_adverts(self, server):
+        queue = getattr(server, "busy_window_adverts", None)
+        if not queue:
+            return
+        peer, payload = queue.pop(0)
+        if self._window_busy(server, peer):
+            queue.insert(0, (peer, payload))
+            when = self.window_exchange_deadline.get(server.index)
+            if when is None:
+                when = self.mesh.now + 30_000.0
+            self.mesh.at(when, lambda: self._drain_busy_window_adverts(server))
+            return
+        self._handle_whole_window_advert(server, peer, dict(payload))
 
     def _window_busy(self, server, peer):
         """Whether a whole-window advert from `peer` must wait, under the chosen exchange model."""

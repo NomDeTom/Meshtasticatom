@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "6-6-behaviour",
-  "question": "Do the three residual 6.6 behaviours - missing-only item resends, a summary re-check after an overheard fill, and a queued busy advert - leave catch-up, delivery and SF++ airtime unchanged on busy and damaged cells?",
+  "question": "Do the two residual 6.6 behaviours - a summary re-check after an overheard fill and a queued busy advert - leave catch-up, delivery and SF++ airtime unchanged on busy and damaged cells?",
   "tool": "bench",
   "world": "none",
   "schedule": false,
@@ -58,9 +58,6 @@
   ],
   "arms": {
     "off": [],
-    "resend-missing-only": [
-      "--resend-missing-only"
-    ],
     "overheard-recheck": [
       "--overheard-recheck"
     ],
@@ -107,25 +104,6 @@
     "default": "off",
     "decisions": [
       {
-        "choose": "resend-missing-only",
-        "when": {
-          "m13_tau90_s": {
-            "within": 0.1
-          },
-          "m16_p90_s": {
-            "within": 0.1
-          },
-          "m18_airtime_share": {
-            "within_points": 0.1
-          }
-        },
-        "require": [
-          "m13_tau90_s",
-          "m16_p90_s",
-          "m18_airtime_share"
-        ]
-      },
-      {
         "choose": "overheard-recheck",
         "when": {
           "m13_tau90_s": {
@@ -136,12 +114,16 @@
           },
           "m18_airtime_share": {
             "within_points": 0.1
+          },
+          "overheard_recheck": {
+            "at_least": 1
           }
         },
         "require": [
           "m13_tau90_s",
           "m16_p90_s",
-          "m18_airtime_share"
+          "m18_airtime_share",
+          "overheard_recheck"
         ]
       },
       {
@@ -155,12 +137,16 @@
           },
           "m18_airtime_share": {
             "within_points": 0.1
+          },
+          "queue_busy_advert": {
+            "at_least": 1
           }
         },
         "require": [
           "m13_tau90_s",
           "m16_p90_s",
-          "m18_airtime_share"
+          "m18_airtime_share",
+          "queue_busy_advert"
         ]
       }
     ]
@@ -173,5 +159,6 @@
       "overheard-recheck",
       "queue-busy-advert"
     ]
-  }
+  },
+  "note": "resend-missing-only is not an arm: the hole-ledger item pull already asks only the remaining IDs (SfppPuller.cpp:499-509 and :617-623 at 4ee9677b1), and the firmware branch's only change for it is the test-only 957d7d228; the arm is dropped as a duplicate run."
 }

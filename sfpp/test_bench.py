@@ -470,3 +470,24 @@ class WindowListingModel(unittest.TestCase):
         kind, payload = sent[0]
         self.assertEqual(kind, "sr:enum_request")
         self.assertTrue(payload.get("window"))
+
+
+class BusyWindowAdvert(unittest.TestCase):
+    def test_a_busy_whole_window_advert_is_queued_when_asked(self):
+        c = bench._campaign(
+            "enum", "SHORT_FAST", 0.1, 1, 60,
+            extra=["--mvp", "--advert-arm", "W", "--queue-busy-advert"],
+        )
+        try:
+            servers = sorted(c.servers)
+            server = c.servers[servers[0]]
+            peer = servers[1]
+            c.window_exchange = "per-node"
+            c.window_exchange_deadline[server.index] = c.mesh.now + 60_000.0
+            c._recv_whole_window_advert(
+                server,
+                {"src": peer, "content_class": c.content_class, "whole_window": True},
+            )
+            self.assertGreaterEqual(c.counters.queue_busy_advert, 1)
+        finally:
+            c.close()

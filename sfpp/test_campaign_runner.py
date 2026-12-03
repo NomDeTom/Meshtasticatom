@@ -401,6 +401,57 @@ class Rule(unittest.TestCase):
             ],
         }
 
+    def test_an_arm_identical_to_the_baseline_on_every_seed_is_refused(self):
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {"choose": "request-plus-1", "when": {"sfpp_airtime_s": {"within": 0.1}}}
+            ],
+        }
+        means = {
+            "standard": {
+                "fixed": {"sfpp_airtime_s": 100.0},
+                "request-plus-1": {"sfpp_airtime_s": 100.0},
+            }
+        }
+        signatures = {
+            "standard": {
+                "fixed": {1: {"sfpp_airtime_s": 100.0}, 2: {"sfpp_airtime_s": 100.0}},
+                "request-plus-1": {1: {"sfpp_airtime_s": 100.0}, 2: {"sfpp_airtime_s": 100.0}},
+            }
+        }
+        decisions = CR.apply_rule(rule, means, signatures=signatures)
+        self.assertEqual(decisions[0]["decision"], "fixed")
+        self.assertIn("identical", decisions[0]["reason"])
+
+    def test_a_live_counter_makes_the_arm_different_from_the_baseline(self):
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {
+                    "choose": "request-plus-1",
+                    "require": ["resend_missing_only"],
+                    "when": {"resend_missing_only": {"at_least": 1}},
+                }
+            ],
+        }
+        means = {
+            "standard": {
+                "fixed": {"sfpp_airtime_s": 100.0, "resend_missing_only": 0},
+                "request-plus-1": {"sfpp_airtime_s": 100.0, "resend_missing_only": 3},
+            }
+        }
+        signatures = {
+            "standard": {
+                "fixed": {1: {"sfpp_airtime_s": 100.0, "resend_missing_only": 0}},
+                "request-plus-1": {1: {"sfpp_airtime_s": 100.0, "resend_missing_only": 3}},
+            }
+        }
+        decisions = CR.apply_rule(rule, means, signatures=signatures)
+        self.assertEqual(decisions[0]["decision"], "request-plus-1")
+
     def test_the_first_passing_step_decides(self):
         decisions = CR.apply_rule(self._rule(), self._means())
         self.assertEqual(decisions[0]["decision"], "request-plus-1")
