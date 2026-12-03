@@ -1,0 +1,99 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "mvp-baseline",
+  "question": "What does the shipping MVP buy over SF++ off, and what does broadcast serve buy over the default, on the standard and damaged cells?",
+  "tool": "bench",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--scenario",
+    "T2",
+    "--arm",
+    "enum",
+    "--preset",
+    "NARROW_SLOW",
+    "--cadence",
+    "production",
+    "--preload-buckets",
+    "8",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_N_868",
+    "--first-held-out",
+    "auto",
+    "--away-archive",
+    "0",
+    "--away-h",
+    "6,12",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--mvp",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--replay-texts",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv"
+  ],
+  "arms": {
+    "mvp": [],
+    "broadcast": [
+      "--provide-transport",
+      "broadcast"
+    ]
+  },
+  "cells": {
+    "standard": [],
+    "damaged": [
+      "--preload-drop",
+      "0.25"
+    ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "mvp",
+    "test": [
+      "broadcast"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-mvp-baseline-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false
+}
