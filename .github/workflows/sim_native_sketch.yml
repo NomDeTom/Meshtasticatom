@@ -54,8 +54,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: sim-native-sketch
-  cancel-in-progress: true
+  group: sim-native-sketch-${{ inputs.campaign_spec || 'decoder' }}-${{ inputs.campaign_commit }}
+  cancel-in-progress: false
 
 jobs:
   campaign:
