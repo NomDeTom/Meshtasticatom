@@ -843,6 +843,9 @@ def metrics_of(result):
             "duplicate_item_requests", sfpp.get("duplicate_item_requests")
         ),
         "item_retries": sfpp.get("item_retries"),
+        "resend_missing_only": sfpp.get("resend_missing_only"),
+        "overheard_recheck": sfpp.get("overheard_recheck"),
+        "queue_busy_advert": sfpp.get("queue_busy_advert"),
         "retry_jitter_draws": (
             sum(
                 int(row.get("retry_jitter_draws") or 0)
@@ -949,6 +952,28 @@ def cell_means(spec, out):
     return means
 
 
+def cell_signatures(spec, out):
+    """cell -> arm -> seed -> metrics, for the rule's liveness check."""
+    signatures = {}
+    for arm in spec["arms"]:
+        for cell, results in group_results(out / arm).items():
+            for row in results:
+                seed = row.get("seed")
+                if seed is None:
+                    continue
+                signatures.setdefault(cell, {}).setdefault(arm, {})[seed] = metrics_of(row)
+    return signatures
+
+
+def _identical_on_every_seed(signatures, cell, arm, baseline):
+    """True when the arm and the baseline agree on every shared seed for every metric."""
+    cell_sigs = (signatures or {}).get(cell) or {}
+    arm_sigs = cell_sigs.get(arm) or {}
+    base_sigs = cell_sigs.get(baseline) or {}
+    seeds = set(arm_sigs) & set(base_sigs)
+    return bool(seeds) and all(arm_sigs[seed] == base_sigs[seed] for seed in seeds)
+
+
 def _condition_ok(condition, base, value):
     lower_better = condition.get("lower_is_better", True)
     # A guard the run did not record cannot pass: a missing metric is not evidence that it held.
@@ -984,7 +1009,7 @@ def _absolute(condition):
     )
 
 
-def apply_rule(rule, means):
+def apply_rule(rule, means, signatures=None):
     """Apply a pre-registered rule per cell, returning one decision per cell.
 
     A missing metric is not a failed condition: when no step passes and a metric the rule needs
@@ -1058,6 +1083,13 @@ def apply_rule(rule, means):
                     ok = False
                     failed = metric
                     break
+            if ok and signatures is not None and _identical_on_every_seed(
+                signatures, cell, arm, baseline
+            ):
+                # An arm that repeats the baseline on every seed is not a result; a rule must
+                # not choose it on a no-worse guard that passes trivially.
+                ok = False
+                failed = f"identical to {baseline} on every seed"
             missing.extend(step_missing)
             if ok:
                 chosen = arm
@@ -1340,7 +1372,7 @@ def run_main(argv=None):
                 flush=True,
             )
         means = cell_means(spec, out)
-        decisions = apply_rule(spec["rule"], means) if spec.get("rule") else []
+        decisions = apply_rule(spec["rule"], means, signatures=cell_signatures(spec, out)) if spec.get("rule") else []
         write_summary(spec, out, manifest, means, decisions, [], failures, [])
         print(f"{len(jobs)} missing job(s); no verdict", file=sys.stderr)
         return 2
@@ -1387,7 +1419,7 @@ def run_main(argv=None):
                 paired_paths.append(target)
 
     means = cell_means(spec, out)
-    decisions = apply_rule(spec["rule"], means) if spec.get("rule") else []
+    decisions = apply_rule(spec["rule"], means, signatures=cell_signatures(spec, out)) if spec.get("rule") else []
 
     if args.dry_run:
         seed = spec["seeds"][0]
