@@ -53,13 +53,12 @@ class Specs(unittest.TestCase):
         self.assertIn("--capture-collision", spec["base"])
         self.assertIn("--track-detection", spec["base"])
         self.assertIn(
-            "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json", spec["base"]
+            "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json", spec["base"]
         )
         self.assertIn(
-            "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/"
-            "eastcoast-mesh-replay-busiest24h-unique.csv",
-            spec["base"],
+            "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv", spec["base"]
         )
+        self.assertFalse(any(str(item).startswith("/home/") for item in spec["base"]))
         self.assertEqual(sorted(spec["arms"]), ["fixed", "scaled"])
         self.assertEqual(spec["rule"]["baseline"], "fixed")
         self.assertEqual(spec["rule"]["default"], "fixed")

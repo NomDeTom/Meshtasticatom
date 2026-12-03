@@ -45,6 +45,7 @@ IGNORED_KEYS = {
     "at_utc",
     "sim_version",
     "cell",
+    "world",
 }
 IGNORED_SUFFIXES = ("_path", "_paths", "_file", "_files", "_host", "_hostname", "_at_utc")
 
@@ -125,6 +126,10 @@ def compare(left_root, right_root, limit=20):
     notes = []
     if not left or not right:
         return [("results", f"{len(left)} result(s)", f"{len(right)} result(s)")], notes
+    if Path(left_root).is_file() and Path(right_root).is_file():
+        differences = []
+        _diff(next(iter(left.values())), next(iter(right.values())), "", differences, limit)
+        return differences, notes
     left_by_id = {_identity(row): (name, row) for name, row in left.items()}
     right_by_id = {_identity(row): (name, row) for name, row in right.items()}
     if set(left_by_id) == set(right_by_id):
