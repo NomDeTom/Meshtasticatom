@@ -901,6 +901,8 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "absent_busiest": bool(getattr(c.opts, "absent_busiest", False)),
         "archive_channels": _archive_channels(c),
         "sr_bytes": c.counters.sr_bytes(),
+        "summary_cache_hits": c.summary_cache_hits,
+        "summary_cache_misses": c.summary_cache_misses,
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
         "wall_seconds": report.get("wall_seconds"),
         "pi_tx_bytes": (

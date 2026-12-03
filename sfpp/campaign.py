@@ -616,6 +616,7 @@ class Server:
             ),
         )
         self.held = {}  # message_hash -> counter as this server numbered it
+        self.summary_version = 0
         self.bucket = {}  # message_hash -> bucket as this server assigns it
         self.next_counter = 0
         self.write_count = 0
@@ -1506,6 +1507,10 @@ class Campaign:
         # and checksum are fixed once it is filed, so the summary can reuse them.
         self.row_facts = {}
         self.checksum_cache = {}
+        # Cached window summaries, and the counters that show the cache was exercised.
+        self.summary_cache = {}
+        self.summary_cache_hits = 0
+        self.summary_cache_misses = 0
         # One entry per archive return the scenario registered, for the session catch-up figures.
         self.session_returns = []
         # The same registration per archived non-text class, so the volume run can read its M13.
@@ -3397,9 +3402,26 @@ class Campaign:
                     members.add(h)
         return members
 
+    def _bump_summary(self, server):
+        """A held row or its reference flag changed: cached window summaries are now stale."""
+        server.summary_version = getattr(server, "summary_version", 0) + 1
+
     def _range_summary(self, server, t0, t1, capacity, include_settled=False):
         from .sketchindex import BucketSummary
 
+        if not include_settled:
+            key = (
+                server.index,
+                t0,
+                t1,
+                capacity,
+                getattr(server, "summary_version", 0),
+            )
+            cached = self.summary_cache.get(key)
+            if cached is not None:
+                self.summary_cache_hits += 1
+                return cached.copy()
+            self.summary_cache_misses += 1
         summary = BucketSummary(capacity)
         for message_hash in self._range_members(server, t0, t1):
             summary.add(self._sid(message_hash), self._checksum(message_hash))
@@ -3408,6 +3430,10 @@ class Campaign:
             for row in getattr(server, "settled_quarantined", ()):
                 if self._settled_row_in_window(row, t0, t1):
                     summary.add(row["sid"], row["checksum"])
+        else:
+            if len(self.summary_cache) > 4096:
+                self.summary_cache.clear()
+            self.summary_cache[key] = summary.copy()
         return summary
 
     def _range_tip(self, server, t0, t1):
@@ -4122,6 +4148,7 @@ class Campaign:
                 cs = self.chain.servers[server.index]
                 self.chain.on_text(cs, message_hash)
                 server.held = cs.held
+                self._bump_summary(server)
                 return
         obj = self.generator.objects[message_hash]
         if self.object_time == "stamped" and obj.stamp_ms is None:
@@ -4133,6 +4160,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._bump_summary(server)
             self._note_held(server.index, message_hash, path)
             server.write_count += 1
             auth_class = (
@@ -4353,6 +4381,7 @@ class Campaign:
                 and not self._row_has_reference(server, message_hash)
             ):
                 server.row_reference[message_hash] = True
+                self._bump_summary(server)
                 server.sid_cache.clear()
         if server.maintenance_index < len(queue):
             return False
@@ -4419,8 +4448,10 @@ class Campaign:
             server.insert_order.remove(message_hash)
         server.held.pop(message_hash, None)
         server.bucket.pop(message_hash, None)
+        self._bump_summary(server)
         server.provenance.pop(message_hash, None)
         server.row_reference.pop(message_hash, None)
+        self._bump_summary(server)
         server.store.delete(message_hash)
         server.evicted_ids.add(message_hash)
         if self.wage_tomb:
@@ -4453,6 +4484,7 @@ class Campaign:
             server.insert_order.remove(old)
             server.held.pop(old, None)
             server.bucket.pop(old, None)
+            self._bump_summary(server)
             server.provenance.pop(old, None)
             server.store.delete(old)
             server.evicted_ids.add(old)
@@ -7116,6 +7148,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._bump_summary(server)
             self._note_held(server.index, message_hash, "promoted")
             server.store.insert(self.generator.objects[message_hash], counter)
             self._mark_bucket_changed(server, bucket)
@@ -7146,6 +7179,7 @@ class Campaign:
         server.held[message_hash] = counter
         server.bucket[message_hash] = bucket
         server.insert_order.append(message_hash)
+        self._bump_summary(server)
         server.note_direct(message_hash, self.mesh.now, bucket)
         self._mark_bucket_changed(server, bucket)
 
@@ -7202,6 +7236,7 @@ class Campaign:
             server.held[message_hash] = counter
             server.bucket[message_hash] = bucket
             server.insert_order.append(message_hash)
+            self._bump_summary(server)
             self._note_auth(server, message_hash, auth_class, state)
             self._note_held(server.index, message_hash, getattr(self, "_frame_path", "requested"))
             server.item_request_inflight.pop(message_hash, None)
