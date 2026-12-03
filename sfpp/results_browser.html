@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--ink);
   font:14px/1.5 ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
-main { max-width:1120px; margin:0 auto; padding:28px 20px 60px; }
+main { max-width:1400px; margin:0 auto; padding:28px 20px 60px; }
 h1 { font-size:24px; margin:0 0 8px; }
 h2 { font-size:16px; margin:26px 0 10px; border-bottom:1px solid var(--rule); padding-bottom:4px; }
 p { color:var(--muted); }
@@ -26,7 +26,9 @@ button.campaign.on { border-color:var(--accent); }
 table { border-collapse:collapse; font-size:12px; margin:8px 0 16px; display:block; overflow-x:auto; }
 .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11px; color:var(--muted); margin:6px 0; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
-th,td { text-align:right; padding:4px 9px; border-bottom:1px solid var(--rule); white-space:nowrap; }
+th,td { text-align:right; padding:4px 8px; border-bottom:1px solid var(--rule); white-space:nowrap; }
+th:nth-last-child(-n+2), td:nth-last-child(-n+2) { white-space:normal; min-width:130px; }
+@media (max-width:1500px) { table { font-size:11px; } th,td { padding:4px 5px; } }
 th:first-child, td:first-child { text-align:left; }
 .muted { color:var(--muted); }
 .fig { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:8px; margin:10px 0; }
@@ -106,7 +108,9 @@ function roleOf(c, arm) {
   return "test";
 }
 function svg(c, metrics) {
-  const keys = Object.keys(metrics);
+  // A row is relative to the SF++ mean; with a zero or missing baseline the ratio says nothing.
+  const keys = Object.keys(metrics).filter(key =>
+    (c.roles.sfpp || []).some(a => metrics[key].arms[a] && metrics[key].arms[a].mean));
   const width = 900, left = 220, right = 20, rowH = 34, top = 40;
   const height = top + keys.length * rowH + 34;
   const x = v => left + Math.max(0, Math.min(2, v)) / 2 * (width - left - right);
@@ -123,10 +127,6 @@ function svg(c, metrics) {
     out += `<text x="0" y="${y+4}" font-size="11" fill="var(--ink)">${label}</text>`;
     const sfpp = (c.roles.sfpp || []).map(a => m.arms[a]).find(r => r && r.mean);
     const base = sfpp ? sfpp.mean : null;
-    if (!base) {
-      out += `<text x="${left}" y="${y+4}" font-size="10" fill="var(--muted)">no SF++ mean</text>`;
-      return;
-    }
     const arms = [...(c.roles.no_sfpp || []), ...(c.roles.sfpp || []), ...(c.roles.test || [])]
       .filter((v, idx, all) => all.indexOf(v) === idx);
     arms.forEach(arm => {
