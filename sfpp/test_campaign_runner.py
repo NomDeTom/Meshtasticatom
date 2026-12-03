@@ -27,6 +27,8 @@ def _spec(**extra):
         "world": "none",
     }
     spec.update(extra)
+    if spec.get("tool") == "campaign" and "paired" not in extra:
+        spec["paired"] = False  # a campaign spec cannot carry a bench --roles-from control
     return CR.normalize(spec)
 
 
@@ -781,6 +783,15 @@ class PresetLoadSpec(unittest.TestCase):
             _ns, unknown = parser.parse_known_args(spec["base"] + extra)
             self.assertEqual(unknown, [], f"{cell}: unknown {unknown}")
         self.assertEqual(len(seen), 6)
+
+    def test_a_paired_campaign_tool_spec_is_refused(self):
+        # A paired off control is a bench --roles-from run; the campaign parser has no such flag.
+        spec = json.loads(
+            (ROOT / "sfpp" / "campaigns" / "preset-load.json").read_text(encoding="utf-8")
+        )
+        spec["paired"] = True
+        with self.assertRaises(CR.SpecError):
+            CR.normalize(spec)
 
 
 if __name__ == "__main__":

@@ -251,6 +251,11 @@ def normalize(spec):
     out["timeout_s"] = int(out["timeout_s"])
     if out["tool"] not in TOOLS:
         raise SpecError(f"tool must be one of {TOOLS}, got {out['tool']!r}")
+    if out["paired"] and out["tool"] == "campaign":
+        raise SpecError(
+            "tool 'campaign' has no --roles-from, so it cannot run a paired off control; "
+            "set paired: false and keep the no-SF++ arm explicit, or use tool 'bench'"
+        )
     if not out["arms"]:
         raise SpecError("the spec has no arms")
     if not out["cells"]:
