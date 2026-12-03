@@ -147,7 +147,6 @@
     "p10": 73.344,
     "p90": 142.672
   },
-  "dirty": true,
   "duplicate_item_requests": 2,
   "duplicate_serves": 0,
   "enum_advert_sketch": true,
@@ -191,7 +190,6 @@
   "hole_age_h": null,
   "hole_found_adverts": [],
   "hours": 1.0,
-  "invalid": false,
   "item_dedupe": true,
   "listen_only_archives": 0,
   "m13_by_node": {
@@ -1364,35 +1362,12 @@
   },
   "sfpp_enabled": true,
   "shared_root": "000102030405060708090a0b0c0d0e0f",
-  "sim_version": "1.59.0",
   "sketch_capacity": 4,
   "snr_jitter": false,
   "snr_jitter_default_sd": 1.5,
   "snr_jitter_links": 0,
   "sr_airtime_ms": 74365.7,
   "sr_bytes": 40944,
-  "stamp": {
-    "at_utc": "2026-12-03T23:07:16+00:00",
-    "commit": "528bb79df2bfdee31349c0013f944171825b8ac8",
-    "content_sha256": "eace800c5cf51566f17d1ea072b239c6da084107e3870b7d0594290c0459e8a2",
-    "dirty": true,
-    "stamp": "528bb79df2bfdee31349c0013f944171825b8ac8:eace800c5cf51566f17d1ea072b239c6da084107e3870b7d0594290c0459e8a2"
-  },
-  "stamp_end": {
-    "at_utc": "2026-12-03T23:07:16+00:00",
-    "commit": "528bb79df2bfdee31349c0013f944171825b8ac8",
-    "content_sha256": "eace800c5cf51566f17d1ea072b239c6da084107e3870b7d0594290c0459e8a2",
-    "dirty": true,
-    "stamp": "528bb79df2bfdee31349c0013f944171825b8ac8:eace800c5cf51566f17d1ea072b239c6da084107e3870b7d0594290c0459e8a2"
-  },
-  "stamp_ok": true,
-  "stamp_start": {
-    "at_utc": "2026-12-03T23:07:16+00:00",
-    "commit": "528bb79df2bfdee31349c0013f944171825b8ac8",
-    "content_sha256": "eace800c5cf51566f17d1ea072b239c6da084107e3870b7d0594290c0459e8a2",
-    "dirty": true,
-    "stamp": "528bb79df2bfdee31349c0013f944171825b8ac8:eace800c5cf51566f17d1ea072b239c6da084107e3870b7d0594290c0459e8a2"
-  },
   "summary_cache_hits": 0,
   "summary_cache_invalidations": 30,
   "summary_cache_misses": 516,
@@ -1543,12 +1518,10 @@
     "warm_promotions": 0,
     "wiped_by_periodic": 0
   },
-  "transport_commit": "528bb79df2bfdee31349c0013f944171825b8ac8",
   "util_gate": false,
   "wage": false,
   "wage_standard_tiers": [],
   "wage_tomb": false,
-  "wall_seconds": 0.6,
   "whole_window_adverts": 181,
   "whole_window_failures": 0,
   "whole_window_skips": 0,
