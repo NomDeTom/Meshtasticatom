@@ -673,9 +673,10 @@ def metrics_of(result):
     """The named metrics a rule and a chart can read, from a bench result or a campaign report."""
     card = result.get("scorecard") or {}
     traffic = result.get("traffic") or {}
-    baseline = result.get("baseline")
+    # A bench result keeps the delivery marker in `baseline`; the report's dict is beside it.
+    baseline = result.get("report_baseline")
     if not isinstance(baseline, dict):
-        baseline = {}
+        baseline = result.get("baseline") if isinstance(result.get("baseline"), dict) else {}
     d19 = result.get("d19") or {}
     air = (card.get("airtime") or {}).get("per_node") or {}
     sfpp_s = air.get("sfpp_s")

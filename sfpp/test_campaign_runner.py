@@ -94,6 +94,14 @@ class Specs(unittest.TestCase):
         self.assertIn("request_advert_frames", first)
         self.assertNotIn("range_replies", first)
 
+    def test_the_retry_jitter_spec_takes_an_archive_away_so_m13_exists(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json"))
+        self.assertIn("--away-archive", spec["base"])
+        self.assertIn("--away-h", spec["base"])
+        self.assertIn("sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json", spec["base"])
+        self.assertIn("sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv", spec["base"])
+        self.assertFalse(any(str(item).startswith("/home/") for item in spec["base"]))
+
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
@@ -276,9 +284,24 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(metrics["detection_p50_s"])
         self.assertIsNone(metrics["detection_p90_s"])
 
+    def test_a_bench_result_reads_delivery_and_traffic_from_their_own_fields(self):
+        row = {
+            "sim_version": "1",
+            "scenario": "T2",
+            "arm": "enum",
+            "seed": 1,
+            "baseline": False,
+            "report_baseline": {
+                "text_on_air_mean": 0.42,
+                "text_reception_mean": 0.71,
+            },
+            "traffic": {"lost_to_collision": 9, "rebroadcasts": 12},
+        }
+        metrics = CR.metrics_of(row)
+        self.assertEqual(metrics["delivery_ratio"], 0.42)
+        self.assertEqual(metrics["reach_per_text"], 0.71)
+        self.assertEqual(metrics["collisions"], 9)
 
-class Metrics(unittest.TestCase):
-    def test_range_replies_are_read_from_the_top_level(self):
         row = {"sim_version": "1", "seed": 1, "scenario": "T2", "range_replies": 12}
         self.assertEqual(CR.metrics_of(row)["range_replies"], 12)
 
