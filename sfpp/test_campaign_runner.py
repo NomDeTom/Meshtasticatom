@@ -758,5 +758,30 @@ class Charts(unittest.TestCase):
             self.assertIn("damaged", text)
 
 
+class PresetLoadSpec(unittest.TestCase):
+    def test_every_sf_cell_parses_for_the_campaign_tool(self):
+        """The preflight check the batch lacked: one cell per SF under the spec's own tool."""
+        from . import campaign as C
+
+        spec = json.loads(
+            (ROOT / "sfpp" / "campaigns" / "preset-load.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertFalse(
+            "--scenario" in spec["base"] and "--topology-file" in spec["base"],
+            "--topology-file and --scenario are alternatives in the campaign",
+        )
+        parser = C.build_parser()
+        seen = set()
+        for cell, extra in spec["cells"].items():
+            sf = cell.split("-")[0]
+            if sf in seen:
+                continue
+            seen.add(sf)
+            _ns, unknown = parser.parse_known_args(spec["base"] + extra)
+            self.assertEqual(unknown, [], f"{cell}: unknown {unknown}")
+        self.assertEqual(len(seen), 6)
+
+
 if __name__ == "__main__":
     unittest.main()
