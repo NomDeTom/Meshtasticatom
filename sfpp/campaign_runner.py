@@ -591,6 +591,69 @@ def pending(spec, jobs):
     ]
 
 
+def _store_path(spec):
+    value = spec.get("run_store") or os.environ.get("SFPP_RUN_STORE")
+    return Path(value) if value else None
+
+
+def _load_store(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_store(path, store):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(store, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def run_key(manifest, world, job):
+    """The run key: sim content stamp, world sha256, normalised args, seed."""
+    payload = {
+        "sim": manifest.get("content_sha256") or manifest.get("stamp"),
+        "world": (world or {}).get("sha256"),
+        "args": sorted(str(arg) for arg in job.get("args") or []),
+        "seed": job.get("seed"),
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def apply_store(spec, jobs, manifest, world):
+    """Turn an on job into a link when the local store already holds its key."""
+    path = _store_path(spec)
+    if path is None:
+        return
+    store = _load_store(path)
+    for job in jobs:
+        if job.get("kind") != "on":
+            continue
+        source = store.get(run_key(manifest, world, job))
+        if source and output_valid(source, spec["tool"]):
+            job["kind"] = "link"
+            job["source"] = Path(source)
+            job["run_key"] = run_key(manifest, world, job)
+
+
+def record_store(spec, jobs, manifest, world):
+    """Record every finished result by its key, for a later campaign or a rerun."""
+    path = _store_path(spec)
+    if path is None:
+        return
+    store = _load_store(path)
+    for job in jobs:
+        if job.get("kind") not in ("on", "off", "noabs"):
+            continue
+        if not output_valid(job["path"], spec["tool"]):
+            continue
+        store[run_key(manifest, world, job)] = str(job["path"])
+    _save_store(path, store)
+
+
 def materialize_links(spec, jobs):
     """Write each link's target from its source result; a missing source is a failure."""
     failures = []
@@ -1428,6 +1491,7 @@ def run_main(argv=None):
     # The spec travels with the results so the page can be rebuilt from this directory alone.
     (Path(out) / "spec.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     all_jobs = plan(spec, out, commit, world_args)
+    apply_store(spec, all_jobs, manifest, world)
     link_failures = materialize_links(spec, all_jobs) if args.no_run else []
     jobs = pending(spec, all_jobs)
     print(f"{spec['name']}: {len(jobs)} pending jobs, world {world['name']}, snapshot {snapshot}")
@@ -1467,6 +1531,7 @@ def run_main(argv=None):
         )
         failures = [row for row in outcomes if row.get("status") != 0]
     failures += materialize_links(spec, all_jobs)
+    record_store(spec, all_jobs, manifest, world)
 
     paired_paths = []
     if spec["paired"]:

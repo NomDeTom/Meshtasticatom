@@ -807,5 +807,39 @@ class RunReuse(unittest.TestCase):
             self.assertIn("link source missing", failures[0]["reason"])
 
 
+class StoreReuse(unittest.TestCase):
+    def test_the_store_links_a_matching_run_and_records_a_finished_one(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec["run_store"] = str(root / "store.json")
+            jobs = CR.plan(spec, root / "out", "abc", [])
+            manifest = {"content_sha256": "c"}
+            world = {"sha256": "w"}
+            on = [job for job in jobs if job["kind"] == "on"][0]
+            existing = root / "existing.json"
+            existing.write_text(
+                json.dumps({"sim_version": "1", "scenario": "T2", "invalid": False})
+            )
+            Path(spec["run_store"]).write_text(
+                json.dumps({CR.run_key(manifest, world, on): str(existing)})
+            )
+            CR.apply_store(spec, jobs, manifest, world)
+            self.assertEqual(on["kind"], "link")
+            self.assertEqual(on["source"], existing)
+
+            other = [job for job in jobs if job["kind"] == "on"][0]
+            target = Path(other["path"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                json.dumps({"sim_version": "1", "scenario": "T2", "invalid": False})
+            )
+            CR.record_store(spec, jobs, manifest, world)
+            store = json.loads(Path(spec["run_store"]).read_text())
+            self.assertEqual(
+                store[CR.run_key(manifest, world, other)], str(target)
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
