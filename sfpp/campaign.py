@@ -443,6 +443,7 @@ class Counters:
         "enum_on_demand",
         "relay_dedupe_dropped",
         "hop_by_reach_frames",
+        "reply_hop_limited_frames",
         "adverts_dropped_busy",
         "busy_adverts_queued",
         "resend_missing_only",
@@ -6761,6 +6762,12 @@ class Campaign:
             length += 8
         self.frame_sizes.append(length)
         hop_limit = self._frame_hop_limit(reply_hops, hop_limit)
+        reply_limit = self._reply_hop_limit(reply_hops)
+        if hop_limit is None and reply_limit is not None:
+            # The firmware sets hop_limit = sfpp_hops on every SF++ send (SfppExchange.cpp:87-88
+            # at 4ee9677b1); request-plus-N is the proposed change the arms model.
+            hop_limit = reply_limit
+            self.counters.reply_hop_limited_frames += 1
         payload = {
             "src": server.index,
             "dst": peer_index,
@@ -6807,11 +6814,7 @@ class Campaign:
                 "sr:item_frame",
                 payload,
                 length,
-                hop_limit=(
-                    self._reply_hop_limit(reply_hops)
-                    if hop_limit is None
-                    else hop_limit
-                ),
+                hop_limit=hop_limit,
                 requester=peer_index,
                 **({"lane": lane} if lane is not None else {}),
                 **({"direct": True} if direct else {}),

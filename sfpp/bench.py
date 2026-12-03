@@ -806,6 +806,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
                 "queue_busy_advert",
                 "relay_dedupe_dropped",
                 "hop_by_reach_frames",
+                "reply_hop_limited_frames",
                 "serve_peer_capped",
                 "range_listings_sent",
                 "range_listing_replies",
