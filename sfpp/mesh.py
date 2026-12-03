@@ -5434,7 +5434,7 @@ class Mesh:
             self.duty_blocked_by_node[node] += 1
             return None
         if portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
-            node, polite=True
+            radio, polite=True
         ):
             # The periodic modules skip this send; text and replies are not gated, and there is no
             # retry chain in the firmware's hook.
@@ -5502,7 +5502,7 @@ class Mesh:
             aead_channel=aead_channel,
         )
         self._apply_hop_policy(radio, packet)
-        chosen_cr = self._dynamic_coding_rate(node, packet)
+        chosen_cr = self._dynamic_coding_rate(radio, packet)
         if chosen_cr is not None:
             packet.coding_rate = chosen_cr
         power_delta = self._dynamic_tx_power(node, packet, destination)
