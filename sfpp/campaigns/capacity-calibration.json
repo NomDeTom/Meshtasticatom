@@ -71,11 +71,5 @@
     9,
     10
   ],
-  "paired": false,
-  "rule": {
-    "functional": {
-      "cell_load_separator": "-D",
-      "node_util_p90_max": 25
-    }
-  }
+  "paired": false
 }
