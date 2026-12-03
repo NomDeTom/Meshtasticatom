@@ -916,7 +916,8 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
             str(i): round(c.mesh.nodes[i].utilization_tx_percent(c.mesh.now), 3)
             for i in range(len(c.mesh.nodes))
         },
-        "baseline": report.get("baseline"),
+        "report_baseline": report.get("baseline"),
+        "traffic": report.get("traffic"),
     }
     out.update(extra)
     if getattr(c.opts, "client_requests_per_hour", 0.0):

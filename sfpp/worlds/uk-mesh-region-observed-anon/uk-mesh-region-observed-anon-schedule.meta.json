@@ -1,0 +1,18 @@
+{
+  "schema": "sfpp-replay-schedule-v1",
+  "topology": {
+    "path": "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "bytes": 311571,
+    "sha256": "ba4f005f9c53ac36021f3dab43c14ccd0bb8b6fe0eb9be5160112f507a638bcc"
+  },
+  "world": {
+    "schema": "sfpp-topology-v3",
+    "node_count": 132,
+    "component_size": 132,
+    "components": [
+      132
+    ]
+  },
+  "rows": 551,
+  "schedule_sha256": "e50c7263acbef6b10c8baf17024cf2fb997c5bcfa19f3d50f6749a55954c8e9f"
+}

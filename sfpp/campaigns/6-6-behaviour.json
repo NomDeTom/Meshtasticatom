@@ -32,8 +32,8 @@
     "--mvp",
     "--capture-collision",
     "--track-detection",
-    "--topology-file", "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json",
-    "--replay-texts", "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/eastcoast-mesh-replay-busiest24h-unique.csv"
+    "--topology-file", "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--replay-texts", "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv"
   ],
   "arms": {
     "off": [],

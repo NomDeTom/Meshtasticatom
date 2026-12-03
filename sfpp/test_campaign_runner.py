@@ -53,13 +53,12 @@ class Specs(unittest.TestCase):
         self.assertIn("--capture-collision", spec["base"])
         self.assertIn("--track-detection", spec["base"])
         self.assertIn(
-            "/home/user/mesh-corpus/uk-mesh-region/derived/topology-uk-mesh-region-observed-v4.json", spec["base"]
+            "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json", spec["base"]
         )
         self.assertIn(
-            "/home/user/mesh-corpus/uk-mesh-region/derived/same-day/observed-v4/"
-            "eastcoast-mesh-replay-busiest24h-unique.csv",
-            spec["base"],
+            "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv", spec["base"]
         )
+        self.assertFalse(any(str(item).startswith("/home/") for item in spec["base"]))
         self.assertEqual(sorted(spec["arms"]), ["fixed", "scaled"])
         self.assertEqual(spec["rule"]["baseline"], "fixed")
         self.assertEqual(spec["rule"]["default"], "fixed")
@@ -93,6 +92,14 @@ class Specs(unittest.TestCase):
         self.assertIn("request_advert_serves", first)
         self.assertIn("request_advert_frames", first)
         self.assertNotIn("range_replies", first)
+
+    def test_the_retry_jitter_spec_takes_an_archive_away_so_m13_exists(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json"))
+        self.assertIn("--away-archive", spec["base"])
+        self.assertIn("--away-h", spec["base"])
+        self.assertIn("sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json", spec["base"])
+        self.assertIn("sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv", spec["base"])
+        self.assertFalse(any(str(item).startswith("/home/") for item in spec["base"]))
 
     def test_the_switch_sensitivity_spec_has_one_arm_per_named_switch(self):
         spec = CR.normalize(
@@ -276,9 +283,24 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(metrics["detection_p50_s"])
         self.assertIsNone(metrics["detection_p90_s"])
 
+    def test_a_bench_result_reads_delivery_and_traffic_from_their_own_fields(self):
+        row = {
+            "sim_version": "1",
+            "scenario": "T2",
+            "arm": "enum",
+            "seed": 1,
+            "baseline": False,
+            "report_baseline": {
+                "text_on_air_mean": 0.42,
+                "text_reception_mean": 0.71,
+            },
+            "traffic": {"lost_to_collision": 9, "rebroadcasts": 12},
+        }
+        metrics = CR.metrics_of(row)
+        self.assertEqual(metrics["delivery_ratio"], 0.42)
+        self.assertEqual(metrics["reach_per_text"], 0.71)
+        self.assertEqual(metrics["collisions"], 9)
 
-class Metrics(unittest.TestCase):
-    def test_range_replies_are_read_from_the_top_level(self):
         row = {"sim_version": "1", "seed": 1, "scenario": "T2", "range_replies": 12}
         self.assertEqual(CR.metrics_of(row)["range_replies"], 12)
 
@@ -376,7 +398,7 @@ class Rule(unittest.TestCase):
         means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.66
         self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
 
-    def test_a_required_metric_that_is_missing_fails_the_step(self):
+    def test_a_required_metric_that_is_missing_refuses_a_verdict(self):
         means = self._means()
         means["standard"]["request-plus-1"].pop("m13_tau90_s", None)
         rule = {
@@ -390,7 +412,23 @@ class Rule(unittest.TestCase):
                 }
             ],
         }
-        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+        decisions = CR.apply_rule(rule, means)
+        self.assertIsNone(decisions[0]["decision"])
+        self.assertIn("m13_tau90_s", decisions[0]["reason"])
+
+    def test_a_missing_baseline_for_a_relative_condition_refuses_a_verdict(self):
+        means = self._means()
+        means["standard"]["fixed"]["m13_tau90_s"] = None
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {"choose": "request-plus-1", "when": {"m13_tau90_s": {"within": 0.1}}}
+            ],
+        }
+        decisions = CR.apply_rule(rule, means)
+        self.assertIsNone(decisions[0]["decision"])
+        self.assertIn("fixed.m13_tau90_s", decisions[0]["reason"])
 
     def test_at_most_is_an_absolute_ceiling(self):
         means = self._means()

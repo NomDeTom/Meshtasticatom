@@ -25,6 +25,31 @@ on:
         type: string
         required: false
         default: "1.0"
+      campaign_spec:
+        description: Run the campaign matrix instead of the decoder comparison
+        type: string
+        required: false
+        default: ""
+      campaign_commit:
+        description: sfpp-sr commit for the campaign
+        type: string
+        required: false
+        default: ""
+      campaign_cells:
+        description: Space-separated campaign cells
+        type: string
+        required: false
+        default: ""
+      campaign_arms:
+        description: Space-separated campaign arms
+        type: string
+        required: false
+        default: ""
+      campaign_seeds:
+        description: Space-separated campaign seeds
+        type: string
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -33,7 +58,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  campaign:
+    if: ${{ inputs.campaign_spec != '' }}
+    uses: ./.github/workflows/sim_campaigns.yml
+    permissions:
+      contents: read
+    with:
+      spec: ${{ inputs.campaign_spec }}
+      commit: ${{ inputs.campaign_commit }}
+      cells: ${{ inputs.campaign_cells }}
+      arms: ${{ inputs.campaign_arms }}
+      seeds: ${{ inputs.campaign_seeds }}
+
   compare:
+    if: ${{ inputs.campaign_spec == '' }}
     name: python against native
     runs-on: ubuntu-latest
     permissions:

@@ -1,15 +1,17 @@
 {
  "schema": "sfpp-bench-trio-v1",
  "sim_base_commit": "3513676",
- "bench_source": "/home/user/mesh-corpus/sfpp-bench/runs/t22/20261130-215436/sim",
+ "bench_source": "bench t22 bundle 20261130-215436",
  "worlds": {
   "bench-trio-line": {
    "path": "sfpp/worlds/bench-trio/bench-trio-line.json",
-   "sha256": "2554c126cf1148f0fd1624ff8a14b933eab28744a091d3e6b91a6ed21e37508c"
+   "sha256": "859635861a776d3157701b87eac2a5fa94e999ace027ba4056f877a48844498e",
+   "bytes": 1742
   },
   "bench-trio-direct": {
    "path": "sfpp/worlds/bench-trio/bench-trio-direct.json",
-   "sha256": "87e16043782ed066397d70b171ecc6b0920a059c621f8be060d3c57491a1e635"
+   "sha256": "249534cb9c0182d9056145969892bafb18244008b6e011ad4f217469bdceaf29",
+   "bytes": 1920
   }
  },
  "texts": {

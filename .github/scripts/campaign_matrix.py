@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Plan, run or collate one matrix job of the Actions campaign workflow.
+
+The workflow owns the matrix; this keeps the spec trimming and the runner invocation in one
+testable place. A job builds or reuses a snapshot, optionally drops the prebuilt oracle into it,
+and then calls the normal sfpp.runner so the CPU stall, manifest and output layout are unchanged.
+"""
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from sfpp import campaign_runner as CR  # noqa: E402
+
+
+def _spec(args):
+    return CR.normalize(CR.load_spec(args.spec))
+
+
+def _split(values):
+    out = []
+    for value in values:
+        out.extend(part for part in str(value).replace(",", " ").split() if part)
+    return out
+
+
+def plan(args):
+    spec = _spec(args)
+    cells = _split(args.cell) or list(spec["cells"])
+    arms = _split(args.arm) or list(spec["arms"])
+    seeds = [int(s) for s in _split(args.seed)] or list(spec["seeds"])
+    for name, known, what in (
+        ("cell", spec["cells"], cells),
+        ("arm", spec["arms"], arms),
+    ):
+        unknown = [item for item in what if item not in known]
+        if unknown:
+            raise SystemExit(f"unknown {name}(s): {', '.join(unknown)}")
+    jobs = [
+        {"index": i, "cell": cell, "arm": arm, "seed": seed}
+        for i, (cell, arm, seed) in enumerate(
+            (c, a, s) for c in cells for a in arms for s in seeds
+        )
+    ]
+    if len(jobs) > 256:
+        raise SystemExit(f"{len(jobs)} jobs exceeds the 256 a matrix may hold")
+    print(json.dumps(jobs))
+    print(f"count={len(jobs)}")
+
+
+def _trim(spec, args):
+    spec = dict(spec)
+    cells = _split(args.cell)
+    if cells:
+        spec["cells"] = {cell: spec["cells"][cell] for cell in cells}
+    arms = _split(args.arm)
+    if arms:
+        spec["arms"] = {arm: spec["arms"][arm] for arm in arms}
+    seeds = _split(args.seed)
+    if seeds:
+        spec["seeds"] = [int(seed) for seed in seeds]
+    spec["commit"] = args.commit
+    spec["snapshot_root"] = args.snapshot_root
+    spec["output"] = args.out
+    return spec
+
+
+def _snapshot(spec, oracle):
+    repo = ROOT
+    snap, _full = CR.snapshot_repo(
+        repo, spec["commit"], spec["snapshot_root"], spec.get("allow_dirty", False)
+    )
+    if oracle:
+        target = Path(snap) / "sfpp" / "oracle"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(oracle, target)
+        target.chmod(0o755)
+    return snap
+
+
+def run(args):
+    spec = _trim(_spec(args), args)
+    _snapshot(spec, args.oracle)
+    spec_path = Path(args.out).parent / "job-spec.json"
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    spec_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    cmd = [
+        args.python, "-m", "sfpp.runner", str(spec_path),
+        "--repo", str(ROOT), "--out", args.out, "--no-systemd", "--no-view",
+    ]
+    subprocess.run(cmd, check=True)
+
+
+def _problems(summary):
+    """One line per failed job, missing artifact or refused verdict."""
+    problems = []
+    for row in summary.get("failures") or []:
+        job = row.get("job") or {}
+        problems.append(
+            f"failed {job.get('kind')} {job.get('cell')} {job.get('arm')} "
+            f"seed {job.get('seed')}: {row.get('reason') or row.get('status')}"
+        )
+    for row in summary.get("decision") or []:
+        if row.get("decision") is None:
+            problems.append(f"no verdict {row.get('cell')}: {row.get('reason')}")
+    return problems
+
+
+def collate(args):
+    spec = _trim(_spec(args), args)
+    spec["view"] = True
+    _snapshot(spec, args.oracle)
+    spec_path = Path(args.out).parent / "campaign-spec.json"
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    spec_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    cmd = [
+        args.python, "-m", "sfpp.runner", str(spec_path),
+        "--repo", str(ROOT), "--out", args.out, "--no-systemd", "--no-run",
+    ]
+    result = subprocess.run(cmd)
+    summary_path = Path(args.out) / "summary.json"
+    if not summary_path.exists():
+        print(f"campaign {spec['name']}: FAILED, no summary was written")
+        raise SystemExit(1)
+    summary = json.load(open(summary_path))
+    problems = _problems(summary)
+    if problems:
+        for problem in problems:
+            print(f"campaign problem: {problem}")
+        print(
+            f"campaign {spec['name']}: FAILED, {len(problems)} problem(s); "
+            "see the lines above"
+        )
+        raise SystemExit(1)
+    if result.returncode:
+        print(
+            f"campaign {spec['name']}: FAILED, collation exited {result.returncode}"
+        )
+        raise SystemExit(1)
+    print(f"campaign {summary.get('campaign')}: decision={summary.get('decision')} failures=0")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="mode", required=True)
+    for name in ("plan", "run", "collate"):
+        p = sub.add_parser(name)
+        p.add_argument("--spec", required=True)
+        p.add_argument("--commit", default="HEAD")
+        p.add_argument("--cell", action="append", default=[])
+        p.add_argument("--arm", action="append", default=[])
+        p.add_argument("--seed", action="append", default=[])
+        p.add_argument("--out", required=(name != "plan"))
+        p.add_argument("--snapshot-root", default=None)
+        p.add_argument("--oracle", default=None)
+        p.add_argument("--python", default=sys.executable)
+    args = ap.parse_args(argv)
+    {"plan": plan, "run": run, "collate": collate}[args.mode](args)
+
+
+if __name__ == "__main__":
+    main()
