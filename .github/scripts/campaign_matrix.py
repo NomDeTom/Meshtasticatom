@@ -88,6 +88,18 @@ def _snapshot(spec, oracle):
     return snap
 
 
+def preflight(args):
+    spec = _spec(args)
+    spec["commit"] = args.commit
+    snap, _full = CR.snapshot_repo(
+        ROOT, args.commit, args.snapshot_root or "/tmp/sfpp-preflight-snaps"
+    )
+    CR.build_decoder(snap, args.python, False)
+    failures = CR.preflight(spec, snap, args.python, use_systemd=False)
+    if failures:
+        raise SystemExit(1)
+
+
 def run(args):
     spec = _trim(_spec(args), args)
     _snapshot(spec, args.oracle)
@@ -153,7 +165,7 @@ def collate(args):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="mode", required=True)
-    for name in ("plan", "run", "collate"):
+    for name in ("plan", "preflight", "run", "collate"):
         p = sub.add_parser(name)
         p.add_argument("--spec", required=True)
         p.add_argument("--commit", default="HEAD")
@@ -165,7 +177,7 @@ def main(argv=None):
         p.add_argument("--oracle", default=None)
         p.add_argument("--python", default=sys.executable)
     args = ap.parse_args(argv)
-    {"plan": plan, "run": run, "collate": collate}[args.mode](args)
+    {"plan": plan, "preflight": preflight, "run": run, "collate": collate}[args.mode](args)
 
 
 if __name__ == "__main__":
