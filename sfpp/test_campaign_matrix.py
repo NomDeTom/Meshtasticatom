@@ -2,8 +2,11 @@
 
 import argparse
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -78,3 +81,46 @@ class Trim(unittest.TestCase):
         trimmed = module._trim(spec, self._args(cell=["standard", "damaged"], arm=[]))
         self.assertEqual(sorted(trimmed["cells"]), ["damaged", "standard"])
         self.assertEqual(list(trimmed["arms"]), ["fixed", "request-plus-2", "request-plus-1", "no-sfpp"])
+
+
+class Preflight(unittest.TestCase):
+    def test_the_preflight_builds_outside_the_snapshot_and_copies_the_oracle_in(self):
+        module = _load()
+        built = {}
+
+        def snapshot_repo(repo, commit, root, allow_dirty=False):
+            path = Path(root)
+            (path / "sfpp").mkdir(parents=True, exist_ok=True)
+            return path, commit
+
+        def build_decoder(tree, python, allow_python=False):
+            built["tree"] = Path(tree)
+            (Path(tree) / "sfpp" / "oracle").write_text("binary")
+            (Path(tree) / "sfpp" / "oracle.source").write_text("stamp")
+            return True
+
+        def preflight(spec, snap, python, use_systemd=True, hours=0.1):
+            built["snap"] = Path(snap)
+            self.assertTrue((Path(snap) / "sfpp" / "oracle").is_file())
+            self.assertEqual((Path(snap) / "sfpp" / "oracle.source").read_text(), "stamp")
+            return []
+
+        real = module.CR
+        stub = SimpleNamespace(
+            normalize=real.normalize,
+            load_spec=real.load_spec,
+            snapshot_repo=snapshot_repo,
+            build_decoder=build_decoder,
+            preflight=preflight,
+        )
+        args = argparse.Namespace(
+            spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json"),
+            commit="abc1234",
+            snapshot_root=None,
+            python="python3",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            args.snapshot_root = tmp
+            with mock.patch.object(module, "CR", stub):
+                module.preflight(args)
+        self.assertNotEqual(built["tree"], built["snap"])

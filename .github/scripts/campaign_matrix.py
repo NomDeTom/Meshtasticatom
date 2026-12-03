@@ -88,13 +88,24 @@ def _snapshot(spec, oracle):
     return snap
 
 
+def _build_oracle(commit, snapshot_root, python):
+    """Build the decoder in its own tree, the way the build job does, and return the binary.
+
+    A separate tree means the run snapshot is made exactly as a matrix job makes it: the binary
+    and its .source stamp arrive through the oracle copy. A build that left an untracked file in
+    the snapshot therefore fails the pre-flight instead of passing it.
+    """
+    tree, _full = CR.snapshot_repo(ROOT, commit, str(snapshot_root) + "-build")
+    CR.build_decoder(tree, python, False)
+    return Path(tree) / "sfpp" / "oracle"
+
+
 def preflight(args):
     spec = _spec(args)
     spec["commit"] = args.commit
-    snap, _full = CR.snapshot_repo(
-        ROOT, args.commit, args.snapshot_root or "/tmp/sfpp-preflight-snaps"
-    )
-    CR.build_decoder(snap, args.python, False)
+    spec["snapshot_root"] = args.snapshot_root or "/tmp/sfpp-preflight-snaps"
+    oracle = _build_oracle(args.commit, spec["snapshot_root"], args.python)
+    snap = _snapshot(spec, oracle)
     failures = CR.preflight(spec, snap, args.python, use_systemd=False)
     if failures:
         raise SystemExit(1)
