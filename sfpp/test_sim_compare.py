@@ -65,3 +65,11 @@ class Compare(unittest.TestCase):
             differences, notes = C.compare(a, b)
             self.assertEqual(differences, [])
             self.assertTrue(notes)
+
+    def test_a_campaign_report_baseline_block_does_not_break_pairing(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            report = _row(baseline={"text_on_air_mean": 0.5})
+            self._write(a, "fixed/standard__s01.json", report)
+            self._write(b, "fixed/standard__s01.json", report)
+            differences, _ = C.compare(a, b)
+            self.assertEqual(differences, [])
