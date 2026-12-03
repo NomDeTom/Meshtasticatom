@@ -18,8 +18,8 @@ artefact:
     same run. The digest groups on what was achieved, not what was asked.
 
 Output is deliberately the same shape `sweep.py` writes - one JSON per cell group, each report
-carrying `block`, `arm` and `value` - so `collate.py` and `explorer.py` read a matrix run and a block
-run through the same path and the rolling page carries both.
+carrying `block`, `arm` and `value` - so `collate.py` reads a matrix run and a block
+run through the same path and the results file carries both.
 
 Usage, from the tree root:
     python3 -m sfpp.matrix --list

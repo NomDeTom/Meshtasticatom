@@ -127,7 +127,7 @@ to a whole analysis describing genuine comparisons as rankings of collapse.
 > **Never gate or describe a run on demand.** Use `node_channel_util_percent` p90 and max, and name
 > the two apart in any output: demand is a ratio, utilisation is a percentage.
 > **Enforced**: the digest calls the field `demand` throughout, gates on `chutil` instead, and the
-> explorer labels the columns `demand ×` and `chutil p90/max %`.
+> the retired explorer labelled the columns `demand ×` and `chutil p90/max %`.
 >
 > One correction, recorded because the original entry overstated it: the naming distinction **was**
 > documented, in [README.md](README.md) §7.1, complete with a warning that confusing the two
@@ -303,13 +303,13 @@ untagged, so it tracked whatever `latest` resolved to on the day, driven by a 2.
 > `tests/test_region_frequency.py` checks the region set against the pinned tree, which is
 > checkable because 2.8 removed `UA_868` and added the ITU ham regions.
 
-### 18. The explorer would have averaged across a version boundary
+### 18. The retired explorer would have averaged across a version boundary
 
 Found 2026-08-20, by being asked whether it would - which is the only entry here caught before it
 produced a number rather than after.
 
 `sfpp/version.py` exists to say whether two runs are comparable, and `collate.py` warns when one
-round's blocks straddle a bump. Nothing checked the archive. `explorer.py` globbed every
+round's blocks straddle a bump. Nothing checked the archive. The retired `explorer.py` globbed every
 `*/summary.json` and pooled them: `leaderboard` averaged a block's spread over every run carrying
 it, and `series` laid every run on one trend line in date order.
 
@@ -323,7 +323,7 @@ bump, so it would have stayed silent while the page pooled across the boundary.
 
 > **Assert** that a comparability rule holds wherever results are combined, not only where they are
 > produced. A check at one layer says nothing about the layer above it.
-> **Enforced**: `explorer.comparable_runs` splits the archive on MAJOR.MINOR and the metric views
+> **Enforced**: the retired explorer split the archive on MAJOR.MINOR and the metric views
 > take only the current side, with `test_collate.SupersededRuns` covering a patch bump, a minor
 > bump, an unversioned digest and one straddling a bump. Run health keeps the whole archive, since
 > seconds per simulated hour does not care what the airtime was. The page names what it excluded:

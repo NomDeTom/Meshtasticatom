@@ -1016,7 +1016,7 @@ Five things, and getting any of them wrong produces a well-formed table supporti
 is not there.
 
 **`SIM_VERSION` on MAJOR.MINOR.** A MINOR bump means a behaviour changed and earlier results measure
-something else. `explorer.comparable_runs` splits the archive on it, and the page names what it
+something else. The retired explorer split the archive on it, and its page named what it
 excluded rather than silently dropping it (TRAPS 18).
 
 **The seed, and only the seed.** Every hashed draw is keyed on `(seed, constant, window)` rather than

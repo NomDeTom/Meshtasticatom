@@ -59,7 +59,7 @@ class Specs(unittest.TestCase):
             "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv", spec["base"]
         )
         self.assertFalse(any(str(item).startswith("/home/") for item in spec["base"]))
-        self.assertEqual(sorted(spec["arms"]), ["fixed", "scaled"])
+        self.assertEqual(sorted(spec["arms"]), ["fixed", "no-sfpp", "scaled"])
         self.assertEqual(spec["rule"]["baseline"], "fixed")
         self.assertEqual(spec["rule"]["default"], "fixed")
 
@@ -79,7 +79,7 @@ class Specs(unittest.TestCase):
         spec = CR.normalize(
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "request-advert.json")
         )
-        self.assertEqual(sorted(spec["arms"]), ["both", "listing", "reply-seq", "request-advert"])
+        self.assertEqual(sorted(spec["arms"]), ["both", "listing", "no-sfpp", "reply-seq", "request-advert"])
         self.assertEqual(spec["seeds"], list(range(1, 11)))
         self.assertIn("--capture-collision", spec["base"])
         self.assertEqual(list(spec["cells"])[0], "wiring")
@@ -106,7 +106,7 @@ class Specs(unittest.TestCase):
             CR.load_spec(ROOT / "sfpp" / "campaigns" / "switch-sensitivity.json")
         )
         named = {switch.option.lstrip("-") for switch in S.SWITCHES}
-        self.assertEqual(set(spec["arms"]) - {"baseline"}, named)
+        self.assertEqual(set(spec["arms"]) - {"baseline", "no-sfpp"}, named)
         self.assertEqual(
             sorted(spec["cells"]),
             ["capture", "features", "generated", "generated-scenario", "mesh", "mvp"],

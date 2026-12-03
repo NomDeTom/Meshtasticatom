@@ -13,7 +13,7 @@ python -m sfpp.runner <spec> --plan        # list the jobs only
 systemd-run --user --unit=sim-<name> --collect --working-directory="$PWD" \
   "$(command -v python)" -m sfpp.runner <spec>   # launch detached; never nohup
 python -m sfpp.runner <spec>               # same command resumes; finished runs are skipped
-xdg-open <out>/view.html                   # the answer; rebuild with: python -m sfpp.results_view <out>
+cat <out>/campaign-results.json            # the answer; open sfpp/results_browser.html to read it
 ```
 
 - One campaign at a time; the runner snapshots the commit and caps each run's memory.

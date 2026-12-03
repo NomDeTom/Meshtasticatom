@@ -1,0 +1,42 @@
+{
+ "sim_version": "1.59.0",
+ "scenario": "load",
+ "cell": "quiet__s02",
+ "arm": "N",
+ "preset": "N",
+ "seed": 2,
+ "region": "EU_868",
+ "hours": 3.0,
+ "baseline": {
+  "text_on_air_mean": 0.84,
+  "text_reception_mean": 0.84
+ },
+ "traffic": {
+  "channel_utilisation": 0.21,
+  "lost_to_collision": 8,
+  "rebroadcasts": 100,
+  "airtime_by_kind": {
+   "text": 5.0,
+   "position": 10.0,
+   "telemetry": 2.5
+  }
+ },
+ "delivery_latency_ms": {
+  "median": 1000.0,
+  "p90": 2000.0
+ },
+ "d19": {
+  "busiest_node_channel_util_p90": 26.0
+ },
+ "sfpp": {},
+ "scorecard": {},
+ "mesh": {
+  "nodes": 132,
+  "diameter": 6
+ },
+ "world": {
+  "name": "reference:fixture",
+  "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+ },
+ "sfpp_enabled": false
+}

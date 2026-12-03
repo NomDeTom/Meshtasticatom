@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SF++ campaign results</title>
+<style>
+:root { --bg:#fcfcfa; --panel:#fff; --ink:#1b1b1b; --muted:#666; --grid:#e3e3e0;
+  --accent:#0072B2; --good:#009E73; --bad:#D55E00; --rule:#d9d9d6; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#141413; --panel:#1d1d1b; --ink:#e8e8e4; --muted:#9a9a94;
+    --grid:#3a3a38; --accent:#56B4E9; --good:#56B4E9; --bad:#E69F00; --rule:#3a3a38; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink);
+  font:14px/1.5 ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:28px 20px 60px; }
+h1 { font-size:24px; margin:0 0 8px; }
+h2 { font-size:16px; margin:26px 0 10px; border-bottom:1px solid var(--rule); padding-bottom:4px; }
+p { color:var(--muted); }
+#drop { border:2px dashed var(--rule); border-radius:8px; padding:22px; text-align:center; background:var(--panel); }
+#drop.over { border-color:var(--accent); }
+button.campaign { margin:4px 6px 4px 0; padding:5px 10px; border:1px solid var(--rule);
+  border-radius:5px; background:var(--panel); color:var(--ink); cursor:pointer; }
+button.campaign.on { border-color:var(--accent); }
+table { border-collapse:collapse; font-size:12px; margin:8px 0 16px; display:block; overflow-x:auto; }
+th,td { text-align:right; padding:4px 9px; border-bottom:1px solid var(--rule); white-space:nowrap; }
+th:first-child, td:first-child { text-align:left; }
+.muted { color:var(--muted); }
+.fig { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:8px; margin:10px 0; }
+details { margin:8px 0; }
+summary { cursor:pointer; font-weight:600; }
+.error { color:var(--bad); }
+</style>
+</head>
+<body>
+<main>
+<h1>SF++ campaign results</h1>
+<p>Open a results folder or drop <code>campaign-results.json</code> files. Everything stays on this page; nothing is uploaded.</p>
+<div id="drop">Drop results files or a folder here, or
+  <label>choose a folder <input id="folder" type="file" webkitdirectory multiple></label>
+</div>
+<div id="list"></div>
+<div id="view"></div>
+</main>
+<script>
+const SCHEMA = "sfpp-campaign-results-v1";
+const state = { campaigns: [] };
+const list = document.getElementById("list");
+const view = document.getElementById("view");
+const drop = document.getElementById("drop");
+
+function fmt(v, unit) {
+  if (v === null || v === undefined) return "-";
+  if (typeof v !== "number") return String(v);
+  if (Math.abs(v) >= 1000) return v.toLocaleString(undefined, {maximumFractionDigits: 0});
+  const places = unit === "share" || unit === "x" ? 3 : 2;
+  return v.toFixed(places);
+}
+function ci(row, unit) {
+  if (!row) return "-";
+  if (row.lo === null || row.hi === null) return fmt(row.mean, unit);
+  return fmt(row.mean, unit) + " [" + fmt(row.lo, unit) + ", " + fmt(row.hi, unit) + "]";
+}
+function svg(metrics) {
+  const keys = Object.keys(metrics);
+  const width = 900, left = 190, rowH = 24, top = 18;
+  const height = top + keys.length * rowH + 20;
+  let out = `<svg class="fig" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="metric comparison">`;
+  out += `<line x1="${left}" y1="${top}" x2="${left}" y2="${height-16}" stroke="var(--rule)"/>`;
+  keys.forEach((key, i) => {
+    const m = metrics[key], y = top + i * rowH;
+    out += `<text x="0" y="${y+4}" font-size="11" fill="var(--ink)">${m.label}</text>`;
+    const arms = Object.keys(m.arms);
+    arms.forEach((arm, j) => {
+      const row = m.arms[arm];
+      if (!row || row.mean === null) return;
+      const base = m.arms[Object.keys(m.arms)[0]];
+      const scale = base && base.mean ? (row.mean / Math.max(Math.abs(base.mean), 1e-9)) : 1;
+      const x = left + Math.max(0, Math.min(1, scale / 2)) * (width - left - 20);
+      out += `<circle cx="${x.toFixed(1)}" cy="${y}" r="4" fill="var(--accent)"><title>${arm}: ${fmt(row.mean, m.unit)}</title></circle>`;
+    });
+  });
+  out += `</svg>`;
+  return out;
+}
+function renderCampaign(c) {
+  let html = `<h2>${c.campaign} <span class="muted">${c.commit || ""}</span></h2>`;
+  html += `<p>${c.question || ""}<br><span class="muted">world ${c.world?.name || "-"} ${c.world?.sha256 || ""}</span></p>`;
+  html += `<p>roles: no SF++ ${JSON.stringify(c.roles.no_sfpp)}, SF++ ${JSON.stringify(c.roles.sfpp)}, test ${JSON.stringify(c.roles.test)}</p>`;
+  for (const [cell, body] of Object.entries(c.cells)) {
+    html += `<h2>${cell}</h2>`;
+    html += `<table><tr><th>metric</th><th>no SF++</th><th>SF++</th><th>tests</th>`;
+    html += `<th>test - SF++ (mean [95% CI])</th><th>SF++ - no SF++</th></tr>`;
+    for (const [key, m] of Object.entries(body.metrics)) {
+      html += `<tr><td>${m.label}</td>`;
+      const no = c.roles.no_sfpp.map(a => ci(m.arms[a], m.unit)).join(", ") || "-";
+      const sf = c.roles.sfpp.map(a => ci(m.arms[a], m.unit)).join(", ") || "-";
+      const ts = c.roles.test.map(a => `${a}: ${ci(m.test_vs_sfpp[a], m.unit)}`).join("<br>") || "-";
+      html += `<td>${no}</td><td>${sf}</td><td>${c.roles.test.map(a => `${a}: ${ci(m.arms[a], m.unit)}`).join("<br>") || "-"}</td>`;
+      html += `<td>${ts}</td><td>${ci(m.sfpp_vs_no_sfpp, m.unit)}</td></tr>`;
+    }
+    html += `</table>` + svg(body.metrics);
+    html += `<p>decision: <strong>${body.decision.arm ?? "-"}</strong> ${body.decision.reason || ""}</p>`;
+    html += `<details><summary>Per-seed rows</summary><table><tr><th>metric</th><th>arm</th><th>seed</th><th>value</th></tr>`;
+    for (const [key, arms] of Object.entries(c.per_seed?.[cell] || {})) {
+      for (const [arm, seeds] of Object.entries(arms)) {
+        for (const [seed, value] of Object.entries(seeds)) {
+          html += `<tr><td>${key}</td><td>${arm}</td><td>${seed}</td><td>${fmt(value, "raw")}</td></tr>`;
+        }
+      }
+    }
+    html += `</table></details>`;
+  }
+  view.innerHTML = html;
+}
+function addCampaigns(text, name) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { return; }
+  if (!data || data.schema !== SCHEMA) {
+    if (name === "campaign-results.json") {
+      view.innerHTML = `<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`;
+    }
+    return;
+  }
+  state.campaigns.push(data);
+  list.innerHTML = "";
+  state.campaigns.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.className = "campaign";
+    b.textContent = `${c.campaign} ${String(c.commit || "").slice(0, 7)}`;
+    b.onclick = () => {
+      document.querySelectorAll("button.campaign").forEach(x => x.classList.remove("on"));
+      b.classList.add("on");
+      renderCampaign(c);
+    };
+    list.appendChild(b);
+  });
+  if (state.campaigns.length === 1) list.querySelector("button").click();
+}
+function readFiles(files) {
+  for (const file of files) {
+    if (!file.name.endsWith(".json")) continue;
+    const reader = new FileReader();
+    reader.onload = () => addCampaigns(reader.result, file.name);
+    reader.readAsText(file);
+  }
+}
+document.getElementById("folder").addEventListener("change", e => readFiles(e.target.files));
+for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, e => { e.preventDefault(); drop.classList.add("over"); });
+for (const type of ["dragleave", "drop"]) drop.addEventListener(type, e => { e.preventDefault(); drop.classList.remove("over"); });
+drop.addEventListener("drop", e => readFiles(e.dataTransfer.files));
+</script>
+</body>
+</html>

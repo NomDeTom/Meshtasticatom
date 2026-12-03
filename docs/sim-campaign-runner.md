@@ -218,45 +218,9 @@ alone.
 
 ## Reading the results
 
-Every finished campaign writes `view.html` and its figures under `figures/`. It is one
-self-contained document - no server, no fetch, no second page - and it is regeneratable from the
-results directory after the raw runs are pruned:
-
-```
-python3 -m sfpp.results_view /home/user/Meshtasticatom-sim-results/sim-load-<sha>
-python3 -m sfpp.results_view /home/user/Meshtasticatom-sim-results/sim-load-<sha> --png
-```
-
-`--png` renders the same SVG figures to PNG with `resvg-py` (install it with
-`python3 -m pip install resvg-py`), so the hand-over screenshots are the page's own figures rather
-than a second chart implementation.
-
-The page reads top to bottom in the order the question is asked:
-
-1. **What the campaign decided.** One line per cell: the pre-registered decision and the one or two
-   numbers behind it. A sweep with no rule instead answers at the heaviest load.
-2. **Changes against the baseline.** One dot-and-interval row per arm, grouped by metric family:
-   delivery, latency, airtime and utilisation, collisions and relays, protocol cost. The dot is the
-   per-seed mean of arm minus baseline, the bar its 95% CI, zero is marked, and the rule's
-   thresholds are dashed. The change as a percent of the baseline is beside each row, the axis
-   says which side is better, and each arm keeps its colour across every cell and panel. Units and
-   "higher is better"/"lower is better" are in each panel.
-3. **By load** (sweeps only). Small multiples, one panel per headline metric, the load levels on x
-   and a line per preset; the band is the per-seed min and max.
-4. **Drill-down.** The per-seed table and the manifest/spec are `<details>` sections at the bottom,
-   never a second document.
-
-Every chart carries a **lin/log** checkbox. Log is offered for strictly positive quantities; a
-change panel that crosses zero uses a symmetric log, so the zero and threshold lines stay in the
-same place in either scale. The toggle is inline JavaScript, with no network and no second file.
-The page uses CSS variables and honours `prefers-color-scheme: dark`; the palette is Okabe-Ito.
-`--no-view` suppresses it for a run that will only be read as JSON. The runner writes it after
-`summary.json`, and a failed campaign still gets a page for whatever finished.
-
-This replaces the per-campaign `analysis.txt`, the per-arm `paired.txt` and `decision.md` as the
-human view; those stay as inputs and machine-readable records. `sfpp.report` remains the single
-run's statistics text, and `sfpp.explorer` remains the archive-wide page across nights - the view
-answers a different question from either, and is not another page in that chain.
+Every finished campaign writes `campaign-results.json` beside its results; see "The campaign
+results file and the local browser" below. `python3 -m sfpp.results_view <results-dir>` rewrites
+that file, and `sfpp/results_browser.html` renders it locally with no network.
 
 ## CI
 
@@ -272,3 +236,17 @@ same `python -m sfpp.bench`/`sfpp.campaign` invocation the workflows make. For a
 
 The runner refuses to pool results with different code stamps, through
 `sfpp/scorecard.py`, so a resumed campaign cannot mix two commits.
+
+## The campaign results file and the local browser
+
+A finished campaign writes `campaign-results.json` (schema `sfpp-campaign-results-v1`) beside its
+results. The file carries the campaign, question, commit, world name and sha256, the rule, the arm
+roles (`no_sfpp`, `sfpp`, `test`), and for every cell and metric the arm means with 95% CIs and n,
+the two deltas (test vs the SF++ baseline, with the rule threshold and better direction; SF++ vs
+the no-SF++ control), the decision, and the per-seed rows. On Actions the collate job uploads it as
+`results-<campaign>-<sha>`.
+
+Open `sfpp/results_browser.html` from disk, choose a results folder or drop the files, and it
+renders the comparison per cell with an inline SVG and a per-seed drill-down. It is one static
+file: no network, no external libraries, and it refuses a file whose `schema` it does not know.
+`view.html` generation has stopped; old results folders keep the pages they already have.

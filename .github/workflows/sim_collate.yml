@@ -2,7 +2,7 @@
 # trend report, publish those to the data branch, and let the standing gates decide the run's colour.
 #
 # One copy, called by both, because the two sweeps must produce the same digest shape - the rolling
-# explorer reads them through one path and a second implementation would drift from the first
+# results file reads them through one path and a second implementation would drift from the first
 # quietly and be noticed only as a gap in the page.
 name: Sim Collate
 

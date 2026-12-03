@@ -214,5 +214,15 @@
         }
       }
     ]
+  },
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "text-only",
+    "test": [
+      "text-position",
+      "text-telemetry",
+      "text-nodeinfo",
+      "text-all"
+    ]
   }
 }

@@ -151,7 +151,6 @@ A run leaves three things beside each other, and needs no post-processing step t
 | `design.py`       | `-m sfpp.design`       | the three-axis cross: archive configuration x rival x mesh, one job per cell     |
 | `matrix.py`       | `-m sfpp.matrix`       | place and radio crossed over real ground, with controls                          |
 | `collate.py`      | `-m sfpp.collate`      | many runs' JSON reduced to one digest, with the standing gates applied           |
-| `explorer.py`     | `-m sfpp.explorer`     | every digest in an archive rolled into one page                                  |
 | `report.py`       | `-m sfpp.report`       | per-portnum statistics as distributions, text marked and first                    |
 | `analyse.py`      | `-m sfpp.analyse`      | markdown tables from saved JSON, re-tabulated without re-running                  |
 | `autochart.py`    | (automatic)            | charts rendered by the run that produced the data                                 |
@@ -223,7 +222,6 @@ from their coordinates. A cell without one cannot be added.
 | `sweep.py` blocks | 87 | nightly 02:10 UTC, one job per block | **What does one mechanism do?** One arm moves, the archive is on in every cell, against a synthetic mesh with a landform drawn for the night. Cannot say what the archive is worth, because it is never off |
 | `matrix.py` cells | 6 | weekly Sun 03:40 UTC, one job per (cell, seed) | **Does a preset ordering survive scaling, and does any deliberate placement beat chance?** Three presets x two scales over real Batumi ground, crossed against placement and count, with a no-archive baseline per seed |
 | `design.py` cells | 65 | weekly Sun 04:40 UTC, one job per (cell, seed) | **Is the archive worth it, against what else you could spend instead?** Five meshes x thirteen rivals, each crossed against the archive off and at every placement and count - so every number is a difference against the same mesh at the same seed |
-| `explorer.py` | - | nightly 06:20 UTC | Rolls every run in the archive into one page. Runs no simulation |
 
 **Each firing checks what the one before actually produced.** The matrix and the cross are cut into
 daily parts - two cells and one mesh - and which part runs is decided by the archive, not the calendar:
@@ -1518,7 +1516,7 @@ diameter column reads fragmented rather than a number.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mesh`         | nodes, area, degree, `diameter` (`None` if fragmented), components, routers, topology                                                                                                                                 |
 | `traffic`      | the largest section, and the one that grows. Includes **`cancelled_by_weaker_relay`** and **`cancelled_reach_lost`** - duplicate suppression backfiring, where the relay heard by fewer nodes silences the one heard by more. Offered load and airtime (originated per class, **`channel_utilisation`** and **`node_channel_util_percent`** - two different things, see below - transmissions, **`queue_drops`**, `dropped_to_backoff_cap`, receptions, collision, half-duplex and PHY losses, congestion coefficient), then one family per mechanism: next-hop routing (`next_hop_*`, `route_expired_*`, `routes_lost_to_eviction`), the NodeDB tiers (`nodedb_evictions`, `warm_*`, `dm_blocked_no_key`), signing (`packets_signed`, `dropped_unsigned_strict`, `dropped_unverifiable`, `dropped_downgrade`, `signature_bootstraps`), traceroute (`traceroutes_sent`, `traceroute_routes_learned`, `traceroute_uncorroborated`, `route_cache_*`), hop scaling (`hop_samples`, `hop_rolls`, `hop_limit_lowered`), and the unreleased mechanisms (`extra_repeats_*`, `early_floods`) |
-| `by_class`     | per portnum: sent, received, **per-node reception distribution**, `nodes_receiving_none`, airtime share, `archived`, and on a mesh of 256 nodes or fewer **`per_node`** - the vector the distribution was taken from, one share per node, in this run's own node order. Six statistics cannot show *which* node is deaf or that two classes fail at the same one; `explorer.py` draws it as a dot per node per class when the digest carried it                                                                                                   |
+| `by_class`     | per portnum: sent, received, **per-node reception distribution**, `nodes_receiving_none`, airtime share, `archived`, and on a mesh of 256 nodes or fewer **`per_node`** - the vector the distribution was taken from, one share per node, in this run's own node order. Six statistics cannot show *which* node is deaf or that two classes fail at the same one; the retired explorer drew it as a dot per node per class when the digest carried it                                                                                                   |
 | `by_hop_limit` | reception and hops traversed, split by the node's own limit                                                                                                                                                           |
 | `baseline`     | text reach min/median/mean/max, the same reach split by **how it arrived** (`text_on_air_*` and `text_overheard_*` - see §7.3), routing ceiling, and the loss split into beyond-hop-limit against lost-within-reach |
 | `designated`   | the archive-sited nodes' own reception, with the archive off or on, plus held and the reconciled gain                                                                                                                 |
@@ -1628,7 +1626,7 @@ the replayed half, and they sum to the total. The per-node vectors in `by_class.
 the on-air half; `per_node_overheard` sits beside them rather than inside them.
 
 **Quote `text_on_air` when asking whether the mesh got better, and `text` when asking what a user
-ends up holding.** The digest carries all three, `collate.COST` is `text_on_air`, and the explorer
+ends up holding.** The digest carries all three, and `collate.COST` is `text_on_air`
 draws the split two ways: the per-node scatter extends each node's dot by the reach its replays
 added, and `text delivery: on air vs overheard` is the stacked bar per cell.
 
@@ -1761,7 +1759,7 @@ skipped past the cap, the role histogram, stacked count and extent - so a figure
 against the run rather than trusted because it looks like a mesh.
 
 **The same map as data, so a page can draw it.** Alongside the claim, `--mesh-map` records the mesh
-as points and links, which is what the rolling page renders (§7.8). One Batumi map is **16.5 kB of
+as points and links, which the retired rolling page rendered (§7.8). One Batumi map is **16.5 kB of
 JSON against a 205 kB SVG**, and it is split in two because the two halves change independently:
 
 | Half | Holds | Changes when |
@@ -1787,14 +1785,14 @@ report it hashes for exactly that reason.
 
 ### 7.7a How a block is named
 
-A block name is three things at once: the **row identity** the rolling page tracks across runs, a
+A block name is three things at once: the **row identity** the retired rolling page tracked across runs, a
 **path component** (`figures/<block>.svg`, `reports/<block>.txt`, `<block>.json`), and a label a
 reader has to place at a glance.
 
 A name carries its domain: **`<DD>-<subject>[-<qualifier>]`**, two-letter uppercase domain and a
 lowercase kebab tail. Lowercase tails make two names that differ only in case impossible, which is
 the one collision `collate.safe_name` cannot resolve for itself; and no name may hold a double dash,
-because `explorer.py` reads `<block>--<label>.svg` as a block's extra figure. `sweep.LEGACY_BLOCKS`
+because the retired explorer read `<block>--<label>.svg` as a block's extra figure. `sweep.LEGACY_BLOCKS`
 is the by-name exemption list and is **empty**: every block matches the grammar.
 
 The names were once round letters - the order the questions were asked - so `F` held the degradation
@@ -1913,10 +1911,10 @@ The same string names the run directory, the digest's `run_id` and the files und
 report and a directory listing all say the same thing about the same run. `collate.safe_name` still
 guards every one of those paths, but a name built to this grammar never needs rewriting.
 
-### 7.8 The digest, and the rolling page
+### 7.8 The digest, and the retired rolling page
 
 `collate.py` reduces a run to `summary.json` (the machine-readable digest) and `trend.md` (the page a
-person opens). `explorer.py` rolls every digest in the archive into one HTML page. Only the digests are
+person opens). The retired `explorer.py` rolled every digest in the archive into one HTML page. Only the digests were
 read, never the block JSONs, so the archive can drop the raw runs without losing its history.
 
 **The page draws its charts, it does not carry them.** Every block panel renders from the digest
@@ -1955,7 +1953,7 @@ Per block, beyond the metrics, the digest carries:
 | `flag_kinds` / `fatal_kinds` | the same, counted by kind from `FLAG_KINDS`. Carried from the point each check fires rather than recovered by re-reading the sentence, so rewording a warning cannot silently un-group it |
 | `explains` | what the cell covers, from whichever of the four surfaces declares it |
 | `map` (per cell) + `maps` (per run) | **only with `--maps`**: the cell's `overlay` and a key into the run's `maps` registry, which holds each distinct `geometry` once. Deduplicated by content hash, so a scenario measured every night enters the archive once however many nights are in the window, and cells differing only in what the nodes do share one geometry. Taken from a single seed, for the same reason `per_node` is: node indices belong to one run |
-| `per_node` / `per_node_seed` | **only with `--per-node`**: each class's per-node reach vector for that cell, and the seed whose node order it is. Off by default because this digest is what the rolling page is built from, and one vector per class per cell is nothing for a single run and tens of megabytes across a season of scheduled ones. Never averaged across seeds - node 7 of one seed is a different node from node 7 of the next |
+| `per_node` / `per_node_seed` | **only with `--per-node`**: each class's per-node reach vector for that cell, and the seed whose node order it is. Off by default because this digest fed the retired rolling page, and one vector per class per cell is nothing for a single run and tens of megabytes across a season of scheduled ones. Never averaged across seeds - node 7 of one seed is a different node from node 7 of the next |
 
 `--history <dir of run dirs>` turns on the runtime comparison. It is **warn-only in both directions**:
 a hosted runner is shared hardware and a 30-40% swing between two identical runs is ordinary, so the

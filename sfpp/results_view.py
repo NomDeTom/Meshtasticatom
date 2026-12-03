@@ -1,4 +1,4 @@
-"""One self-contained page for a finished campaign: what changed, by how much, and is it real.
+"""One results file for a finished campaign: what changed, by how much, and is it real.
 
 A campaign leaves result JSONs in one directory, and the questions a reader asks are always the
 same three. What did the campaign decide? For each metric, how far is each arm from the baseline,
@@ -7,9 +7,8 @@ rises? This module answers those in that order on one page, with a drill-down to
 and the manifests at the bottom. It is generated from the results directory alone - no server, no
 network, no second document - so a results branch can rebuild it after the raw runs are pruned.
 
-The page is deliberately one document. The archive explorer (`sfpp.explorer`) answers a different
-question - how a sweep changed across nights - and stays for that; this page is the per-campaign
-view that replaces the ad-hoc `analysis.txt` / `paired.txt` / `decision.md` trio.
+The results file is the per-campaign product that replaces the ad-hoc `analysis.txt` /
+`paired.txt` / `decision.md` trio and the retired archive explorer.
 
 Usage:
     python3 -m sfpp.results_view RESULTS_DIR
@@ -28,9 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import scorecard as SC
-from .campaign_runner import metrics_of
+from .campaign_runner import HIGHER_IS_BETTER, metrics_of
 
-PAGE = "view.html"
 FIGURES = "figures"
 
 # Okabe-Ito, safe for the common colour-vision deficiencies on light and dark backgrounds.
@@ -230,6 +228,181 @@ def differences(campaign):
                 if diffs:
                     out.setdefault(metric.key, {}).setdefault(cell, {})[arm] = diffs
     return out
+
+
+RESULTS_SCHEMA = "sfpp-campaign-results-v1"
+STANDING_METRICS = (
+    "delivery_ratio",
+    "m13_tau90_s",
+    "m16_p90_s",
+    "m18_airtime_share",
+    "sfpp_airtime_s",
+)
+
+
+def _roles(campaign):
+    """The named no-SF++ control, SF++ baseline and test arms; fall back to the rule baseline."""
+    spec_roles = campaign["spec"].get("roles") or {}
+    arms = campaign["arms"]
+
+    def names(value):
+        if isinstance(value, str):
+            return [value] if value in arms else []
+        return [str(item) for item in (value or []) if str(item) in arms]
+
+    no_sfpp = names(spec_roles.get("no_sfpp"))
+    sfpp = names(spec_roles.get("sfpp")) or ([campaign["baseline"]] if campaign["baseline"] in arms else [])
+    test = names(spec_roles.get("test"))
+    if not test:
+        test = [arm for arm in arms if arm not in no_sfpp + sfpp]
+    return {"no_sfpp": no_sfpp, "sfpp": sfpp, "test": test}
+
+
+def _rule_metrics(campaign):
+    keys = list(STANDING_METRICS)
+    for step in (campaign["rule"] or {}).get("decisions") or []:
+        for key in (step.get("when") or {}):
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def _condition_for(campaign, arm, key):
+    for step in (campaign["rule"] or {}).get("decisions") or []:
+        if step.get("choose") == arm:
+            condition = (step.get("when") or {}).get(key)
+            if isinstance(condition, dict):
+                return condition
+    return None
+
+
+def _better(key):
+    return "higher" if key in HIGHER_IS_BETTER else "lower"
+
+
+def _paired_delta(rows, cell, left, right, key, seeds):
+    diffs = []
+    for seed in seeds:
+        a = (rows.get((cell, left, seed)) or {}).get(key)
+        b = (rows.get((cell, right, seed)) or {}).get(key)
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            diffs.append(a - b)
+    return _interval(diffs)
+
+
+def build_results(campaign):
+    """The campaign-results.json payload: roles, means with CIs, the two deltas and the decision."""
+    roles = _roles(campaign)
+    metrics = _rule_metrics(campaign)
+    rows = {}
+    for entry in campaign["entries"]:
+        if entry["kind"] == "on":
+            rows[(entry["cell"], entry["arm"], entry["seed"])] = entry["metrics"]
+    decisions = {row.get("cell"): row for row in campaign.get("decisions") or []}
+    cells = {}
+    per_seed = {}
+    for cell in campaign["cells"]:
+        seeds = sorted({seed for (c, _arm, seed) in rows if c == cell})
+        metric_rows = {}
+        for key in metrics:
+            arm_rows = {}
+            for arm in campaign["arms"]:
+                values = [
+                    rows[(cell, arm, seed)].get(key)
+                    for seed in seeds
+                    if (cell, arm, seed) in rows
+                ]
+                interval = _interval(values)
+                if interval is not None:
+                    arm_rows[arm] = interval
+            test_deltas = {}
+            if roles["sfpp"]:
+                sfpp = roles["sfpp"][0]
+                for arm in roles["test"]:
+                    delta = _paired_delta(rows, cell, arm, sfpp, key, seeds)
+                    if delta is not None:
+                        test_deltas[arm] = dict(
+                            delta,
+                            threshold=_condition_for(campaign, arm, key),
+                            better=_better(key),
+                        )
+            sfpp_vs_no = None
+            if roles["sfpp"] and roles["no_sfpp"]:
+                sfpp_vs_no = _paired_delta(
+                    rows, cell, roles["sfpp"][0], roles["no_sfpp"][0], key, seeds
+                )
+            metric_rows[key] = {
+                "label": METRIC[key].label if key in METRIC else key,
+                "unit": METRIC[key].unit if key in METRIC else "raw",
+                "arms": arm_rows,
+                "test_vs_sfpp": test_deltas,
+                "sfpp_vs_no_sfpp": sfpp_vs_no,
+            }
+            per_seed.setdefault(cell, {}).setdefault(key, {})
+            for arm in campaign["arms"]:
+                per_seed[cell][key][arm] = {
+                    str(seed): (rows.get((cell, arm, seed)) or {}).get(key) for seed in seeds
+                }
+        decision = decisions.get(cell) or {}
+        cells[cell] = {
+            "seeds": seeds,
+            "metrics": metric_rows,
+            "decision": {
+                "arm": decision.get("decision"),
+                "reason": decision.get("reason"),
+            },
+        }
+    manifest = campaign["manifest"]
+    world = manifest.get("world") or {}
+    return {
+        "schema": RESULTS_SCHEMA,
+        "campaign": manifest.get("campaign") or campaign["directory"].name,
+        "question": manifest.get("question") or campaign["summary"].get("question") or "",
+        "commit": manifest.get("commit"),
+        "world": {
+            "name": world.get("name"),
+            "sha256": world.get("sha256"),
+        },
+        "rule": campaign["rule"],
+        "roles": roles,
+        "cells": cells,
+        "per_seed": per_seed,
+    }
+
+
+def validate_results(data):
+    """Refuse a results object of the wrong schema or with a role that names no arm."""
+    if not isinstance(data, dict):
+        raise ValueError("campaign results must be a mapping")
+    if data.get("schema") != RESULTS_SCHEMA:
+        raise ValueError(f"unknown campaign-results schema {data.get('schema')!r}")
+    roles = data.get("roles")
+    cells = data.get("cells")
+    if not isinstance(roles, dict) or not isinstance(cells, dict):
+        raise ValueError("campaign results need roles and cells")
+    arms = set()
+    for cell in cells.values():
+        for row in (cell.get("metrics") or {}).values():
+            arms.update(row.get("arms") or {})
+    for role in ("no_sfpp", "sfpp", "test"):
+        names = roles.get(role) or []
+        if isinstance(names, str):
+            names = [names]
+        for name in names:
+            if name not in arms:
+                raise ValueError(f"{role} names {name!r}, which has no arm")
+    return data
+
+
+def write_results(directory, out=None):
+    """Write campaign-results.json beside the results (or to `out`) and return its path."""
+    directory = Path(directory)
+    out = Path(out) if out else directory
+    data = validate_results(build_results(load_campaign(directory)))
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "campaign-results.json"
+    path.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8")
+    return path
 
 
 def _fmt(value, places=3):
@@ -991,29 +1164,8 @@ def _png_bytes(svg, width=1400):
 
 
 def write(directory, out=None, title=None, png=False):
-    """Read a campaign directory and write PAGE plus FIGURES beside the results (or to `out`)."""
-    directory = Path(directory)
-    out = Path(out) if out else directory
-    campaign = load_campaign(directory)
-    if title:
-        campaign["manifest"] = dict(campaign["manifest"])
-        campaign["manifest"]["campaign"] = title
-    page, figures = render(campaign)
-    out.mkdir(parents=True, exist_ok=True)
-    figure_dir = out / FIGURES
-    figure_dir.mkdir(parents=True, exist_ok=True)
-    # Remove only the page's own old charts; a run's other figures (autochart's per-run panels)
-    # are not this module's to delete.
-    for stale in list(figure_dir.glob("changes-*.svg")) + list(figure_dir.glob("sweep-*.svg")):
-        if stale.name not in figures:
-            stale.unlink()
-    for name, svg in figures.items():
-        (figure_dir / name).write_text(svg + "\n", encoding="utf-8")
-        if png:
-            (figure_dir / name.replace(".svg", ".png")).write_bytes(_png_bytes(svg))
-    path = out / PAGE
-    path.write_text(page, encoding="utf-8")
-    return path, sorted(figure_dir.glob("*.svg"))
+    """Write campaign-results.json beside the results (or to `out`); no HTML page any more."""
+    return write_results(directory, out), []
 
 
 def main(argv=None):
@@ -1023,10 +1175,8 @@ def main(argv=None):
     parser.add_argument("--title", help="override the campaign name")
     parser.add_argument("--png", action="store_true", help="also render each SVG to PNG (needs resvg-py)")
     args = parser.parse_args(argv)
-    page, figures = write(args.directory, args.out, args.title, png=args.png)
+    page, _figures = write(args.directory, args.out, args.title, png=args.png)
     print(f"wrote {page}")
-    for figure in figures:
-        print(f"wrote {figure}")
     return 0
 
 

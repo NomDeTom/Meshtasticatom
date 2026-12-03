@@ -158,5 +158,15 @@
       }
     ]
   },
-  "note": "The client is a returning user: 0.5 requests/hour and 6 h outages, so the first page exceeds the cap. At 6/h the missing set stays under the page cap and the arms converge."
+  "note": "The client is a returning user: 0.5 requests/hour and 6 h outages, so the first page exceeds the cap. At 6/h the missing set stays under the page cap and the arms converge.",
+  "roles": {
+    "no_sfpp": "no-sfpp",
+    "sfpp": "today",
+    "test": [
+      "cap20-lane20",
+      "cap20-lane10",
+      "cap50-lane20",
+      "cap50-lane10"
+    ]
+  }
 }

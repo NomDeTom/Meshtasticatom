@@ -12,24 +12,48 @@
   "text_reception_mean": 0.72
  },
  "traffic": {
-  "channel_utilisation": 0.19,
+  "channel_utilisation": 0.21,
   "lost_to_collision": 8,
-  "rebroadcasts": 90,
+  "rebroadcasts": 100,
   "airtime_by_kind": {
-   "text": 4.0,
-   "position": 8.0,
-   "telemetry": 2.0
+   "text": 5.0,
+   "position": 10.0,
+   "telemetry": 2.5
   }
  },
  "delivery_latency_ms": {
-  "median": 800.0,
-  "p90": 1600.0
+  "median": 1000.0,
+  "p90": 2000.0
  },
  "d19": {
-  "busiest_node_channel_util_p90": 23.0
+  "busiest_node_channel_util_p90": 26.0
  },
  "sfpp": {},
- "scorecard": {},
+ "scorecard": {
+  "session_catchup": [
+   {
+    "archive": 1,
+    "tau_90_s": 4.6
+   }
+  ],
+  "repair_lag": {
+   "packet": {
+    "p90_s": 9.2
+   }
+  },
+  "sfpp_share": {
+   "run": {
+    "airtime_share": 0.17
+   }
+  },
+  "airtime": {
+   "per_node": {
+    "sfpp_s": [
+     19.0
+    ]
+   }
+  }
+ },
  "mesh": {
   "nodes": 132,
   "diameter": 6
@@ -38,5 +62,5 @@
   "name": "reference:fixture",
   "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
  },
- "sfpp_enabled": false
+ "sfpp_enabled": true
 }

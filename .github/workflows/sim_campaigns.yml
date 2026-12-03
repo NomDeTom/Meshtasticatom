@@ -3,7 +3,7 @@
 # CPU-based STALLED guard and output layout are the local runner's. A build job compiles the native
 # decoder once and every job reuses that binary. The final job downloads every job's results and
 # re-runs the original spec over them: with nothing pending, sfpp.runner only writes the same
-# summary.json, summary.md and view.html a local run writes.
+# summary.json, summary.md and campaign-results.json a local run writes.
 name: Sim Campaigns (matrix)
 
 on:
@@ -61,7 +61,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sim-campaigns-matrix
+  group: sim-campaigns-${{ inputs.spec }}-${{ inputs.commit || github.sha }}
   cancel-in-progress: false
 
 env:
@@ -281,10 +281,23 @@ jobs:
           $PYTHON .github/scripts/campaign_matrix.py collate "${args[@]}" \
             | tee "$RUNNER_TEMP/result.txt"
 
+      - name: Name the results artifact
+        id: results
+        run: |
+          set -euo pipefail
+          name="$($PYTHON - <<'PY'
+          import json, os
+          data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "out", "campaign-results.json")))
+          print("results-%s-%s" % (data.get("campaign", "campaign"), (data.get("commit") or "")[:7]))
+          PY
+          )"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "$name"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: campaign-${{ github.run_id }}
-          path: ${{ runner.temp }}/out
+          name: ${{ steps.results.outputs.name }}
+          path: ${{ runner.temp }}/out/campaign-results.json
           if-no-files-found: error
           retention-days: 30
 
