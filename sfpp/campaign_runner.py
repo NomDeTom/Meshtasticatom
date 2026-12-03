@@ -477,9 +477,12 @@ def plan(spec, out, commit, world_args):
     jobs = []
     arms = list(spec["arms"])
     cells = list(spec["cells"])
+    skip_on = set(spec.get("skip_on_arms") or ())
     for cell in cells:
         for seed in spec["seeds"]:
             for arm in arms:
+                if arm in skip_on:
+                    continue
                 jobs.append(
                     {
                         "kind": "on",

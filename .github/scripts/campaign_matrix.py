@@ -41,10 +41,6 @@ def plan(args):
         name = roles.get(role)
         if isinstance(name, str) and name in spec["arms"] and name not in arms:
             arms.append(name)
-    duplicate = CR.control_duplicate(spec)
-    if duplicate:
-        # Its own run repeats the shared off control; the collate links it instead of a job.
-        arms = [arm for arm in arms if arm != duplicate]
     seeds = [int(s) for s in _split(args.seed)] or list(spec["seeds"])
     for name, known, what in (
         ("cell", spec["cells"], cells),
@@ -97,6 +93,11 @@ def _matrix_spec(args):
         for flag in ("--arm", "--protocol")
     )
     spec["matrix_control"] = None if per_arm else next(iter(full["arms"]))
+    duplicate = CR.control_duplicate(full)
+    if duplicate and duplicate in spec["arms"]:
+        # Drop only the plain run whose key matches the shared control; its no-absence run (and
+        # any other variant) still runs in this matrix entry.
+        spec["skip_on_arms"] = [duplicate]
     spec.pop("roles", None)
     return spec
 
