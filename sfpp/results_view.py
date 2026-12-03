@@ -153,11 +153,14 @@ def load_campaign(directory):
         if cell is None or seed is None:
             continue
         parent = path.parent.name
-        baseline = result.get("baseline") is True
+        # A paired off control is named `<cell>__sNN__off.json`; the no-SF++ arm's own run is a
+        # `--baseline` result too, so its boolean `baseline` flag cannot decide this. Treating it
+        # as a control dropped the no_sfpp role from the results and failed validation.
+        off_control = "__off" in path.stem
         noabs = bool(result.get("no_absence")) or path.stem.endswith("-noabs")
-        kind = "off" if baseline else ("noabs" if noabs else "on")
-        arm = "off" if kind == "off" and parent == "off" else parent
-        if parent == "off":
+        kind = "off" if off_control else ("noabs" if noabs else "on")
+        arm = parent
+        if off_control and parent == "off":
             arm = _arm_from_name(path, "off")
         entries.append(
             {
