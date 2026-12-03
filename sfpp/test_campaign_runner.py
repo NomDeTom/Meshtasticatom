@@ -760,3 +760,8 @@ class Charts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HashSeed(unittest.TestCase):
+    def test_the_job_environment_pins_the_hash_seed(self):
+        self.assertEqual(CR.job_env()["PYTHONHASHSEED"], "0")
