@@ -376,7 +376,7 @@ class Rule(unittest.TestCase):
         means["standard"]["request-plus-1"]["m18_airtime_share"] = 0.66
         self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
 
-    def test_a_required_metric_that_is_missing_fails_the_step(self):
+    def test_a_required_metric_that_is_missing_refuses_a_verdict(self):
         means = self._means()
         means["standard"]["request-plus-1"].pop("m13_tau90_s", None)
         rule = {
@@ -390,7 +390,23 @@ class Rule(unittest.TestCase):
                 }
             ],
         }
-        self.assertEqual(CR.apply_rule(rule, means)[0]["decision"], "fixed")
+        decisions = CR.apply_rule(rule, means)
+        self.assertIsNone(decisions[0]["decision"])
+        self.assertIn("m13_tau90_s", decisions[0]["reason"])
+
+    def test_a_missing_baseline_for_a_relative_condition_refuses_a_verdict(self):
+        means = self._means()
+        means["standard"]["fixed"]["m13_tau90_s"] = None
+        rule = {
+            "baseline": "fixed",
+            "default": "fixed",
+            "decisions": [
+                {"choose": "request-plus-1", "when": {"m13_tau90_s": {"within": 0.1}}}
+            ],
+        }
+        decisions = CR.apply_rule(rule, means)
+        self.assertIsNone(decisions[0]["decision"])
+        self.assertIn("fixed.m13_tau90_s", decisions[0]["reason"])
 
     def test_at_most_is_an_absolute_ceiling(self):
         means = self._means()

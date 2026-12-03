@@ -94,6 +94,21 @@ def run(args):
     subprocess.run(cmd, check=True)
 
 
+def _problems(summary):
+    """One line per failed job, missing artifact or refused verdict."""
+    problems = []
+    for row in summary.get("failures") or []:
+        job = row.get("job") or {}
+        problems.append(
+            f"failed {job.get('kind')} {job.get('cell')} {job.get('arm')} "
+            f"seed {job.get('seed')}: {row.get('reason') or row.get('status')}"
+        )
+    for row in summary.get("decision") or []:
+        if row.get("decision") is None:
+            problems.append(f"no verdict {row.get('cell')}: {row.get('reason')}")
+    return problems
+
+
 def collate(args):
     spec = _trim(_spec(args), args)
     spec["view"] = True
@@ -103,13 +118,29 @@ def collate(args):
     spec_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     cmd = [
         args.python, "-m", "sfpp.runner", str(spec_path),
-        "--repo", str(ROOT), "--out", args.out, "--no-systemd",
+        "--repo", str(ROOT), "--out", args.out, "--no-systemd", "--no-run",
     ]
-    subprocess.run(cmd, check=True)
-    summary = json.load(open(Path(args.out) / "summary.json"))
-    failures = summary.get("failures") or []
-    print(f"campaign {summary.get('campaign')}: decision={summary.get('decision')} "
-          f"failures={len(failures)}")
+    result = subprocess.run(cmd)
+    summary_path = Path(args.out) / "summary.json"
+    if not summary_path.exists():
+        print(f"campaign {spec['name']}: FAILED, no summary was written")
+        raise SystemExit(1)
+    summary = json.load(open(summary_path))
+    problems = _problems(summary)
+    if problems:
+        for problem in problems:
+            print(f"campaign problem: {problem}")
+        print(
+            f"campaign {spec['name']}: FAILED, {len(problems)} problem(s); "
+            "see the lines above"
+        )
+        raise SystemExit(1)
+    if result.returncode:
+        print(
+            f"campaign {spec['name']}: FAILED, collation exited {result.returncode}"
+        )
+        raise SystemExit(1)
+    print(f"campaign {summary.get('campaign')}: decision={summary.get('decision')} failures=0")
 
 
 def main(argv=None):

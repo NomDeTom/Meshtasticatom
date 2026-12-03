@@ -91,9 +91,17 @@ jobs:
         id: commit
         env:
           IN_COMMIT: ${{ inputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           commit="${IN_COMMIT:-$GITHUB_SHA}"
+          # A short SHA or a branch name is not in a depth-1 checkout; ask the API for the full
+          # commit it names, then fetch that object.
+          if ! git rev-parse --verify --quiet "$commit^{commit}" >/dev/null; then
+            commit="$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/commits/$commit" \
+              | $PYTHON -c 'import json, sys; print(json.load(sys.stdin)["sha"])')"
+          fi
           git fetch --depth 1 origin "$commit" >/dev/null 2>&1 || true
           sha="$(git rev-parse "$commit^{commit}")"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -178,6 +186,14 @@ jobs:
           name: oracle
           path: ${{ runner.temp }}/oracle
 
+      - name: Fetch the run's commit
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin "$COMMIT" >/dev/null 2>&1
+          git cat-file -e "$COMMIT^{commit}"
+
       - name: Run one job
         env:
           SPEC: ${{ inputs.spec }}
@@ -218,7 +234,24 @@ jobs:
       - name: Install the scenario loader
         run: pip install --quiet "PyYAML>=6.0"
 
+      - name: Note a failed prerequisite
+        if: ${{ needs.plan.result != 'success' || needs.build.result != 'success' }}
+        run: |
+          set -euo pipefail
+          echo "campaign failed: plan=${{ needs.plan.result }} build=${{ needs.build.result }}" \
+            | tee "$RUNNER_TEMP/result.txt"
+          exit 1
+
+      - name: Fetch the run's commit
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin "$COMMIT" >/dev/null 2>&1
+          git cat-file -e "$COMMIT^{commit}"
+
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           pattern: job-*
           path: ${{ runner.temp }}/out
@@ -234,12 +267,19 @@ jobs:
         env:
           SPEC: ${{ inputs.spec }}
           COMMIT: ${{ needs.plan.outputs.commit }}
+          CELLS: ${{ inputs.cells }}
+          ARMS: ${{ inputs.arms }}
+          SEEDS: ${{ inputs.seeds }}
         run: |
           set -euo pipefail
-          $PYTHON .github/scripts/campaign_matrix.py collate \
-            --spec "$SPEC" --commit "$COMMIT" --out "$RUNNER_TEMP/out" \
-            --snapshot-root "$RUNNER_TEMP/snapshots" \
-            --oracle "$RUNNER_TEMP/oracle/oracle" | tee "$RUNNER_TEMP/result.txt"
+          args=(--spec "$SPEC" --commit "$COMMIT" --out "$RUNNER_TEMP/out"
+                --snapshot-root "$RUNNER_TEMP/snapshots"
+                --oracle "$RUNNER_TEMP/oracle/oracle")
+          for c in $CELLS; do args+=(--cell "$c"); done
+          for a in $ARMS; do args+=(--arm "$a"); done
+          for s in $SEEDS; do args+=(--seed "$s"); done
+          $PYTHON .github/scripts/campaign_matrix.py collate "${args[@]}" \
+            | tee "$RUNNER_TEMP/result.txt"
 
       - uses: actions/upload-artifact@v4
         with:

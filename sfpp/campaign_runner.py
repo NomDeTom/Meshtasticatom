@@ -882,8 +882,19 @@ def _condition_ok(condition, base, value):
     raise SpecError(f"unknown rule condition {condition!r}")
 
 
+def _absolute(condition):
+    """A ceiling or floor is read off the arm alone; a relative condition needs the baseline."""
+    return isinstance(condition, dict) and (
+        "at_most" in condition or "at_least" in condition
+    )
+
+
 def apply_rule(rule, means):
-    """Apply a pre-registered rule per cell, returning one decision per cell."""
+    """Apply a pre-registered rule per cell, returning one decision per cell.
+
+    A missing metric is not a failed condition: when no step passes and a metric the rule needs
+    was absent, the cell gets no verdict rather than the default arm.
+    """
     baseline = rule.get("baseline") or next(iter(means.get(next(iter(means), ""), {})), None)
     higher = set(rule.get("higher_is_better") or HIGHER_IS_BETTER)
     default = rule.get("default")
@@ -896,6 +907,7 @@ def apply_rule(rule, means):
         base = arms[baseline]
         chosen = None
         reason = None
+        missing = []
         for step in rule.get("decisions") or []:
             arm = step.get("choose")
             if arm not in arms:
@@ -903,16 +915,35 @@ def apply_rule(rule, means):
             conditions = step.get("when") or {}
             ok = True
             failed = None
+            step_missing = []
             for metric in step.get("require") or rule.get("require") or []:
                 if arms[arm].get(metric) is None:
                     ok = False
                     failed = f"{metric} missing"
+                    step_missing.append(f"{arm}.{metric}")
                     break
             for metric, condition in conditions.items():
                 if not ok:
                     break
                 if metric == "no_worse":
-                    for name in condition:
+                    names = list(condition)
+                    absolute = False
+                else:
+                    names = [metric]
+                    absolute = _absolute(condition)
+                for name in names:
+                    if arms[arm].get(name) is None:
+                        ok = False
+                        failed = f"{name} missing"
+                        step_missing.append(f"{arm}.{name}")
+                    elif not absolute and base.get(name) is None:
+                        ok = False
+                        failed = f"{name} missing in {baseline}"
+                        step_missing.append(f"{baseline}.{name}")
+                if not ok:
+                    break
+                if metric == "no_worse":
+                    for name in names:
                         lower = name not in higher
                         if not _condition_ok(
                             {"no_worse": True, "lower_is_better": lower},
@@ -932,11 +963,15 @@ def apply_rule(rule, means):
                     ok = False
                     failed = metric
                     break
+            missing.extend(step_missing)
             if ok:
                 chosen = arm
                 break
             reason = f"{arm} failed {failed}"
-        if chosen is None:
+        if chosen is None and missing:
+            chosen = None
+            reason = "no verdict: missing " + ", ".join(dict.fromkeys(missing))
+        elif chosen is None:
             chosen = default or baseline
             reason = reason or "no arm passed the rule"
         decisions.append({"cell": cell, "decision": chosen, "reason": reason})
@@ -1105,6 +1140,11 @@ def run_main(argv=None):
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--dry-run", action="store_true", help="one seed, one cell, every arm; fail on identical arms")
     parser.add_argument("--plan", action="store_true", help="print the jobs and do not run them")
+    parser.add_argument(
+        "--no-run",
+        action="store_true",
+        help="collate existing results only; a pending job fails the run",
+    )
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--no-systemd", action="store_true")
     parser.add_argument("--no-view", action="store_true", help="do not render view.html")
@@ -1147,6 +1187,22 @@ def run_main(argv=None):
 
     if not jobs and not (out / "summary.json").exists():
         print("everything is already finished")
+    if args.no_run and jobs:
+        failures = [
+            {"job": job, "status": 3, "reason": "no result artifact for this job"}
+            for job in jobs
+        ]
+        for job in jobs:
+            print(
+                f"missing {job['kind']} {job['cell']} {job['arm']} "
+                f"seed {job['seed']:02d}: {job['path']}",
+                flush=True,
+            )
+        means = cell_means(spec, out)
+        decisions = apply_rule(spec["rule"], means) if spec.get("rule") else []
+        write_summary(spec, out, manifest, means, decisions, [], failures, [])
+        print(f"{len(jobs)} missing job(s); no verdict", file=sys.stderr)
+        return 2
     try:
         build_decoder(snapshot, args.python, spec["allow_python_decoder"])
     except SpecError as exc:
