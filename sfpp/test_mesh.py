@@ -4126,6 +4126,52 @@ class AdaptiveCongestion(unittest.TestCase):
         self.assertGreater(gen.congestion, 1.0)
 
 
+class RouterRates(unittest.TestCase):
+    def test_router_defaults_to_twelve_hours(self):
+        import random
+
+        from . import traffic as T
+
+        mesh = small_mesh(nodes=30, seed=2)
+        mesh.nodes[0].role = M.ROUTER
+        mesh.nodes[1].role = M.ROUTER_LATE
+        mesh.nodes[2].role = M.CLIENT
+        mix = (T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0, router_per_hour=1.0 / 12),)
+        gen = T.Generator(mesh, random.Random(1), bytes(range(16)), mix=mix, congestion_input="truesize")
+        self.assertAlmostEqual(gen.class_rate("position", 0), 1.0 / 12)
+        self.assertAlmostEqual(gen.class_rate("position", 1), 1.0 / 12)
+        self.assertAlmostEqual(gen.class_rate("position", 2), 1.0)
+
+    def test_explicit_intervals_clamp_position_but_not_telemetry_for_routers(self):
+        from types import SimpleNamespace
+
+        from . import campaign as C
+
+        mix = {c.name: c for c in C.MIX}
+        position = C._traffic_class(SimpleNamespace(position_interval_s=900), mix["position"])
+        self.assertAlmostEqual(position.per_hour, 4.0)
+        self.assertAlmostEqual(position.router_per_hour, 1.0 / 12)
+        telemetry = C._traffic_class(SimpleNamespace(telemetry_interval_s=900), mix["telemetry"])
+        self.assertAlmostEqual(telemetry.per_hour, 4.0)
+        self.assertAlmostEqual(telemetry.router_per_hour, 4.0)
+
+    def test_density_multiplies_router_rates_exactly(self):
+        import random
+
+        from . import traffic as T
+
+        mix = (T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0, router_per_hour=1.0 / 12),)
+        meshes = [small_mesh(nodes=30, seed=2) for _ in range(2)]
+        for mesh in meshes:
+            mesh.nodes[0].role = M.ROUTER
+        gens = [
+            T.Generator(meshes[0], random.Random(1), bytes(range(16)), mix=mix, congestion_input="truesize"),
+            T.Generator(meshes[1], random.Random(1), bytes(range(16)), mix=mix,
+                        congestion_input="truesize", density=2.0),
+        ]
+        self.assertAlmostEqual(gens[1].class_rate("position", 0), 2.0 * gens[0].class_rate("position", 0))
+
+
 class RoleAssign(unittest.TestCase):
     def test_degree_share_puts_routers_on_top_and_leaves_them_unscaled(self):
         from pathlib import Path

@@ -229,8 +229,8 @@ def parse_role_assign(value):
 
 # The traffic mix. NodeInfo is every three hours in the firmware's defaults, not hourly.
 MIX = (
-    T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0),
-    T.Class("telemetry", T.TELEMETRY_APP, 1.0, 24, 6, 1.0),
+    T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0, router_per_hour=1.0 / 12),
+    T.Class("telemetry", T.TELEMETRY_APP, 1.0, 24, 6, 1.0, router_per_hour=1.0 / 12),
     T.Class("nodeinfo", T.NODEINFO_APP, 0.33, 40, 8, 1.0, congestion_scaled=False),
     T.Class("text", T.TEXT_MESSAGE_APP, 1.2, 53, 20, 0.4, archived=True),
     # Rate filled in from --dm-per-hour; zero here so a run that does not ask for DMs is identical
@@ -256,6 +256,11 @@ def _traffic_class(opts, cls):
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
             cls = replace(cls, per_hour=3600.0 / float(seconds))
+            # A router's position cannot go below 12 h on the default channel; telemetry may.
+            if cls.name == "position":
+                cls = replace(cls, router_per_hour=3600.0 / max(float(seconds), 43200.0))
+            elif cls.name == "telemetry":
+                cls = replace(cls, router_per_hour=3600.0 / float(seconds))
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
@@ -10564,13 +10569,15 @@ def build_parser():
         "--position-interval-s",
         type=float,
         default=None,
-        help="a device's position broadcast interval; 3600 s is 1 per hour, the firmware default",
+        help="a device's position broadcast interval; 3600 s is 1 per hour, the firmware default. "
+        "Routers clamp to 12 h (43200 s) on the default channel",
     )
     ap.add_argument(
         "--telemetry-interval-s",
         type=float,
         default=None,
-        help="a device's telemetry broadcast interval; 3600 s is 1 per hour, the firmware default",
+        help="a device's telemetry broadcast interval; 3600 s is 1 per hour, the firmware default. "
+        "Routers default to 12 h, but an explicit value applies as configured",
     )
     ap.add_argument(
         "--role-assign",
