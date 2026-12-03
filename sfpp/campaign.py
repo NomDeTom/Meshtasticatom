@@ -1508,6 +1508,10 @@ class Campaign:
         self.sr_transmissions = {}
         # Objects every archive started with, so a coverage figure can leave them out.
         self.preload_hashes = set()
+        # Per-row facts keyed by (server index, message_hash). A row's object time, age margin
+        # and checksum are fixed once it is filed, so the summary can reuse them.
+        self.row_facts = {}
+        self.checksum_cache = {}
         # One entry per archive return the scenario registered, for the session catch-up figures.
         self.session_returns = []
         # The same registration per archived non-text class, so the volume run can read its M13.
@@ -1722,6 +1726,13 @@ class Campaign:
                 message_hash + int(salt).to_bytes(2, "little"), self.width
             )
         return truncated_short_id(message_hash, self.width)
+
+    def _checksum(self, message_hash):
+        value = self.checksum_cache.get(message_hash)
+        if value is None:
+            value = checksum_contribution(message_hash)
+            self.checksum_cache[message_hash] = value
+        return value
 
     def _note_collision(self, message_hash):
         if not self.ground_collision or message_hash in self.collision_hashes:
@@ -2754,13 +2765,13 @@ class Campaign:
                     for message_hash in added:
                         if self._row_in_window(server, message_hash, t0, t1):
                             sid = self._sid(message_hash)
-                            contribution = checksum_contribution(message_hash)
+                            contribution = self._checksum(message_hash)
                             entry["base"].add(sid, contribution)
                             entry["local"].add(sid, contribution)
                     for message_hash in removed:
                         if self._row_in_window(server, message_hash, t0, t1):
                             sid = self._sid(message_hash)
-                            contribution = checksum_contribution(message_hash)
+                            contribution = self._checksum(message_hash)
                             entry["base"].remove(sid, contribution)
                             entry["local"].remove(sid, contribution)
                     entry["included"] = current_held
@@ -3103,11 +3114,22 @@ class Campaign:
         obj = self.generator.objects.get(message_hash)
         if obj is None:
             return self.mesh.now
+        # A recovered object can rewrite stamp_ms (first filing and _apply_stamp), so the stamp is
+        # part of the key: a lower stamp must not read a stale time back.
+        key = (server.index, message_hash, obj.stamp_ms)
+        fact = self.row_facts.get(key)
+        if fact is not None and fact[0] is not None:
+            return fact[0]
         if self.object_time == "stamped" and obj.stamp_ms is not None:
             base = float(obj.stamp_ms)
         else:
             base = float(obj.rx_time + server.clock_offset_ms)
-        return base + self._age_noise_ms(server, message_hash)
+        value = base + self._age_noise_ms(server, message_hash)
+        if fact is None:
+            fact = [None, None, None]
+            self.row_facts[key] = fact
+        fact[0] = value
+        return value
 
     def _quantum_window_bounds(self, window_ms, margin_ms, shift=0):
         """SfppExchange.cpp's windowAges: the cut on the last 300 s boundary, shifted by quanta.
@@ -3220,7 +3242,7 @@ class Campaign:
                 continue
             checksum = 0
             for h in members:
-                checksum ^= checksum_contribution(h)
+                checksum ^= self._checksum(h)
             out[bucket] = (len(members), checksum)
         return out
 
@@ -3322,8 +3344,22 @@ class Campaign:
         subtracts rowAge's margin (global + the row's) once more, so the far edge is inset twice.
         """
         obj = self.generator.objects.get(message_hash)
+        key = (
+            server.index,
+            message_hash,
+            getattr(obj, "stamp_ms", None),
+            getattr(obj, "age_margin_ms", 0),
+        )
+        fact = self.row_facts.get(key)
+        if fact is not None and fact[1] is not None:
+            return fact[1]
         extra = float(getattr(obj, "age_margin_ms", 0) or 0)
-        return self.window_margin_ms + extra
+        value = self.window_margin_ms + extra
+        if fact is None:
+            fact = [None, None, None]
+            self.row_facts[key] = fact
+        fact[1] = value
+        return value
 
     def _row_has_reference(self, server, message_hash):
         healed = server.row_reference.get(message_hash)
@@ -3379,7 +3415,7 @@ class Campaign:
 
         summary = BucketSummary(capacity)
         for message_hash in self._range_members(server, t0, t1):
-            summary.add(self._sid(message_hash), checksum_contribution(message_hash))
+            summary.add(self._sid(message_hash), self._checksum(message_hash))
         if include_settled:
             # A quarantined hole settles as matched. Only its own far edge can drop it.
             for row in getattr(server, "settled_quarantined", ()):
