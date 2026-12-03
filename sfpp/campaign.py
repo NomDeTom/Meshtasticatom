@@ -9141,6 +9141,22 @@ class Campaign:
                         if samples
                     ]
                 ),
+                # The calibration reads the tail per report, not only the per-node means: the
+                # share of every utilisation sample above the 25 % polite gate. westcoast-mesh: 11.1 %
+                # of router reports, worst router 64.5 %.
+                "node_util_over_25_share": round(
+                    sum(1 for samples in self._util_samples for value in samples if value > 25)
+                    / max(1, sum(len(samples) for samples in self._util_samples)),
+                    4,
+                ),
+                "router_channel_util_percent": self._dist(
+                    [
+                        sum(samples) / len(samples)
+                        for i, samples in enumerate(self._util_samples)
+                        if samples
+                        and self.mesh.nodes[i].role in (M.ROUTER, M.ROUTER_LATE)
+                    ]
+                ),
                 # AirTime::utilizationTXPercent: what this node SENT in the last hour, and what a
                 # duty cycle binds against. Mean and worst, because it binds per device.
                 "node_air_util_tx_percent": self._dist(
