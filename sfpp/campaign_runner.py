@@ -14,6 +14,7 @@ are unchanged and still run the shell campaigns.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ import shlex
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
@@ -688,17 +690,49 @@ def execute(spec, snapshot, python, jobs, use_systemd=True, progress=None):
     failed = False
     with ThreadPoolExecutor(max_workers=spec["parallel"]) as pool:
         running = {}
+        finished_on = {}
         while (pending or running) and not failed:
+            deferred = []
             while pending and len(running) < spec["parallel"] and not failed:
                 job = pending.pop(0)
+                if job["kind"] == "off":
+                    dependency = str(job["roles_from"])
+                    if dependency not in finished_on:
+                        deferred.append(job)
+                        continue
+                    if not finished_on[dependency]:
+                        outcome = {
+                            "job": job,
+                            "status": 3,
+                            "reason": "the on run this control replays failed",
+                        }
+                        results.append(outcome)
+                        if progress:
+                            progress(outcome)
+                        failed = True
+                        break
                 running[pool.submit(run_job, spec, snapshot, python, job, use_systemd)] = job
+            pending[0:0] = deferred
             if not running:
+                if deferred and not failed:
+                    for job in deferred:
+                        outcome = {
+                            "job": job,
+                            "status": 3,
+                            "reason": "the on run this control replays is missing",
+                        }
+                        results.append(outcome)
+                        if progress:
+                            progress(outcome)
+                    failed = True
                 break
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for future in done:
                 outcome = future.result()
-                running.pop(future, None)
+                job = running.pop(future)
                 results.append(outcome)
+                if job["kind"] == "on":
+                    finished_on[str(job["path"])] = outcome.get("status") == 0
                 if progress:
                     progress(outcome)
                 if outcome.get("status") != 0:
@@ -1181,6 +1215,37 @@ def _progress(outcome):
     print(f"{mark:8} {job['kind']:5} {job['cell']} {job['arm']} s{job['seed']:02d}", flush=True)
 
 
+def preflight(spec, snapshot, python, use_systemd=True, hours=0.1):
+    """Run every cell and arm for a few simulated minutes before the matrix starts.
+
+    This is the check the campaign matrix lacked: an injected arm (the no-SF++ control) inherits
+    the spec's base arguments, so an archive-only argument would not fail until a matrix job ran.
+    """
+    trial = copy.deepcopy(spec)
+    trial["seeds"] = [trial["seeds"][0]]
+    trial["paired"] = False
+    trial["no_absence"] = False
+    for cell in list(trial["cells"]):
+        trial["cells"][cell] = list(trial["cells"][cell]) + ["--hours", str(hours)]
+    world, world_args = world_identity(
+        trial, snapshot if trial.get("world") == "reference" else None
+    )
+    out = Path(tempfile.mkdtemp(prefix="sfpp-preflight-"))
+    jobs = [job for job in plan(trial, out, "preflight", world_args) if job["kind"] == "on"]
+    outcomes = execute(
+        trial, snapshot, python, jobs, use_systemd=use_systemd, progress=_progress
+    )
+    failures = [row for row in outcomes if row.get("status") != 0]
+    for row in failures:
+        job = row["job"]
+        print(
+            f"preflight failed {job['cell']} {job['arm']} seed {job['seed']}: "
+            f"{row.get('reason') or row.get('status')}",
+            flush=True,
+        )
+    return failures
+
+
 def run_main(argv=None):
     parser = argparse.ArgumentParser(prog="sfpp.runner", description=__doc__.splitlines()[0])
     parser.add_argument("spec", nargs="?", help="JSON or YAML campaign spec")
@@ -1188,6 +1253,11 @@ def run_main(argv=None):
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--dry-run", action="store_true", help="one seed, one cell, every arm; fail on identical arms")
     parser.add_argument("--plan", action="store_true", help="print the jobs and do not run them")
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="run one short seed of every cell and arm, injected arms included, and fail on error",
+    )
     parser.add_argument(
         "--no-run",
         action="store_true",
@@ -1223,6 +1293,15 @@ def run_main(argv=None):
     )
     world, world_args = world_identity(spec, snapshot if spec.get("world") == "reference" else None)
     out = Path(args.out) if args.out else _out_dir(spec, commit)
+
+    if args.preflight or args.dry_run:
+        full = normalize(load_spec(spec_path))
+        if args.allow_dirty:
+            full["allow_dirty"] = True
+        if preflight(full, snapshot, args.python, not args.no_systemd):
+            return 1
+        if args.preflight:
+            return 0
 
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
     # The spec travels with the results so the page can be rebuilt from this directory alone.

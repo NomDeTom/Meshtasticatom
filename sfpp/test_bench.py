@@ -217,6 +217,25 @@ class RealTopologyReplay(unittest.TestCase):
             self.assertIn("channel_util_percent", row)
             self.assertIn("live_text_share", row)
 
+    def test_a_baseline_control_can_take_the_same_archive_away(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            topology, schedule = self._fixture(Path(tmp))
+            result = bench.scenario_t2(
+                arm="enum",
+                preset="NARROW_SLOW",
+                seed=1,
+                hours=0.02,
+                topology_file=str(topology),
+                replay_texts=str(schedule),
+                away_archive=0,
+                away_h="0.005,0.012",
+                region="EU_N_868",
+                extra=["--baseline", "--servers", "2"],
+            )
+        self.assertEqual(result["servers"], 0)
+        self.assertEqual(result["replay"]["away_archive"], 0)
+        self.assertEqual(result["replay"]["away_h"], [0.005, 0.012])
+
     def test_away_options_are_t2_only(self):
         with self.assertRaises(SystemExit):
             bench.main(

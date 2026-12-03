@@ -106,6 +106,16 @@ jobs:
           sha="$(git rev-parse "$commit^{commit}")"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
+      - name: Pre-flight every arm
+        env:
+          SPEC: ${{ inputs.spec }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          $PYTHON .github/scripts/campaign_matrix.py preflight \
+            --spec "$SPEC" --commit "$COMMIT" \
+            --snapshot-root "$RUNNER_TEMP/snapshots" --python "$PYTHON"
+
       - name: Expand the spec
         id: plan
         env:
