@@ -255,8 +255,8 @@ The page uses CSS variables and honours `prefers-color-scheme: dark`; the palett
 
 This replaces the per-campaign `analysis.txt`, the per-arm `paired.txt` and `decision.md` as the
 human view; those stay as inputs and machine-readable records. `sfpp.report` remains the single
-run's statistics text, and `sfpp.explorer` remains the archive-wide page across nights - the view
-answers a different question from either, and is not another page in that chain.
+run's statistics text. The archive-wide explorer page is retired; the campaign results file and
+`sfpp/results_browser.html` are the only results display.
 
 ## CI
 

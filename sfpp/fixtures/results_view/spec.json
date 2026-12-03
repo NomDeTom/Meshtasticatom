@@ -5,6 +5,7 @@
   "tool": "campaign",
   "world": "reference",
   "arms": {
+    "N": [],
     "A": [],
     "B": []
   },
@@ -20,5 +21,12 @@
   "output": "fixture",
   "charts": false,
   "paired": false,
-  "view": true
+  "view": true,
+  "roles": {
+    "no_sfpp": "N",
+    "sfpp": "A",
+    "test": [
+      "B"
+    ]
+  }
 }

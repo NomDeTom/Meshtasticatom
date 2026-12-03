@@ -151,7 +151,6 @@ A run leaves three things beside each other, and needs no post-processing step t
 | `design.py`       | `-m sfpp.design`       | the three-axis cross: archive configuration x rival x mesh, one job per cell     |
 | `matrix.py`       | `-m sfpp.matrix`       | place and radio crossed over real ground, with controls                          |
 | `collate.py`      | `-m sfpp.collate`      | many runs' JSON reduced to one digest, with the standing gates applied           |
-| `explorer.py`     | `-m sfpp.explorer`     | every digest in an archive rolled into one page                                  |
 | `report.py`       | `-m sfpp.report`       | per-portnum statistics as distributions, text marked and first                    |
 | `analyse.py`      | `-m sfpp.analyse`      | markdown tables from saved JSON, re-tabulated without re-running                  |
 | `autochart.py`    | (automatic)            | charts rendered by the run that produced the data                                 |
@@ -223,7 +222,6 @@ from their coordinates. A cell without one cannot be added.
 | `sweep.py` blocks | 87 | nightly 02:10 UTC, one job per block | **What does one mechanism do?** One arm moves, the archive is on in every cell, against a synthetic mesh with a landform drawn for the night. Cannot say what the archive is worth, because it is never off |
 | `matrix.py` cells | 6 | weekly Sun 03:40 UTC, one job per (cell, seed) | **Does a preset ordering survive scaling, and does any deliberate placement beat chance?** Three presets x two scales over real Batumi ground, crossed against placement and count, with a no-archive baseline per seed |
 | `design.py` cells | 65 | weekly Sun 04:40 UTC, one job per (cell, seed) | **Is the archive worth it, against what else you could spend instead?** Five meshes x thirteen rivals, each crossed against the archive off and at every placement and count - so every number is a difference against the same mesh at the same seed |
-| `explorer.py` | - | nightly 06:20 UTC | Rolls every run in the archive into one page. Runs no simulation |
 
 **Each firing checks what the one before actually produced.** The matrix and the cross are cut into
 daily parts - two cells and one mesh - and which part runs is decided by the archive, not the calendar:

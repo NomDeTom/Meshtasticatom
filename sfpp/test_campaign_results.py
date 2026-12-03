@@ -21,16 +21,40 @@ class Writer(unittest.TestCase):
         self.assertEqual(data["schema"], RV.RESULTS_SCHEMA)
         self.assertEqual(data["roles"]["sfpp"], ["A"])
         self.assertEqual(data["roles"]["test"], ["B"])
-        self.assertEqual(data["roles"]["no_sfpp"], [])
+        self.assertEqual(data["roles"]["no_sfpp"], ["N"])
 
-    def test_each_cell_carries_means_and_both_deltas(self):
+    def test_each_cell_carries_means_cis_and_both_deltas(self):
         data = self._data()
         busy = data["cells"]["busy"]
-        metric = busy["metrics"]["delivery_ratio"]
-        self.assertEqual(set(metric["arms"]), {"A", "B"})
-        self.assertIn("B", metric["test_vs_sfpp"])
-        self.assertIsNone(metric["sfpp_vs_no_sfpp"])
+        delivery = busy["metrics"]["delivery_ratio"]
+        self.assertEqual(set(delivery["arms"]), {"N", "A", "B"})
+        self.assertAlmostEqual(delivery["arms"]["N"]["mean"], 0.54, places=6)
+        self.assertAlmostEqual(delivery["arms"]["A"]["mean"], 0.61, places=6)
+        self.assertAlmostEqual(delivery["arms"]["B"]["mean"], 0.51, places=6)
+        self.assertEqual(delivery["arms"]["A"]["n"], 2)
+        self.assertAlmostEqual(delivery["arms"]["A"]["lo"], 0.48294, places=5)
+        self.assertAlmostEqual(delivery["arms"]["A"]["hi"], 0.73706, places=5)
+        self.assertAlmostEqual(delivery["test_vs_sfpp"]["B"]["mean"], -0.10, places=6)
+        self.assertAlmostEqual(delivery["sfpp_vs_no_sfpp"]["mean"], 0.07, places=6)
+        self.assertAlmostEqual(delivery["sfpp_vs_no_sfpp"]["lo"], -0.05706, places=5)
+        self.assertEqual(delivery["test_vs_sfpp"]["B"]["better"], "higher")
         self.assertEqual(busy["decision"]["arm"], "B")
+
+    def test_the_sfpp_only_metrics_delta_against_the_sfpp_baseline(self):
+        data = self._data()
+        busy = data["cells"]["busy"]
+        for key, mean, lo, hi in (
+            ("m13_tau90_s", -1.75, -11.2795, 7.7795),
+            ("m16_p90_s", -1.75, -11.2795, 7.7795),
+            ("m18_airtime_share", -0.055, -0.11853, 0.00853),
+            ("sfpp_airtime_s", -5.5, -11.853, 0.853),
+        ):
+            row = busy["metrics"][key]
+            self.assertAlmostEqual(row["test_vs_sfpp"]["B"]["mean"], mean, places=6)
+            self.assertAlmostEqual(row["test_vs_sfpp"]["B"]["lo"], lo, places=5)
+            self.assertAlmostEqual(row["test_vs_sfpp"]["B"]["hi"], hi, places=5)
+            self.assertIsNone(row["sfpp_vs_no_sfpp"])
+        self.assertEqual(busy["metrics"]["m13_tau90_s"]["test_vs_sfpp"]["B"]["better"], "lower")
 
     def test_the_writer_round_trips_and_the_validator_refuses_an_unknown_schema(self):
         with tempfile.TemporaryDirectory() as tmp:

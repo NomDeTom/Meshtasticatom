@@ -7,9 +7,8 @@ rises? This module answers those in that order on one page, with a drill-down to
 and the manifests at the bottom. It is generated from the results directory alone - no server, no
 network, no second document - so a results branch can rebuild it after the raw runs are pruned.
 
-The page is deliberately one document. The archive explorer (`sfpp.explorer`) answers a different
-question - how a sweep changed across nights - and stays for that; this page is the per-campaign
-view that replaces the ad-hoc `analysis.txt` / `paired.txt` / `decision.md` trio.
+The results file is the per-campaign product that replaces the ad-hoc `analysis.txt` /
+`paired.txt` / `decision.md` trio and the retired archive explorer.
 
 Usage:
     python3 -m sfpp.results_view RESULTS_DIR
@@ -304,7 +303,7 @@ def build_results(campaign):
     cells = {}
     per_seed = {}
     for cell in campaign["cells"]:
-        seeds = sorted(seed for (c, _arm, seed) in rows if c == cell)
+        seeds = sorted({seed for (c, _arm, seed) in rows if c == cell})
         metric_rows = {}
         for key in metrics:
             arm_rows = {}
@@ -1166,29 +1165,8 @@ def _png_bytes(svg, width=1400):
 
 
 def write(directory, out=None, title=None, png=False):
-    """Read a campaign directory and write PAGE plus FIGURES beside the results (or to `out`)."""
-    directory = Path(directory)
-    out = Path(out) if out else directory
-    campaign = load_campaign(directory)
-    if title:
-        campaign["manifest"] = dict(campaign["manifest"])
-        campaign["manifest"]["campaign"] = title
-    page, figures = render(campaign)
-    out.mkdir(parents=True, exist_ok=True)
-    figure_dir = out / FIGURES
-    figure_dir.mkdir(parents=True, exist_ok=True)
-    # Remove only the page's own old charts; a run's other figures (autochart's per-run panels)
-    # are not this module's to delete.
-    for stale in list(figure_dir.glob("changes-*.svg")) + list(figure_dir.glob("sweep-*.svg")):
-        if stale.name not in figures:
-            stale.unlink()
-    for name, svg in figures.items():
-        (figure_dir / name).write_text(svg + "\n", encoding="utf-8")
-        if png:
-            (figure_dir / name.replace(".svg", ".png")).write_bytes(_png_bytes(svg))
-    path = out / PAGE
-    path.write_text(page, encoding="utf-8")
-    return path, sorted(figure_dir.glob("*.svg"))
+    """Write campaign-results.json beside the results (or to `out`); no HTML page any more."""
+    return write_results(directory, out), []
 
 
 def main(argv=None):
@@ -1198,10 +1176,8 @@ def main(argv=None):
     parser.add_argument("--title", help="override the campaign name")
     parser.add_argument("--png", action="store_true", help="also render each SVG to PNG (needs resvg-py)")
     args = parser.parse_args(argv)
-    page, figures = write(args.directory, args.out, args.title, png=args.png)
+    page, _figures = write(args.directory, args.out, args.title, png=args.png)
     print(f"wrote {page}")
-    for figure in figures:
-        print(f"wrote {figure}")
     return 0
 
 

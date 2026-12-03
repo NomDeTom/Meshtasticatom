@@ -29,7 +29,31 @@
   "busiest_node_channel_util_p90": 26.0
  },
  "sfpp": {},
- "scorecard": {},
+ "scorecard": {
+  "session_catchup": [
+   {
+    "archive": 1,
+    "tau_90_s": 6.0
+   }
+  ],
+  "repair_lag": {
+   "packet": {
+    "p90_s": 12.0
+   }
+  },
+  "sfpp_share": {
+   "run": {
+    "airtime_share": 0.22
+   }
+  },
+  "airtime": {
+   "per_node": {
+    "sfpp_s": [
+     22.0
+    ]
+   }
+  }
+ },
  "mesh": {
   "nodes": 132,
   "diameter": 6
@@ -38,5 +62,5 @@
   "name": "reference:fixture",
   "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
  },
- "sfpp_enabled": false
+ "sfpp_enabled": true
 }
