@@ -272,3 +272,17 @@ same `python -m sfpp.bench`/`sfpp.campaign` invocation the workflows make. For a
 
 The runner refuses to pool results with different code stamps, through
 `sfpp/scorecard.py`, so a resumed campaign cannot mix two commits.
+
+## The campaign results file and the local browser
+
+A finished campaign writes `campaign-results.json` (schema `sfpp-campaign-results-v1`) beside its
+results. The file carries the campaign, question, commit, world name and sha256, the rule, the arm
+roles (`no_sfpp`, `sfpp`, `test`), and for every cell and metric the arm means with 95% CIs and n,
+the two deltas (test vs the SF++ baseline, with the rule threshold and better direction; SF++ vs
+the no-SF++ control), the decision, and the per-seed rows. On Actions the collate job uploads it as
+`results-<campaign>-<sha>`.
+
+Open `sfpp/results_browser.html` from disk, choose a results folder or drop the files, and it
+renders the comparison per cell with an inline SVG and a per-seed drill-down. It is one static
+file: no network, no external libraries, and it refuses a file whose `schema` it does not know.
+`view.html` generation has stopped; old results folders keep the pages they already have.
