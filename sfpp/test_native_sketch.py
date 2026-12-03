@@ -140,10 +140,30 @@ class NativeDecoder(unittest.TestCase):
             out = Path(tmp) / "oracle"
             out.write_bytes(b"binary")
             out.chmod(0o755)
+            Path(check_oracle.stamp_path(out)).write_text(
+                check_oracle.source_fingerprint(None) + "\n", encoding="utf-8"
+            )
             with mock.patch.object(check_oracle, "ORACLE", str(out)), mock.patch.object(
                 check_oracle, "build_oracle", side_effect=AssertionError("rebuilt")
             ):
                 self.assertEqual(check_oracle.ensure_oracle(None), str(out))
+
+    def test_a_stale_oracle_is_rebuilt(self):
+        import tempfile
+        from unittest import mock
+
+        from . import check_oracle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "oracle"
+            out.write_bytes(b"binary")
+            out.chmod(0o755)
+            Path(check_oracle.stamp_path(out)).write_text("stale\n", encoding="utf-8")
+            with mock.patch.object(check_oracle, "ORACLE", str(out)), mock.patch.object(
+                check_oracle, "build_oracle", return_value=str(out)
+            ) as build:
+                self.assertEqual(check_oracle.ensure_oracle(None), str(out))
+                build.assert_called_once()
 
     def test_the_decoder_used_cannot_move_a_number(self):
         """fingerprint() drops `decoder`, so the two paths hash identically.
