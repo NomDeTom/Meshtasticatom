@@ -4606,3 +4606,45 @@ class PresetReferenceBandwidth(unittest.TestCase):
         )
         expected = ((conf.NPREAM + 4.25) * tsym + symbols * tsym) * 1000.0
         self.assertAlmostEqual(airtime(conf, 12, 5, payload, 250e3), expected, places=6)
+
+    def test_the_absolute_sensitivity_path_agrees_with_the_bandwidth_shift(self):
+        # A link observed 1 dB above the NARROW_SLOW (SF8, 62.5 kHz) demod floor: SNR -9.0 dB.
+        # The receiver decides through both the SNR/PER path and rssi-vs-effective_sensitivity.
+        from lib.phy import effective_sensitivity, required_snr_db
+
+        snr = required_snr_db(8) + 1.0  # -9.0 dB
+
+        def built(preset):
+            conf = M.make_config(preset=preset, region="EU_868")
+            mesh = M.build(
+                conf,
+                2,
+                2000.0,
+                random.Random(1),
+                min_dist=10.0,
+                fixed_links={(0, 1): snr, (1, 0): snr},
+                link_reference_preset="NARROW_SLOW",
+            )
+            return conf, mesh
+
+        # NARROW_SLOW: rssi -129.041 dBm vs sensitivity -130.04 dBm, +0.999 dB; decodes (p=0.693).
+        conf, mesh = built("NARROW_SLOW")
+        self.assertEqual((conf.current_preset["sf"], conf.current_preset["bw"]), (8, 62_500.0))
+        self.assertAlmostEqual(mesh.rssi[0][1], -129.041, places=3)
+        self.assertAlmostEqual(mesh.rssi[0][1] - effective_sensitivity(conf), 0.999, places=3)
+        self.assertGreater(mesh.delivery_probability(0, 1), 0.0)
+
+        # SF7/250 kHz: the wider channel costs 6.02 dB and SF7 gives back only 2.5 dB; rssi -129.041
+        # vs sensitivity -121.5, -7.541 dB; no decode (p=0.0).
+        conf, mesh = built("SHORT_FAST")
+        self.assertEqual((conf.current_preset["sf"], conf.current_preset["bw"]), (7, 250_000.0))
+        self.assertAlmostEqual(mesh.rssi[0][1] - effective_sensitivity(conf), -7.541, places=3)
+        self.assertEqual(mesh.delivery_probability(0, 1), 0.0)
+
+        # BW250_SF12 is more sensitive than the reference; this link is above the NARROW_SLOW floor
+        # so it is observed and must decode: rssi -129.041 vs -134.02, +4.979 dB (p=0.956). The
+        # lower-bound caveat only limits the sub-floor links the world never recorded.
+        conf, mesh = built("BW250_SF12")
+        self.assertEqual((conf.current_preset["sf"], conf.current_preset["bw"]), (12, 250_000.0))
+        self.assertAlmostEqual(mesh.rssi[0][1] - effective_sensitivity(conf), 4.979, places=3)
+        self.assertGreater(mesh.delivery_probability(0, 1), 0.0)
