@@ -1,6 +1,7 @@
 """The campaign-results writer: roles, means, both deltas, and the schema guard."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,3 +109,37 @@ class Roles(unittest.TestCase):
         self.assertEqual(spec["arms"]["no-sfpp"], ["--baseline"])
         self.assertEqual(spec["arms"]["sfpp"], [])
         CR.validate_roles(spec)
+
+
+class Display(unittest.TestCase):
+    def test_the_cost_metrics_are_shown_below_the_rule_rows(self):
+        metrics = RV.build_results(RV.load_campaign(FIXTURE))["cells"]["busy"]["metrics"]
+        keys = list(metrics)
+        for key in (
+            "reach_per_text",
+            "latency_p50_s",
+            "latency_p90_s",
+            "collisions",
+            "channel_utilisation",
+            "busiest_node_util_p90",
+        ):
+            self.assertIn(key, keys)
+        self.assertLess(keys.index("delivery_ratio"), keys.index("collisions"))
+
+    def test_a_delta_display_is_not_clamped_to_the_metric_range(self):
+        # With three seeds the CI is shown, which is where the clamping used to appear. A delta's
+        # negative half is a real result, not a value outside a physical range.
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "results"
+            shutil.copytree(FIXTURE, source)
+            for path in sorted((source).glob("*/*.json")):
+                if path.name in ("manifest.json", "spec.json", "summary.json"):
+                    continue
+                row = json.loads(path.read_text(encoding="utf-8"))
+                row["seed"] = 3
+                name = path.stem.replace("__s02", "__s03").replace("__s01", "__s03")
+                path.with_name(name + ".json").write_text(json.dumps(row), encoding="utf-8")
+            data = RV.build_results(RV.load_campaign(source))
+            text = data["cells"]["busy"]["metrics"]["m13_tau90_s"]["test_display"]["B"]
+            self.assertNotIn("clamped", text)
+            self.assertTrue(text.startswith("-"), text)

@@ -74,17 +74,20 @@ def format_delta(row, key, unit="raw"):
     return format_interval(row, key, unit, clamp=False)
 
 
-def format_value(row, key, unit="raw"):
-    """The table cell: n is in the column header and the CI note is under the table."""
+def format_value(row, key, unit="raw", clamp=True):
+    """The table cell: n is in the column header and the CI note is under the table.
+
+    A delta is not a physical value, so its caller passes clamp=False.
+    """
     if not row:
         return "-"
     mean = _fmt(row.get("mean"), unit)
     n = row.get("n")
     if n is None or n < 3 or row.get("lo") is None or row.get("hi") is None:
         return mean
-    clamped = clamp_interval(row, key, unit)
-    text = f"{mean} [{_fmt(clamped['lo'], unit)}, {_fmt(clamped['hi'], unit)}]"
-    return text + (" clamped" if clamped["clamped"] else "")
+    shown = clamp_interval(row, key, unit) if clamp else row
+    text = f"{mean} [{_fmt(shown['lo'], unit)}, {_fmt(shown['hi'], unit)}]"
+    return text + (" clamped" if clamp and shown["clamped"] else "")
 
 
 def decision_text(decision):

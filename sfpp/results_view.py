@@ -240,6 +240,17 @@ STANDING_METRICS = (
     "sfpp_airtime_s",
 )
 
+# Always shown under the rule's rows: the cost a verdict did not check. A reader should not need
+# the rule to see that delivery, latency or collisions moved.
+ALWAYS_METRICS = (
+    "reach_per_text",
+    "latency_p50_s",
+    "latency_p90_s",
+    "collisions",
+    "channel_utilisation",
+    "busiest_node_util_p90",
+)
+
 
 def _roles(campaign):
     """The named no-SF++ control, SF++ baseline and test arms; fall back to the rule baseline."""
@@ -265,6 +276,9 @@ def _rule_metrics(campaign):
         for key in (step.get("when") or {}):
             if key not in keys:
                 keys.append(key)
+    for key in ALWAYS_METRICS:
+        if key not in keys:
+            keys.append(key)
     return keys
 
 
@@ -344,10 +358,10 @@ def build_results(campaign):
                     for arm, row in arm_rows.items()
                 },
                 "test_display": {
-                    arm: RF.format_value(row, key, unit)
+                    arm: RF.format_value(row, key, unit, clamp=False)
                     for arm, row in test_deltas.items()
                 },
-                "sfpp_no_display": RF.format_value(sfpp_vs_no, key, unit)
+                "sfpp_no_display": RF.format_value(sfpp_vs_no, key, unit, clamp=False)
                 if sfpp_vs_no is not None
                 else "-",
                 "arms": arm_rows,
