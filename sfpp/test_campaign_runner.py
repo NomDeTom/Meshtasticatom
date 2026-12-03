@@ -783,10 +783,137 @@ class PresetLoadSpec(unittest.TestCase):
         self.assertEqual(len(seen), 6)
 
 
+class HashSeed(unittest.TestCase):
+    def test_the_job_environment_pins_the_hash_seed(self):
+        self.assertEqual(CR.job_env()["PYTHONHASHSEED"], "0")
+class RunReuse(unittest.TestCase):
+    def _spec(self):
+        return CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+
+    def test_a_paired_campaign_links_the_no_sfpp_run_to_the_shared_control(self):
+        spec = self._spec()
+        jobs = CR.plan(spec, Path("/tmp/out"), "abc", [])
+        links = [job for job in jobs if job.get("kind") == "link"]
+        self.assertTrue(links)
+        self.assertEqual({job["arm"] for job in links}, {"no-sfpp"})
+        self.assertTrue(
+            any(str(job["source"]).endswith("off/standard__s01__off.json") for job in links)
+        )
+        self.assertFalse(any(job.get("kind") == "link" for job in CR.pending(spec, jobs)))
+
+    def test_materialize_links_writes_the_role_path_with_linked_from(self):
+        spec = self._spec()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            jobs = CR.plan(spec, out, "abc", [])
+            links = [job for job in jobs if job.get("kind") == "link"]
+            self.assertTrue(links)
+            for link in links:
+                source = Path(link["source"])
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(
+                    json.dumps({"sim_version": "1", "scenario": "T2", "invalid": False})
+                )
+            self.assertEqual(CR.materialize_links(spec, jobs), [])
+            link = links[0]
+            target = Path(link["path"])
+            self.assertTrue(target.is_file())
+            self.assertEqual(
+                json.loads(target.read_text())["linked_from"], str(link["source"])
+            )
+            for link in links:
+                target = Path(link["path"])
+                source = Path(link["source"])
+                if target.exists():
+                    target.unlink()
+                source.unlink()
+            failures = CR.materialize_links(spec, jobs)
+            self.assertEqual(len(failures), len(links))
+            self.assertIn("link source missing", failures[0]["reason"])
+
+
+class StoreReuse(unittest.TestCase):
+    def test_the_store_links_a_matching_run_and_records_a_finished_one(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec["run_store"] = str(root / "store.json")
+            jobs = CR.plan(spec, root / "out", "abc", [])
+            manifest = {"content_sha256": "c"}
+            world = {"sha256": "w"}
+            on = [job for job in jobs if job["kind"] == "on"][0]
+            existing = root / "existing.json"
+            existing.write_text(
+                json.dumps({"sim_version": "1", "scenario": "T2", "invalid": False})
+            )
+            Path(spec["run_store"]).write_text(
+                json.dumps({CR.run_key(manifest, world, on): str(existing)})
+            )
+            CR.apply_store(spec, jobs, manifest, world)
+            self.assertEqual(on["kind"], "link")
+            self.assertEqual(on["source"], existing)
+
+            other = [job for job in jobs if job["kind"] == "on"][0]
+            target = Path(other["path"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                json.dumps({"sim_version": "1", "scenario": "T2", "invalid": False})
+            )
+            CR.record_store(spec, jobs, manifest, world)
+            store = json.loads(Path(spec["run_store"]).read_text())
+            self.assertEqual(
+                store[CR.run_key(manifest, world, other)], str(target)
+            )
+
+
+class RunReuseKey(unittest.TestCase):
+    def test_the_3_1_shape_links_to_its_control(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "retry-jitter.json"))
+        jobs = CR.plan(spec, Path("/tmp/out"), "abc", [])
+        links = [job for job in jobs if job.get("kind") == "link"]
+        self.assertTrue(links)
+        self.assertEqual({job["arm"] for job in links}, {"no-sfpp"})
+
+    def test_a_control_flag_that_changes_the_run_does_not_link(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+        spec = dict(spec)
+        spec["arms"] = dict(spec["arms"])
+        spec["arms"]["fixed"] = ["--text-per-hour", "2"]
+        jobs = CR.plan(spec, Path("/tmp/out"), "abc", [])
+        self.assertFalse([job for job in jobs if job.get("kind") == "link"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
 
-class HashSeed(unittest.TestCase):
-    def test_the_job_environment_pins_the_hash_seed(self):
-        self.assertEqual(CR.job_env()["PYTHONHASHSEED"], "0")
+class LinkIsACopy(unittest.TestCase):
+    def test_materialize_links_leaves_the_source_bytes_unchanged(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            jobs = CR.plan(spec, out, "abc", [])
+            links = [job for job in jobs if job.get("kind") == "link"]
+            before = {}
+            for index, link in enumerate(links):
+                source = Path(link["source"])
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(
+                    json.dumps(
+                        {
+                            "sim_version": "1",
+                            "scenario": "T2",
+                            "invalid": False,
+                            "mark": index,
+                        }
+                    )
+                )
+                before[source] = source.read_bytes()
+            self.assertEqual(CR.materialize_links(spec, jobs), [])
+            for source, payload in before.items():
+                self.assertEqual(source.read_bytes(), payload)
+            for link in links:
+                target = Path(link["path"])
+                self.assertEqual(
+                    json.loads(target.read_text())["linked_from"], str(link["source"])
+                )

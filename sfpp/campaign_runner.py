@@ -447,14 +447,42 @@ def output_path(spec, out, arm, cell, seed, kind):
     return out / arm / f"{name}.json"
 
 
+def _normalised_args(job):
+    """The run key's args: sorted, without the output and placement bookkeeping flags."""
+    drop = {"--out", "--roles-from", "--allow-dirty", "--decoder"}
+    return sorted(str(arg) for arg in job.get("args") or [] if str(arg) not in drop)
+
+
+def control_duplicate(spec):
+    """The no-SF++ arm whose own run has the shared off control's run key, or None.
+
+    Within one campaign the sim stamp, world and seed are shared, so the key reduces to the
+    normalised args: the control arm's args plus --baseline against the no-SF++ arm's args.
+    """
+    roles = spec.get("roles") or {}
+    no_sfpp = roles.get("no_sfpp")
+    arms = list(spec.get("arms") or {})
+    if not spec.get("paired") or not isinstance(no_sfpp, str) or no_sfpp not in arms:
+        return None
+    control = next(iter(arms))
+    if sorted(list(spec["arms"][control]) + ["--baseline"]) == sorted(
+        list(spec["arms"][no_sfpp])
+    ):
+        return no_sfpp
+    return None
+
+
 def plan(spec, out, commit, world_args):
     """Every job the campaign would run, on first and on resume."""
     jobs = []
     arms = list(spec["arms"])
     cells = list(spec["cells"])
+    skip_on = set(spec.get("skip_on_arms") or ())
     for cell in cells:
         for seed in spec["seeds"]:
             for arm in arms:
+                if arm in skip_on:
+                    continue
                 jobs.append(
                     {
                         "kind": "on",
@@ -527,6 +555,22 @@ def plan(spec, out, commit, world_args):
                                 + ["--no-absence"],
                             }
                         )
+    duplicate = control_duplicate(spec)
+    if duplicate:
+        controls = {
+            (job["cell"], job["seed"]): job
+            for job in jobs
+            if job["kind"] == "off"
+        }
+        for job in jobs:
+            if job["kind"] != "on" or job["arm"] != duplicate:
+                continue
+            control = controls.get((job["cell"], job["seed"]))
+            if control is None:
+                continue
+            if _normalised_args(job) == _normalised_args(control):
+                job["kind"] = "link"
+                job["source"] = control["path"]
     return jobs
 
 
@@ -555,7 +599,105 @@ def output_valid(path, tool):
 
 def pending(spec, jobs):
     """Jobs whose output is absent or invalid. Resume is this function and nothing else."""
-    return [job for job in jobs if not output_valid(job["path"], spec["tool"])]
+    return [
+        job
+        for job in jobs
+        if job.get("kind") != "link" and not output_valid(job["path"], spec["tool"])
+    ]
+
+
+def _store_path(spec):
+    value = spec.get("run_store") or os.environ.get("SFPP_RUN_STORE")
+    return Path(value) if value else None
+
+
+def _load_store(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_store(path, store):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(store, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def run_key(manifest, world, job):
+    """The run key: sim content stamp, world sha256, normalised args, seed."""
+    payload = {
+        "sim": manifest.get("content_sha256") or manifest.get("stamp"),
+        "world": (world or {}).get("sha256"),
+        "args": sorted(str(arg) for arg in job.get("args") or []),
+        "seed": job.get("seed"),
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def apply_store(spec, jobs, manifest, world):
+    """Turn an on job into a link when the local store already holds its key."""
+    path = _store_path(spec)
+    if path is None:
+        return
+    store = _load_store(path)
+    for job in jobs:
+        if job.get("kind") != "on":
+            continue
+        source = store.get(run_key(manifest, world, job))
+        if source and output_valid(source, spec["tool"]):
+            job["kind"] = "link"
+            job["source"] = Path(source)
+            job["run_key"] = run_key(manifest, world, job)
+
+
+def record_store(spec, jobs, manifest, world):
+    """Record every finished result by its key, for a later campaign or a rerun."""
+    path = _store_path(spec)
+    if path is None:
+        return
+    store = _load_store(path)
+    for job in jobs:
+        # An off job's result depends on the placement it replays (--roles-from), which its args
+        # do not carry, so its key cannot stand for it; record on and no-abs results only.
+        if job.get("kind") not in ("on", "noabs"):
+            continue
+        if not output_valid(job["path"], spec["tool"]):
+            continue
+        store[run_key(manifest, world, job)] = str(job["path"])
+    _save_store(path, store)
+
+
+def materialize_links(spec, jobs):
+    """Write each link's target from its source result; a missing source is a failure."""
+    failures = []
+    for job in jobs:
+        if job.get("kind") != "link":
+            continue
+        target = Path(job["path"])
+        source = Path(job["source"])
+        if output_valid(target, spec["tool"]):
+            continue
+        if not output_valid(source, spec["tool"]):
+            failures.append(
+                {"job": job, "status": 3, "reason": f"link source missing: {source}"}
+            )
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Copy, never hardlink: the target carries linked_from, and rewriting a shared inode would
+        # stamp that field onto the shared off control (or a store entry from an earlier campaign).
+        row = _json(source)
+        if not isinstance(row, dict):
+            target.write_bytes(source.read_bytes())
+            continue
+        row["linked_from"] = str(source)
+        temporary = target.with_name(target.name + ".link-tmp")
+        temporary.write_text(json.dumps(row, indent=1) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
+    return failures
 
 
 def command_for(spec, snapshot, python, job):
@@ -1367,7 +1509,10 @@ def run_main(argv=None):
     manifest = write_manifest(out / "manifest.json", spec, commit, world, snapshot)
     # The spec travels with the results so the page can be rebuilt from this directory alone.
     (Path(out) / "spec.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
-    jobs = pending(spec, plan(spec, out, commit, world_args))
+    all_jobs = plan(spec, out, commit, world_args)
+    apply_store(spec, all_jobs, manifest, world)
+    link_failures = materialize_links(spec, all_jobs) if args.no_run else []
+    jobs = pending(spec, all_jobs)
     print(f"{spec['name']}: {len(jobs)} pending jobs, world {world['name']}, snapshot {snapshot}")
     if args.plan:
         for job in jobs:
@@ -1376,8 +1521,8 @@ def run_main(argv=None):
 
     if not jobs and not (out / "summary.json").exists():
         print("everything is already finished")
-    if args.no_run and jobs:
-        failures = [
+    if args.no_run and (jobs or link_failures):
+        failures = link_failures + [
             {"job": job, "status": 3, "reason": "no result artifact for this job"}
             for job in jobs
         ]
@@ -1404,6 +1549,8 @@ def run_main(argv=None):
             use_systemd=not args.no_systemd, progress=_progress,
         )
         failures = [row for row in outcomes if row.get("status") != 0]
+    failures += materialize_links(spec, all_jobs)
+    record_store(spec, all_jobs, manifest, world)
 
     paired_paths = []
     if spec["paired"]:

@@ -202,5 +202,25 @@ class PlanRoles(unittest.TestCase):
         with redirect_stdout(out):
             module.plan(args)
         rows = __import__("json").loads(out.getvalue().splitlines()[0])
+        # The no-SF++ entry stays for its no-absence run; only its plain on run is skipped.
         self.assertEqual(len(rows), 2 * (2 + 1) * 2)
         self.assertEqual({row["arm"] for row in rows}, {"fixed", "request-plus-1", "no-sfpp"})
+
+
+class MatrixReuse(unittest.TestCase):
+    def test_the_nosfpp_entry_keeps_its_no_absence_run(self):
+        module = _load()
+        args = argparse.Namespace(
+            spec=str(ROOT / "sfpp" / "campaigns" / "hop-limits.json"),
+            cell=["standard"], arm=["no-sfpp"], seed=["1"],
+            commit="abc", snapshot_root="/tmp/snap", out="/tmp/out",
+        )
+        spec = module._matrix_spec(args)
+        spec = module.CR.normalize(spec)
+        jobs = module.CR.plan(spec, Path("/tmp/out"), "abc", [])
+        self.assertFalse(
+            [j for j in jobs if j["kind"] == "on" and j["arm"] == "no-sfpp"]
+        )
+        self.assertTrue(
+            [j for j in jobs if j["kind"] == "noabs" and j["arm"] == "no-sfpp"]
+        )
