@@ -1511,6 +1511,7 @@ class Campaign:
         self.summary_cache = {}
         self.summary_cache_hits = 0
         self.summary_cache_misses = 0
+        self.summary_cache_invalidations = 0
         # One entry per archive return the scenario registered, for the session catch-up figures.
         self.session_returns = []
         # The same registration per archived non-text class, so the volume run can read its M13.
@@ -3405,6 +3406,7 @@ class Campaign:
     def _bump_summary(self, server):
         """A held row or its reference flag changed: cached window summaries are now stale."""
         server.summary_version = getattr(server, "summary_version", 0) + 1
+        self.summary_cache_invalidations += 1
 
     def _range_summary(self, server, t0, t1, capacity, include_settled=False):
         from .sketchindex import BucketSummary

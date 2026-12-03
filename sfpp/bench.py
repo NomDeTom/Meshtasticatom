@@ -903,6 +903,7 @@ def _result(c, scenario, arm, preset, phase_names=None, **extra):
         "sr_bytes": c.counters.sr_bytes(),
         "summary_cache_hits": c.summary_cache_hits,
         "summary_cache_misses": c.summary_cache_misses,
+        "summary_cache_invalidations": c.summary_cache_invalidations,
         "sr_airtime_ms": report.get("sfpp", {}).get("sr_airtime_ms"),
         "wall_seconds": report.get("wall_seconds"),
         "pi_tx_bytes": (

@@ -12,6 +12,7 @@ class SummaryCache(unittest.TestCase):
             summary_cache={},
             summary_cache_hits=0,
             summary_cache_misses=0,
+            summary_cache_invalidations=0,
             _range_members=lambda server, t0, t1: {"h"},
             _sid=lambda message_hash, salt=0: 7,
         )
@@ -32,5 +33,6 @@ class SummaryCache(unittest.TestCase):
             C.Campaign._bump_summary(fake, server)
             C.Campaign._range_summary(fake, server, 0, 1000, 8)
             self.assertEqual(fake.summary_cache_misses, 2)  # a mutation rebuilds
+            self.assertEqual(fake.summary_cache_invalidations, 1)
         finally:
             C.checksum_contribution = original
