@@ -40,7 +40,7 @@
     "--topology-file",
     "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
     "--role-assign",
-    "degree:0.28"
+    "degree:0.10"
   ],
   "arms": {
     "all-sfpp": [],
