@@ -61,7 +61,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sim-campaigns-matrix
+  group: sim-campaigns-${{ inputs.spec }}-${{ inputs.commit || github.sha }}
   cancel-in-progress: false
 
 env:
