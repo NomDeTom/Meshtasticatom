@@ -77,10 +77,14 @@ def _snapshot(spec, oracle):
         repo, spec["commit"], spec["snapshot_root"], spec.get("allow_dirty", False)
     )
     if oracle:
+        oracle = Path(oracle)
         target = Path(snap) / "sfpp" / "oracle"
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(oracle, target)
         target.chmod(0o755)
+        stamp = oracle.with_name(oracle.name + ".source")
+        if stamp.is_file():
+            shutil.copy2(stamp, target.with_name(target.name + ".source"))
     return snap
 
 

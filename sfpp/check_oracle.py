@@ -21,6 +21,7 @@ import os
 import random
 import subprocess
 import sys
+from pathlib import Path
 
 from . import pinsketch, sketchindex
 
@@ -106,6 +107,42 @@ def source_dir(root):
     return firmware_source_dir(root) if root else VENDORED
 
 
+def _digest_files(paths):
+    import hashlib
+
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(path.name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def source_fingerprint(root):
+    """The sources that decide the oracle binary: the generator and the sketch it compiles."""
+    native = Path(source_dir(root))
+    return _digest_files(
+        [Path(HERE) / "oracle.cpp", native / "PinSketch.cpp", native / "PinSketch.h"]
+    )
+
+
+def stamp_path(dest=None):
+    return str(dest or ORACLE) + ".source"
+
+
+def oracle_is_current(root, dest=None):
+    """True when the binary exists and its recorded source hash is the current one."""
+    dest = Path(dest or ORACLE)
+    if not dest.is_file() or not os.access(dest, os.X_OK):
+        return False
+    try:
+        recorded = Path(stamp_path(dest)).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return recorded == source_fingerprint(root)
+
+
 def build_oracle(root, output=None):
     """Compile the vector generator against PinSketch.cpp, atomically.
 
@@ -139,12 +176,16 @@ def build_oracle(root, output=None):
         sys.exit(f"oracle did not compile:\n{built.stderr}")
     os.chmod(temporary, 0o755)
     os.replace(temporary, dest)
+    try:
+        Path(stamp_path(dest)).write_text(source_fingerprint(root) + "\n", encoding="utf-8")
+    except OSError:
+        pass
     return dest
 
 
 def ensure_oracle(root):
-    """The compiled oracle, building it atomically only when it is not there."""
-    if os.path.isfile(ORACLE) and os.access(ORACLE, os.X_OK):
+    """The compiled oracle, rebuilt only when its source hash or the binary changed."""
+    if oracle_is_current(root):
         return ORACLE
     return build_oracle(root)
 
