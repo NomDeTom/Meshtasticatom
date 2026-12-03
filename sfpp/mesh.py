@@ -2561,6 +2561,7 @@ class Mesh:
             "cr_var_slower": 0,
             "cr_var_preset": 0,
             "cr_var_no_basis": 0,
+            "dcr_changed": 0,
             "tx_power_var_reduced": 0,
             "tx_power_var_db_saved": 0.0,
             "tx_power_var_no_basis": 0,
@@ -5351,6 +5352,8 @@ class Mesh:
             airtime_for_cr=lambda cr: self.airtime_ms(packet.length, cr),
         )
         decision = choose_dynamic_coding_rate(node_view, packet_view)
+        if decision.cr != base:
+            self.stats["dcr_changed"] += 1
         if decision.cr == 8:
             by_cr[8] = by_cr.get(8, 0.0) + self.airtime_ms(packet.length, decision.cr)
         return decision.cr if decision.cr != base else None
