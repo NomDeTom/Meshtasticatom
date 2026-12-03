@@ -21,6 +21,16 @@ class Formatting(unittest.TestCase):
         row = {"mean": 1.0, "lo": -0.85, "hi": 3.0, "n": 5}
         self.assertIn("[0.00, 3.00]", RF.format_interval(row, "m13_tau90_s", "s"))
 
+    def test_the_table_cell_omits_n_and_the_ci_note(self):
+        row = {"mean": 0.61, "lo": 0.1, "hi": 1.1, "n": 2}
+        self.assertEqual(RF.format_value(row, "delivery_ratio", "share"), "0.610")
+
+    def test_a_negative_delta_is_not_clamped(self):
+        row = {"mean": -0.15, "lo": -0.78, "hi": 0.49, "n": 2}
+        text = RF.format_delta(row, "delivery_ratio", "share")
+        self.assertIn("-0.15", text)
+        self.assertNotIn("clamped", text)
+
     def test_two_seeds_do_not_get_a_ci(self):
         row = {"mean": 0.61, "lo": 0.1, "hi": 1.1, "n": 2}
         self.assertIn("CI needs n≥3", RF.format_interval(row, "delivery_ratio", "share"))
@@ -40,7 +50,7 @@ class Formatting(unittest.TestCase):
         data = RV.build_results(RV.load_campaign("sfpp/fixtures/results_view"))
         metric = data["cells"]["busy"]["metrics"]["delivery_ratio"]
         self.assertEqual(metric["better"], "higher")
-        self.assertIn("n≥3", metric["display"]["N"])
+        self.assertEqual(metric["display"]["N"], "0.540")
         self.assertEqual(
             data["cells"]["busy"]["decision"]["display"],
             "decision: B - kept delivery within the guard",

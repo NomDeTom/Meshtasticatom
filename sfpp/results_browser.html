@@ -73,14 +73,23 @@ function clampRow(row, key, unit) {
   if (typeof high === "number" && hi !== null && high > hi) { high = hi; clamped = true; }
   return Object.assign({}, row, {lo: low, hi: high, clamped: clamped});
 }
-function fmtInterval(row, key, unit) {
+function fmtInterval(row, key, unit, clamp) {
   if (!row) return "-";
   const mean = fmt(row.mean, unit);
   if (row.n != null && row.n < 3) return mean + " (n=" + row.n + "; CI needs n≥3)";
   if (row.lo == null || row.hi == null) return mean + " (n=" + (row.n ?? "?") + ")";
-  const c = clampRow(row, key, unit);
+  const c = clamp === false ? row : clampRow(row, key, unit);
   let text = mean + " [" + fmt(c.lo, unit) + ", " + fmt(c.hi, unit) + "] (n=" + row.n + ")";
-  if (c.clamped) text += " clamped";
+  if (clamp !== false && c.clamped) text += " clamped";
+  return text;
+}
+function fmtValue(row, key, unit, clamp) {
+  if (!row) return "-";
+  const mean = fmt(row.mean, unit);
+  if (row.n == null || row.n < 3 || row.lo == null || row.hi == null) return mean;
+  const c = clamp === false ? row : clampRow(row, key, unit);
+  let text = mean + " [" + fmt(c.lo, unit) + ", " + fmt(c.hi, unit) + "]";
+  if (clamp !== false && c.clamped) text += " clamped";
   return text;
 }
 function decisionText(d) {
@@ -127,8 +136,12 @@ function svg(c, metrics) {
       const colour = ROLE_COLOUR[role] || ROLE_COLOUR.test;
       const cRow = clampRow(row, key, m.unit || "raw");
       const meanRatio = row.mean / base;
-      if (cRow.lo != null && cRow.hi != null) {
-        out += `<line x1="${x(cRow.lo / base)}" y1="${y}" x2="${x(cRow.hi / base)}" y2="${y}" stroke="${colour}" stroke-width="1.6" opacity="0.55"/>`;
+      if (row.n != null && row.n >= 3 && cRow.lo != null && cRow.hi != null) {
+        const loRatio = cRow.lo / base;
+        const hiRatio = cRow.hi / base;
+        out += `<line x1="${x(loRatio)}" y1="${y}" x2="${x(hiRatio)}" y2="${y}" stroke="${colour}" stroke-width="1.6" opacity="0.55"/>`;
+        if (loRatio < 0) out += `<text x="${x(0)-6}" y="${y+3}" font-size="10" fill="${colour}">›</text>`;
+        if (hiRatio > 2) out += `<text x="${x(2)+3}" y="${y+3}" font-size="10" fill="${colour}">›</text>`;
       }
       const title = arm + ": " + ((m.display && m.display[arm]) || fmtInterval(row, key, m.unit || "raw"));
       out += `<circle cx="${x(meanRatio)}" cy="${y}" r="4" fill="${colour}"><title>${title}</title></circle>`;
@@ -152,18 +165,31 @@ function renderCampaign(c) {
   html += `<p>roles: no SF++ ${JSON.stringify(c.roles.no_sfpp)}, SF++ ${JSON.stringify(c.roles.sfpp)}, test ${JSON.stringify(c.roles.test)}</p>`;
   for (const [cell, body] of Object.entries(c.cells)) {
     html += `<h2>${cell}</h2>` + legend(c);
-    html += `<table><tr><th>metric</th><th>no SF++</th><th>SF++</th><th>test</th>`;
+    const roleN = (arms) => {
+      if (!arms || !arms.length) return null;
+      const ns = [];
+      for (const m of Object.values(body.metrics)) for (const a of arms) {
+        const n = m.arms[a] && m.arms[a].n;
+        if (n != null) ns.push(n);
+      }
+      return ns.length && ns.every(n => n === ns[0]) ? ns[0] : null;
+    };
+    const nLabel = (role) => { const n = roleN(c.roles[role]); return n == null ? "" : ` (n=${n})`; };
+    html += `<table><tr><th>metric</th><th>no SF++${nLabel("no_sfpp")}</th><th>SF++${nLabel("sfpp")}</th><th>test${nLabel("test")}</th>`;
     html += `<th>test - SF++</th><th>SF++ - no SF++</th></tr>`;
     for (const [key, m] of Object.entries(body.metrics)) {
       html += `<tr><td>${m.label} (${m.better_text || betterText(key)})</td>`;
-      const cellText = (arm) => (m.display && m.display[arm]) || fmtInterval(m.arms[arm], key, m.unit || "raw");
+      const cellText = (arm) => (m.display && m.display[arm]) || fmtValue(m.arms[arm], key, m.unit || "raw");
       const no = (c.roles.no_sfpp || []).map(a => cellText(a)).join("<br>") || "-";
       const sf = (c.roles.sfpp || []).map(a => cellText(a)).join("<br>") || "-";
-      const ts = (c.roles.test || []).map(a => `${a}: ${(m.test_display && m.test_display[a]) || fmtInterval(m.test_vs_sfpp[a], key, m.unit || "raw")}`).join("<br>") || "-";
+      const ts = (c.roles.test || []).map(a => `${a}: ${(m.test_display && m.test_display[a]) || fmtValue(m.test_vs_sfpp[a], key, m.unit || "raw", false)}`).join("<br>") || "-";
       html += `<td>${no}</td><td>${sf}</td><td>${(c.roles.test || []).map(a => `${a}: ${cellText(a)}`).join("<br>") || "-"}</td>`;
-      html += `<td>${ts}</td><td>${m.sfpp_no_display || fmtInterval(m.sfpp_vs_no_sfpp, key, m.unit || "raw")}</td></tr>`;
+      html += `<td>${ts}</td><td>${m.sfpp_no_display || fmtValue(m.sfpp_vs_no_sfpp, key, m.unit || "raw", false)}</td></tr>`;
     }
-    html += `</table>` + svg(c, body.metrics);
+    html += `</table>`;
+    const smallN = Object.values(body.metrics).some(m => Object.values(m.arms).some(r => r && r.n != null && r.n < 3));
+    if (smallN) html += `<p class="muted">n&lt;3 for at least one arm: no 95% CI is shown.</p>`;
+    html += svg(c, body.metrics);
     html += `<p>${(body.decision && body.decision.display) || decisionText(body.decision)}</p>`;
     html += `<details><summary>Per-seed rows</summary><table><tr><th>metric</th><th>arm</th><th>seed</th><th>value</th></tr>`;
     for (const [key, arms] of Object.entries(c.per_seed?.[cell] || {})) {

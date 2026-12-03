@@ -340,14 +340,14 @@ def build_results(campaign):
                 "better_text": RF.better_text(key),
                 "range": list(RF.metric_range(key, unit)),
                 "display": {
-                    arm: RF.format_interval(row, key, unit)
+                    arm: RF.format_value(row, key, unit)
                     for arm, row in arm_rows.items()
                 },
                 "test_display": {
-                    arm: RF.format_interval(row, key, unit)
+                    arm: RF.format_value(row, key, unit)
                     for arm, row in test_deltas.items()
                 },
-                "sfpp_no_display": RF.format_interval(sfpp_vs_no, key, unit)
+                "sfpp_no_display": RF.format_value(sfpp_vs_no, key, unit)
                 if sfpp_vs_no is not None
                 else "-",
                 "arms": arm_rows,

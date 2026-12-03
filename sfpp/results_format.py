@@ -52,8 +52,11 @@ def clamp_interval(row, key, unit="raw"):
     return dict(row, lo=low, hi=high, clamped=clamped)
 
 
-def format_interval(row, key, unit="raw"):
-    """Mean and a 95% CI, or the mean alone with the reason the CI is not shown."""
+def format_interval(row, key, unit="raw", clamp=True):
+    """Mean and a 95% CI, or the mean alone with the reason the CI is not shown.
+
+    A delta may be negative, so only an absolute metric value is clamped to its physical range.
+    """
     if not row:
         return "-"
     mean = _fmt(row.get("mean"), unit)
@@ -62,8 +65,25 @@ def format_interval(row, key, unit="raw"):
         return f"{mean} (n={n}; CI needs n≥3)"
     if row.get("lo") is None or row.get("hi") is None:
         return f"{mean} (n={n if n is not None else '?'})"
+    shown = clamp_interval(row, key, unit) if clamp else row
+    text = f"{mean} [{_fmt(shown.get('lo'), unit)}, {_fmt(shown.get('hi'), unit)}] (n={n})"
+    return text + (" clamped" if clamp and shown.get("clamped") else "")
+
+
+def format_delta(row, key, unit="raw"):
+    return format_interval(row, key, unit, clamp=False)
+
+
+def format_value(row, key, unit="raw"):
+    """The table cell: n is in the column header and the CI note is under the table."""
+    if not row:
+        return "-"
+    mean = _fmt(row.get("mean"), unit)
+    n = row.get("n")
+    if n is None or n < 3 or row.get("lo") is None or row.get("hi") is None:
+        return mean
     clamped = clamp_interval(row, key, unit)
-    text = f"{mean} [{_fmt(clamped['lo'], unit)}, {_fmt(clamped['hi'], unit)}] (n={n})"
+    text = f"{mean} [{_fmt(clamped['lo'], unit)}, {_fmt(clamped['hi'], unit)}]"
     return text + (" clamped" if clamped["clamped"] else "")
 
 
