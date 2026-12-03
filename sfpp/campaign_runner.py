@@ -661,7 +661,9 @@ def record_store(spec, jobs, manifest, world):
         return
     store = _load_store(path)
     for job in jobs:
-        if job.get("kind") not in ("on", "off", "noabs"):
+        # An off job's result depends on the placement it replays (--roles-from), which its args
+        # do not carry, so its key cannot stand for it; record on and no-abs results only.
+        if job.get("kind") not in ("on", "noabs"):
             continue
         if not output_valid(job["path"], spec["tool"]):
             continue
@@ -685,14 +687,16 @@ def materialize_links(spec, jobs):
             )
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.link(source, target)
-        except OSError:
+        # Copy, never hardlink: the target carries linked_from, and rewriting a shared inode would
+        # stamp that field onto the shared off control (or a store entry from an earlier campaign).
+        row = _json(source)
+        if not isinstance(row, dict):
             target.write_bytes(source.read_bytes())
-        row = _json(target)
-        if isinstance(row, dict):
-            row["linked_from"] = str(source)
-            target.write_text(json.dumps(row, indent=1) + "\n", encoding="utf-8")
+            continue
+        row["linked_from"] = str(source)
+        temporary = target.with_name(target.name + ".link-tmp")
+        temporary.write_text(json.dumps(row, indent=1) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
     return failures
 
 

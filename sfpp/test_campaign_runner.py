@@ -860,3 +860,35 @@ class RunReuseKey(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinkIsACopy(unittest.TestCase):
+    def test_materialize_links_leaves_the_source_bytes_unchanged(self):
+        spec = CR.normalize(CR.load_spec(ROOT / "sfpp" / "campaigns" / "hop-limits.json"))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            jobs = CR.plan(spec, out, "abc", [])
+            links = [job for job in jobs if job.get("kind") == "link"]
+            before = {}
+            for index, link in enumerate(links):
+                source = Path(link["source"])
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(
+                    json.dumps(
+                        {
+                            "sim_version": "1",
+                            "scenario": "T2",
+                            "invalid": False,
+                            "mark": index,
+                        }
+                    )
+                )
+                before[source] = source.read_bytes()
+            self.assertEqual(CR.materialize_links(spec, jobs), [])
+            for source, payload in before.items():
+                self.assertEqual(source.read_bytes(), payload)
+            for link in links:
+                target = Path(link["path"])
+                self.assertEqual(
+                    json.loads(target.read_text())["linked_from"], str(link["source"])
+                )
