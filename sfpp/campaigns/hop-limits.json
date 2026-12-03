@@ -3,8 +3,8 @@
   "name": "reply-hop-limits",
   "question": "How far should a reply flood: the operator's fixed 3, the request's hops used plus 2, or plus 1?",
   "tool": "bench",
-  "world": "reference",
-  "schedule": true,
+  "world": "none",
+  "schedule": false,
   "base": [
     "--scenario",
     "T2",
@@ -48,7 +48,11 @@
     "--servers",
     "10",
     "--snr-jitter",
-    "--mvp"
+    "--mvp",
+    "--topology-file",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--replay-texts",
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv"
   ],
   "arms": {
     "fixed": [],
