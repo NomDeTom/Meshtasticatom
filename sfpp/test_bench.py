@@ -527,3 +527,33 @@ class BusyWindowAdvert(unittest.TestCase):
             self.assertGreaterEqual(c.counters.queue_busy_advert, 1)
         finally:
             c.close()
+
+
+class DamagedDeterminism(unittest.TestCase):
+    def test_two_damaged_runs_are_identical(self):
+        import json as _json
+        import subprocess
+        import sys
+
+        from . import campaign_runner as CR
+        from . import sim_compare as SC
+
+        base = _json.loads((ROOT / "sfpp" / "campaigns" / "hop-limits.json").read_text())["base"]
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = []
+            for index in range(2):
+                out = Path(tmp) / f"damaged-{index}.json"
+                subprocess.run(
+                    [
+                        sys.executable, "-m", "sfpp.bench", *base,
+                        "--hours", "0.2", "--preload-drop", "0.25", "--seed", "1",
+                        "--allow-dirty", "--out", str(out),
+                    ],
+                    cwd=str(ROOT),
+                    env=CR.job_env(),
+                    check=True,
+                    capture_output=True,
+                )
+                outputs.append(out)
+            differences, _notes = SC.compare(outputs[0], outputs[1])
+            self.assertEqual(differences, [])

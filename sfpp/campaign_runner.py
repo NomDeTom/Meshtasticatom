@@ -571,7 +571,7 @@ def command_for(spec, snapshot, python, job):
 
 def scoped_command(args, spec, cwd, log):
     """The systemd memory-capped wrapper around one run, or the run itself off systemd."""
-    inner = "cd {cwd} && exec nice -n 10 timeout -k 30 {timeout} {args}".format(
+    inner = "cd {cwd} && PYTHONHASHSEED=0 exec nice -n 10 timeout -k 30 {timeout} {args}".format(
         cwd=shlex.quote(str(cwd)),
         timeout=int(spec["timeout_s"]),
         args=_string_args(args),
@@ -633,6 +633,19 @@ def _kill_tree(process):
             pass
 
 
+def job_env():
+    """The environment every sim subprocess runs in.
+
+    Python randomises the hash of bytes and strings per process; the SF++ path iterates sets
+    and dicts keyed by message hashes (held objects, range members), so two identical damaged
+    runs differed. Pin the seed for the child interpreter; it must be in the environment at
+    start, not set from inside.
+    """
+    env = dict(os.environ)
+    env["PYTHONHASHSEED"] = "0"
+    return env
+
+
 def run_job(spec, snapshot, python, job, use_systemd=True):
     path = Path(job["path"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -655,6 +668,7 @@ def run_job(spec, snapshot, python, job, use_systemd=True):
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
+                env=job_env(),
             )
         except OSError as exc:
             handle.write(f"{exc}\n")
@@ -1413,6 +1427,7 @@ def run_main(argv=None):
                 cwd=str(snapshot),
                 capture_output=True,
                 text=True,
+                env=job_env(),
             )
             if result.returncode:
                 failures.append({"job": {"kind": "scorecard", "cell": "-", "arm": arm, "seed": "-"},
