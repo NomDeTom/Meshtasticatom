@@ -795,6 +795,7 @@ class MixDefaults(unittest.TestCase):
             self.assertEqual(by["telemetry"].per_hour, 1.0, "firmware 1 h telemetry")
             self.assertAlmostEqual(by["nodeinfo"].per_hour, 0.33, places=2, msg="3 h nodeinfo")
             self.assertFalse(by["nodeinfo"].congestion_scaled)
+            self.assertFalse(by["dm"].congestion_scaled, "a DM is a person, like text")
         ns = C.build_parser().parse_args([])
         # The flags stay unset and inherit the mix: no second stale default to drift.
         self.assertIsNone(ns.position_interval_s)

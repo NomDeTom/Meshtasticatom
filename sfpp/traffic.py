@@ -58,7 +58,7 @@ DEFAULT_MIX = (
     Class("text", TEXT_MESSAGE_APP, 1.2, 53, 20, 0.4, archived=True),
     # Direct messages. Rate 0 by default: --dm-per-hour turns them on, because every result
     # published before they existed was measured without them and they are not free.
-    Class("dm", TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True),
+    Class("dm", TEXT_MESSAGE_APP, 0.0, 53, 20, 0.4, directed=True, congestion_scaled=False),
 )
 
 

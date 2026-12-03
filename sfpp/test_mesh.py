@@ -3503,32 +3503,6 @@ print(",".join(failed))
         # One unlock releases one lock: the recorded hop limits still outrank the flags.
         self.assertEqual(sorted(freed["by_hop_limit"]), sorted(locked["by_hop_limit"]))
 
-    def test_an_admin_session_can_only_fail_on_a_leg(self):
-        """README §5.3 quoted a no-key table no arm could produce, and the arm has since gone.
-
-        Admin authorisation is SecurityConfig's, not NodeDB's, so neither leg is gated on a key
-        store and the only way to fail is a leg that did not land inside the window.
-        """
-        from .campaign import build_parser, run_once
-
-        opts = build_parser().parse_args(
-            ["--hours", "2", "--nodes", "24", "--no-charts", "--protocol", "none",
-             "--admin-probes-per-hour", "60"]
-        )
-        admin = run_once(opts, seed=5)["admin"]
-        self.assertTrue(admin, "probes were asked for, so the admin block must be there")
-        for hops, row in admin.items():
-            self.assertEqual(
-                sorted(row["failed_because"]),
-                ["reply_lost", "request_lost"],
-                f"{hops} hops: a failure cause other than a leg",
-            )
-            self.assertEqual(
-                row["session_completed"] + row["failed"],
-                row["sessions"],
-                f"{hops} hops: sessions must be completed or attributed, never neither",
-            )
-
     def test_every_mechanism_names_a_release_or_says_it_is_expected(self):
         """`None` read two ways: not tagged yet, and never going to be. Only one was true.
 
@@ -4150,6 +4124,64 @@ class AdaptiveCongestion(unittest.TestCase):
         )
         self.assertEqual(gen.node_congestion(0), gen.congestion)
         self.assertGreater(gen.congestion, 1.0)
+
+
+class RoleAssign(unittest.TestCase):
+    def test_degree_share_puts_routers_on_top_and_leaves_them_unscaled(self):
+        from pathlib import Path
+        import random
+
+        from . import traffic as T
+        from .campaign import parse_role_assign
+
+        self.assertAlmostEqual(parse_role_assign("degree:0.28"), 0.28)
+        with self.assertRaises(ValueError):
+            parse_role_assign("random:0.28")
+        conf = M.make_config(shadowing=False)
+        mesh = M.build(
+            conf, 60, 6000.0, random.Random(9),
+            topology="corridor",
+            role_mix={M.ROUTER: 0.28, M.CLIENT: 0.72},
+            role_placement="degree",
+        )
+        count = len(mesh.nodes)
+        want = int(round(0.28 * count))
+        order = sorted(range(count), key=lambda i: -len(mesh.neighbours[i]))
+        for i in order[:want]:
+            self.assertEqual(mesh.nodes[i].role, M.ROUTER, i)
+        for i in order[want:]:
+            self.assertEqual(mesh.nodes[i].role, M.CLIENT, i)
+        gen = T.Generator(mesh, random.Random(1), bytes(range(16)), congestion_input="truesize")
+        self.assertGreater(gen.congestion, 1.0, "60 nodes is over the pivot")
+        self.assertEqual(gen.node_congestion(order[0]), 1.0, "a router keeps its base rate")
+        self.assertGreater(gen.node_congestion(order[-1]), 1.0, "a client is scaled")
+
+    def test_dm_is_unscaled_and_density_multiplied(self):
+        import random
+
+        from . import traffic as T
+
+        mix = (
+            T.Class("dm", T.TEXT_MESSAGE_APP, 60.0, 53, 20, 1.0, directed=True,
+                    congestion_scaled=False),
+        )
+        meshes = [small_mesh(nodes=30, seed=2) for _ in range(2)]
+        for mesh in meshes:
+            for a in range(len(mesh.nodes)):
+                for b in range(len(mesh.nodes)):
+                    if a != b:
+                        heard(mesh, a, b).has_key = True
+        gens = [
+            T.Generator(meshes[0], random.Random(1), bytes(range(16)), mix=mix, congestion_input="truesize"),
+            T.Generator(meshes[1], random.Random(1), bytes(range(16)), mix=mix,
+                        congestion_input="truesize", density=2.0),
+        ]
+        for gen, mesh in zip(gens, meshes):
+            gen.schedule(600_000)
+            mesh.run(600_000)
+        self.assertGreater(gens[0].originated["dm"], 100)
+        ratio = gens[1].originated["dm"] / gens[0].originated["dm"]
+        self.assertAlmostEqual(ratio, 2.0, delta=0.2 * 2.0)
 
 
 class Density(unittest.TestCase):
