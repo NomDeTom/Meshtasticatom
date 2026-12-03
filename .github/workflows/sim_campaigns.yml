@@ -264,13 +264,18 @@ jobs:
         continue-on-error: true
         with:
           pattern: job-*
-          path: ${{ runner.temp }}/out
-          merge-multiple: true
+          path: ${{ runner.temp }}/artifacts
 
       - uses: actions/download-artifact@v4
         with:
           name: oracle
           path: ${{ runner.temp }}/oracle
+
+      - name: Merge artifacts
+        run: |
+          set -euo pipefail
+          $PYTHON .github/scripts/campaign_matrix.py merge \
+            --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/out"
 
       - name: Collate
         id: collate
