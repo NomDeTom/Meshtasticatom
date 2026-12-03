@@ -3570,13 +3570,14 @@ class Mesh:
                 "end": tx.end,
                 "audience": {},
             }
+        tx_rssi = self.rssi[tx.tx_node]
         if duct:
             self.stats["ducted_transmissions"] += 1
         if lift:
             audience = audience + [
                 j
                 for j in self.duct_reach[tx.tx_node]
-                if self.rssi[tx.tx_node][j] + lift >= self._sensitivity_at(j, tx.start, tx.end)
+                if tx_rssi[j] + lift >= self._sensitivity_at(j, tx.start, tx.end)
             ]
 
         # Charged for every packet a receiver could hear, decoded or not, because that is what
@@ -3585,22 +3586,22 @@ class Mesh:
         # The transmitter first: its own transmission occupied its channel too, and charging it here
         # rather than at start keeps every interval arriving in end order.
         self.nodes[tx.tx_node].sense_busy(tx.start, tx.end)
+        cad_floors = {}
         for rx in audience:
-            if self.rssi[tx.tx_node][rx] + lift >= self._cad_floor_at(rx, tx.start, tx.end):
+            floor = self._cad_floor_at(rx, tx.start, tx.end)
+            cad_floors[rx] = floor
+            if tx_rssi[rx] + lift >= floor:
                 self.nodes[rx].sense_busy(tx.start, tx.end)
 
         for rx in audience:
             # A packet's own offset on this link, from the link's stream. Off means exactly the
             # at-rest RSSI, so a run without the flag is unchanged.
-            rssi = (
-                self.rssi[tx.tx_node][rx]
-                + lift
-                + self.link_jitter(tx.tx_node, rx)
-            )
+            rssi = tx_rssi[rx] + lift + self.link_jitter(tx.tx_node, rx)
             # The band this receiver is in for this frame, not the mesh's median. A NoiseField
             # excursion used to arrive only as an RSSI penalty inside the PER curve, so it could
             # fail a packet but never take a link down - the same asymmetry the vendored path had.
-            if rssi < self._sensitivity_at(rx, tx.start, tx.end):
+            sensitivity = self._sensitivity_at(rx, tx.start, tx.end)
+            if rssi < sensitivity:
                 # A link at rest that this frame's band has taken away. Separated from a failed PER
                 # draw because it is a different mechanism with a different remedy: no coding rate
                 # rescues a packet the receiver never attempted.
@@ -3619,7 +3620,7 @@ class Mesh:
                     trace["audience"][str(rx)] = "half_duplex"
                 continue
             if not self._survives_capture(
-                tx, rx, rssi, interferers, self._cad_floor_at(rx, tx.start, tx.end), duct
+                tx, rx, rssi, interferers, cad_floors[rx], duct
             ):
                 self.stats["lost_to_collision"] += 1
                 if trace is not None:
@@ -3646,7 +3647,7 @@ class Mesh:
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             self.stats["receptions"] += 1
-            if duct and self.rssi[tx.tx_node][rx] < self._sensitivity_at(rx, tx.start, tx.end):
+            if duct and tx_rssi[rx] < sensitivity:
                 # This pair is not a link at rest. Everything the mesh learns from this reception -
                 # the NodeDB entry, the relay byte, a next_hop - outlives the duct that carried it.
                 self.stats["ducted_receptions"] += 1
