@@ -1608,6 +1608,11 @@ class Campaign:
                 self.authority = int(authority) if authority is not None else self.designated[0]
                 self.servers_requested = len(self.designated)
                 self.servers_short = 0
+            else:
+                # An injected no-SF++ arm carries no roles-from file, but a control that takes an
+                # archive away must still know which node the SF++ arm designated. Replay the same
+                # placement and create no server.
+                self._place_servers(archive=False)
         self._apply_signing_policy_map()
         if self.passive_share != "0" and self.servers:
             online = sorted(self.servers)
