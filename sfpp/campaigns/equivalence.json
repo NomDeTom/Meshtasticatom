@@ -58,6 +58,12 @@
     "damaged": [
       "--preload-drop",
       "0.25"
+    ],
+    "skew": [
+      "--preload-drop",
+      "0.25",
+      "--clock-skew-ms",
+      "30000"
     ]
   },
   "seeds": [
