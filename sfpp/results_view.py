@@ -335,6 +335,7 @@ def functional_limits(campaign):
     share_min = float(cfg.get("delivery_share_min", 0.5))
     latency_max = float(cfg.get("latency_p90_s_max", 60.0))
     util_max = float(cfg.get("node_util_p90_max", 25.0))
+    within_points = cfg.get("delivery_within_points")
     grouped = {}
     for entry in campaign["entries"]:
         if entry["kind"] != "on":
@@ -342,14 +343,30 @@ def functional_limits(campaign):
         preset, found, load_text = entry["cell"].rpartition(separator)
         if not found:
             continue
-        try:
-            load = float(load_text)
-        except ValueError:
-            continue
-        grouped.setdefault((preset, entry["arm"]), {}).setdefault(load, []).append(entry["metrics"])
+        profile = None
+        if within_points is not None:
+            # Capacity cells are <preset>-D<density>-<profile>; the tail is density-profile.
+            density_text, dash, profile = load_text.partition("-")
+            try:
+                load = float(density_text)
+            except ValueError:
+                continue
+            if not dash:
+                profile = ""
+        else:
+            try:
+                load = float(load_text)
+            except ValueError:
+                continue
+        grouped.setdefault((preset, entry["arm"], profile), {}).setdefault(load, []).append(entry["metrics"])
     limits = {}
-    for (preset, arm), by_load in sorted(grouped.items()):
+    for (preset, arm, profile), by_load in sorted(grouped.items()):
         levels = {}
+        reference = None
+        if within_points is not None and 1.0 in by_load:
+            rows = by_load[1.0]
+            values = [row.get("delivery_ratio") for row in rows if isinstance(row.get("delivery_ratio"), (int, float))]
+            reference = statistics.mean(values) if values else None
         for load, rows in sorted(by_load.items()):
             def mean(key):
                 values = [row.get(key) for row in rows if isinstance(row.get(key), (int, float))]
@@ -360,27 +377,48 @@ def functional_limits(campaign):
             latency = mean("latency_p90_s")
             util = mean("node_util_p90")
             busiest_util = mean("busiest_node_util_p90")
+            flood = mean("delivery_ratio")
             ratio = delivery / ceiling if delivery is not None and ceiling not in (None, 0) else None
-            ok = (
-                ratio is not None
-                and ratio >= share_min
-                and latency is not None
-                and latency <= latency_max
-                and util is not None
-                and util <= util_max
-            )
+            if within_points is not None:
+                ok = (
+                    util is not None
+                    and util <= util_max
+                    and flood is not None
+                    and reference is not None
+                    and (flood * 100.0) >= (reference * 100.0) - float(within_points)
+                )
+            else:
+                ok = (
+                    ratio is not None
+                    and ratio >= share_min
+                    and latency is not None
+                    and latency <= latency_max
+                    and util is not None
+                    and util <= util_max
+                )
             levels[load] = {
                 "functional": bool(ok),
                 "delivery_share": None if ratio is None else round(ratio, 4),
+                "flood_delivery": None if flood is None else round(flood, 4),
                 "latency_p90_s": None if latency is None else round(latency, 3),
                 "node_util_p90": None if util is None else round(util, 3),
                 "busiest_node_util_p90": None if busiest_util is None else round(busiest_util, 3),
+                "m13_tau90_s": mean("m13_tau90_s"),
+                "m16_p90_s": mean("m16_p90_s"),
+                "reach_per_text": delivery,
+                "router_util_p90": mean("router_util_p90"),
+                "router_util_over_25_share": mean("router_util_over_25_share"),
             }
         passing = [load for load, row in levels.items() if row["functional"]]
-        limits.setdefault(preset, {})[arm] = {
+        entry = {
             "highest_load": max(passing) if passing else None,
             "levels": {str(load): row for load, row in sorted(levels.items())},
         }
+        if within_points is not None:
+            entry["density_1_flood_delivery"] = None if reference is None else round(reference, 4)
+            limits.setdefault(preset, {}).setdefault(arm, {})[profile] = entry
+        else:
+            limits.setdefault(preset, {})[arm] = entry
     return limits
 
 
