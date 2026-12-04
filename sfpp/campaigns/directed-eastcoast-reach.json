@@ -45,7 +45,7 @@
     ],
     "E-D2.3": [
       "--preset", "MEDIUM_FAST",
-      "--density", "2.3",
+      "--density", "1.9",
       "--traffic-profile", "eastcoast",
       "--position-interval-s", "18367",
       "--telemetry-interval-s", "31579",

@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "directed-sf-reach",
-  "question": "SF7-SF12 at the directed-traffic today's load on the calibrated westcoast-mesh world, for the westcoast and eastcoast mixes. Westcoast is density 2.8 with its broadcast intervals; eastcoast is density 2.3 with its captured broadcast intervals and the eastcoast directed split, so both cells carry the same total offered load. Meshes as they are today (no SF++ arm), 3 seeds. Report delivery, reach, reach ceiling at every SF, and router p90.",
+  "question": "SF7-SF12 at the directed-traffic today's load on the calibrated westcoast-mesh world, for the westcoast and eastcoast mixes. Westcoast is density 2.8 with its broadcast intervals; eastcoast is density 1.9 with its captured broadcast intervals and the eastcoast directed split, so both cells carry the same total offered load. Meshes as they are today (no SF++ arm), 3 seeds. Report delivery, reach, reach ceiling at every SF, and router p90.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -44,12 +44,12 @@
     "W-SF10": ["--preset", "MEDIUM_SLOW", "--density", "2.8"],
     "W-SF11": ["--preset", "LONG_FAST", "--density", "2.8"],
     "W-SF12": ["--preset", "BW250_SF12", "--density", "2.8"],
-    "E-SF7": ["--preset", "SHORT_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
-    "E-SF8": ["--preset", "SHORT_SLOW", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
-    "E-SF9": ["--preset", "MEDIUM_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
-    "E-SF10": ["--preset", "MEDIUM_SLOW", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
-    "E-SF11": ["--preset", "LONG_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
-    "E-SF12": ["--preset", "BW250_SF12", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"]
+    "E-SF7": ["--preset", "SHORT_FAST", "--density", "1.9", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF8": ["--preset", "SHORT_SLOW", "--density", "1.9", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF9": ["--preset", "MEDIUM_FAST", "--density", "1.9", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF10": ["--preset", "MEDIUM_SLOW", "--density", "1.9", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF11": ["--preset", "LONG_FAST", "--density", "1.9", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF12": ["--preset", "BW250_SF12", "--density", "1.9", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"]
   },
   "seeds": [1, 2, 3],
   "parallel": 2,
