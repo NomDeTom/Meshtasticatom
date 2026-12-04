@@ -53,6 +53,11 @@ IGNORED_KEYS = {
 }
 IGNORED_SUFFIXES = ("_path", "_paths", "_file", "_files", "_host", "_hostname", "_at_utc")
 
+# Keys that arrived after the baselines they are compared with, and the value each has when it
+# does nothing. Only a key absent on one side and at its own default on the other matches an
+# older run; a real value on either side is still a difference.
+BOOKKEEPING_DEFAULTS = {"drop_class": [], "dcr_changed": 0}
+
 
 def _ignored(key):
     name = str(key).lower()
@@ -109,6 +114,12 @@ def _diff(left, right, path, differences, limit):
         for key in sorted(set(left) | set(right)):
             if _ignored(key):
                 continue
+            if key in BOOKKEEPING_DEFAULTS:
+                default = BOOKKEEPING_DEFAULTS[key]
+                if key not in left and right.get(key) == default:
+                    continue
+                if key not in right and left.get(key) == default:
+                    continue
             child = f"{path}.{key}" if path else str(key)
             if key not in left:
                 differences.append((child, "<absent>", right[key]))

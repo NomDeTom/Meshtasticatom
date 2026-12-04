@@ -73,3 +73,51 @@ class Compare(unittest.TestCase):
             self._write(b, "fixed/standard__s01.json", report)
             differences, _ = C.compare(a, b)
             self.assertEqual(differences, [])
+
+    def test_an_absent_and_an_empty_drop_class_are_the_same_run(self):
+        # The option landed after older runs; absent and [] both mean nothing was dropped.
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(opts={"archive_class": [], "drop_class": []}))
+            self._write(b, "on/standard__s01.json", _row(opts={"archive_class": []}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(differences, [])
+
+    def test_a_real_drop_class_difference_is_reported(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(opts={"drop_class": []}))
+            self._write(b, "on/standard__s01.json", _row(opts={"drop_class": ["position"]}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("drop_class", differences[0][0])
+
+    def test_an_absent_and_a_zero_dcr_counter_are_the_same_run(self):
+        # The counter landed after older runs and is zero when DCR never changes a CR.
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(traffic={"dcr_changed": 0}))
+            self._write(b, "on/standard__s01.json", _row(traffic={}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(differences, [])
+
+    def test_a_nonzero_dcr_counter_is_reported(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(traffic={"dcr_changed": 0}))
+            self._write(b, "on/standard__s01.json", _row(traffic={"dcr_changed": 3}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("dcr_changed", differences[0][0])
+
+    def test_an_absent_drop_class_still_flags_a_real_drop_list(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(opts={}))
+            self._write(b, "on/standard__s01.json", _row(opts={"drop_class": ["position"]}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("drop_class", differences[0][0])
+
+    def test_an_absent_dcr_counter_still_flags_a_nonzero_one(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(traffic={}))
+            self._write(b, "on/standard__s01.json", _row(traffic={"dcr_changed": 3}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("dcr_changed", differences[0][0])
