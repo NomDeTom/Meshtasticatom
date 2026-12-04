@@ -97,6 +97,33 @@ class FunctionalLimit(unittest.TestCase):
         self.assertEqual(row["busiest_node_util_p90"], 37.5)
         self.assertFalse(limits["SF12"]["mvp"]["levels"]["2.0"]["functional"])
 
+    def test_the_capacity_rule_reads_density_and_the_density_one_reference(self):
+        rule = {"functional": {"cell_load_separator": "-D", "node_util_p90_max": 25,
+                               "delivery_within_points": 2}}
+
+        def entry(cell, util, flood):
+            return {"kind": "on", "cell": cell, "arm": "nosfpp", "seed": 1,
+                    "metrics": {"node_util_p90": util, "delivery_ratio": flood,
+                                "reach_per_text": 0.5, "reach_ceiling": 1.0,
+                                "latency_p90_s": 1.0}}
+
+        entries = [
+            entry("SF9-D1-obs", 10, 0.80),
+            entry("SF9-D2-obs", 20, 0.79),   # within the 2-point band -> functional
+            entry("SF9-D3-obs", 20, 0.77),   # 3 points below density 1 -> fails
+            entry("SF9-D1-fw", 10, 0.70),
+            entry("SF9-D2-fw", 26, 0.70),    # node util fails
+        ]
+        limits = RV.functional_limits({"rule": rule, "entries": entries})
+        self.assertEqual(limits["SF9"]["nosfpp"]["obs"]["highest_load"], 2.0)
+        self.assertEqual(limits["SF9"]["nosfpp"]["fw"]["highest_load"], 1.0)
+        self.assertAlmostEqual(
+            limits["SF9"]["nosfpp"]["obs"]["density_1_flood_delivery"], 0.80
+        )
+        self.assertAlmostEqual(
+            limits["SF9"]["nosfpp"]["fw"]["density_1_flood_delivery"], 0.70
+        )
+
     def test_the_highest_load_per_preset_and_arm(self):
         rule = {
             "functional": {
