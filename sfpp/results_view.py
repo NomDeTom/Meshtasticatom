@@ -260,7 +260,15 @@ ALWAYS_METRICS = (
     "latency_p90_s",
     "collisions",
     "channel_utilisation",
+    "node_util_p50",
     "node_util_p90",
+    "node_util_max",
+    "node_util_over_25_share",
+    "router_util_p50",
+    "router_util_p90",
+    "router_util_over_25_share",
+    "router_node_util_over_25_p90",
+    "router_node_util_over_25_max",
     "busiest_node_util_p90",
 )
 

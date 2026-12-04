@@ -24,6 +24,22 @@ class Writer(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["schema"], RV.RESULTS_SCHEMA)
 
+    def test_a_no_rule_campaign_still_emits_the_calibration_metrics(self):
+        """The calibration specs carry no rule; the utilisation/router tail must still travel."""
+        keys = RV._rule_metrics({"rule": None})
+        for key in (
+            "node_util_p50",
+            "node_util_max",
+            "node_util_over_25_share",
+            "router_util_p50",
+            "router_util_p90",
+            "router_util_over_25_share",
+            "router_node_util_over_25_p90",
+            "router_node_util_over_25_max",
+        ):
+            self.assertIn(key, keys)
+            self.assertIn(key, RV.METRIC)
+
     def test_regenerating_gives_the_same_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             first, _ = RV.write(FIXTURE, Path(tmp) / "one")
