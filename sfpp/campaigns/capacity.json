@@ -67,7 +67,9 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "1"
+      "1",
+      "--hours",
+      "24"
     ],
     "SF7-D1.5-obs": [
       "--preset",
@@ -87,7 +89,9 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "1.5"
+      "1.5",
+      "--hours",
+      "24"
     ],
     "SF7-D2-obs": [
       "--preset",
@@ -107,7 +111,9 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "2"
+      "2",
+      "--hours",
+      "24"
     ],
     "SF7-D3-obs": [
       "--preset",
@@ -127,7 +133,9 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "3"
+      "3",
+      "--hours",
+      "24"
     ],
     "SF7-D4-obs": [
       "--preset",
@@ -147,7 +155,9 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "4"
+      "4",
+      "--hours",
+      "24"
     ],
     "SF8-D1-obs": [
       "--preset",
@@ -167,7 +177,9 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "1"
+      "1",
+      "--hours",
+      "24"
     ],
     "SF8-D1.5-obs": [
       "--preset",
@@ -187,7 +199,9 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "1.5"
+      "1.5",
+      "--hours",
+      "24"
     ],
     "SF8-D2-obs": [
       "--preset",
@@ -207,7 +221,9 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "2"
+      "2",
+      "--hours",
+      "24"
     ],
     "SF8-D3-obs": [
       "--preset",
@@ -227,7 +243,9 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "3"
+      "3",
+      "--hours",
+      "24"
     ],
     "SF8-D4-obs": [
       "--preset",
@@ -247,7 +265,9 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "4"
+      "4",
+      "--hours",
+      "24"
     ],
     "SF9-D1-obs": [
       "--preset",
@@ -267,7 +287,9 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "1"
+      "1",
+      "--hours",
+      "24"
     ],
     "SF9-D1.5-obs": [
       "--preset",
@@ -287,7 +309,9 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "1.5"
+      "1.5",
+      "--hours",
+      "24"
     ],
     "SF9-D2-obs": [
       "--preset",
@@ -307,7 +331,9 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "2"
+      "2",
+      "--hours",
+      "24"
     ],
     "SF9-D3-obs": [
       "--preset",
@@ -327,7 +353,9 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "3"
+      "3",
+      "--hours",
+      "24"
     ],
     "SF9-D4-obs": [
       "--preset",
@@ -347,7 +375,9 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "4"
+      "4",
+      "--hours",
+      "24"
     ],
     "SF10-D1-obs": [
       "--preset",
@@ -367,7 +397,9 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "1"
+      "1",
+      "--hours",
+      "24"
     ],
     "SF10-D1.5-obs": [
       "--preset",
@@ -387,7 +419,9 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "1.5"
+      "1.5",
+      "--hours",
+      "24"
     ],
     "SF10-D2-obs": [
       "--preset",
@@ -407,7 +441,9 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "2"
+      "2",
+      "--hours",
+      "24"
     ],
     "SF10-D3-obs": [
       "--preset",
@@ -427,7 +463,9 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "3"
+      "3",
+      "--hours",
+      "24"
     ],
     "SF10-D4-obs": [
       "--preset",
@@ -447,7 +485,9 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "4"
+      "4",
+      "--hours",
+      "24"
     ],
     "SF11-D1-obs": [
       "--preset",
@@ -467,7 +507,9 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "1"
+      "1",
+      "--hours",
+      "24"
     ],
     "SF11-D1.5-obs": [
       "--preset",
@@ -487,7 +529,9 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "1.5"
+      "1.5",
+      "--hours",
+      "24"
     ],
     "SF11-D2-obs": [
       "--preset",
@@ -507,7 +551,9 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "2"
+      "2",
+      "--hours",
+      "24"
     ],
     "SF11-D3-obs": [
       "--preset",
@@ -527,7 +573,9 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "3"
+      "3",
+      "--hours",
+      "24"
     ],
     "SF11-D4-obs": [
       "--preset",
@@ -547,7 +595,9 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "4"
+      "4",
+      "--hours",
+      "24"
     ],
     "SF12-D1-obs": [
       "--preset",
@@ -567,7 +617,9 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "1"
+      "1",
+      "--hours",
+      "24"
     ],
     "SF12-D1.5-obs": [
       "--preset",
@@ -587,7 +639,9 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "1.5"
+      "1.5",
+      "--hours",
+      "24"
     ],
     "SF12-D2-obs": [
       "--preset",
@@ -607,7 +661,9 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "2"
+      "2",
+      "--hours",
+      "24"
     ],
     "SF12-D3-obs": [
       "--preset",
@@ -627,7 +683,9 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "3"
+      "3",
+      "--hours",
+      "24"
     ],
     "SF12-D4-obs": [
       "--preset",
@@ -647,7 +705,9 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "4"
+      "4",
+      "--hours",
+      "24"
     ]
   },
   "seeds": [
