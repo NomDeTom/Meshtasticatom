@@ -740,8 +740,8 @@ class Generator:
         )
 
 
-# ---- directed classes (the westcoast/NYC captured mix) -----------------------------------------
-# Rates are per node per hour from the westcoast capture; sizes are the NYC directed rows. A reply
+# ---- directed classes (the westcoast/eastcoast captured mix) -----------------------------------------
+# Rates are per node per hour from the westcoast capture; sizes are the eastcoast directed rows. A reply
 # is caused by the packet it answers, so its own per_hour is 0 and `reply_to` names the request.
 NEIGHBORINFO_APP = 71
 ROUTING_APP = 5
