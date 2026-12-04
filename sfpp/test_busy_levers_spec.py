@@ -53,6 +53,8 @@ class BusyLeverSpecs(unittest.TestCase):
         self.assertIn("degree:0.10", spec["base"])
         self.assertIn("--no-congestion-scaling", spec["base"])
         self.assertIn("0.15", spec["base"])
+        self.assertIn("11170", spec["base"])
+        self.assertIn("30770", spec["base"])
         self.assertEqual(sorted(spec["cells"]), ["density-3", "density-6"])
         self.assertEqual(len(spec["arms"]), 8)
         for arm in (

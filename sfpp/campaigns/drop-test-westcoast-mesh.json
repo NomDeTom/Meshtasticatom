@@ -43,7 +43,15 @@
     "degree:0.10",
     "--no-congestion-scaling",
     "--extra-loss",
-    "0.15"
+    "0.15",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16"
   ],
   "arms": {
     "all-sfpp": [],
@@ -111,5 +119,5 @@
   "paired": false,
   "no_absence": false,
   "charts": true,
-  "note": "The SF++ halves are explicit arms because tool campaign has no paired off control; the same cell and seed pair an arm with its --baseline half. Each drop arm is read against all-sfpp or all-nosfpp at the same cell and seed. This is the drop-test arm set on the anonymised US MediumFast world on the calibrated base D3-e15: density 3 is today's calibrated load and density 6 is twice it, with --extra-loss 0.15 and --no-congestion-scaling."
+  "note": "The SF++ halves are explicit arms because tool campaign has no paired off control; the same cell and seed pair an arm with its --baseline half. Each drop arm is read against all-sfpp or all-nosfpp at the same cell and seed. This is the drop-test arm set on the observed profile of the anonymised US MediumFast world on the calibrated base D3-e15: the same measured intervals as the calibration (11170 s position, 30770 s telemetry, 20900 s nodeinfo, 0.16 text/emitter), density 3 is today's calibrated load and density 6 is twice it, with --extra-loss 0.15 and --no-congestion-scaling."
 }
