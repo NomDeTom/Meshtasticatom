@@ -161,30 +161,42 @@ class RelayRetransmissionAndAck(unittest.TestCase):
         mesh._receive(2, packet, -90.0)
         self.assertNotIn(20, mesh.nodes[2].reliable)
 
-    def test_a_next_hop_ack_needs_no_want_ack(self):
+    def test_a_non_want_ack_packet_gets_no_ack(self):
         mesh = _mesh(firmware_relay_retx=True)
-        packet = M.Packet(30, 0, T.POSITION_APP, 20, hop_limit=2, destination=1)
-        packet.next_hop = mesh.nodes[1].relay_byte
-        ack = mesh._perhaps_ack(1, packet)
-        self.assertIsNotNone(ack)
-        self.assertEqual(ack.hop_limit, 0)
-        self.assertEqual(ack.destination, packet.origin)
-        self.assertEqual(ack.request_id, packet.id)
-
-        mesh = _mesh(firmware_relay_retx=False)
         packet = M.Packet(30, 0, T.POSITION_APP, 20, hop_limit=2, destination=1)
         packet.next_hop = mesh.nodes[1].relay_byte
         self.assertIsNone(mesh._perhaps_ack(1, packet))
         self.assertEqual(mesh.stats["acks_sent"], 0)
 
-    def test_the_next_hop_ack_needs_the_named_hop_and_a_hop_left(self):
+    def test_a_want_ack_response_gets_a_zero_hop_ack(self):
         mesh = _mesh(firmware_relay_retx=True)
-        packet = M.Packet(31, 0, T.POSITION_APP, 20, hop_limit=2, destination=1)
-        packet.next_hop = mesh.nodes[2].relay_byte  # not the addressee's byte
+        direct = M.Packet(
+            31, 0, T.POSITION_APP, 20, hop_limit=2, destination=1, request_id=99, want_ack=True
+        )
+        ack = mesh._perhaps_ack(1, direct)
+        self.assertIsNotNone(ack)
+        self.assertEqual(ack.hop_limit, 0)
+        self.assertEqual(ack.destination, direct.origin)
+        self.assertEqual(ack.request_id, direct.id)
+
+        indirect = M.Packet(
+            32, 0, T.POSITION_APP, 20, hop_limit=2, destination=1, request_id=99, want_ack=True
+        )
+        indirect.hop_start = 3
+        indirect.next_hop = mesh.nodes[2].relay_byte
+        ack = mesh._perhaps_ack(1, indirect)
+        self.assertIsNotNone(ack)
+        self.assertEqual(ack.hop_limit, 0)
+
+    def test_a_want_ack_response_with_no_direct_or_next_hop_gets_no_ack(self):
+        mesh = _mesh(firmware_relay_retx=True)
+        packet = M.Packet(
+            33, 0, T.POSITION_APP, 20, hop_limit=2, destination=1, request_id=99, want_ack=True
+        )
+        packet.hop_start = 3
+        packet.next_hop = M.NO_NEXT_HOP_PREFERENCE
         self.assertIsNone(mesh._perhaps_ack(1, packet))
-        packet.next_hop = mesh.nodes[1].relay_byte
-        packet.hop_limit = 0
-        self.assertIsNone(mesh._perhaps_ack(1, packet))
+        self.assertEqual(mesh.stats["acks_sent"], 0)
 
     def test_the_relay_starts_the_intermediate_ladder(self):
         mesh = _mesh(firmware_relay_retx=True)

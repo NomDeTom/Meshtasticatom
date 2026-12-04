@@ -5084,27 +5084,23 @@ class Mesh:
     def _perhaps_ack(self, rx, packet):
         """ReliableRouter::sendAckNak at the destination of a packet that asked to be acknowledged.
 
-        Only the addressee answers, and a response gets a hop-limited ACK rather than a flood.
-        With the relay-retransmission lever on, a packet that named us as its next hop gets a
-        0-hop ACK even without want_ack, to stop the intermediate relay retrying.
+        Only a want_ack packet gets an ACK. A plain request takes the response hop limit; a
+        response (request_id/reply_id set) gets a 0-hop ACK only when it came directly or by a
+        known next hop - otherwise the firmware sends no ACK. This matches ReliableRouter.cpp:126-147
+        and NextHopRouter.cpp:164-171 at develop bbd48f730.
         """
         node = self.nodes[rx]
-        next_hop_ack = (
-            self.firmware_relay_retx
-            and not packet.want_ack
-            and packet.destination == rx
-            and packet.next_hop == node.relay_byte
-            and packet.hop_limit > 0
-        )
-        if not node.profile.reliable_retx or not (packet.want_ack or next_hop_ack):
+        if not node.profile.reliable_retx or not packet.want_ack:
             return None
         if packet.destination != rx or packet.origin == rx:
             return None
-        if next_hop_ack:
+        is_response = bool(packet.request_id or packet.reply_id)
+        if is_response:
+            if packet.hops_taken() != 0 and packet.next_hop == NO_NEXT_HOP_PREFERENCE:
+                return None
             hop_limit = 0
         else:
-            is_response = bool(packet.request_id or packet.reply_id)
-            hop_limit = 0 if is_response else self.hop_limit_for_response(rx, packet)
+            hop_limit = self.hop_limit_for_response(rx, packet)
         ack = self.originate(
             rx,
             ROUTING_PORTNUM,
