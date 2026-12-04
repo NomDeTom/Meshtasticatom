@@ -1301,6 +1301,7 @@ class Campaign:
             old_profile=getattr(opts, "old_profile", "legacy"),
             legacy_fraction=getattr(opts, "legacy_fraction", 0.0),
             role_mix=role_mix,
+            force_role_mix=bool(role_assign),
             router_late_fraction=getattr(opts, "router_late_fraction", 0.0),
             client_base_fraction=getattr(opts, "client_base_fraction", 0.0),
             favourite_routers=getattr(opts, "favourite_routers", False),
