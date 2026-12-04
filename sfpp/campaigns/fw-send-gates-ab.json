@@ -50,7 +50,7 @@
   "memory_max": "1500M",
   "timeout_s": 1800,
   "output": "/home/user/Meshtasticatom-sim-results/sim-fw-send-gates-{sha}",
-  "paired": true,
+  "paired": false,
   "no_absence": false,
   "charts": false
 }
