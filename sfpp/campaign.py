@@ -1629,7 +1629,11 @@ class Campaign:
         # NodeInfoLite.hops_away, kept as a histogram because the tail is the interesting part.
         self.hops_away_hist = {i: {} for i in range(opts.nodes)}
         self.servers = {}
-        self.db_dir = tempfile.mkdtemp(prefix="sfpp-campaign-")
+        # A TemporaryDirectory rather than mkdtemp: close() still removes it, and a caller that
+        # forgets to close (many tests build a Campaign just to inspect the mesh) no longer
+        # leaves a scratch directory behind when the object is collected.
+        self._db_tmp = tempfile.TemporaryDirectory(prefix="sfpp-campaign-")
+        self.db_dir = self._db_tmp.name
         self.bucket_closed_at = {}
         self.width = opts.short_id_bits
 
@@ -10164,7 +10168,10 @@ class Campaign:
         for proxy in getattr(self, "class_campaigns", {}).values():
             for server in proxy.servers.values():
                 server.store.close()
-        shutil.rmtree(self.db_dir, ignore_errors=True)
+        if getattr(self, "_db_tmp", None) is not None:
+            self._db_tmp.cleanup()
+        else:
+            shutil.rmtree(self.db_dir, ignore_errors=True)
 
 
 def _profile_for(opts):
