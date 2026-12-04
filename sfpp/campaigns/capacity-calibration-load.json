@@ -1,0 +1,119 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "capacity-calibration-load",
+  "question": "After the world fix restored the flood graph, the westcoast-mesh calibration is still 3-5x low on utilisation while its hearing is too clean (heard 0.82 vs 0.65, receivers 8.2 vs 4.7). This sweep attributes the remainder: a load multiplier (density) that stands in for the senders the world does not carry, and a flat per-reception loss that lowers hearing without lowering channel busy. It runs with --no-congestion-scaling because the observed intervals already include the devices' own scaling; the executed coefficient (2.638) only affects client position/telemetry (31% of airtime), so it cannot explain the 3x router gap. Targets: all p50/p90/max 6.0/15.0/26.8; ROUTER p50/p90 13.8/22.4; router >25% 11.1%, worst 64.5%; archive heard 0.65, receivers/packet p50 8.",
+  "tool": "campaign",
+  "world": "none",
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "observed-nosfpp": []
+  },
+  "cells": {
+    "D1-e0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1"
+    ],
+    "D2-e0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "2"
+    ],
+    "D3-e0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3"
+    ],
+    "D4-e0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4"
+    ],
+    "D2-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "2",
+      "--extra-loss",
+      "0.15"
+    ],
+    "D3-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "D4-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "paired": false,
+  "note": "D1-e0 is the coefficient-off reference at today's sender count. D2-D4 stand in for the ~1,481 MediumFast senders in the pull against the 364-node world (and for the wider RF audience the decoded-link graph does not carry); extra-loss 0.15 is a flat per-reception drop applied after the CAD charge, so it moves hearing and not channel busy. Read the matched cell by node p50/p90 and router p50/p90, then check own TX (node_air_util_tx) against westcoast-mesh 0.59% p50: if the matched density makes own TX much higher, the residual is the missing audience, not missing traffic."
+}
