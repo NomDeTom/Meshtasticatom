@@ -35,6 +35,8 @@ th:first-child, td:first-child { text-align:left; }
 details { margin:8px 0; }
 summary { cursor:pointer; font-weight:600; }
 .error { color:var(--bad); }
+.good { color:var(--good); font-weight:600; }
+.bad { color:var(--bad); font-weight:600; }
 </style>
 </head>
 <body>
@@ -159,7 +161,7 @@ function legend(c) {
     `<span><i style="background:${ROLE_COLOUR[r]}"></i>${ROLE_LABEL[r]} ${JSON.stringify(c.roles[r])}</span>`
   ).join("") + '</div>';
 }
-function renderCampaign(c) {
+function renderGeneric(c) {
   let html = `<h2>${c.campaign} <span class="muted">${c.commit || ""}</span></h2>`;
   html += `<p>${c.question || ""}<br><span class="muted">world ${c.world?.name || "-"} ${c.world?.sha256 || ""}</span></p>`;
   html += `<p>roles: no SF++ ${JSON.stringify(c.roles.no_sfpp)}, SF++ ${JSON.stringify(c.roles.sfpp)}, test ${JSON.stringify(c.roles.test)}</p>`;
@@ -203,38 +205,241 @@ function renderCampaign(c) {
   }
   document.getElementById("view").innerHTML = html;
 }
-function addCampaigns(text, name) {
-  let data;
-  try { data = JSON.parse(text); }
-  catch (e) {
-    document.getElementById("view").innerHTML = `<p class="error">Could not read ${name}: ${e.message}</p>`;
-    return;
+// ---- campaign-specific views -------------------------------------------------
+const OBSERVED_TARGETS = {
+  node_p50: 6.0, node_p90: 15.0, node_max: 26.8,
+  router_p50: 13.8, router_p90: 22.4, router_over25: 0.111,
+  heard: { position: 0.656, nodeinfo: 0.654, telemetry: 0.727 },
+  recv: { position: 4.64, nodeinfo: 4.68, telemetry: 5.20 },
+};
+state.arSeeds = {}; // "cell|arm" -> {heard:{kind:{seed:v}}, recv:{kind:{seed:v}}, snr:{kind:{seed:v}}, hops:{kind:{h:n}}} from optional job rows
+
+function meanCI(values) {
+  const v = (values || []).filter(x => typeof x === "number" && isFinite(x));
+  if (!v.length) return null;
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const sd = v.length > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (v.length - 1)) : 0;
+  const se = v.length > 1 ? sd / Math.sqrt(v.length) : 0;
+  return { mean: mean, lo: mean - 1.96 * se, hi: mean + 1.96 * se, n: v.length };
+}
+function passThird(sim, target) {
+  return sim != null && target ? Math.abs(sim - target) <= target / 3 : false;
+}
+function verdict(ok) { return ok ? '<span class="good">PASS</span>' : '<span class="bad">miss</span>'; }
+function pct(v) { return v == null ? "-" : (v * 100).toFixed(1) + "%"; }
+function num(v, p) { return v == null ? "-" : v.toFixed(p == null ? 2 : p); }
+function deltaText(row, scale) {
+  if (!row) return "-";
+  const k = scale == null ? 1 : scale;
+  const d = row.mean * k;
+  const sign = d > 0 ? "+" : "";
+  return sign + d.toFixed(2) + (row.lo != null ? " [" + (row.lo * k).toFixed(2) + ", " + (row.hi * k).toFixed(2) + "]" : "");
+}
+function arKey(cell, arm) { return cell + "|" + arm; }
+function arClass(cell, arm, metric, kind) {
+  const r = state.arSeeds[arKey(cell, arm)];
+  return r && r[metric] && r[metric][kind] ? Object.values(r[metric][kind]) : [];
+}
+function arAll(cell, arm, metric) {
+  const out = [];
+  for (const kind of ["position", "nodeinfo", "telemetry"]) out.push(...arClass(cell, arm, metric, kind));
+  return out;
+}
+function arMean(cell, arm, metric) { return meanCI(arAll(cell, arm, metric)); }
+function arClassMean(cell, arm, metric, kind) { return meanCI(arClass(cell, arm, metric, kind)); }
+function arHeardSeedMeans(cell, arm) {
+  const r = state.arSeeds[arKey(cell, arm)];
+  if (!r || !r.heard) return null;
+  const bySeed = {};
+  for (const kind of ["position", "nodeinfo", "telemetry"])
+    for (const [seed, v] of Object.entries(r.heard[kind] || {}))
+      (bySeed[seed] = bySeed[seed] || []).push(v);
+  const out = {};
+  for (const [seed, vs] of Object.entries(bySeed))
+    if (vs.length) out[seed] = vs.reduce((a, b) => a + b, 0) / vs.length;
+  return out;
+}
+function arHeardDelta(cell, arm, baseline) {
+  const a = arHeardSeedMeans(cell, arm), b = arHeardSeedMeans(cell, baseline);
+  if (!a || !b) return null;
+  const common = Object.keys(a).filter(k => typeof b[k] === "number");
+  if (!common.length) return null;
+  return meanCI(common.map(k => a[k] - b[k]));
+}
+function addJobResult(data, path) {
+  if (!data || !data.by_class || !data.mesh) return false;
+  const m = String(path).match(/([^/]+)__s(\d+)\.json$/);
+  if (!m) return false;
+  const parts = String(path).split("/");
+  const arm = parts[parts.length - 2] || "?";
+  const cell = m[1], seed = m[2];
+  const row = state.arSeeds[arKey(cell, arm)] ||
+    (state.arSeeds[arKey(cell, arm)] = { heard: {}, recv: {}, snr: {}, hops: {} });
+  for (const kind of ["position", "nodeinfo", "telemetry"]) {
+    const c = data.by_class[kind] || {};
+    if (typeof c.archive_heard_share === "number")
+      (row.heard[kind] = row.heard[kind] || {})[seed] = c.archive_heard_share;
+    const r = c.archive_receivers_per_packet || {};
+    if (typeof r.mean === "number")
+      (row.recv[kind] = row.recv[kind] || {})[seed] = r.mean;
+    const s = c.archive_snr || {};
+    if (typeof s.median === "number")
+      (row.snr[kind] = row.snr[kind] || {})[seed] = s.median;
+    const hc = row.hops[kind] = row.hops[kind] || {};
+    for (const [h, v] of Object.entries(c.archive_hop_counts || {})) hc[h] = (hc[h] || 0) + v;
   }
-  if (!data || data.schema !== SCHEMA) {
-    document.getElementById("view").innerHTML = `<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`;
-    return;
+  return true;
+}
+const HEARD_TARGET = (OBSERVED_TARGETS.heard.position + OBSERVED_TARGETS.heard.nodeinfo + OBSERVED_TARGETS.heard.telemetry) / 3;
+const RECV_TARGET = (OBSERVED_TARGETS.recv.position + OBSERVED_TARGETS.recv.nodeinfo + OBSERVED_TARGETS.recv.telemetry) / 3;
+function header(camps) {
+  const c = camps[0] || {};
+  return `<h2>${c.campaign || "campaign"} <span class="muted">${String(c.commit || "").slice(0, 9)}</span></h2>` +
+    `<p>${c.question || ""}<br><span class="muted">world ${(c.world && c.world.name) || "-"} · ${camps.length} file(s)</span></p>`;
+}
+function setView(html) { document.getElementById("view").innerHTML = html; }
+function parseCell(name) {
+  const m = String(name).match(/^(SF[0-9]+)-D([0-9.]+)-(obs|fw)$/);
+  return m ? { preset: m[1], density: m[2], profile: m[3] } : null;
+}
+function cellMean(cell, key, arm) {
+  const m = cell && cell.metrics && cell.metrics[key];
+  return m && m.arms && m.arms[arm] ? m.arms[arm].mean : null;
+}
+function renderCapacity(camps) {
+  const cells = {};
+  camps.forEach(c => Object.assign(cells, c.cells));
+  const presets = [...new Set(Object.keys(cells).map(n => (parseCell(n) || {}).preset).filter(Boolean))]
+    .sort((a, b) => parseInt(b.slice(2), 10) - parseInt(a.slice(2), 10));
+  const densities = ["1", "1.5", "2", "3", "4"];
+  let html = header(camps);
+  html += `<p class="muted">No SF++ = arm nosfpp; SF++ = arm mvp. PASS when node p90 ≤ 25% AND delivery is no more than 2 pts below that preset/profile/arm's D1 cell. D&lt;k&gt; is k× the calibrated today density 3.</p>`;
+  html += `<table><tr><th>preset</th><th>profile</th><th>D</th>` +
+    `<th>no-SF++ del</th><th>no-SF++ node p90</th><th>no-SF++ rtr p90</th><th>no-SF++ rule</th>` +
+    `<th>SF++ del</th><th>SF++ node p90</th><th>SF++ rtr p90</th><th>SF++ rule</th></tr>`;
+  for (const preset of presets) {
+    for (const profile of ["obs", "fw"]) {
+      const ref = {};
+      for (const arm of ["nosfpp", "mvp"]) {
+        const c1 = cells[`${preset}-D1-${profile}`];
+        ref[arm] = c1 ? cellMean(c1, "delivery_ratio", arm) : null;
+      }
+      for (const d of densities) {
+        const cell = cells[`${preset}-D${d}-${profile}`];
+        if (!cell) continue;
+        html += `<tr><td>${preset}</td><td>${profile}</td><td>${d}</td>`;
+        for (const arm of ["nosfpp", "mvp"]) {
+          const del = cellMean(cell, "delivery_ratio", arm);
+          const n90 = cellMean(cell, "node_util_p90", arm);
+          const r90 = cellMean(cell, "router_util_p90", arm);
+          const pass = del != null && n90 != null && ref[arm] != null && del >= ref[arm] - 0.02 && n90 <= 25;
+          html += `<td>${pct(del)}</td><td>${num(n90)}</td><td>${num(r90)}</td><td>${verdict(pass)}</td>`;
+        }
+        html += `</tr>`;
+      }
+    }
   }
-  state.campaigns.push(data);
+  html += `</table><p class="muted">${presets.length} of 6 presets loaded; load the other per-preset capacity runs to complete the table.</p>`;
+  setView(html);
+}
+function renderBusy(camps) {
+  const baseline = "observed-nosfpp";
+  const cells = {};
+  camps.forEach(c => Object.assign(cells, c.cells));
+  let html = header(camps);
+  html += `<p class="muted">Lever Δ against ${baseline} (same cell and seed), 95% CI. Heard is from the archive job rows when loaded; otherwise "-".</p>`;
+  for (const [cellName, body] of Object.entries(cells)) {
+    const metrics = body.metrics || {};
+    const order = Object.keys((metrics.delivery_ratio || {}).arms || {});
+    html += `<h3>${cellName}</h3><table><tr><th>lever</th><th>router p90 Δ</th><th>router &gt;25% Δ</th><th>heard Δ</th><th>delivery Δ</th></tr>`;
+    for (const arm of order) {
+      if (arm === baseline) continue;
+      const dR = (metrics.router_util_p90 || {}).test_vs_sfpp?.[arm];
+      const dT = (metrics.router_util_over_25_share || {}).test_vs_sfpp?.[arm];
+      const dD = (metrics.delivery_ratio || {}).test_vs_sfpp?.[arm];
+      const dh = arHeardDelta(cellName, arm, baseline);
+      html += `<tr><td>${arm}</td><td>${deltaText(dR)}</td><td>${dT ? deltaText(dT, 100) + " pts" : "-"}</td>` +
+        `<td>${dh ? deltaText(dh, 100) + " pts" : "-"}</td><td>${dD ? deltaText(dD, 100) + " pts" : "-"}</td></tr>`;
+    }
+    html += `</table>`;
+  }
+  setView(html);
+}
+function renderCalib(camps) {
+  const c = camps[0];
+  let html = header(camps);
+  html += `<p class="muted">Sim (arm observed-nosfpp) vs observed targets (westcoast-mesh-observed-anon); PASS = within a third of the target. Heard and recv are the mean over position/nodeinfo/telemetry from the archive job rows when loaded.</p>`;
+  html += `<table><tr><th>cell</th><th>node p50</th><th>node p90</th><th>node max</th><th>router p50</th><th>router p90</th><th>router &gt;25%</th><th>heard</th><th>recv</th><th>passes</th></tr>`;
+  for (const [name, cell] of Object.entries(c.cells)) {
+    const arm = "observed-nosfpp";
+    const rows = [
+      ["node p50", cellMean(cell, "node_util_p50", arm), OBSERVED_TARGETS.node_p50],
+      ["node p90", cellMean(cell, "node_util_p90", arm), OBSERVED_TARGETS.node_p90],
+      ["node max", cellMean(cell, "node_util_max", arm), OBSERVED_TARGETS.node_max],
+      ["router p50", cellMean(cell, "router_util_p50", arm), OBSERVED_TARGETS.router_p50],
+      ["router p90", cellMean(cell, "router_util_p90", arm), OBSERVED_TARGETS.router_p90],
+      ["router >25", cellMean(cell, "router_util_over_25_share", arm), OBSERVED_TARGETS.router_over25],
+    ];
+    const heard = arMean(name, arm, "heard");
+    const recv = arMean(name, arm, "recv");
+    const passes = rows.filter(r => passThird(r[1], r[2])).length +
+      (heard ? (passThird(heard.mean, HEARD_TARGET) ? 1 : 0) : 0) +
+      (recv ? (passThird(recv.mean, RECV_TARGET) ? 1 : 0) : 0);
+    html += `<tr><td>${name}</td>` + rows.map(r => `<td>${num(r[1])} / ${num(r[2])} ${verdict(passThird(r[1], r[2]))}</td>`).join("") +
+      `<td>${heard ? pct(heard.mean) + " / " + pct(HEARD_TARGET) + " " + verdict(passThird(heard.mean, HEARD_TARGET)) : "-"}</td>` +
+      `<td>${recv ? num(recv.mean) + " / " + num(RECV_TARGET) + " " + verdict(passThird(recv.mean, RECV_TARGET)) : "-"}</td><td>${passes}</td></tr>`;
+  }
+  html += `</table>`;
+  setView(html);
+}
+function renderGroup(name) {
+  const camps = state.campaigns.filter(c => c.campaign === name);
+  if (!camps.length) return;
+  if (name === "capacity") return renderCapacity(camps);
+  if (name === "busy-levers") return renderBusy(camps);
+  if (name === "capacity-calibration-load") return renderCalib(camps);
+  return renderGeneric(camps[0]);
+}
+function rebuildList() {
+  const names = [...new Set(state.campaigns.map(c => c.campaign))];
   const list = document.getElementById("list");
   list.innerHTML = "";
-  state.campaigns.forEach((c) => {
+  names.forEach(name => {
     const b = document.createElement("button");
     b.className = "campaign";
-    b.textContent = `${c.campaign} ${String(c.commit || "").slice(0, 7)}`;
+    b.textContent = name;
     b.onclick = () => {
       document.querySelectorAll("button.campaign").forEach(x => x.classList.remove("on"));
       b.classList.add("on");
-      renderCampaign(c);
+      state.current = name;
+      renderGroup(name);
     };
     list.appendChild(b);
   });
-  if (state.campaigns.length === 1) list.querySelector("button").click();
+  if (names.length === 1) list.querySelector("button").click();
+}
+function addCampaigns(text, name) {
+  let data;
+  try { data = JSON.parse(text); }
+  catch (e) { setView(`<p class="error">Could not read ${name}: ${e.message}</p>`); return; }
+  if (!data) return;
+  // A per-run job row enriches the hearing columns; it is not a campaign-results file.
+  if (data.by_class && data.mesh && data.seed != null) {
+    if (addJobResult(data, name) && state.current) renderGroup(state.current);
+    return;
+  }
+  if (data.schema !== SCHEMA) {
+    setView(`<p class="error">Refused ${name}: unknown schema ${data && data.schema}.</p>`);
+    return;
+  }
+  state.campaigns.push(data);
+  rebuildList();
 }
 function readFiles(files) {
   for (const file of files) {
-    if (!file.name.endsWith(".json")) continue;
+    if (!/\.json$/.test(file.name)) continue;
     const reader = new FileReader();
-    reader.onload = () => addCampaigns(reader.result, file.name);
+    reader.onload = () => addCampaigns(reader.result, file.webkitRelativePath || file.name);
     reader.readAsText(file);
   }
 }
