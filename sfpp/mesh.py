@@ -5607,6 +5607,7 @@ def build(
     router_late_fraction=0.0,
     client_base_fraction=0.0,
     role_mix=None,
+    force_role_mix=False,
     favourite_routers=False,
     rebroadcast_mode=None,
     max_num_nodes=None,
@@ -5871,7 +5872,9 @@ def build(
 
     # Recorded roles beat anything derived from degree. Applied over whichever guess ran, and
     # before the version filter, so an old-profile node still downgrades correctly.
-    recorded_roles = scenario.applied("roles") if scenario is not None else []
+    recorded_roles = (
+        scenario.applied("roles") if scenario is not None and not force_role_mix else []
+    )
     for node, role in zip(nodes, recorded_roles):
         if role:
             node.role = role

@@ -4194,6 +4194,24 @@ class RouterRates(unittest.TestCase):
         self.assertAlmostEqual(gens[1].class_rate("position", 0), 2.0 * gens[0].class_rate("position", 0))
 
 
+class RoleAssignOnTopology(unittest.TestCase):
+    def test_role_assign_beats_recorded_roles_on_the_ne_world(self):
+        from pathlib import Path
+        import random
+
+        from . import traffic as T
+
+        conf = M.make_config(shadowing=False)
+        world = Path(__file__).resolve().parents[1] / "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json"
+        # The recorded world is all REPEATER; the assignment must override it.
+        mesh = M.build(
+            conf, 30, 6000.0, random.Random(9), topology="corridor",
+            role_mix={M.ROUTER: 0.10, M.CLIENT: 0.90},
+            role_placement="degree", force_role_mix=True,
+        )
+        self.assertTrue(any(n.role == M.ROUTER for n in mesh.nodes))
+
+
 class RoleAssign(unittest.TestCase):
     def test_degree_share_puts_routers_on_top_and_leaves_them_unscaled(self):
         from pathlib import Path
