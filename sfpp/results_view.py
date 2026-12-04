@@ -403,6 +403,11 @@ def functional_limits(campaign):
                 "latency_p90_s": None if latency is None else round(latency, 3),
                 "node_util_p90": None if util is None else round(util, 3),
                 "busiest_node_util_p90": None if busiest_util is None else round(busiest_util, 3),
+                "m13_tau90_s": mean("m13_tau90_s"),
+                "m16_p90_s": mean("m16_p90_s"),
+                "reach_per_text": delivery,
+                "router_util_p90": mean("router_util_p90"),
+                "router_util_over_25_share": mean("router_util_over_25_share"),
             }
         passing = [load for load, row in levels.items() if row["functional"]]
         entry = {
