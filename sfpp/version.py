@@ -1303,11 +1303,12 @@ HISTORY = [
     (
         "1.60.0",
         "AirTime's periodic send gates are on by default for position, telemetry, NodeInfo and "
-        "neighbour-info: 25 % polite / 40 % impolite, NodeInfo at 40 %, plus the half-duty air "
-        "gate, through the same utilgate.check the SF++ gate uses; --no-channel-util-gate is the "
-        "off arm. Two default-OFF levers remain for the other gaps: --firmware-position-dedup "
-        "(6 h 6 min stationary floor and 6 h TrafficManagement dedup) and --firmware-relay-retx "
-        "(intermediate next-hop relay retransmission and the 0-hop ACK). RepeatScalingModule is "
+        "neighbour-info: 25 % polite / 40 % impolite, NodeInfo and device telemetry on the "
+        "router/sensor roles at 40 %, plus the half-duty air gate, through the same utilgate.check "
+        "the SF++ gate uses; --no-channel-util-gate is the off arm. Two default-OFF levers remain: "
+        "--firmware-position-dedup uses a per-node position-cell fingerprint, so only an unchanged "
+        "position is held to the 6 h 6 min floor and deduped, and --firmware-relay-retx gives an "
+        "intermediate next-hop relay the firmware's retransmission ladder and 0-hop ACK. RepeatScalingModule is "
         "aligned with the firmware branch: 16 tracker slots (MAX_TX_QUEUE), oldest-claim "
         "eviction/refresh, the queued-relay portnum cache, the non-broadcast-DM-only opaque "
         "header rule, and the denominator-scaled zero-hop busy estimate.",
