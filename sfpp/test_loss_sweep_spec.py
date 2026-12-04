@@ -27,7 +27,7 @@ class LossSweepSpec(unittest.TestCase):
         self.assertIn("11170", base)
         self.assertIn("30770", base)
         self.assertNotIn("--mvp", base)
-        self.assertEqual(list(spec["arms"]), ["observed-nosfpp"])
+        self.assertEqual(sorted(spec["arms"]), ["observed-nosfpp", "observed-sfpp"])
 
     def test_seven_loss_cells_seventy_jobs(self):
         spec = self._spec()
@@ -38,7 +38,7 @@ class LossSweepSpec(unittest.TestCase):
             self.assertEqual(cell[cell.index("--preset") + 1], "MEDIUM_FAST")
         with tempfile.TemporaryDirectory() as tmp:
             jobs = CR.plan(spec, Path(tmp), "HEAD", [])
-        self.assertEqual(len(jobs), 70)
+        self.assertEqual(len(jobs), 140)
 
 
 if __name__ == "__main__":
