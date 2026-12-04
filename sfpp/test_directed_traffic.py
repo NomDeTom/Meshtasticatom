@@ -33,3 +33,127 @@ class DirectedProfiles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import random
+
+from . import campaign as C
+from . import mesh as M
+
+HOUR_MS = 3_600_000.0
+
+
+def _mesh(seed=5):
+    return M.build(M.make_config(), 12, 6000.0, random.Random(seed), hop_limit=3, profile="2.8")
+
+
+def _schedule_one(name, duration_ms=1000 * HOUR_MS):
+    """Run one profile class on its own and return every packet it put through originate."""
+    mesh = _mesh()
+    for peer in range(1, len(mesh.nodes)):
+        mesh.note_heard(peer, 0)
+    cls = next(c for c in traffic.mix_for_profile("westcoast") if c.name == name)
+    gen = traffic.Generator(mesh, random.Random(7), bytes(range(16)), mix=(cls,))
+    sent = []
+    originate = mesh.originate
+
+    def record(node, portnum, size, **kwargs):
+        packet = originate(node, portnum, size, **kwargs)
+        if packet is not None:
+            sent.append(packet)
+        return packet
+
+    mesh.originate = record
+    gen.schedule(duration_ms)
+    mesh.run(duration_ms)
+    return sent, gen
+
+
+class TriggerWiring(unittest.TestCase):
+    def test_traffic_profile_defaults_off(self):
+        opts = C.build_parser().parse_args([])
+        self.assertEqual(opts.traffic_profile, "default")
+
+    def test_traffic_profile_names_a_profile(self):
+        opts = C.build_parser().parse_args(["--traffic-profile", "westcoast"])
+        self.assertEqual(opts.traffic_profile, "westcoast")
+
+    def test_an_unknown_profile_is_a_parser_error(self):
+        with self.assertRaises(SystemExit):
+            C.build_parser().parse_args(["--traffic-profile", "bogus"])
+
+    def test_dm_per_hour_does_not_zero_the_profile_classes(self):
+        opts = C.build_parser().parse_args(
+            ["--traffic-profile", "westcoast", "--dm-per-hour", "6"]
+        )
+        mix = [C._traffic_class(opts, c) for c in traffic.mix_for_profile("westcoast")]
+        dm = next(c for c in mix if c.name == "dm")
+        reply = next(c for c in mix if c.name == "nodeinfo_reply")
+        self.assertEqual(dm.per_hour, 6.0)
+        self.assertGreater(reply.per_hour, 0.0)
+
+    def test_traceroute_uses_the_route_discovery_trigger(self):
+        sent, _ = _schedule_one("traceroute")
+        probes = [p for p in sent if p.portnum == M.TRACEROUTE_PORTNUM]
+        self.assertTrue(probes, "no traceroute request was originated")
+        self.assertTrue(all(p.route is not None for p in probes))
+
+    def test_position_request_sets_want_response_and_is_addressed(self):
+        sent, _ = _schedule_one("position_request")
+        requests = [p for p in sent if p.kind == "position_request"]
+        self.assertTrue(requests, "no position request was originated")
+        self.assertTrue(all(p.want_response for p in requests))
+        self.assertTrue(all(p.destination != M.BROADCAST for p in requests))
+
+    def test_nodeinfo_reply_is_requested_not_timer_emitted(self):
+        sent, _ = _schedule_one("nodeinfo_reply")
+        requests = [p for p in sent if p.kind == "nodeinfo_request"]
+        self.assertTrue(requests, "no nodeinfo request was originated")
+        self.assertTrue(all(p.want_response for p in requests))
+        replies = [p for p in sent if p.kind == "nodeinfo_reply"]
+        self.assertTrue(replies, "a delivered request did not cause a reply")
+        self.assertLessEqual(len(replies), len(requests), "one reply per request at most")
+
+    def test_neighbour_info_is_a_broadcast_not_a_dm(self):
+        sent, _ = _schedule_one("neighbourinfo")
+        packets = [p for p in sent if p.portnum == traffic.NEIGHBORINFO_APP]
+        self.assertTrue(packets, "no neighbour-info was originated")
+        self.assertTrue(all(p.destination == M.BROADCAST for p in packets))
+
+    def test_a_nodeinfo_request_causes_a_reply_at_the_addressee(self):
+        mesh = _mesh()
+        mesh.note_heard(1, 0)
+        request = mesh.originate(
+            0,
+            M.NODEINFO_PORTNUM,
+            40,
+            kind="nodeinfo_request",
+            destination=1,
+            want_response=True,
+            hop_limit=3,
+        )
+        reply = mesh._perhaps_nodeinfo_reply(1, request)
+        self.assertIsNotNone(reply)
+        self.assertEqual(reply.kind, "nodeinfo_reply")
+        self.assertEqual(reply.destination, 0)
+        self.assertEqual(reply.portnum, M.NODEINFO_PORTNUM)
+        self.assertIsNone(mesh._perhaps_nodeinfo_reply(0, request), "the requester is not the addressee")
+        self.assertIsNone(mesh._perhaps_nodeinfo_reply(1, reply), "a reply is not re-answered")
+
+    def test_a_position_request_causes_a_reply_at_the_addressee(self):
+        mesh = _mesh()
+        mesh.note_heard(1, 0)
+        request = mesh.originate(
+            0,
+            traffic.POSITION_APP,
+            30,
+            kind="position_request",
+            destination=1,
+            want_response=True,
+            hop_limit=3,
+        )
+        reply = mesh._perhaps_position_reply(1, request)
+        self.assertIsNotNone(reply)
+        self.assertEqual(reply.kind, "position_reply")
+        self.assertEqual(reply.destination, 0)
+        self.assertIsNone(mesh._perhaps_position_reply(0, request))

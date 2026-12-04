@@ -234,6 +234,7 @@ PERIODIC_GATE_PORTNUMS = (3, 4, 67)  # POSITION_APP, NODEINFO_APP, TELEMETRY_APP
 # mesh.proto portnums the transport itself reads. NodeInfo is the one that carries a public key, so
 # it is where a node learns whom it can encrypt to.
 NODEINFO_PORTNUM = 4
+POSITION_PORTNUM = 3
 ROUTING_PORTNUM = 5  # ROUTING_APP, which is what an ACK is
 KEY_VERIFICATION_PORTNUM = 12  # KEY_VERIFICATION_APP, exempt from STRICT like routing
 TRACEROUTE_PORTNUM = 70  # TRACEROUTE_APP, whose payload is a RouteDiscovery
@@ -795,6 +796,9 @@ class Packet:
         "rx_snr",
         "priority",
         "want_ack",
+        # MeshPacket.decoded.want_response: the sender asks the addressee for a reply. A module
+        # that answers does so because it received this, not on its own timer.
+        "want_response",
         "xeddsa_signed",
         "pki_encrypted",
         "coding_rate",
@@ -826,6 +830,7 @@ class Packet:
         destination=BROADCAST,
         priority=None,
         want_ack=False,
+        want_response=False,
         request_id=0,
         reply_id=0,
         opaque=False,
@@ -864,6 +869,7 @@ class Packet:
             else (PRIORITY_RELIABLE if want_ack else PRIORITY_DEFAULT)
         )
         self.want_ack = want_ack
+        self.want_response = want_response
         self.request_id = request_id
         self.reply_id = reply_id
         # A packet this node cannot decrypt. It never enters packet history or the app layer; the
@@ -892,6 +898,7 @@ class Packet:
             destination=self.destination,
             priority=self.priority,
             want_ack=self.want_ack,
+            want_response=self.want_response,
             request_id=self.request_id,
             reply_id=self.reply_id,
             opaque=self.opaque,
@@ -4442,6 +4449,8 @@ class Mesh:
         if self.on_receive is not None:
             self.on_receive(node, packet, rssi, snr)
         self._perhaps_ack(rx, heard)
+        self._perhaps_nodeinfo_reply(rx, heard)
+        self._perhaps_position_reply(rx, heard)
         self._perhaps_traceroute_reply(rx, heard)
         self.perhaps_rebroadcast(rx, heard)
 
@@ -4784,7 +4793,7 @@ class Mesh:
 
     # ---- traceroute (TraceRouteModule) -------------------------------------------------
 
-    def send_traceroute(self, src, destination):
+    def send_traceroute(self, src, destination, length=TRACEROUTE_BASE_BYTES):
         """Start a route discovery. Each relay appends itself; the destination replies.
 
         The reply is what teaches: a node in the returned route learns every node beyond it.
@@ -4792,7 +4801,7 @@ class Mesh:
         packet = self.originate(
             src,
             TRACEROUTE_PORTNUM,
-            TRACEROUTE_BASE_BYTES,
+            length,
             kind="traceroute",
             destination=destination,
         )
@@ -4817,6 +4826,48 @@ class Mesh:
         # costs; both arrays ride the same RouteDiscovery.
         recorded = len(relay.route) + len(relay.route_back or [])
         relay.length = TRACEROUTE_BASE_BYTES + recorded * TRACEROUTE_BYTES_PER_HOP
+
+    def _perhaps_nodeinfo_reply(self, rx, packet):
+        """NodeInfoModule::allocReply at the addressee of a request that set want_response."""
+        if (
+            packet.portnum != NODEINFO_PORTNUM
+            or not packet.want_response
+            or packet.destination != rx
+            or packet.origin == rx
+        ):
+            return None
+        reply = self.originate(
+            rx,
+            NODEINFO_PORTNUM,
+            packet.length,
+            kind="nodeinfo_reply",
+            destination=packet.origin,
+            hop_limit=3,
+        )
+        if reply is not None:
+            self.stats["nodeinfo_replies"] = self.stats.get("nodeinfo_replies", 0) + 1
+        return reply
+
+    def _perhaps_position_reply(self, rx, packet):
+        """PositionModule::allocReply at the addressee of a position request."""
+        if (
+            packet.portnum != POSITION_PORTNUM
+            or not packet.want_response
+            or packet.destination != rx
+            or packet.origin == rx
+        ):
+            return None
+        reply = self.originate(
+            rx,
+            POSITION_PORTNUM,
+            packet.length,
+            kind="position_reply",
+            destination=packet.origin,
+            hop_limit=3,
+        )
+        if reply is not None:
+            self.stats["position_replies"] = self.stats.get("position_replies", 0) + 1
+        return reply
 
     def _perhaps_traceroute_reply(self, rx, packet):
         """The destination answers, carrying the route the request accumulated on the way out."""
@@ -5406,6 +5457,7 @@ class Mesh:
         hop_limit=None,
         destination=BROADCAST,
         want_ack=False,
+        want_response=False,
         priority=None,
         request_id=0,
         reply_id=0,
@@ -5499,6 +5551,7 @@ class Mesh:
             destination=destination,
             priority=priority,
             want_ack=want_ack,
+            want_response=want_response,
             request_id=request_id,
             reply_id=reply_id,
             opaque=opaque,

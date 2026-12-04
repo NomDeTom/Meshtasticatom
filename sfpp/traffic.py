@@ -407,13 +407,17 @@ class Generator:
         for cls in mix:
             if cls.directed:
                 # A class with no rate draws nothing, not even its emitter set: a sample() here
-                # would shift every later schedule off the shared stream.
-                if cls.per_hour <= 0 or not self.dm_pool:
+                # would shift every later schedule off the shared stream. A routing ACK is only
+                # ever caused by a want-ack packet, so it has no timer of its own.
+                if cls.per_hour <= 0 or cls.name == "routing_ack":
                     self.emitters[cls.name] = set()
                     continue
-                # Only nodes that originate, and only from the DM pool - `node_fraction` then says
-                # what share of those actually have someone typing on them.
-                pool = self.dm_pool
+                # A DM comes from a person at a CLIENT/CLIENT_MUTE; a protocol request or a
+                # neighbour-info comes from any role, routers included.
+                pool = self.dm_pool if cls.name == "dm" else list(range(node_count))
+                if not pool:
+                    self.emitters[cls.name] = set()
+                    continue
                 count = min(len(pool), max(1, int(round(len(pool) * cls.node_fraction))))
                 self.emitters[cls.name] = set(rng.sample(pool, count))
                 continue
@@ -534,6 +538,98 @@ class Generator:
                         self._schedule_one(node, cls, t, adaptive=adaptive, dropped=dropped)
                     t += self.rng.expovariate(1.0 / mean_gap_ms)
 
+    def _emit_directed(self, node, cls, size, dropped):
+        """The trigger a directed class carries: a DM, a request, a probe or a broadcast.
+
+        A reply class (nodeinfo_reply, routing_ack) is not emitted here - a request goes out and
+        the receive path answers it.
+        """
+        if cls.name == "routing_ack":
+            return
+        radio = self.mesh.nodes[node]
+        if cls.name in ("dm", "pki_dm"):
+            peers = [p for p in self.dm_targets if p != node and radio.knows_key(p)]
+            if not peers:
+                # Nobody addressable yet - early in a run, before nodeinfo has spread. A real
+                # outcome, and the reason an operator's first DM on a fresh node fails.
+                self.dm_no_addressable += 1
+                return
+            target = self.rng.choice(peers)
+            if dropped:
+                return
+            packet = self.mesh.originate(
+                node,
+                cls.portnum,
+                size,
+                kind=cls.name,
+                destination=target,
+                want_ack=True,
+                pki=True,
+                payload=None if self.archive_dms else b"",
+            )
+            if packet is None:
+                # No key for the peer, so the firmware never composes it. Counted, because an
+                # undeliverable DM is a real outcome and not the same as a lost one.
+                self.dm_no_key += 1
+                return
+            self.dm_sent[packet.id] = (node, target, self.mesh.now)
+            if self.archive_dms:
+                obj = self._make_object(
+                    node, packet.id, size, destination=target, packet=packet
+                )
+                packet.payload = obj.message_hash
+                self.objects[obj.message_hash] = obj
+                self.text_order.append(obj.message_hash)
+                self.class_order.setdefault("text", []).append(obj.message_hash)
+            self.originated[cls.name] += 1
+            self._note_origination(cls.name)
+            return
+        if cls.name == "neighbourinfo":
+            if dropped:
+                return
+            packet = self.mesh.originate(node, cls.portnum, size, kind=cls.name)
+            if packet is None:
+                return
+            self.originated[cls.name] += 1
+            self._note_origination(cls.name)
+            return
+        peers = [p for p in radio.nodedb if p != node and self.mesh.nodes[p].online]
+        if not peers:
+            return
+        target = self.rng.choice(peers)
+        if dropped:
+            return
+        if cls.name == "traceroute":
+            packet = self.mesh.send_traceroute(node, target, size)
+        elif cls.name == "nodeinfo_reply":
+            packet = self.mesh.originate(
+                node,
+                cls.portnum,
+                size,
+                kind="nodeinfo_request",
+                destination=target,
+                want_response=True,
+                hop_limit=3,
+            )
+        elif cls.name == "position_request":
+            packet = self.mesh.originate(
+                node,
+                cls.portnum,
+                size,
+                kind="position_request",
+                destination=target,
+                want_response=True,
+                hop_limit=3,
+            )
+        else:
+            packet = self.mesh.originate(
+                node, cls.portnum, size, kind=cls.name, destination=target
+            )
+        if packet is None:
+            return
+        self.originated[cls.name] += 1
+        self._note_origination(cls.name)
+
     def _schedule_one(self, node, cls, when, adaptive=False, dropped=False):
         size = self._size(cls)
 
@@ -544,48 +640,7 @@ class Generator:
                 if self.rng.random() > self.congestion_floor / self.node_congestion(node):
                     return
             if cls.directed:
-                # A fresh peer each time, from those whose keys this node holds - the list the
-                # firmware's DM UI shows. Drawing from the whole mesh measures keys, not delivery.
-                radio = self.mesh.nodes[node]
-                peers = [
-                    p
-                    for p in self.dm_targets
-                    if p != node and radio.knows_key(p)
-                ]
-                if not peers:
-                    # Nobody addressable yet - early in a run, before nodeinfo has spread. A real
-                    # outcome, and the reason an operator's first DM on a fresh node fails.
-                    self.dm_no_addressable += 1
-                    return
-                target = self.rng.choice(peers)
-                if dropped:
-                    return
-                packet = self.mesh.originate(
-                    node,
-                    cls.portnum,
-                    size,
-                    kind=cls.name,
-                    destination=target,
-                    want_ack=True,
-                    pki=True,
-                    payload=None if self.archive_dms else b"",
-                )
-                if packet is None:
-                    # No key for the peer, so the firmware never composes it. Counted, because an
-                    # undeliverable DM is a real outcome and not the same as a lost one.
-                    self.dm_no_key += 1
-                    return
-                self.dm_sent[packet.id] = (node, target, self.mesh.now)
-                if self.archive_dms:
-                    obj = self._make_object(
-                        node, packet.id, size, destination=target, packet=packet
-                    )
-                    packet.payload = obj.message_hash
-                    self.objects[obj.message_hash] = obj
-                    self.text_order.append(obj.message_hash)
-                    self.class_order.setdefault("text", []).append(obj.message_hash)
-                self.originated[cls.name] += 1
-                self._note_origination(cls.name)
+                self._emit_directed(node, cls, size, dropped)
                 return
             if cls.archived:
                 if dropped:
@@ -704,6 +759,7 @@ _EASTCOAST = (
     Class("position_request", POSITION_APP, 0.004, 45.1, 12, 1.0, directed=True, reply_to="position_request"),
 )
 _PROFILES = {"default": (), "westcoast": _WESTCOAST, "eastcoast": _EASTCOAST}
+PROFILES = tuple(_PROFILES)
 # Broadcast classes as captured, so the packet-share check uses the real denominators.
 _OBSERVED = {
     "westcoast": (Class("position", POSITION_APP, 0.155, 20, 4, 1.0, router_per_hour=1.0 / 12),

@@ -241,7 +241,7 @@ MIX = (
 
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
-    if cls.directed:
+    if cls.name == "dm":
         return replace(cls, per_hour=float(getattr(opts, "dm_per_hour", 0.0)))
     interval_option = {
         "position": "position_interval_s",
@@ -1411,7 +1411,12 @@ class Campaign:
             self.mesh,
             self.rng,
             self.root_hash,
-            mix=tuple(_traffic_class(opts, c) for c in MIX),
+            mix=tuple(
+                _traffic_class(opts, c)
+                for c in T.mix_for_profile(
+                    getattr(opts, "traffic_profile", "default")
+                )
+            ),
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
@@ -10565,6 +10570,14 @@ def build_parser():
         "published before this existed was measured without them. Ends are drawn from CLIENT and "
         "CLIENT_MUTE only - a router is infrastructure on a mast, and the addressed traffic it sees "
         "in the field is an admin session, which is modelled separately",
+    )
+    ap.add_argument(
+        "--traffic-profile",
+        default="default",
+        choices=tuple(T.PROFILES),
+        help="a named directed-traffic mix on top of the broadcast classes. `default` is off, so "
+        "every run made before the directed classes existed reproduces; the named profiles add "
+        "their request/reply triggers and routing ACKs",
     )
     ap.add_argument(
         "--dm-originator-fraction",
