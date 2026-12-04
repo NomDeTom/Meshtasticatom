@@ -61,7 +61,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sim-campaigns-${{ inputs.spec }}-${{ inputs.commit || github.sha }}
+  group: sim-campaigns-${{ inputs.spec }}-${{ inputs.commit || github.sha }}-${{ inputs.cells }}
   cancel-in-progress: false
 
 env:
