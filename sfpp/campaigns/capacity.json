@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "capacity",
-  "question": "Per preset and profile, what density does the mesh carry before p90 node utilisation exceeds 25% or flood delivery falls >2 pts below its density-1 value, and what does SF++ cost in that headroom?",
+  "question": "On the calibrated westcoast-mesh world (today = density 3, 15% per-reception loss, no congestion scaling on the observed profile), per preset and profile: what multiplier of today's load does the mesh carry before p90 node utilisation exceeds 25% or flood delivery falls >2 pts below its D1 value, and what does SF++ cost in that headroom? D<k> is k x today's density (D1=3, D1.5=4.5, D2=6, D3=9, D4=12); D1 is the reference.",
   "tool": "campaign",
   "world": "none",
   "base": [
@@ -36,9 +36,11 @@
     "--capture-collision",
     "--track-detection",
     "--topology-file",
-    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
     "--role-assign",
-    "degree:0.10"
+    "degree:0.10",
+    "--extra-loss",
+    "0.15"
   ],
   "arms": {
     "nosfpp": [
@@ -53,7 +55,7 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "1",
+      "3",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -61,13 +63,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF7-D1-fw": [
       "--preset",
       "SHORT_FAST",
       "--density",
-      "1",
+      "3",
       "--hours",
       "24"
     ],
@@ -75,7 +78,7 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "1.5",
+      "4.5",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -83,13 +86,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF7-D1.5-fw": [
       "--preset",
       "SHORT_FAST",
       "--density",
-      "1.5",
+      "4.5",
       "--hours",
       "24"
     ],
@@ -97,7 +101,7 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "2",
+      "6",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -105,13 +109,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF7-D2-fw": [
       "--preset",
       "SHORT_FAST",
       "--density",
-      "2",
+      "6",
       "--hours",
       "24"
     ],
@@ -119,7 +124,7 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "3",
+      "9",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -127,13 +132,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF7-D3-fw": [
       "--preset",
       "SHORT_FAST",
       "--density",
-      "3",
+      "9",
       "--hours",
       "24"
     ],
@@ -141,7 +147,7 @@
       "--preset",
       "SHORT_FAST",
       "--density",
-      "4",
+      "12",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -149,13 +155,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF7-D4-fw": [
       "--preset",
       "SHORT_FAST",
       "--density",
-      "4",
+      "12",
       "--hours",
       "24"
     ],
@@ -163,7 +170,7 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "1",
+      "3",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -171,13 +178,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF8-D1-fw": [
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "1",
+      "3",
       "--hours",
       "24"
     ],
@@ -185,7 +193,7 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "1.5",
+      "4.5",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -193,13 +201,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF8-D1.5-fw": [
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "1.5",
+      "4.5",
       "--hours",
       "24"
     ],
@@ -207,7 +216,7 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "2",
+      "6",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -215,13 +224,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF8-D2-fw": [
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "2",
+      "6",
       "--hours",
       "24"
     ],
@@ -229,7 +239,7 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "3",
+      "9",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -237,13 +247,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF8-D3-fw": [
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "3",
+      "9",
       "--hours",
       "24"
     ],
@@ -251,7 +262,7 @@
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "4",
+      "12",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -259,13 +270,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF8-D4-fw": [
       "--preset",
       "SHORT_SLOW",
       "--density",
-      "4",
+      "12",
       "--hours",
       "24"
     ],
@@ -273,7 +285,7 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "1",
+      "3",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -281,13 +293,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF9-D1-fw": [
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "1",
+      "3",
       "--hours",
       "24"
     ],
@@ -295,7 +308,7 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "1.5",
+      "4.5",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -303,13 +316,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF9-D1.5-fw": [
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "1.5",
+      "4.5",
       "--hours",
       "24"
     ],
@@ -317,7 +331,7 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "2",
+      "6",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -325,13 +339,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF9-D2-fw": [
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "2",
+      "6",
       "--hours",
       "24"
     ],
@@ -339,7 +354,7 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "3",
+      "9",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -347,13 +362,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF9-D3-fw": [
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "3",
+      "9",
       "--hours",
       "24"
     ],
@@ -361,7 +377,7 @@
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "4",
+      "12",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -369,13 +385,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF9-D4-fw": [
       "--preset",
       "MEDIUM_FAST",
       "--density",
-      "4",
+      "12",
       "--hours",
       "24"
     ],
@@ -383,7 +400,7 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "1",
+      "3",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -391,13 +408,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF10-D1-fw": [
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "1",
+      "3",
       "--hours",
       "24"
     ],
@@ -405,7 +423,7 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "1.5",
+      "4.5",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -413,13 +431,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF10-D1.5-fw": [
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "1.5",
+      "4.5",
       "--hours",
       "24"
     ],
@@ -427,7 +446,7 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "2",
+      "6",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -435,13 +454,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF10-D2-fw": [
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "2",
+      "6",
       "--hours",
       "24"
     ],
@@ -449,7 +469,7 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "3",
+      "9",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -457,13 +477,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF10-D3-fw": [
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "3",
+      "9",
       "--hours",
       "24"
     ],
@@ -471,7 +492,7 @@
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "4",
+      "12",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -479,13 +500,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF10-D4-fw": [
       "--preset",
       "MEDIUM_SLOW",
       "--density",
-      "4",
+      "12",
       "--hours",
       "24"
     ],
@@ -493,7 +515,7 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "1",
+      "3",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -501,13 +523,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF11-D1-fw": [
       "--preset",
       "LONG_FAST",
       "--density",
-      "1",
+      "3",
       "--hours",
       "24"
     ],
@@ -515,7 +538,7 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "1.5",
+      "4.5",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -523,13 +546,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF11-D1.5-fw": [
       "--preset",
       "LONG_FAST",
       "--density",
-      "1.5",
+      "4.5",
       "--hours",
       "24"
     ],
@@ -537,7 +561,7 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "2",
+      "6",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -545,13 +569,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF11-D2-fw": [
       "--preset",
       "LONG_FAST",
       "--density",
-      "2",
+      "6",
       "--hours",
       "24"
     ],
@@ -559,7 +584,7 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "3",
+      "9",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -567,13 +592,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF11-D3-fw": [
       "--preset",
       "LONG_FAST",
       "--density",
-      "3",
+      "9",
       "--hours",
       "24"
     ],
@@ -581,7 +607,7 @@
       "--preset",
       "LONG_FAST",
       "--density",
-      "4",
+      "12",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -589,13 +615,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF11-D4-fw": [
       "--preset",
       "LONG_FAST",
       "--density",
-      "4",
+      "12",
       "--hours",
       "24"
     ],
@@ -603,7 +630,7 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "1",
+      "3",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -611,13 +638,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF12-D1-fw": [
       "--preset",
       "BW250_SF12",
       "--density",
-      "1",
+      "3",
       "--hours",
       "24"
     ],
@@ -625,7 +653,7 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "1.5",
+      "4.5",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -633,13 +661,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF12-D1.5-fw": [
       "--preset",
       "BW250_SF12",
       "--density",
-      "1.5",
+      "4.5",
       "--hours",
       "24"
     ],
@@ -647,7 +676,7 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "2",
+      "6",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -655,13 +684,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF12-D2-fw": [
       "--preset",
       "BW250_SF12",
       "--density",
-      "2",
+      "6",
       "--hours",
       "24"
     ],
@@ -669,7 +699,7 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "3",
+      "9",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -677,13 +707,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF12-D3-fw": [
       "--preset",
       "BW250_SF12",
       "--density",
-      "3",
+      "9",
       "--hours",
       "24"
     ],
@@ -691,7 +722,7 @@
       "--preset",
       "BW250_SF12",
       "--density",
-      "4",
+      "12",
       "--position-interval-s",
       "11170",
       "--telemetry-interval-s",
@@ -699,13 +730,14 @@
       "--nodeinfo-interval-s",
       "20900",
       "--text-per-hour",
-      "0.16"
+      "0.16",
+      "--no-congestion-scaling"
     ],
     "SF12-D4-fw": [
       "--preset",
       "BW250_SF12",
       "--density",
-      "4",
+      "12",
       "--hours",
       "24"
     ]
@@ -729,5 +761,6 @@
       "node_util_p90_max": 25,
       "delivery_within_points": 2
     }
-  }
+  },
+  "note": "Calibrated capacity: the topology is westcoast-mesh-observed-anon and every cell runs at 3x the old density label (D1 is density 3 = today). --extra-loss 0.15 is in the base; the -obs cells add --no-congestion-scaling because the measured intervals already carry the devices' scaling, while the -fw cells keep the firmware-default scaling that defines that profile. Router and archive utilisation calibrate at D3-e15; average-node utilisation keeps the audience residual, so read the functional limit on the router/archive side as well as p90."
 }
