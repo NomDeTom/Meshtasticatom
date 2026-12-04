@@ -1611,6 +1611,11 @@ class Campaign:
         # Every class, not just the archived one: anything charged airtime needs its receptions
         # measured before an airtime share can be quoted against it.
         self.heard_by_class = {}
+        # The same receptions, kept only for the archive nodes: how many archives heard each
+        # originated broadcast, the hops it had taken by then and the last-hop SNR there. The
+        # calibration's hearing side reads this; an empty world with no archives reports None.
+        self.archive_by_class = {}
+        self._archive_nodes = None
         # Reception over time, in fixed bins: a 72-hour run reported as one mean is still one
         # number. 0 is off and leaves a run byte-identical to before this existed. MODEL.md.
         self.bin_ms = float(getattr(opts, "reception_bin_s", 0) or 0) * 1000.0
@@ -1933,13 +1938,31 @@ class Campaign:
 
     # ---- ingest -----------------------------------------------------------------------
 
-    def _note_class_reception(self, node, packet):
+    def _archive_indexes(self):
+        """The nodes the hearing target counts: the world's recorded archives, else the servers."""
+        if self._archive_nodes is None:
+            if self.scenario is not None and self.scenario.archives:
+                self._archive_nodes = set(self.scenario.archives)
+            else:
+                self._archive_nodes = set(self.servers)
+        return self._archive_nodes
+
+    def _note_class_reception(self, node, packet, snr=None):
         kind = packet.kind or str(packet.portnum)
         seen = self.heard_by_class.setdefault(kind, {})
         key = (node.index, packet.id)
         if key in seen:
             return
         seen[key] = True
+        if packet.destination == M.BROADCAST and node.index in self._archive_indexes():
+            heard = self.archive_by_class.setdefault(kind, {})
+            entry = heard.setdefault(
+                packet.id, {"nodes": 0, "hops": [], "snr": []}
+            )
+            entry["nodes"] += 1
+            entry["hops"].append(packet.hops_taken())
+            if snr is not None:
+                entry["snr"].append(float(snr))
         if self.bin_ms:
             # By reception time, not origination: over an hour-wide bin the two agree except at
             # the boundaries, which is why each bin records its own denominator. MODEL.md.
@@ -3100,7 +3123,7 @@ class Campaign:
                     if cls == proxy.content_class:
                         proxy._on_receive(node, packet, rssi, snr)
                         return
-        self._note_class_reception(node, packet)
+        self._note_class_reception(node, packet, snr)
         if (
             self.dm_transport == "transport"
             and packet.destination != M.BROADCAST
@@ -9651,6 +9674,26 @@ class Campaign:
                 "nodes_receiving_none": sum(1 for c in per_node if c == 0),
                 "archived": name in self.archived_kinds,
             }
+            heard = self.archive_by_class.get(name) or {}
+            if heard and sent:
+                # The calibration's hearing side: how many of the world's archives heard each
+                # originated broadcast, the hops it had taken there, and the last-hop SNR. The
+                # zero-receiver packets are kept in the distribution, so the mean is per origin.
+                receivers = [entry["nodes"] for entry in heard.values()]
+                receivers += [0] * max(0, sent - len(receivers))
+                hops = [hop for entry in heard.values() for hop in entry["hops"]]
+                snr = [value for entry in heard.values() for value in entry["snr"]]
+                out[name].update(
+                    {
+                        "archive_heard_share": round(len(heard) / sent, 4),
+                        "archive_receivers_per_packet": self._dist(receivers),
+                        "archive_hops": self._dist(hops),
+                        "archive_hop_counts": {
+                            str(hop): hops.count(hop) for hop in sorted(set(hops))
+                        },
+                        "archive_snr": self._dist(snr),
+                    }
+                )
             if name in self.archived_kinds and name != "text":
                 out[name]["repair"] = self._class_repair(name)
             # The vector the distribution was taken from. Six statistics cannot show which node is
