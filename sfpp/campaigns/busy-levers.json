@@ -1,0 +1,121 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "busy-levers",
+  "question": "On the calibrated US MediumFast world at density 1 (and a lighter 0.5), which single lever relieves the busy mesh most - hot-tail position brought to the firmware default, position off, telemetry off, nodeinfo off, a lower hop limit, a different router share, or a faster preset - and what does each cost in text delivery?",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "observed-nosfpp": [],
+    "position-default": [
+      "--position-interval-s",
+      "3600"
+    ],
+    "position-off": [
+      "--drop-class",
+      "position"
+    ],
+    "telemetry-off": [
+      "--drop-class",
+      "telemetry"
+    ],
+    "nodeinfo-off": [
+      "--drop-class",
+      "nodeinfo"
+    ],
+    "hop-limit-2": [
+      "--hop-limit",
+      "2"
+    ],
+    "router-share-05": [
+      "--role-assign",
+      "degree:0.05"
+    ],
+    "router-share-28": [
+      "--role-assign",
+      "degree:0.28"
+    ],
+    "faster-preset": [
+      "--preset",
+      "SHORT_FAST"
+    ]
+  },
+  "cells": {
+    "MF-D1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1"
+    ],
+    "MF-D0.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "0.5"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-busy-levers-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "One lever at a time against observed-nosfpp on the calibrated world. position-default is the uniform firmware client interval (1 h; routers clamp to 12 h), not a per-node hot-tail cap, which the uniform mix cannot express; position-off and nodeinfo-off are the upper bounds. NodeInfo DMs are not a separate class in the sim (the nodeinfo arm is the broadcast), so that lever is unmodelled and must be read as a broadcast bound. faster-preset overrides the cell preset with SHORT_FAST (SF7/BW250); the world's links are referenced at MEDIUM_FAST, so the SNR stays put. router-share-05/28 replace the degree:0.10 assignment. No SF++ arm here: this is the mesh as it is today."
+}
