@@ -36,6 +36,14 @@ class ObservedUsMediumFastWorld(unittest.TestCase):
             self.assertTrue(0 <= link["b"] < count)
             self.assertNotEqual(link["a"], link["b"])
 
+    def test_every_link_is_listed_both_ways(self):
+        # The sim fills rssi[i][j] only for the directed entries listed and follows those
+        # neighbours, so a one-way list fragments the mesh; the uk-mesh-region lists both directions.
+        directed = {(link["a"], link["b"]) for link in self.data["links"]}
+        self.assertEqual(len(directed), len(self.data["links"]))
+        for a, b in directed:
+            self.assertIn((b, a), directed)
+
     def test_it_carries_no_ids_or_names(self):
         forbidden = {"id", "node_id", "name", "long_name", "short_name", "hw_model"}
         for node in self.data["nodes"]:
