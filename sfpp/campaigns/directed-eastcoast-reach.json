@@ -50,7 +50,7 @@
       "--position-interval-s", "18367",
       "--telemetry-interval-s", "31579",
       "--nodeinfo-interval-s", "10651",
-      "--text-per-hour", "0.119"
+      "--text-per-hour", "0.2975"
     ]
   },
   "seeds": [1, 2, 3],

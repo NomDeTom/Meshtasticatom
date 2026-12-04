@@ -16,12 +16,19 @@ class DirectedProfiles(unittest.TestCase):
                                "traceroute", "routing_ack", "position_request"})
 
     def test_eastcoast_profile_directed_share_is_21_5_percent(self):
-        shares = traffic.packet_shares(traffic.observed_mix("eastcoast"))
+        shares = traffic.packet_shares(traffic.mix_for_profile("eastcoast"))
         self.assertAlmostEqual(sum(v for k, v in shares.items() if k in traffic.DIRECTED), 0.215, places=2)
 
     def test_westcoast_directed_share_is_12_2_percent(self):
-        shares = traffic.packet_shares(traffic.observed_mix("westcoast"))
+        shares = traffic.packet_shares(traffic.mix_for_profile("westcoast"))
         self.assertAlmostEqual(sum(v for k, v in shares.items() if k in traffic.DIRECTED), 0.122, places=2)
+
+    def test_westcoast_carries_the_captured_per_role_rates(self):
+        cls = next(c for c in traffic.mix_for_profile("westcoast") if c.name == "nodeinfo_reply")
+        rates = dict(cls.role_rates)
+        self.assertAlmostEqual(rates["CLIENT"], 0.007)
+        self.assertAlmostEqual(rates["CLIENT_BASE"], 0.004)
+        self.assertAlmostEqual(rates["ROUTER"], 0.019)
 
     def test_replies_are_caused_by_the_request_not_a_timer(self):
         mix = {c.name: c for c in traffic.mix_for_profile("westcoast")}
@@ -87,10 +94,10 @@ class TriggerWiring(unittest.TestCase):
             ["--traffic-profile", "westcoast", "--dm-per-hour", "6"]
         )
         mix = [C._traffic_class(opts, c) for c in traffic.mix_for_profile("westcoast")]
-        dm = next(c for c in mix if c.name == "dm")
         reply = next(c for c in mix if c.name == "nodeinfo_reply")
-        self.assertEqual(dm.per_hour, 6.0)
         self.assertGreater(reply.per_hour, 0.0)
+        dm = next(c for c in C.MIX if c.name == "dm")
+        self.assertEqual(C._traffic_class(opts, dm).per_hour, 6.0)
 
     def test_traceroute_uses_the_route_discovery_trigger(self):
         sent, _ = _schedule_one("traceroute")
@@ -119,6 +126,27 @@ class TriggerWiring(unittest.TestCase):
         packets = [p for p in sent if p.portnum == traffic.NEIGHBORINFO_APP]
         self.assertTrue(packets, "no neighbour-info was originated")
         self.assertTrue(all(p.destination == M.BROADCAST for p in packets))
+
+    def test_no_peer_means_no_request_and_no_reply_class_packet(self):
+        """A reply class has no timer: with nobody known, the run sends no request or reply."""
+        mesh = _mesh()
+        cls = [c for c in traffic.mix_for_profile("westcoast")
+               if c.name in ("nodeinfo_reply", "position_request", "traceroute")]
+        gen = traffic.Generator(mesh, random.Random(7), bytes(range(16)), mix=tuple(cls))
+        sent = []
+        originate = mesh.originate
+
+        def record(node, portnum, size, **kwargs):
+            packet = originate(node, portnum, size, **kwargs)
+            if packet is not None:
+                sent.append(packet)
+            return packet
+
+        mesh.originate = record
+        gen.schedule(1000 * HOUR_MS)
+        mesh.run(1000 * HOUR_MS)
+        self.assertFalse([p for p in sent if p.kind in
+                          ("nodeinfo_request", "nodeinfo_reply", "position_request", "traceroute")])
 
     def test_a_nodeinfo_request_causes_a_reply_at_the_addressee(self):
         mesh = _mesh()

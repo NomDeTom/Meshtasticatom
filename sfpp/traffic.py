@@ -53,6 +53,9 @@ class Class:
     router_per_hour: float | None = None
     # A directed class a reply to a named request is caused by that packet, not a timer.
     reply_to: str | None = None
+    # Per-role rates where the capture separates them. Empty uses `per_hour` for every role; the
+    # aggregate `per_hour` stays the captured mean the share check compares.
+    role_rates: tuple = ()
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
@@ -479,6 +482,10 @@ class Generator:
         or device traffic; text is the archived user traffic. Density multiplies every rate by n.
         """
         cls = next(c for c in self.mix if c.name == name)
+        if cls.directed and cls.name != "dm" and cls.role_rates:
+            rate = dict(cls.role_rates).get(self.mesh.nodes[node_index].role)
+            if rate is not None:
+                return rate * self.density
         if cls.archived:
             return cls.per_hour * (self.text_scale if name == "text" else 1.0) * self.density
         if name in ("position", "telemetry") and self._unscaled_role(node_index):
@@ -743,12 +750,21 @@ TRACEROUTE_APP = 70
 DIRECTED = ("nodeinfo_reply", "neighbourinfo", "pki_dm", "traceroute", "routing_ack", "position_request")
 
 _WESTCOAST = (
-    Class("nodeinfo_reply", NODEINFO_APP, 0.019, 105.5, 15, 1.0, directed=True, reply_to="nodeinfo"),
-    Class("neighbourinfo", NEIGHBORINFO_APP, 0.0073, 42, 20, 1.0, directed=True, reply_to="neighbourinfo_periodic"),
-    Class("pki_dm", TEXT_MESSAGE_APP, 0.0074, 76.9, 45, 1.0, directed=True, reply_to="user"),
-    Class("traceroute", TRACEROUTE_APP, 0.0046, 78.5, 35, 1.0, directed=True, reply_to="traceroute_request"),
+    Class("nodeinfo_reply", NODEINFO_APP, 0.019, 105.5, 15, 1.0, directed=True,
+          reply_to="nodeinfo", role_rates=(("CLIENT", 0.007), ("CLIENT_MUTE", 0.007),
+          ("CLIENT_BASE", 0.004), ("ROUTER", 0.019), ("ROUTER_LATE", 0.019), ("REPEATER", 0.019))),
+    Class("neighbourinfo", NEIGHBORINFO_APP, 0.0073, 42, 20, 1.0, directed=True,
+          reply_to="neighbourinfo_periodic", role_rates=(("CLIENT", 0.002), ("CLIENT_MUTE", 0.002),
+          ("CLIENT_BASE", 0.007), ("ROUTER", 0.025), ("ROUTER_LATE", 0.025), ("REPEATER", 0.025))),
+    Class("pki_dm", TEXT_MESSAGE_APP, 0.0074, 76.9, 45, 1.0, directed=True,
+          reply_to="user", role_rates=(("CLIENT", 0.0074), ("CLIENT_MUTE", 0.0074),
+          ("CLIENT_BASE", 0.010), ("ROUTER", 0.021), ("ROUTER_LATE", 0.021), ("REPEATER", 0.0074))),
+    Class("traceroute", TRACEROUTE_APP, 0.0046, 78.5, 35, 1.0, directed=True,
+          reply_to="traceroute_request", role_rates=(("CLIENT", 0.0046), ("CLIENT_MUTE", 0.006),
+          ("CLIENT_BASE", 0.0046), ("ROUTER", 0.010), ("ROUTER_LATE", 0.010), ("REPEATER", 0.0046))),
     Class("routing_ack", ROUTING_APP, 0.0034, 29.0, 0, 1.0, directed=True, reply_to="want_ack_packet"),
-    Class("position_request", POSITION_APP, 0.0015, 45.1, 12, 1.0, directed=True, reply_to="position_request"),
+    Class("position_request", POSITION_APP, 0.0015, 45.1, 12, 1.0, directed=True,
+          reply_to="position_request", role_rates=(("TRACKER", 0.002), ("TAK", 0.002))),
 )
 _EASTCOAST = (
     Class("nodeinfo_reply", NODEINFO_APP, 0.131, 105.5, 15, 1.0, directed=True, reply_to="nodeinfo"),
@@ -758,32 +774,39 @@ _EASTCOAST = (
     Class("routing_ack", ROUTING_APP, 0.013, 29.0, 0, 1.0, directed=True, reply_to="want_ack_packet"),
     Class("position_request", POSITION_APP, 0.004, 45.1, 12, 1.0, directed=True, reply_to="position_request"),
 )
-_PROFILES = {"default": (), "westcoast": _WESTCOAST, "eastcoast": _EASTCOAST}
-PROFILES = tuple(_PROFILES)
-# Broadcast classes as captured, so the packet-share check uses the real denominators.
+# Broadcast classes as captured. These are the profile's own broadcast rates, so the share check
+# reads the same mix a run uses. Text is the archived class and keeps DEFAULT_MIX's 40% emitters;
+# its per_hour is the per-emitter rate that yields the captured per-node mean.
 _OBSERVED = {
     "westcoast": (Class("position", POSITION_APP, 0.155, 20, 4, 1.0, router_per_hour=1.0 / 12),
                   Class("telemetry", TELEMETRY_APP, 0.063, 24, 6, 1.0, router_per_hour=1.0 / 12),
                   Class("nodeinfo", NODEINFO_APP, 0.086, 40, 8, 1.0, congestion_scaled=False),
-                  Class("text", TEXT_MESSAGE_APP, 0.003, 53, 20, 1.0, archived=True)),
+                  Class("text", TEXT_MESSAGE_APP, 0.0075, 53, 20, 0.4, archived=True)),
     "eastcoast": (Class("position", POSITION_APP, 0.196, 20, 4, 1.0, router_per_hour=1.0 / 12),
                   Class("telemetry", TELEMETRY_APP, 0.114, 24, 6, 1.0, router_per_hour=1.0 / 12),
                   Class("nodeinfo", NODEINFO_APP, 0.338, 40, 8, 1.0, congestion_scaled=False),
-                  Class("text", TEXT_MESSAGE_APP, 0.119, 53, 20, 1.0, archived=True)),
+                  Class("text", TEXT_MESSAGE_APP, 0.2975, 53, 20, 0.4, archived=True)),
 }
+_PROFILES = {
+    "default": (),
+    "westcoast": tuple(_OBSERVED["westcoast"]) + _WESTCOAST,
+    "eastcoast": tuple(_OBSERVED["eastcoast"]) + _EASTCOAST,
+}
+PROFILES = tuple(_PROFILES)
 
 
 def observed_mix(name):
-    """The captured broadcast classes plus the profile's directed classes (the share check)."""
-    if name not in _OBSERVED: raise ValueError(f"no observed mix for {name!r}")
-    return tuple(_OBSERVED[name]) + tuple(_PROFILES[name])
+    """The profile's own broadcast and directed classes (the share check and the run's mix)."""
+    return mix_for_profile(name)
 
 
 def mix_for_profile(name):
-    """The broadcast DEFAULT_MIX plus the named profile's directed classes (default: none)."""
+    """The named profile's broadcast and directed classes. `default` is the old broadcast mix."""
     if name not in _PROFILES:
         raise ValueError(f"unknown traffic profile {name!r}; choose {sorted(_PROFILES)}")
-    return tuple(DEFAULT_MIX) + tuple(_PROFILES[name])
+    if name == "default":
+        return tuple(DEFAULT_MIX)
+    return tuple(_PROFILES[name])
 
 
 def packet_shares(mix):

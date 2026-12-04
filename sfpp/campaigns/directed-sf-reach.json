@@ -44,12 +44,12 @@
     "W-SF10": ["--preset", "MEDIUM_SLOW", "--density", "2.8"],
     "W-SF11": ["--preset", "LONG_FAST", "--density", "2.8"],
     "W-SF12": ["--preset", "BW250_SF12", "--density", "2.8"],
-    "E-SF7": ["--preset", "SHORT_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.119"],
-    "E-SF8": ["--preset", "SHORT_SLOW", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.119"],
-    "E-SF9": ["--preset", "MEDIUM_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.119"],
-    "E-SF10": ["--preset", "MEDIUM_SLOW", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.119"],
-    "E-SF11": ["--preset", "LONG_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.119"],
-    "E-SF12": ["--preset", "BW250_SF12", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.119"]
+    "E-SF7": ["--preset", "SHORT_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF8": ["--preset", "SHORT_SLOW", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF9": ["--preset", "MEDIUM_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF10": ["--preset", "MEDIUM_SLOW", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF11": ["--preset", "LONG_FAST", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"],
+    "E-SF12": ["--preset", "BW250_SF12", "--density", "2.3", "--traffic-profile", "eastcoast", "--position-interval-s", "18367", "--telemetry-interval-s", "31579", "--nodeinfo-interval-s", "10651", "--text-per-hour", "0.2975"]
   },
   "seeds": [1, 2, 3],
   "parallel": 2,
