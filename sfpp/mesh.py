@@ -2314,6 +2314,8 @@ class Mesh:
         hop_limit=3,
         area=8000.0,
         extra_loss=0.0,
+        snr_loss_max=0.0,
+        snr_loss_width_db=3.0,
         burst_loss=0.0,
         burst_ms=60000.0,
         siting_gain=None,
@@ -2419,6 +2421,10 @@ class Mesh:
         # A flat loss floor on every reception, standing in for what the physics does not carry.
         # The knob the capacity-against-loss sweep turns. TRANSPORT.md.
         self.extra_loss = extra_loss
+        # The alternative: a per-reception drop that rises as the link margin over the receiver's
+        # demod threshold falls. Off at zero, so a default run draws nothing and is unchanged.
+        self.snr_loss_max = max(0.0, min(1.0, float(snr_loss_max)))
+        self.snr_loss_width_db = max(0.1, float(snr_loss_width_db))
         # The two per-link policies' one knob each. Defaults chosen so a single arm is a result on
         # its own: 10 dB is roughly the band the PER curve flattens over, and 6 dB of headroom is
         # what a link needs to survive ordinary fading after the policy has spent the rest.
@@ -3666,6 +3672,7 @@ class Mesh:
                     rssi, packet.length, packet.coding_rate, rx, tx.start, tx.end
                 )
                 or (self.extra_loss and self.rng.random() < self.extra_loss)
+                or self.snr_loss_drop(rssi - sensitivity)
             ):
                 self.stats["lost_to_phy"] += 1
                 if trace is not None:
@@ -3735,6 +3742,25 @@ class Mesh:
 
     def _count_capture(self, key):
         self.stats[key] = self.stats.get(key, 0) + 1
+
+    def snr_loss_probability(self, margin_db):
+        """The SNR-dependent drop probability at a link margin over the demod threshold.
+
+        A linear ramp: `snr_loss_max` at or below 0 dB margin, falling to 0 over
+        `snr_loss_width_db`. Off (max 0) returns 0 without touching the stream.
+        """
+        if self.snr_loss_max <= 0.0:
+            return 0.0
+        return self.snr_loss_max * max(
+            0.0, min(1.0, 1.0 - float(margin_db) / self.snr_loss_width_db)
+        )
+
+    def snr_loss_drop(self, margin_db):
+        """One draw against the ramp, or False with no draw when the option is off."""
+        probability = self.snr_loss_probability(margin_db)
+        if probability <= 0.0:
+            return False
+        return self.rng.random() < probability
 
     def _deaf(self, node):
         """Is this node inside a loss burst? Redrawn once per burst window, not per packet."""
@@ -5596,6 +5622,8 @@ def build(
     min_dist=300.0,
     router_fraction=0.0,
     extra_loss=0.0,
+    snr_loss_max=0.0,
+    snr_loss_width_db=3.0,
     burst_loss=0.0,
     burst_ms=60000.0,
     hop_spread=False,
@@ -5754,6 +5782,8 @@ def build(
         hop_limit=hop_limit,
         area=area,
         extra_loss=extra_loss,
+        snr_loss_max=snr_loss_max,
+        snr_loss_width_db=snr_loss_width_db,
         burst_loss=burst_loss,
         burst_ms=burst_ms,
         siting_gain=siting_gain,

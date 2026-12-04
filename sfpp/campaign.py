@@ -1283,6 +1283,10 @@ class Campaign:
             share = parse_role_assign(role_assign)
             role_mix = {M.ROUTER: share, M.CLIENT: 1.0 - share}
             role_placement = "degree"
+        if getattr(opts, "extra_loss", 0.0) and getattr(opts, "snr_loss_max", 0.0):
+            raise SystemExit(
+                "--extra-loss and --snr-loss-max are alternatives; set only one"
+            )
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -1292,6 +1296,8 @@ class Campaign:
             hop_limit=opts.hop_limit,
             router_fraction=opts.router_fraction,
             extra_loss=opts.extra_loss,
+            snr_loss_max=getattr(opts, "snr_loss_max", 0.0),
+            snr_loss_width_db=getattr(opts, "snr_loss_width_db", 3.0),
             burst_loss=opts.burst_loss,
             burst_ms=opts.burst_ms,
             hop_spread=opts.hop_spread,
@@ -4822,10 +4828,13 @@ class Campaign:
         # Reception on this hop is the transport's own draw, applied here because an addressed
         # packet has one intended receiver rather than everyone in earshot.
         rssi = self.mesh.rssi[a][b]
-        lost = self.mesh._lost_to_phy(rssi, length) or (
-            self.mesh.extra_loss and self.rng.random() < self.mesh.extra_loss
-        )
         delay = self.mesh.airtime_ms(length) + self.mesh.slot_time_ms(a) * 2
+        sensitivity = self.mesh._sensitivity_at(b, self.mesh.now, self.mesh.now + delay)
+        lost = (
+            self.mesh._lost_to_phy(rssi, length)
+            or (self.mesh.extra_loss and self.rng.random() < self.mesh.extra_loss)
+            or self.mesh.snr_loss_drop(rssi - sensitivity)
+        )
 
         def onward():
             if lost:
@@ -11155,6 +11164,20 @@ def build_parser():
         type=float,
         default=0.0,
         help="flat loss floor on every reception, on top of the modelled physics",
+    )
+    ap.add_argument(
+        "--snr-loss-max",
+        type=float,
+        default=0.0,
+        help="SNR-dependent per-reception drop: probability at or below 0 dB margin over the "
+        "receiver's demod threshold, falling linearly to 0 over --snr-loss-width-db. 0 off "
+        "(the default); an alternative to --extra-loss, not an addition",
+    )
+    ap.add_argument(
+        "--snr-loss-width-db",
+        type=float,
+        default=3.0,
+        help="margin in dB over which --snr-loss-max falls to 0",
     )
     ap.add_argument(
         "--snr-jitter",

@@ -121,3 +121,19 @@ class Compare(unittest.TestCase):
             differences, _ = C.compare(a, b)
             self.assertEqual(len(differences), 1)
             self.assertIn("dcr_changed", differences[0][0])
+
+    def test_absent_snr_loss_defaults_match(self):
+        # The SNR-loss option arrived after older runs; off is 0 and the width default is 3.
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(opts={"snr_loss_max": 0.0, "snr_loss_width_db": 3.0}))
+            self._write(b, "on/standard__s01.json", _row(opts={}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(differences, [])
+
+    def test_a_real_snr_loss_value_is_reported(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._write(a, "on/standard__s01.json", _row(opts={"snr_loss_max": 0.0}))
+            self._write(b, "on/standard__s01.json", _row(opts={"snr_loss_max": 0.2}))
+            differences, _ = C.compare(a, b)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("snr_loss_max", differences[0][0])

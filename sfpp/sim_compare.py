@@ -56,7 +56,12 @@ IGNORED_SUFFIXES = ("_path", "_paths", "_file", "_files", "_host", "_hostname", 
 # Keys that arrived after the baselines they are compared with, and the value each has when it
 # does nothing. Only a key absent on one side and at its own default on the other matches an
 # older run; a real value on either side is still a difference.
-BOOKKEEPING_DEFAULTS = {"drop_class": [], "dcr_changed": 0}
+BOOKKEEPING_DEFAULTS = {
+    "drop_class": [],
+    "dcr_changed": 0,
+    "snr_loss_max": 0.0,
+    "snr_loss_width_db": 3.0,
+}
 
 
 def _ignored(key):
