@@ -35,6 +35,7 @@ class BusyLeverSpecs(unittest.TestCase):
             "faster-preset",
         ):
             self.assertIn(arm, spec["arms"])
+        self.assertIn("--no-hop-spread", spec["arms"]["hop-limit-2"])
         self.assertEqual(len(self._jobs(spec)), 180)
 
     def test_the_busy_lever_cells_carry_the_two_densities(self):
