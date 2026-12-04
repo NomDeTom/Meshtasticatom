@@ -51,6 +51,8 @@ class Class:
     # ROUTER/ROUTER_LATE's own default for position and telemetry (Default.h:19-20,84-87). None
     # leaves the class rate for every role; position is additionally clamped up to 12 h.
     router_per_hour: float | None = None
+    # A directed class a reply to a named request is caused by that packet, not a timer.
+    reply_to: str | None = None
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
@@ -674,3 +676,62 @@ class Generator:
             auth_class=auth_class,
             kind=kind,
         )
+
+
+# ---- directed classes (the westcoast/NYC captured mix) -----------------------------------------
+# Rates are per node per hour from the westcoast capture; sizes are the NYC directed rows. A reply
+# is caused by the packet it answers, so its own per_hour is 0 and `reply_to` names the request.
+NEIGHBORINFO_APP = 71
+ROUTING_APP = 5
+TRACEROUTE_APP = 70
+
+DIRECTED = ("nodeinfo_reply", "neighbourinfo", "pki_dm", "traceroute", "routing_ack", "position_request")
+
+_WESTCOAST = (
+    Class("nodeinfo_reply", NODEINFO_APP, 0.019, 105.5, 15, 1.0, directed=True, reply_to="nodeinfo"),
+    Class("neighbourinfo", NEIGHBORINFO_APP, 0.0073, 42, 20, 1.0, directed=True, reply_to="neighbourinfo_periodic"),
+    Class("pki_dm", TEXT_MESSAGE_APP, 0.0074, 76.9, 45, 1.0, directed=True, reply_to="user"),
+    Class("traceroute", TRACEROUTE_APP, 0.0046, 78.5, 35, 1.0, directed=True, reply_to="traceroute_request"),
+    Class("routing_ack", ROUTING_APP, 0.0034, 29.0, 0, 1.0, directed=True, reply_to="want_ack_packet"),
+    Class("position_request", POSITION_APP, 0.0015, 45.1, 12, 1.0, directed=True, reply_to="position_request"),
+)
+_EASTCOAST = (
+    Class("nodeinfo_reply", NODEINFO_APP, 0.131, 105.5, 15, 1.0, directed=True, reply_to="nodeinfo"),
+    Class("neighbourinfo", NEIGHBORINFO_APP, 0.000, 42, 20, 1.0, directed=True, reply_to="neighbourinfo_periodic"),
+    Class("pki_dm", TEXT_MESSAGE_APP, 0.029, 76.9, 45, 1.0, directed=True, reply_to="user"),
+    Class("traceroute", TRACEROUTE_APP, 0.032, 78.5, 35, 1.0, directed=True, reply_to="traceroute_request"),
+    Class("routing_ack", ROUTING_APP, 0.013, 29.0, 0, 1.0, directed=True, reply_to="want_ack_packet"),
+    Class("position_request", POSITION_APP, 0.004, 45.1, 12, 1.0, directed=True, reply_to="position_request"),
+)
+_PROFILES = {"default": (), "westcoast": _WESTCOAST, "eastcoast": _EASTCOAST}
+# Broadcast classes as captured, so the packet-share check uses the real denominators.
+_OBSERVED = {
+    "westcoast": (Class("position", POSITION_APP, 0.155, 20, 4, 1.0, router_per_hour=1.0 / 12),
+                  Class("telemetry", TELEMETRY_APP, 0.063, 24, 6, 1.0, router_per_hour=1.0 / 12),
+                  Class("nodeinfo", NODEINFO_APP, 0.086, 40, 8, 1.0, congestion_scaled=False),
+                  Class("text", TEXT_MESSAGE_APP, 0.003, 53, 20, 1.0, archived=True)),
+    "eastcoast": (Class("position", POSITION_APP, 0.196, 20, 4, 1.0, router_per_hour=1.0 / 12),
+                  Class("telemetry", TELEMETRY_APP, 0.114, 24, 6, 1.0, router_per_hour=1.0 / 12),
+                  Class("nodeinfo", NODEINFO_APP, 0.338, 40, 8, 1.0, congestion_scaled=False),
+                  Class("text", TEXT_MESSAGE_APP, 0.119, 53, 20, 1.0, archived=True)),
+}
+
+
+def observed_mix(name):
+    """The captured broadcast classes plus the profile's directed classes (the share check)."""
+    if name not in _OBSERVED: raise ValueError(f"no observed mix for {name!r}")
+    return tuple(_OBSERVED[name]) + tuple(_PROFILES[name])
+
+
+def mix_for_profile(name):
+    """The broadcast DEFAULT_MIX plus the named profile's directed classes (default: none)."""
+    if name not in _PROFILES:
+        raise ValueError(f"unknown traffic profile {name!r}; choose {sorted(_PROFILES)}")
+    return tuple(DEFAULT_MIX) + tuple(_PROFILES[name])
+
+
+def packet_shares(mix):
+    """Share of originated packets per class, from the per-node rates and emitting share."""
+    weight = {c.name: c.per_hour * c.node_fraction for c in mix}
+    total = sum(weight.values()) or 1.0
+    return {name: w / total for name, w in weight.items()}
