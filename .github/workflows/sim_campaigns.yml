@@ -213,7 +213,8 @@ jobs:
           SEED: ${{ matrix.seed }}
         run: |
           set -euo pipefail
-          $PYTHON .github/scripts/campaign_matrix.py run \
+          # GNU time reports the peak RSS of the runner and its children in the step log.
+          /usr/bin/time -v $PYTHON .github/scripts/campaign_matrix.py run \
             --spec "$SPEC" --commit "$COMMIT" --cell "$CELL" --arm "$ARM" --seed "$SEED" \
             --out "$RUNNER_TEMP/out/${{ matrix.index }}" \
             --snapshot-root "$RUNNER_TEMP/snapshots" \
