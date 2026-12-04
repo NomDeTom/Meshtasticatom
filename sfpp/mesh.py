@@ -27,6 +27,8 @@ from .vendor import ensure_on_path
 
 ensure_on_path()
 
+from . import utilgate as UG
+
 BROADCAST = 0xFFFFFFFF
 NO_NEXT_HOP_PREFERENCE = 0
 
@@ -222,7 +224,8 @@ def signed_data_fits(length):
 
 # RepeatScalingModule, branch `extra-repeats`: text tolerates a second copy because it is the one
 # class with no ACK behind it. The module's own thresholds, none of them validated.
-REPEAT_TRACKER_SIZE = 8
+# RepeatScalingModule::DUPE_COUNT_TRACKER_SIZE = MAX_TX_QUEUE (16) in the firmware branch.
+REPEAT_TRACKER_SIZE = 16
 REPEAT_THRESHOLD_TEXT = 2
 REPEAT_THRESHOLD_DEFAULT = 1
 BUSY_CHANNEL_UTIL_PERCENT = 10.0
@@ -1337,7 +1340,7 @@ class Node:
         "tx_index",
         "tx_epoch",
         "repeat_counts",
-        "repeat_slot",
+        "repeat_seq",
         "route_cache",
         "tm_rate",
         "tm_position",
@@ -1444,7 +1447,7 @@ class Node:
         # RepeatScalingModule's ring of (sender, id) duplicate counts, replaced round-robin and
         # small enough to thrash on a busy mesh - which is why its size is modelled.
         self.repeat_counts = [None] * REPEAT_TRACKER_SIZE
-        self.repeat_slot = 0
+        self.repeat_seq = 0
         # TrafficManagementModule's overflow cache of next-hop hints, unbounded by the hot store,
         # so it can hold a route for a node the NodeDB evicted or never admitted.
         self.route_cache = {}
@@ -2335,7 +2338,6 @@ class Mesh:
         terrain=None,
         tm_rate_window_s=0.0,
         tm_rate_max_packets=0,
-        firmware_send_gates=False,
         firmware_position_dedup=False,
         firmware_relay_retx=False,
         duty_cycle_percent=None,
@@ -2408,8 +2410,7 @@ class Mesh:
         # asks for it to be enforced rather than only reported.
         self.tm_rate_window_s = float(tm_rate_window_s or 0.0)
         self.tm_rate_max_packets = int(tm_rate_max_packets or 0)
-        # The three firmware-gap levers. All default off, so an existing run is byte-identical.
-        self.firmware_send_gates = bool(firmware_send_gates)
+        # The two default-off firmware-gap levers. The periodic send gates are on by default.
         self.firmware_position_dedup = bool(firmware_position_dedup)
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.duty_cycle_percent = (
@@ -2592,6 +2593,7 @@ class Mesh:
             "dropped_nonstandard_portnum": 0,
             "dropped_ignored_relay": 0,
             "tm_rate_limit_drops": 0,
+            "channel_util_blocked_sends": 0,
             "firmware_gate_blocked_sends": 0,
             "position_dedup_drops": 0,
             "relay_retransmissions": 0,
@@ -4491,7 +4493,8 @@ class Mesh:
     def _mesh_too_busy_for_extra_repeats(self, rx):
         """meshTooBusyForExtraRepeats: three unvalidated constants, any one of which forces 1.
 
-        The neighbour count is an estimate, so the threshold reads low - TRANSPORT.md.
+        The neighbour count is the hop histogram's zero-hop bucket scaled by its denominator, as
+        the firmware reads it - not the raw sampled count.
         """
         node = self.nodes[rx]
         if node.channel_utilization_percent(self.now) > BUSY_CHANNEL_UTIL_PERCENT:
@@ -4499,7 +4502,7 @@ class Mesh:
         if node.utilization_tx_percent(self.now) > BUSY_AIR_UTIL_TX_PERCENT:
             return True
         neighbours = (
-            node.hop_scaling.last_per_hop[0]
+            node.hop_scaling.last_scaled_per_hop[0]
             if node.hop_scaling is not None
             else node.direct_neighbours
         )
@@ -4507,17 +4510,79 @@ class Mesh:
             return True
         return False
 
+    def _repeat_find(self, node, key):
+        """RepeatScalingModule::findEntry, keyed by (sender, id)."""
+        for index, entry in enumerate(node.repeat_counts):
+            if entry is not None and entry[0] == key:
+                return index, entry
+        return None, None
+
+    def _repeat_claim(self, node, key):
+        """RepeatScalingModule::claimEntry: a free slot, else the oldest claim."""
+        free = None
+        oldest_index = 0
+        oldest_seq = None
+        for index, entry in enumerate(node.repeat_counts):
+            if entry is None:
+                if free is None:
+                    free = index
+                continue
+            if oldest_seq is None or entry[2] < oldest_seq:
+                oldest_seq = entry[2]
+                oldest_index = index
+        index = free if free is not None else oldest_index
+        node.repeat_seq += 1
+        entry = [key, 0, node.repeat_seq, None]
+        node.repeat_counts[index] = entry
+        return index, entry
+
+    def _repeat_lookup_portnum(self, node, key):
+        """RepeatScalingModule::lookupNotedPortnum for an opaque duplicate."""
+        _index, entry = self._repeat_find(node, key)
+        return None if entry is None else entry[3]
+
+    def _repeat_note_scheduled(self, node, packet):
+        """RepeatScalingModule::noteScheduled: remember a queued relay's decoded portnum.
+
+        A threshold-1 broadcast is already judged correctly by its header, so the firmware does
+        not spend a slot on it. Anything else keeps its portnum for a later encrypted copy.
+        """
+        if packet.opaque:
+            return
+        portnum = packet.portnum
+        if packet.destination == BROADCAST and portnum not in TEXT_PORTNUMS:
+            return
+        key = (packet.origin, packet.id)
+        _index, entry = self._repeat_find(node, key)
+        if entry is None:
+            _index, entry = self._repeat_claim(node, key)
+        node.repeat_seq += 1
+        entry[2] = node.repeat_seq
+        entry[3] = portnum
+
     def _dupe_cancel_threshold(self, rx, packet):
         """RepeatScalingModule::getDupeCancelThreshold. Text tolerates one heard copy; nothing else.
 
-        An undecodable packet is classified from its plaintext header: flooded is text-like.
+        An undecodable packet is classified from its cached portnum when we queued a relay of the
+        same id, else from its plaintext header: only a non-broadcast flooded DM is text-like.
         """
         if packet.opaque:
-            threshold = (
-                REPEAT_THRESHOLD_TEXT
-                if packet.next_hop == NO_NEXT_HOP_PREFERENCE
-                else REPEAT_THRESHOLD_DEFAULT
+            cached = self._repeat_lookup_portnum(
+                self.nodes[rx], (packet.origin, packet.id)
             )
+            if cached is not None:
+                threshold = (
+                    REPEAT_THRESHOLD_TEXT
+                    if cached in TEXT_PORTNUMS
+                    else REPEAT_THRESHOLD_DEFAULT
+                )
+            else:
+                threshold = (
+                    REPEAT_THRESHOLD_TEXT
+                    if packet.destination != BROADCAST
+                    and packet.next_hop == NO_NEXT_HOP_PREFERENCE
+                    else REPEAT_THRESHOLD_DEFAULT
+                )
         elif packet.portnum in TEXT_PORTNUMS:
             threshold = REPEAT_THRESHOLD_TEXT
         else:
@@ -4531,25 +4596,26 @@ class Mesh:
         """RepeatScalingModule::shouldCancelDupe - count this copy, and say whether to give up.
 
         Without the module the answer is yes on the first duplicate, as every release does.
+        Threshold 1 needs no slot; threshold 2 tolerates the first heard copy and cancels on the
+        second. The slot is claimed by oldest claim, and noteScheduled() refreshes it.
         """
         node = self.nodes[rx]
         if not node.profile.extra_repeats:
             return True
         threshold = self._dupe_cancel_threshold(rx, packet)
         key = (packet.origin, packet.id)
-        for index, entry in enumerate(node.repeat_counts):
-            if entry is not None and entry[0] == key:
-                count = entry[1] + 1
-                if count >= threshold:
-                    node.repeat_counts[index] = None
-                    return True
-                node.repeat_counts[index] = (key, count)
-                self.stats["extra_repeats_tolerated"] += 1
-                return False
-        if 1 >= threshold:
+        index, entry = self._repeat_find(node, key)
+        if threshold <= 1:
+            if entry is not None:
+                node.repeat_counts[index] = None
             return True
-        node.repeat_counts[node.repeat_slot] = (key, 1)
-        node.repeat_slot = (node.repeat_slot + 1) % REPEAT_TRACKER_SIZE
+        if entry is None:
+            index, entry = self._repeat_claim(node, key)
+        count = entry[1] + 1
+        if count >= threshold:
+            node.repeat_counts[index] = None
+            return True
+        entry[1] = count
         self.stats["extra_repeats_tolerated"] += 1
         return False
 
@@ -4821,6 +4887,7 @@ class Mesh:
         entry = self.send(rx, relay, token=record)
         if entry is not None:
             node.pending[packet.id] = record
+            self._repeat_note_scheduled(node, relay)
             if (
                 self.firmware_relay_retx
                 and relay.destination != BROADCAST
@@ -5363,64 +5430,20 @@ class Mesh:
         """This node's configured hop limit. Operators do not all set 3."""
         return self.node_hop_limit[node] if self.node_hop_limit else self.hop_limit
 
-    def _explicit(self, name):
-        return name in getattr(self.conf, "_explicit_overrides", set())
+    def _periodic_polite(self, radio, portnum):
+        """The firmware's polite/impolite choice for a periodic module.
 
-    def _firmware_periodic_allowed(self, radio, portnum, kind=None):
-        """AirTime's periodic gate: 25% polite / 40% impolite, then half the duty cycle.
-
-        Applied to the modules that originate periodic traffic. NodeInfo is the impolite one;
-        position and telemetry are polite for everyone except the reporting roles; neighbour-info
-        is polite. The half-duty air gate is separate from Router's full-duty abort. A position
-        request/reply is phone traffic, not a periodic module send, so it is not gated.
+        NodeInfo is the one impolite originator (40%), position and telemetry are impolite only
+        for the reporting roles, and neighbour-info is polite. A position/telemetry request or
+        reply is phone traffic, not a periodic module send, and is not gated.
         """
-        if kind in ("position_request", "position_reply", "telemetry_reply"):
-            return True
-        if portnum not in (
-            POSITION_PORTNUM,
-            NODEINFO_PORTNUM,
-            TELEMETRY_PORTNUM,
-            NEIGHBORINFO_PORTNUM,
-        ):
-            return True
         if portnum == NODEINFO_PORTNUM:
-            polite = False
-        elif portnum == POSITION_PORTNUM:
-            polite = radio.role not in ("TRACKER", "TAK_TRACKER")
-        elif portnum == TELEMETRY_PORTNUM:
-            polite = radio.role != "SENSOR"
-        else:
-            polite = True
-        limit = 25.0 if polite else 40.0
-        if radio.channel_utilization_percent(self.now) >= limit:
             return False
-        duty = self.duty_cycle_percent
-        if duty is None or duty >= 100.0 or getattr(self, "override_duty_cycle", False):
-            return True
-        if self.region_name == "EU_866" and radio.role in (ROUTER, ROUTER_LATE):
-            duty = max(duty, 10.0)
-        return radio.utilization_tx_percent(self.now) < duty * 0.5
-
-    def _channel_util_allows(self, node, polite=True):
-        """The firmware's channel-utilisation gate, when the run sets one explicitly.
-
-        The historical mesh constants are kept for an unset Config, so a baseline run is unchanged.
-        """
-        if not self._explicit("CHANNEL_UTIL_TX_GATE_ENABLED") and not self._explicit(
-            "CHANNEL_UTIL_TX_LIMIT_PERCENT"
-        ):
-            return True
-        conf = self.conf
-        if self._explicit("CHANNEL_UTIL_TX_GATE_ENABLED") and not conf.CHANNEL_UTIL_TX_GATE_ENABLED:
-            return True
-        if polite and (
-            not self._explicit("CHANNEL_UTIL_TX_GATE_POLITE")
-            or conf.CHANNEL_UTIL_TX_GATE_POLITE
-        ):
-            limit = conf.CHANNEL_UTIL_POLITE_TX_LIMIT_PERCENT
-        else:
-            limit = conf.CHANNEL_UTIL_TX_LIMIT_PERCENT
-        return node.channel_utilization_percent(self.now) <= limit
+        if portnum == POSITION_PORTNUM:
+            return radio.role not in ("TRACKER", "TAK_TRACKER")
+        if portnum == TELEMETRY_PORTNUM:
+            return radio.role != "SENSOR"
+        return True
 
     def _dynamic_coding_rate(self, node, packet):
         """DCR: the vendored scorer, with a mesh adapter for the packet and node it expects."""
@@ -5535,19 +5558,26 @@ class Mesh:
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
             return None
-        if self.firmware_send_gates:
-            if not self._firmware_periodic_allowed(radio, portnum, kind):
+        if (
+            getattr(self.conf, "CHANNEL_UTIL_TX_GATE_ENABLED", True)
+            and kind not in ("position_request", "position_reply", "telemetry_reply")
+            and portnum
+            in (
+                POSITION_PORTNUM,
+                NODEINFO_PORTNUM,
+                TELEMETRY_PORTNUM,
+                NEIGHBORINFO_PORTNUM,
+            )
+        ):
+            allowed, _reason = UG.check(
+                self, node, self._periodic_polite(radio, portnum)
+            )
+            if not allowed:
+                # The periodic modules skip this send; text and replies are not gated, and there
+                # is no retry chain in the firmware's hook.
+                self.stats["channel_util_blocked_sends"] += 1
                 self.stats["firmware_gate_blocked_sends"] += 1
                 return None
-        elif portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
-            radio, polite=True
-        ):
-            # The periodic modules skip this send; text and replies are not gated, and there is no
-            # retry chain in the firmware's hook.
-            self.stats["channel_util_blocked_sends"] = (
-                self.stats.get("channel_util_blocked_sends", 0) + 1
-            )
-            return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
             # it asks for an ACK, then text/admin are raised to HIGH, a response to RESPONSE, and
@@ -5734,7 +5764,6 @@ def build(
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
-    firmware_send_gates=False,
     firmware_position_dedup=False,
     firmware_relay_retx=False,
     duty_cycle_percent=None,
@@ -5870,7 +5899,6 @@ def build(
         terrain=terrain,
         tm_rate_window_s=tm_rate_window_s,
         tm_rate_max_packets=tm_rate_max_packets,
-        firmware_send_gates=firmware_send_gates,
         firmware_position_dedup=firmware_position_dedup,
         firmware_relay_retx=firmware_relay_retx,
         duty_cycle_percent=duty_cycle_percent,

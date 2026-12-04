@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "fw-send-gates-ab",
-  "question": "Do AirTime's periodic send gates change utilisation, collisions or flood delivery on the calibrated westcoast-mesh load when the firmware-default intervals are used? Two arms, one cell, one seed, two hours: a smoke A/B for the default-OFF lever, not a sweep.",
+  "question": "The periodic send gates are on by default. Does turning them off change utilisation, collisions or flood delivery on the calibrated westcoast-mesh load at the firmware-default intervals? Two arms, one cell, one seed, two hours: a smoke A/B, not a sweep.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -28,9 +28,9 @@
     "--capture-collision"
   ],
   "arms": {
-    "gates-off": [],
-    "gates-on": [
-      "--firmware-send-gates"
+    "gates-on-default": [],
+    "gates-off": [
+      "--no-channel-util-gate"
     ]
   },
   "cells": {

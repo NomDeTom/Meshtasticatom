@@ -1,4 +1,4 @@
-"""The three highest-effect firmware gaps, each behind a default-OFF lever.
+"""The highest-effect firmware gaps: default-on send gates and two default-OFF levers.
 
 RED first: on the parent none of these switches exists and every run reproduces the old
 behaviour. The tests pin the firmware rule the lever turns on, not a tuned value.
@@ -27,44 +27,51 @@ def _mesh(**kwargs):
 
 
 class FlagsAreDefaultOff(unittest.TestCase):
-    def test_campaign_flags_default_off(self):
+    def test_two_levers_default_off_and_the_gate_default_on(self):
         opts = C.build_parser().parse_args([])
-        for name in (
-            "firmware_send_gates",
-            "firmware_position_dedup",
-            "firmware_relay_retx",
-        ):
+        for name in ("firmware_position_dedup", "firmware_relay_retx"):
             self.assertFalse(getattr(opts, name), name)
+        self.assertTrue(M.make_config().CHANNEL_UTIL_TX_GATE_ENABLED)
 
-    def test_build_flags_default_off(self):
+    def test_build_levers_default_off(self):
         mesh = _mesh()
-        for name in (
-            "firmware_send_gates",
-            "firmware_position_dedup",
-            "firmware_relay_retx",
-        ):
+        for name in ("firmware_position_dedup", "firmware_relay_retx"):
             self.assertFalse(getattr(mesh, name), name)
 
 
 class SendGates(unittest.TestCase):
-    def _blocked(self, gates, portnum, role="CLIENT", util=30.0):
-        mesh = _mesh(firmware_send_gates=gates)
+    def _blocked(self, gate_on, portnum, role="CLIENT", util=30.0, kind="position"):
+        mesh = _mesh()
+        mesh.conf.CHANNEL_UTIL_TX_GATE_ENABLED = gate_on
         mesh.nodes[1].role = role
         with mock.patch.object(
             M.Node, "channel_utilization_percent", lambda self, now: util
         ), mock.patch.object(M.Node, "utilization_tx_percent", lambda self, now: 0.0):
-            return mesh.originate(1, portnum, 20, kind="position") is None
+            return mesh.originate(1, portnum, 20, kind=kind) is None
 
-    def test_position_is_polite_with_the_lever_on(self):
+    def test_position_is_polite_on_by_default_and_off_with_the_switch(self):
         self.assertTrue(self._blocked(True, T.POSITION_APP))
         self.assertFalse(self._blocked(False, T.POSITION_APP))
 
     def test_nodeinfo_uses_the_impolite_40_percent(self):
-        self.assertFalse(self._blocked(True, T.NODEINFO_APP, util=30.0))
-        self.assertTrue(self._blocked(True, T.NODEINFO_APP, util=41.0))
+        self.assertFalse(self._blocked(True, T.NODEINFO_APP, util=30.0, kind="nodeinfo"))
+        self.assertTrue(self._blocked(True, T.NODEINFO_APP, util=41.0, kind="nodeinfo"))
 
     def test_tracker_position_uses_the_impolite_40_percent(self):
-        self.assertFalse(self._blocked(True, T.POSITION_APP, role="TRACKER", util=30.0))
+        self.assertFalse(
+            self._blocked(True, T.POSITION_APP, role="TRACKER", util=30.0)
+        )
+
+    def test_the_air_half_duty_gate_closes_the_periodic_send(self):
+        mesh = _mesh()
+        mesh.duty_cycle_percent = 10.0
+        node = mesh.nodes[1]
+        node.util_ring = [0.0] * len(node.util_ring)
+        node.tx_ring = [0.0] * len(node.tx_ring)
+        node.tx_ring[0] = 0.06 * 3_600_000.0
+        node.tx_index = 0
+        node.tx_epoch = mesh.now
+        self.assertTrue(mesh.originate(1, T.POSITION_APP, 20, kind="position") is None)
 
 
 class PositionFloorAndDedup(unittest.TestCase):

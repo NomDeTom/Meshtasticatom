@@ -1,0 +1,56 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fw-extra-repeats-ab",
+  "question": "Does RepeatScalingModule's second-copy tolerance for text change delivery or airtime on the calibrated westcoast-mesh load? Two arms, one cell, one seed, two hours: a smoke A/B for the default-OFF lever, not a sweep.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "none",
+    "--hours",
+    "2",
+    "--region",
+    "EU_868",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16",
+    "--capture-collision"
+  ],
+  "arms": {
+    "repeats-off": [],
+    "repeats-on": [
+      "--extra-repeats"
+    ]
+  },
+  "cells": {
+    "D3-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 1800,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-extra-repeats-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false
+}

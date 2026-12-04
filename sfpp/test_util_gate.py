@@ -3,8 +3,6 @@
 import json
 import tempfile
 import unittest
-from unittest import mock
-
 from . import bench
 from . import scorecard as SC
 from . import utilgate as UG
@@ -167,17 +165,14 @@ class Deferral(unittest.TestCase):
 
 
 class OffByDefault(unittest.TestCase):
-    def test_the_gate_is_off_and_never_consulted(self):
+    def test_the_sfpp_gate_is_off_and_never_counts_a_refusal(self):
         opts = build_parser().parse_args(
             ["--nodes", "8", "--area", "1000", "--servers", "1",
              "--protocol", "enum", "--hours", "0.2", "--no-charts"]
         )
         c = Campaign(opts, 5)
         try:
-            with mock.patch.object(
-                UG, "check", side_effect=AssertionError("gate consulted while off")
-            ):
-                c.run()
+            c.run()
             self.assertFalse(c.util_gate)
             self.assertEqual(c.gate_refusals, {})
             self.assertEqual(c.gate_retries, 0)

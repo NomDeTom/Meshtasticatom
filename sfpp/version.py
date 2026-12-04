@@ -1301,13 +1301,20 @@ HISTORY = [
         "existing mix and move nothing on their own.",
     ),
     (
-        "1.59.1",
-        "Three default-OFF levers for the highest-effect firmware gaps: --firmware-send-gates "
-        "(AirTime's 25/40 % periodic gate and half-duty air gate), --firmware-position-dedup "
-        "(the 6 h 6 min stationary floor and 6 h TrafficManagement dedup), and "
-        "--firmware-relay-retx (an intermediate next-hop relay's retransmission ladder and the "
-        "0-hop ACK that stops it). All are off by default, so an existing run is unchanged.",
-        None,
+        "1.60.0",
+        "AirTime's periodic send gates are on by default for position, telemetry, NodeInfo and "
+        "neighbour-info: 25 % polite / 40 % impolite, NodeInfo at 40 %, plus the half-duty air "
+        "gate, through the same utilgate.check the SF++ gate uses; --no-channel-util-gate is the "
+        "off arm. Two default-OFF levers remain for the other gaps: --firmware-position-dedup "
+        "(6 h 6 min stationary floor and 6 h TrafficManagement dedup) and --firmware-relay-retx "
+        "(intermediate next-hop relay retransmission and the 0-hop ACK). RepeatScalingModule is "
+        "aligned with the firmware branch: 16 tracker slots (MAX_TX_QUEUE), oldest-claim "
+        "eviction/refresh, the queued-relay portnum cache, the non-broadcast-DM-only opaque "
+        "header rule, and the denominator-scaled zero-hop busy estimate.",
+        "INVALIDATES every run made with the gate previously off: the periodic modules now stop "
+        "originating at the firmware thresholds. Runs that explicitly pass --no-channel-util-gate "
+        "keep the old behaviour; the extra-repeats correction changes only arms with "
+        "--extra-repeats.",
     ),
 ]
 

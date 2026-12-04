@@ -1351,7 +1351,6 @@ class Campaign:
             jitter_seed=seed,
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
-            firmware_send_gates=bool(getattr(opts, "firmware_send_gates", False)),
             firmware_position_dedup=bool(
                 getattr(opts, "firmware_position_dedup", False)
             ),
@@ -10497,14 +10496,6 @@ def build_parser():
         help="the firmware's utilisation gate for SF++ traffic: adverts and exchange starts "
         "under 25%% channel utilisation, every send under 40%%, both under half the region duty "
         "cycle. Off by default",
-    )
-    ap.add_argument(
-        "--firmware-send-gates",
-        action="store_true",
-        help="apply AirTime's periodic gates to position, telemetry, NodeInfo and neighbour-info: "
-        "25%% polite / 40%% impolite channel utilisation and half the region duty cycle. Off by "
-        "default, so an existing run reproduces; the observed profile already includes the real "
-        "gate in its captured rates",
     )
     ap.add_argument(
         "--firmware-position-dedup",
