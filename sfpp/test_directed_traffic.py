@@ -30,6 +30,15 @@ class DirectedProfiles(unittest.TestCase):
         self.assertAlmostEqual(rates["CLIENT_BASE"], 0.004)
         self.assertAlmostEqual(rates["ROUTER"], 0.019)
 
+    def test_the_generator_uses_the_role_rate(self):
+        mesh = _mesh()
+        mesh.nodes[0].role = M.ROUTER
+        mesh.nodes[1].role = M.CLIENT
+        cls = next(c for c in traffic.mix_for_profile("westcoast") if c.name == "nodeinfo_reply")
+        gen = traffic.Generator(mesh, random.Random(7), bytes(range(16)), mix=(cls,))
+        self.assertAlmostEqual(gen.class_rate("nodeinfo_reply", 0), 0.019)
+        self.assertAlmostEqual(gen.class_rate("nodeinfo_reply", 1), 0.007)
+
     def test_replies_are_caused_by_the_request_not_a_timer(self):
         mix = {c.name: c for c in traffic.mix_for_profile("westcoast")}
         self.assertTrue(mix["nodeinfo_reply"].reply_to)
