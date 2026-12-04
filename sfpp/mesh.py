@@ -236,6 +236,25 @@ PERIODIC_GATE_PORTNUMS = (3, 4, 67)  # POSITION_APP, NODEINFO_APP, TELEMETRY_APP
 # The firmware's position dedup window and the sender's stationary floor (Default.h:26,46).
 FIRMWARE_POSITION_DEDUP_MS = 6 * 60 * 60 * 1000.0
 FIRMWARE_POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60
+FIRMWARE_TRACKER_DEDUP_MS = 60 * 60 * 1000.0
+FIRMWARE_LOST_FOUND_DEDUP_MS = 15 * 60 * 1000.0
+# TrafficManagementModule: 19-bit position precision is the firmware default, and
+# 2^(32-19) * 1e-7 degrees is about 91 m at 111.32 km/degree. The sim world is planar metres,
+# so the same cell is used on x/y; this is the one translation in the dedup model.
+POSITION_PRECISION_CELL_M = (2 ** (32 - 19)) * 1e-7 * 111_320.0
+
+
+def position_fingerprint(x, y):
+    """TrafficManagementModule::computePositionFingerprint on the sim's planar coordinates.
+
+    The firmware hashes the low four bits of the truncated latitude and longitude cell, with 0
+    remapped to 0xFF as the "not seen" sentinel (TrafficManagementModule.cpp:1048-1068,
+    1317-1323). A cell is about 91 m at the 19-bit default; a moved node crosses it.
+    """
+    lat_cell = int(math.floor(y / POSITION_PRECISION_CELL_M))
+    lon_cell = int(math.floor(x / POSITION_PRECISION_CELL_M))
+    fingerprint = ((lat_cell & 0xF) << 4) | (lon_cell & 0xF)
+    return fingerprint or 0xFF
 # NextHopRouter.h: NUM_INTERMEDIATE_RETX, the attempts a relay gives a directed copy.
 NUM_INTERMEDIATE_RETX = 3
 
@@ -1344,6 +1363,8 @@ class Node:
         "route_cache",
         "tm_rate",
         "tm_position",
+        "position_sent_at",
+        "position_sent_fp",
         "hop_scaling",
         "observed_hops",
         "required_hop",
@@ -1453,8 +1474,12 @@ class Node:
         self.route_cache = {}
         # TrafficManagementModule's per-sender rate window: origin node number -> receive times.
         self.tm_rate = {}
-        # TrafficManagementModule's position dedup: origin node number -> time last let through.
+        # TrafficManagementModule's position dedup: origin -> (fingerprint, time last let through).
         self.tm_position = {}
+        # PositionModule's sender-side stationary floor: when this node last put a position on
+        # the air and in which cell, so only an unchanged position is held to the floor.
+        self.position_sent_at = None
+        self.position_sent_fp = None
         # The firmware's estimator, when this node's release has it, and the exhaustive count the
         # transport can take for free. Reporting both is what says how far apart they are.
         self.hop_scaling = None
@@ -2596,6 +2621,7 @@ class Mesh:
             "channel_util_blocked_sends": 0,
             "firmware_gate_blocked_sends": 0,
             "position_dedup_drops": 0,
+            "position_floor_suppressed": 0,
             "relay_retransmissions": 0,
             "duty_blocked_sends": 0,
             "nodes_taken_down": 0,
@@ -4405,19 +4431,26 @@ class Mesh:
             and packet.origin != rx
             and packet.destination != rx
         ):
+            origin = self.nodes[packet.origin]
+            fingerprint = position_fingerprint(origin.x, origin.y)
+            window_ms = FIRMWARE_POSITION_DEDUP_MS
+            if origin.role in ("TRACKER", "TAK_TRACKER"):
+                window_ms = min(window_ms, FIRMWARE_TRACKER_DEDUP_MS)
+            elif origin.role == "LOST_AND_FOUND":
+                window_ms = min(window_ms, FIRMWARE_LOST_FOUND_DEDUP_MS)
             last = node.tm_position.get(packet.origin)
             if (
                 last is not None
-                and (self.now - last) < FIRMWARE_POSITION_DEDUP_MS
+                and last[0] == fingerprint
+                and (self.now - last[1]) < window_ms
             ):
-                # TrafficManagementModule: a static position inside the 6 h window is consumed,
-                # neither delivered nor relayed. The caveat: a world with mobility would need the
-                # coordinate fingerprint; every sim world is static (README.md:2282).
+                # TrafficManagementModule: only an unchanged position inside the window is
+                # consumed. A moved node's new cell passes and refreshes the record.
                 self.stats["position_dedup_drops"] += 1
                 self._cancel_sending(rx, packet.id)
                 node.pending.pop(packet.id, None)
                 return
-            node.tm_position[packet.origin] = self.now
+            node.tm_position[packet.origin] = (fingerprint, self.now)
 
         if self._tm_rate_limited(rx, heard):
             self.stats["tm_rate_limit_drops"] += 1
@@ -5442,7 +5475,8 @@ class Mesh:
         if portnum == POSITION_PORTNUM:
             return radio.role not in ("TRACKER", "TAK_TRACKER")
         if portnum == TELEMETRY_PORTNUM:
-            return radio.role != "SENSOR"
+            # DeviceTelemetry is impolite for SENSOR, ROUTER and ROUTER_LATE.
+            return radio.role not in ("SENSOR", ROUTER, ROUTER_LATE)
         return True
 
     def _dynamic_coding_rate(self, node, packet):
@@ -5535,6 +5569,7 @@ class Mesh:
         pki=False,
         assume_key=False,
         aead_channel=False,
+        position_interval_s=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -5577,6 +5612,23 @@ class Mesh:
                 # is no retry chain in the firmware's hook.
                 self.stats["channel_util_blocked_sends"] += 1
                 self.stats["firmware_gate_blocked_sends"] += 1
+                return None
+        if (
+            self.firmware_position_dedup
+            and portnum == POSITION_PORTNUM
+            and kind == "position"
+            and position_interval_s is not None
+        ):
+            fingerprint = position_fingerprint(radio.x, radio.y)
+            unchanged = radio.position_sent_fp == fingerprint
+            interval_s = float(position_interval_s)
+            if unchanged and radio.role != "LOST_AND_FOUND":
+                interval_s = max(interval_s, FIRMWARE_POSITION_FLOOR_S)
+            if (
+                radio.position_sent_at is not None
+                and (self.now - radio.position_sent_at) < interval_s * 1000.0
+            ):
+                self.stats["position_floor_suppressed"] += 1
                 return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
@@ -5674,7 +5726,15 @@ class Mesh:
                     else radio.profile.unicast_attempts
                 ),
             )
-        self.send(node, packet)
+        sent = self.send(node, packet)
+        if (
+            sent is not None
+            and self.firmware_position_dedup
+            and portnum == POSITION_PORTNUM
+            and kind == "position"
+        ):
+            radio.position_sent_at = self.now
+            radio.position_sent_fp = position_fingerprint(radio.x, radio.y)
         if self.on_originate is not None:
             self.on_originate(node, packet)
         return packet

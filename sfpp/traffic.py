@@ -30,9 +30,6 @@ ROUTER_LATE = "ROUTER_LATE"
 
 HASH_SIZE = 16  # SFPP_HASH_SIZE
 BROADCAST = 0xFFFFFFFF
-# Default.h:26: the sender holds an unchanged position to a 6 h + 6 min floor. Only the
-# firmware-position-dedup lever uses it; every earlier run keeps its configured interval.
-FIRMWARE_POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60
 
 
 @dataclass(frozen=True)
@@ -467,6 +464,22 @@ class Generator:
             return len(TEXT_LENGTH_COUNTS)
         return max(8, int(self.rng.gauss(cls.mean_bytes, cls.sigma_bytes)))
 
+    def position_interval_s(self, node_index):
+        """The configured interval for one node's position, before density and throttle.
+
+        The sender floor is applied at Meshtastic's originate path, where movement is known; the
+        rate here stays the configured one so a moving node is not slowed.
+        """
+        cls = next(c for c in self.mix if c.name == "position")
+        if self._unscaled_role(node_index):
+            if self.broadcast_interval_s:
+                return max(float(self.broadcast_interval_s), 43200.0)
+            if cls.router_per_hour is not None:
+                return 1.0 / cls.router_per_hour
+        if self.broadcast_interval_s:
+            return float(self.broadcast_interval_s)
+        return 3600.0 / cls.per_hour
+
     def class_rate(self, name, node_index):
         """The offered per-node rate for a class and node, before the congestion coefficient.
 
@@ -499,10 +512,6 @@ class Generator:
                 else cls.per_hour
             )
             rate = base * self.density / self.throttle.get(name, 1)
-        if name == "position" and getattr(
-            self.mesh, "firmware_position_dedup", False
-        ):
-            rate = min(rate, 3600.0 / FIRMWARE_POSITION_FLOOR_S)
         return rate
 
     def schedule(self, duration_ms):
@@ -622,7 +631,12 @@ class Generator:
             else:
                 if dropped:
                     return
-                self.mesh.originate(node, cls.portnum, size, kind=cls.name)
+                kwargs = (
+                    {"position_interval_s": self.position_interval_s(node)}
+                    if cls.name == "position"
+                    else {}
+                )
+                self.mesh.originate(node, cls.portnum, size, kind=cls.name, **kwargs)
             self.originated[cls.name] += 1
             self._note_origination(cls.name)
 
