@@ -1,0 +1,65 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "directed-eastcoast-reach",
+  "question": "The calibrated westcoast-mesh world at the directed-traffic calibration, with the eastcoast packet mix: its captured broadcast rates and its directed 21.5% split (nodeinfo replies 62.5%, traceroute 15.4%, opaque 13.9%, routing ACK 6.2%, position request 1.9%). Control is the westcoast mix at the same world and today's directed load (density 2.8). The eastcoast cells use its own broadcast intervals (position 18367 s, telemetry 31579 s, nodeinfo 10651 s, text 0.119/h) and a density that holds the total offered load near the westcoast control. 3 seeds, without and with SF++. Report delivery, reach, reach ceiling, router p90, the class split and the directed share against 21.5%.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol", "enum",
+    "--change-adverts",
+    "--coordination", "leaderless",
+    "--object-time", "stamped",
+    "--window-margin-s", "300",
+    "--retention-rows", "0",
+    "--advert-arm", "W",
+    "--advert-window-capacity", "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours", "48",
+    "--window-hours", "24",
+    "--hours", "24",
+    "--region", "EU_868",
+    "--servers", "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file", "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign", "degree:0.10",
+    "--no-congestion-scaling",
+    "--traffic-profile", "westcoast",
+    "--extra-loss", "0.15",
+    "--position-interval-s", "11170",
+    "--telemetry-interval-s", "30770",
+    "--nodeinfo-interval-s", "20900",
+    "--text-per-hour", "0.16"
+  ],
+  "arms": {
+    "observed-nosfpp": [],
+    "observed-sfpp": ["--mvp"]
+  },
+  "cells": {
+    "W-D2.8": [
+      "--preset", "MEDIUM_FAST",
+      "--density", "2.8"
+    ],
+    "E-D2.3": [
+      "--preset", "MEDIUM_FAST",
+      "--density", "1.9",
+      "--traffic-profile", "eastcoast",
+      "--position-interval-s", "18367",
+      "--telemetry-interval-s", "31579",
+      "--nodeinfo-interval-s", "10651",
+      "--text-per-hour", "0.2975"
+    ]
+  },
+  "seeds": [1, 2, 3],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-directed-eastcoast-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "The two cells are load-matched, not density-matched: the eastcoast mix has 4.8x the directed packet rate of the westcoast mix, so its density is lower to keep the router load in the same place. That is what makes the reach/SF comparison a packet-mix comparison."
+}

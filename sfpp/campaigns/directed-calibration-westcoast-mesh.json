@@ -1,0 +1,108 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "directed-calibration-westcoast-mesh",
+  "question": "The calibrated westcoast-mesh world with its captured directed traffic on: MediumFast, extra-loss 0.15, no congestion scaling, degree:0.10, density 2.5/3/3.5/4, 3 seeds, without and with SF++. Before this, the runs carried no directed packets; the profile adds NodeInfo replies, neighbour-info, PKI DMs, traceroutes, routing ACKs and position requests at the captured westcoast rates. Targets: all 6.0/15.0/26.8%; ROUTER p50/p90 13.8/22.4; router >25% 11.1%; archive heard 0.656/0.654/0.727, receivers 4.64/4.68/5.20 p50 8, position hops 0:8 1:14 2:19 3:22 4:18 5:11 6:5 7:3, direct SNR p50 +0.8 dB. Also check the simulated directed share against the captured 12.2% and its per-type split.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--traffic-profile",
+    "westcoast",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "observed-nosfpp": [],
+    "observed-sfpp": [
+      "--mvp"
+    ]
+  },
+  "cells": {
+    "D2.5-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "2.5",
+      "--extra-loss",
+      "0.15"
+    ],
+    "D3-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "D3.5-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.15"
+    ],
+    "D4-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-directed-calibration-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "Old calibration pick was D3-e15. This grid brackets it: if the directed classes add about a quarter of the airtime, today's load moves down to near D2.5; if they add little, it stays near D3. The hearing shape (receivers per packet and the hop distribution) decides the fit, not heard share alone. The class table's originated counts give the simulated packet-type split, to compare with 12.2% directed (nodeinfo 44.3%, pki 16.9%, neighbour 16.7%, traceroute 10.5%, routing 7.9%, position 3.4%)."
+}
