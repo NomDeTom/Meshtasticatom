@@ -1,0 +1,122 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "calibration-loss-sweep",
+  "question": "Finer per-reception loss sweep on the calibrated westcoast-mesh world: MediumFast, density 3, observed profile, no congestion scaling, degree:0.10, no SF++. Seven cells at extra-loss 0.10/0.125/0.15/0.175/0.20/0.225/0.25, 10 seeds. Report archive heard share, hearings/packet mean/p50/p90, the 0-7 hop distribution, direct SNR p10/p50/p90, node and router util p50/p90 and >25% shares, against westcoast-mesh (heard 65.6/65.4/72.7%, recv mean 4.64/4.68/5.20, p50 8, position hops 0:8 1:14 2:19 3:22 4:18 5:11 6:5 7:3, direct SNR p50 +0.8). Rank by the hearing SHAPE (receivers and hops), not only heard share.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--density",
+    "3",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "observed-nosfpp": []
+  },
+  "cells": {
+    "loss-0.10": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.10"
+    ],
+    "loss-0.125": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.125"
+    ],
+    "loss-0.15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.15"
+    ],
+    "loss-0.175": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.175"
+    ],
+    "loss-0.20": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.20"
+    ],
+    "loss-0.225": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.225"
+    ],
+    "loss-0.25": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--extra-loss",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-loss-sweep-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "Base is the D3-e15 calibration base with density 3 and no congestion scaling; each cell adds its extra-loss. D3-e15 is the e15 cell, so this sweep brackets the picked calibration. No SF++ arm: this is the mesh as it is today. The hearing fields come from by_class.<class>.archive_* (job rows) and the utilisation from traffic; the ranking is on hearings/packet and the hop distribution first, because a loss that matches heard share but not the hop shape is the wrong mechanism."
+}
