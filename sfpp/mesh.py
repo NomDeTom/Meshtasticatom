@@ -5366,13 +5366,16 @@ class Mesh:
     def _explicit(self, name):
         return name in getattr(self.conf, "_explicit_overrides", set())
 
-    def _firmware_periodic_allowed(self, radio, portnum):
+    def _firmware_periodic_allowed(self, radio, portnum, kind=None):
         """AirTime's periodic gate: 25% polite / 40% impolite, then half the duty cycle.
 
         Applied to the modules that originate periodic traffic. NodeInfo is the impolite one;
         position and telemetry are polite for everyone except the reporting roles; neighbour-info
-        is polite. The half-duty air gate is separate from Router's full-duty abort.
+        is polite. The half-duty air gate is separate from Router's full-duty abort. A position
+        request/reply is phone traffic, not a periodic module send, so it is not gated.
         """
+        if kind in ("position_request", "position_reply", "telemetry_reply"):
+            return True
         if portnum not in (
             POSITION_PORTNUM,
             NODEINFO_PORTNUM,
@@ -5533,7 +5536,7 @@ class Mesh:
             self.duty_blocked_by_node[node] += 1
             return None
         if self.firmware_send_gates:
-            if not self._firmware_periodic_allowed(radio, portnum):
+            if not self._firmware_periodic_allowed(radio, portnum, kind):
                 self.stats["firmware_gate_blocked_sends"] += 1
                 return None
         elif portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
