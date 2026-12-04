@@ -4199,13 +4199,14 @@ class RoleAssignOnTopology(unittest.TestCase):
         from pathlib import Path
         import random
 
-        from . import traffic as T
+        from .topology_real import load_topology
 
         conf = M.make_config(shadowing=False)
-        world = Path(__file__).resolve().parents[1] / "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json"
-        # The recorded world is all REPEATER; the assignment must override it.
+        path = Path(__file__).resolve().parents[1] / "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json"
+        world = load_topology(path)
+        self.assertEqual(set(world.roles), {M.REPEATER})
         mesh = M.build(
-            conf, 30, 6000.0, random.Random(9), topology="corridor",
+            conf, 0, 0.0, random.Random(1), topology=str(path), scenario=world,
             role_mix={M.ROUTER: 0.10, M.CLIENT: 0.90},
             role_placement="degree", force_role_mix=True,
         )
