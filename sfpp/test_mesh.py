@@ -3390,6 +3390,28 @@ print(",".join(failed))
                 )
         self.assertEqual(wrong, [], "blocks whose arm cannot do anything as configured")
 
+    def test_the_traffic_block_carries_the_router_tail_and_the_polite_gate_share(self):
+        from .campaign import build_parser, run_once
+
+        opts = build_parser().parse_args(
+            ["--hours", "0.1", "--nodes", "24", "--no-charts", "--protocol", "none",
+             "--role-mix", "all-routers"]
+        )
+        traffic = run_once(opts, seed=6)["traffic"]
+        for key in (
+            "node_util_over_25_share",
+            "router_util_over_25_share",
+            "router_node_util_over_25_share",
+            "router_channel_util_percent",
+        ):
+            self.assertIn(key, traffic)
+        share = traffic["router_node_util_over_25_share"]
+        self.assertEqual(sorted(share), ["max", "mean", "median", "min", "p10", "p90"])
+        self.assertGreaterEqual(share["max"], share["p90"])
+        self.assertGreaterEqual(
+            traffic["router_util_over_25_share"], traffic["node_util_over_25_share"]
+        )
+
     def test_a_written_report_records_the_code_that_produced_it(self):
         """Dating the deprecated runs took key-set archaeology because only the charts carried it."""
         import subprocess
