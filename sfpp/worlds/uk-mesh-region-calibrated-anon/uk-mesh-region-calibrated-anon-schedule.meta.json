@@ -2,8 +2,8 @@
   "schema": "sfpp-replay-schedule-v1",
   "topology": {
     "path": "sfpp/worlds/uk-mesh-region-calibrated-anon/uk-mesh-region-calibrated-anon-topology.json",
-    "bytes": 331044,
-    "sha256": "0749c64f914191e8714e2a91fbb28cdc8c73bb944e38edd792e3a27c76e15c30"
+    "bytes": 333700,
+    "sha256": "152b1e3795e4f73428c0b71ebfba095d3fa8d7b8a8db6a88cc021aca226c2e22"
   },
   "world": {
     "schema": "sfpp-topology-v3",
