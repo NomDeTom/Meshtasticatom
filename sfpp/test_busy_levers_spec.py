@@ -25,7 +25,9 @@ class BusyLeverSpecs(unittest.TestCase):
         self.assertIn(WORLD, spec["base"])
         self.assertIn("degree:0.10", spec["base"])
         self.assertNotIn("--mvp", spec["base"])
-        self.assertEqual(sorted(spec["cells"]), ["MF-D0.5", "MF-D1"])
+        self.assertIn("--no-congestion-scaling", spec["base"])
+        self.assertIn("0.15", spec["base"])
+        self.assertEqual(sorted(spec["cells"]), ["MF-D1.5", "MF-D3"])
         self.assertEqual(len(spec["arms"]), 9)
         for arm in (
             "observed-nosfpp", "position-uniform-1h", "position-off", "telemetry-off",
@@ -40,7 +42,7 @@ class BusyLeverSpecs(unittest.TestCase):
         densities = {}
         for cell, args in world["cells"].items():
             densities[cell] = args[args.index("--density") + 1]
-        self.assertEqual(densities, {"MF-D1": "1", "MF-D0.5": "0.5"})
+        self.assertEqual(densities, {"MF-D3": "3", "MF-D1.5": "1.5"})
         self.assertIn("--position-interval-s", world["base"])
         self.assertIn("11170", world["base"])
 
@@ -49,7 +51,9 @@ class BusyLeverSpecs(unittest.TestCase):
         self.assertEqual(spec["tool"], "campaign")
         self.assertIn(WORLD, spec["base"])
         self.assertIn("degree:0.10", spec["base"])
-        self.assertEqual(sorted(spec["cells"]), ["density-1", "density-2"])
+        self.assertIn("--no-congestion-scaling", spec["base"])
+        self.assertIn("0.15", spec["base"])
+        self.assertEqual(sorted(spec["cells"]), ["density-3", "density-6"])
         self.assertEqual(len(spec["arms"]), 8)
         for arm in (
             "all-sfpp", "all-nosfpp", "no-position-sfpp", "no-position-nosfpp",
