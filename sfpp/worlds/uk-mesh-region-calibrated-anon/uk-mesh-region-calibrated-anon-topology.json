@@ -304,6 +304,159 @@
    },
    "note": "selected by best pair-CV RMS among fills clamping <10% of the 559 recorded pairs; fallback flat 0 dB"
   },
+  "maintainer_snr_2026_12_04": {
+   "source": "mesh maintainer, 30-day averages, relayed 2026-12-04",
+   "measured": [
+    {
+     "a": 23,
+     "b": 88,
+     "snr_db": [
+      7.5,
+      -5.6
+     ],
+     "samples": [
+      33,
+      9
+     ]
+    },
+    {
+     "a": 55,
+     "b": 26,
+     "snr_db": [
+      2.9,
+      7.3
+     ],
+     "samples": [
+      19924,
+      20
+     ]
+    },
+    {
+     "a": 26,
+     "b": 5,
+     "snr_db": [
+      -5.3,
+      -4.4
+     ],
+     "samples": [
+      185,
+      19144
+     ]
+    },
+    {
+     "a": 33,
+     "b": 89,
+     "snr_db": [
+      12.0,
+      11.6
+     ],
+     "samples": [
+      26,
+      7
+     ]
+    }
+   ],
+   "not_in_world": [
+    {
+     "a": 126,
+     "b": 128,
+     "snr_db": [
+      2.2,
+      11.5
+     ],
+     "samples": [
+      1,
+      1
+     ],
+     "note": "weak, n=1 each way; not in world link set"
+    },
+    {
+     "a": 128,
+     "b": 23,
+     "snr_db": [
+      -4.4,
+      -4.7
+     ],
+     "samples": [
+      14,
+      14
+     ],
+     "note": "not in world link set"
+    }
+   ],
+   "excluded_from_fit": [
+    126,
+    128
+   ],
+   "asymmetry_note": "indices 23/88: both directions are kept; local trace hops show the same signs with the same observer, so the asymmetry is real, not the trace-direction rule or different observers",
+   "unmapped_ambiguity": "index 5 is the named node; index 85 is a co-located observer with its own world link and is not updated here",
+   "fill_comparison": [
+    {
+     "a": 23,
+     "b": 88,
+     "before": -8.067,
+     "before_source": "fill-distance_band",
+     "after": 7.5,
+     "error": 15.567
+    },
+    {
+     "a": 88,
+     "b": 23,
+     "before": -8.067,
+     "before_source": "fill-distance_band",
+     "after": -5.6,
+     "error": 2.467
+    },
+    {
+     "a": 55,
+     "b": 26,
+     "before": -0.23,
+     "before_source": "raw",
+     "after": 2.9,
+     "error": 3.13
+    },
+    {
+     "a": 26,
+     "b": 55,
+     "before": -0.23,
+     "before_source": "raw",
+     "after": 7.3,
+     "error": 7.53
+    },
+    {
+     "a": 26,
+     "b": 5,
+     "before": -6.92,
+     "before_source": "raw",
+     "after": -5.3,
+     "error": 1.62
+    },
+    {
+     "a": 5,
+     "b": 26,
+     "before": -6.92,
+     "before_source": "raw",
+     "after": -4.4,
+     "error": 2.52
+    },
+    {
+     "a": 33,
+     "b": 89,
+     "before": -5.437,
+     "before_source": "fill-distance_band",
+     "after": 12.0,
+     "error": 17.437
+    },
+    {
+     "a": 89,
+     "b": 33,
+     "before": -5.437,
+     "before_source": "fill-distance_band",
+     "after": 11.6,
+     "error": 17.037
+    }
+   ]
+  },
   "anonymised": true
  },
  "link_counts": {
@@ -2220,14 +2373,14 @@
   {
    "a": 5,
    "b": 26,
-   "snr": -6.92,
+   "snr": -4.4,
    "kind": "measured",
    "direction": "one-sided",
-   "samples": 46,
-   "min_snr": -9.5,
-   "max_snr": -4.0,
+   "samples": 19144,
+   "min_snr": -4.4,
+   "max_snr": -4.4,
    "model_mean_snr": -24.6,
-   "snr_source": "raw"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 5,
@@ -4792,15 +4945,15 @@
   {
    "a": 23,
    "b": 88,
-   "snr": -8.067,
-   "kind": "recorded",
+   "snr": 7.5,
+   "kind": "measured",
    "direction": "recorded",
-   "samples": 0,
-   "min_snr": null,
-   "max_snr": null,
+   "samples": 33,
+   "min_snr": 7.5,
+   "max_snr": 7.5,
    "model_mean_snr": -5.111,
    "segment_count": 6084,
-   "snr_source": "fill-distance_band"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 23,
@@ -5246,14 +5399,14 @@
   {
    "a": 26,
    "b": 5,
-   "snr": -6.92,
+   "snr": -5.3,
    "kind": "measured",
    "direction": "one-sided",
-   "samples": 46,
-   "min_snr": -9.5,
-   "max_snr": -4.0,
+   "samples": 185,
+   "min_snr": -5.3,
+   "max_snr": -5.3,
    "model_mean_snr": -24.6,
-   "snr_source": "raw"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 26,
@@ -5349,14 +5502,14 @@
   {
    "a": 26,
    "b": 55,
-   "snr": -0.23,
+   "snr": 7.3,
    "kind": "measured",
    "direction": "one-sided",
-   "samples": 62,
-   "min_snr": -7.5,
-   "max_snr": 6.5,
+   "samples": 20,
+   "min_snr": 7.3,
+   "max_snr": 7.3,
    "model_mean_snr": 0.59,
-   "snr_source": "raw"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 26,
@@ -6425,15 +6578,15 @@
   {
    "a": 33,
    "b": 89,
-   "snr": -5.437,
-   "kind": "recorded",
+   "snr": 12.0,
+   "kind": "measured",
    "direction": "recorded",
-   "samples": 0,
-   "min_snr": null,
-   "max_snr": null,
+   "samples": 26,
+   "min_snr": 12.0,
+   "max_snr": 12.0,
    "model_mean_snr": -7.002,
    "segment_count": 1135,
-   "snr_source": "fill-distance_band"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 33,
@@ -9404,14 +9557,14 @@
   {
    "a": 55,
    "b": 26,
-   "snr": -0.23,
+   "snr": 2.9,
    "kind": "measured",
    "direction": "one-sided",
-   "samples": 62,
-   "min_snr": -7.5,
-   "max_snr": 6.5,
+   "samples": 19924,
+   "min_snr": 2.9,
+   "max_snr": 2.9,
    "model_mean_snr": 0.59,
-   "snr_source": "raw"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 55,
@@ -13590,15 +13743,15 @@
   {
    "a": 88,
    "b": 23,
-   "snr": -8.067,
-   "kind": "recorded",
+   "snr": -5.6,
+   "kind": "measured",
    "direction": "recorded",
-   "samples": 0,
-   "min_snr": null,
-   "max_snr": null,
+   "samples": 9,
+   "min_snr": -5.6,
+   "max_snr": -5.6,
    "model_mean_snr": -5.111,
    "segment_count": 6084,
-   "snr_source": "fill-distance_band"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 88,
@@ -13744,15 +13897,15 @@
   {
    "a": 89,
    "b": 33,
-   "snr": -5.437,
-   "kind": "recorded",
+   "snr": 11.6,
+   "kind": "measured",
    "direction": "recorded",
-   "samples": 0,
-   "min_snr": null,
-   "max_snr": null,
+   "samples": 7,
+   "min_snr": 11.6,
+   "max_snr": 11.6,
    "model_mean_snr": -7.002,
    "segment_count": 1135,
-   "snr_source": "fill-distance_band"
+   "snr_source": "maintainer-2026-12-04"
   },
   {
    "a": 89,

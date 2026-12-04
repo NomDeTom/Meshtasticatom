@@ -40,20 +40,68 @@ class CalibratedUkMeshRegionWorld(unittest.TestCase):
         self.assertEqual(self.data["preset"], self.flat["preset"])
         self.assertEqual(self.data["region"], self.flat["region"])
 
-    def test_only_the_recorded_fill_changes(self):
+    def test_only_the_recorded_fill_and_the_maintainer_measurements_change(self):
         self.assertEqual(set(self.cal_links), set(self.flat_links))
         changed = [
             key
             for key in self.flat_links
             if self.flat_links[key]["snr"] != self.cal_links[key]["snr"]
         ]
-        self.assertEqual(len(changed), 1118)
-        for key in changed:
-            self.assertEqual(self.cal_links[key]["snr_source"], "fill-distance_band")
+        # The 1118 recorded fill directions, less the 4 that the maintainer measured, plus
+        # the other 4 maintainer directions that were already measured: 1122 changed.
+        self.assertEqual(len(changed), 1122)
+        fill = [key for key in changed if self.cal_links[key]["snr_source"] == "fill-distance_band"]
+        self.assertEqual(len(fill), 1114)
+        maintainer = [
+            key for key in changed if self.cal_links[key]["snr_source"] == "maintainer-2026-12-04"
+        ]
+        self.assertEqual(len(maintainer), 8)
         measured = [key for key, link in self.flat_links.items() if link["snr_source"] == "raw"]
         self.assertEqual(len(measured), 94)
-        for key in measured:
-            self.assertEqual(self.cal_links[key]["snr"], self.flat_links[key]["snr"])
+        kept = [key for key in measured if self.cal_links[key]["snr"] == self.flat_links[key]["snr"]]
+        self.assertEqual(len(kept), 90)
+
+    def test_the_maintainer_measured_links(self):
+        expected = {
+            (23, 88): (7.5, 33),
+            (88, 23): (-5.6, 9),
+            (55, 26): (2.9, 19924),
+            (26, 55): (7.3, 20),
+            (26, 5): (-5.3, 185),
+            (5, 26): (-4.4, 19144),
+            (33, 89): (12.0, 26),
+            (89, 33): (11.6, 7),
+        }
+        for key, (snr, samples) in expected.items():
+            link = self.cal_links[key]
+            self.assertEqual(link["kind"], "measured")
+            self.assertEqual(link["snr_source"], "maintainer-2026-12-04")
+            self.assertAlmostEqual(link["snr"], snr, places=3)
+            self.assertEqual(link["samples"], samples)
+
+    def test_the_unmapped_maintainer_links_are_not_added(self):
+        for key in ((126, 128), (128, 126), (128, 23), (23, 128)):
+            self.assertNotIn(key, self.cal_links)
+
+    def test_the_maintainer_metadata_is_indices_only(self):
+        meta = self.data["observed"]["maintainer_snr_2026_12_04"]
+        self.assertEqual(meta["excluded_from_fit"], [126, 128])
+        self.assertEqual(len(meta["measured"]), 4)
+        self.assertEqual(len(meta["not_in_world"]), 2)
+        for row in meta["measured"] + meta["not_in_world"]:
+            self.assertIsInstance(row["a"], int)
+            self.assertIsInstance(row["b"], int)
+            self.assertNotIn("label", row)
+
+    def test_the_schedule_meta_matches_the_topology(self):
+        import hashlib
+
+        meta = json.loads(
+            (CAL / f"{NAME}-schedule.meta.json").read_text(encoding="utf-8")
+        )
+        digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.assertEqual(meta["topology"]["sha256"], digest)
+        self.assertEqual(meta["topology"]["path"], f"sfpp/worlds/{NAME}/{NAME}-topology.json")
 
     def test_every_link_is_listed_both_ways(self):
         directed = {(link["a"], link["b"]) for link in self.data["links"]}
