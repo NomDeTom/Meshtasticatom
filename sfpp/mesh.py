@@ -4534,12 +4534,12 @@ class Mesh:
             return True
         if node.utilization_tx_percent(self.now) > BUSY_AIR_UTIL_TX_PERCENT:
             return True
-        neighbours = (
-            node.hop_scaling.last_scaled_per_hop[0]
-            if node.hop_scaling is not None
-            else node.direct_neighbours
-        )
-        if neighbours > BUSY_DIRECT_ACTIVE_NODES:
+        # HAS_VARIABLE_HOPS only: without the histogram the firmware skips the third test,
+        # rather than falling back to the exact direct-neighbour count.
+        if (
+            node.hop_scaling is not None
+            and node.hop_scaling.last_scaled_per_hop[0] > BUSY_DIRECT_ACTIVE_NODES
+        ):
             return True
         return False
 
@@ -4919,6 +4919,8 @@ class Mesh:
         record = {"sent": False, "event": None, "entry": None}
         entry = self.send(rx, relay, token=record)
         if entry is not None:
+            # send() returns an entry only when the radio accepted the packet; a duty or queue
+            # refusal is None. That is the firmware's ERRNO_OK before noteScheduled().
             node.pending[packet.id] = record
             self._repeat_note_scheduled(node, relay)
             if (
