@@ -1,0 +1,56 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fw-send-gates-ab",
+  "question": "Do AirTime's periodic send gates change utilisation, collisions or flood delivery on the calibrated westcoast-mesh load when the firmware-default intervals are used? Two arms, one cell, one seed, two hours: a smoke A/B for the default-OFF lever, not a sweep.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "none",
+    "--hours",
+    "2",
+    "--region",
+    "EU_868",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--position-interval-s",
+    "3600",
+    "--telemetry-interval-s",
+    "3600",
+    "--nodeinfo-interval-s",
+    "3600",
+    "--text-per-hour",
+    "0.16",
+    "--capture-collision"
+  ],
+  "arms": {
+    "gates-off": [],
+    "gates-on": [
+      "--firmware-send-gates"
+    ]
+  },
+  "cells": {
+    "D3-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 1800,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-send-gates-{sha}",
+  "paired": true,
+  "no_absence": false,
+  "charts": false
+}

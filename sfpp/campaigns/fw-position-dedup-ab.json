@@ -1,0 +1,54 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fw-position-dedup-ab",
+  "question": "Does the firmware's static-position floor (6 h 6 min) and 6 h TrafficManagement dedup cut position airtime when the configured interval is the firmware-default 1 h? Two arms, one cell, one seed, two hours: a smoke A/B for the default-OFF lever, not a sweep.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "none",
+    "--hours",
+    "2",
+    "--region",
+    "EU_868",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--position-interval-s",
+    "3600",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16",
+    "--capture-collision"
+  ],
+  "arms": {
+    "dedup-off": [],
+    "dedup-on": [
+      "--firmware-position-dedup"
+    ]
+  },
+  "cells": {
+    "MF-D1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1"
+    ]
+  },
+  "seeds": [
+    1
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 1800,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-position-dedup-{sha}",
+  "paired": true,
+  "no_absence": false,
+  "charts": false
+}

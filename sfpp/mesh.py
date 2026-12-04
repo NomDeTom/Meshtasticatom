@@ -230,11 +230,19 @@ BUSY_AIR_UTIL_TX_PERCENT = 4.0
 BUSY_DIRECT_ACTIVE_NODES = 10
 # mesh.proto: the periodic modules the firmware's channel-utilisation gate applies to.
 PERIODIC_GATE_PORTNUMS = (3, 4, 67)  # POSITION_APP, NODEINFO_APP, TELEMETRY_APP
+# The firmware's position dedup window and the sender's stationary floor (Default.h:26,46).
+FIRMWARE_POSITION_DEDUP_MS = 6 * 60 * 60 * 1000.0
+FIRMWARE_POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60
+# NextHopRouter.h: NUM_INTERMEDIATE_RETX, the attempts a relay gives a directed copy.
+NUM_INTERMEDIATE_RETX = 3
 
 # mesh.proto portnums the transport itself reads. NodeInfo is the one that carries a public key, so
 # it is where a node learns whom it can encrypt to.
+POSITION_PORTNUM = 3
 NODEINFO_PORTNUM = 4
 ROUTING_PORTNUM = 5  # ROUTING_APP, which is what an ACK is
+TELEMETRY_PORTNUM = 67
+NEIGHBORINFO_PORTNUM = 71
 KEY_VERIFICATION_PORTNUM = 12  # KEY_VERIFICATION_APP, exempt from STRICT like routing
 TRACEROUTE_PORTNUM = 70  # TRACEROUTE_APP, whose payload is a RouteDiscovery
 ADMIN_PORTNUM = 6  # ADMIN_APP. PKI-encrypted to the target, so it needs the target's key
@@ -1332,6 +1340,7 @@ class Node:
         "repeat_slot",
         "route_cache",
         "tm_rate",
+        "tm_position",
         "hop_scaling",
         "observed_hops",
         "required_hop",
@@ -1441,6 +1450,8 @@ class Node:
         self.route_cache = {}
         # TrafficManagementModule's per-sender rate window: origin node number -> receive times.
         self.tm_rate = {}
+        # TrafficManagementModule's position dedup: origin node number -> time last let through.
+        self.tm_position = {}
         # The firmware's estimator, when this node's release has it, and the exhaustive count the
         # transport can take for free. Reporting both is what says how far apart they are.
         self.hop_scaling = None
@@ -2324,6 +2335,9 @@ class Mesh:
         terrain=None,
         tm_rate_window_s=0.0,
         tm_rate_max_packets=0,
+        firmware_send_gates=False,
+        firmware_position_dedup=False,
+        firmware_relay_retx=False,
         duty_cycle_percent=None,
         region_name="US",
         client_base_mode="develop",
@@ -2394,6 +2408,10 @@ class Mesh:
         # asks for it to be enforced rather than only reported.
         self.tm_rate_window_s = float(tm_rate_window_s or 0.0)
         self.tm_rate_max_packets = int(tm_rate_max_packets or 0)
+        # The three firmware-gap levers. All default off, so an existing run is byte-identical.
+        self.firmware_send_gates = bool(firmware_send_gates)
+        self.firmware_position_dedup = bool(firmware_position_dedup)
+        self.firmware_relay_retx = bool(firmware_relay_retx)
         self.duty_cycle_percent = (
             None if duty_cycle_percent is None else float(duty_cycle_percent)
         )
@@ -2574,6 +2592,9 @@ class Mesh:
             "dropped_nonstandard_portnum": 0,
             "dropped_ignored_relay": 0,
             "tm_rate_limit_drops": 0,
+            "firmware_gate_blocked_sends": 0,
+            "position_dedup_drops": 0,
+            "relay_retransmissions": 0,
             "duty_blocked_sends": 0,
             "nodes_taken_down": 0,
             "nodes_brought_up": 0,
@@ -4376,6 +4397,26 @@ class Mesh:
             node.pending.pop(packet.id, None)
             return
 
+        if (
+            self.firmware_position_dedup
+            and heard.portnum == POSITION_PORTNUM
+            and packet.origin != rx
+            and packet.destination != rx
+        ):
+            last = node.tm_position.get(packet.origin)
+            if (
+                last is not None
+                and (self.now - last) < FIRMWARE_POSITION_DEDUP_MS
+            ):
+                # TrafficManagementModule: a static position inside the 6 h window is consumed,
+                # neither delivered nor relayed. The caveat: a world with mobility would need the
+                # coordinate fingerprint; every sim world is static (README.md:2282).
+                self.stats["position_dedup_drops"] += 1
+                self._cancel_sending(rx, packet.id)
+                node.pending.pop(packet.id, None)
+                return
+            node.tm_position[packet.origin] = self.now
+
         if self._tm_rate_limited(rx, heard):
             self.stats["tm_rate_limit_drops"] += 1
             self._cancel_sending(rx, packet.id)
@@ -4780,6 +4821,17 @@ class Mesh:
         entry = self.send(rx, relay, token=record)
         if entry is not None:
             node.pending[packet.id] = record
+            if (
+                self.firmware_relay_retx
+                and relay.destination != BROADCAST
+                and relay.next_hop != NO_NEXT_HOP_PREFERENCE
+                and node.profile.reliable_retx
+                and (relay.hop_limit > 0 or relay.want_ack)
+            ):
+                # NextHopRouter::sendWithNextHop: an intermediate relay of a directed packet
+                # starts its own retransmission ladder, not only the originator.
+                self._start_retransmission(rx, relay, NUM_INTERMEDIATE_RETX)
+                self.stats["relay_retransmissions"] += 1
         return entry is not None
 
     # ---- traceroute (TraceRouteModule) -------------------------------------------------
@@ -4933,14 +4985,26 @@ class Mesh:
         """ReliableRouter::sendAckNak at the destination of a packet that asked to be acknowledged.
 
         Only the addressee answers, and a response gets a hop-limited ACK rather than a flood.
+        With the relay-retransmission lever on, a packet that named us as its next hop gets a
+        0-hop ACK even without want_ack, to stop the intermediate relay retrying.
         """
         node = self.nodes[rx]
-        if not node.profile.reliable_retx or not packet.want_ack:
+        next_hop_ack = (
+            self.firmware_relay_retx
+            and not packet.want_ack
+            and packet.destination == rx
+            and packet.next_hop == node.relay_byte
+            and packet.hop_limit > 0
+        )
+        if not node.profile.reliable_retx or not (packet.want_ack or next_hop_ack):
             return None
         if packet.destination != rx or packet.origin == rx:
             return None
-        is_response = bool(packet.request_id or packet.reply_id)
-        hop_limit = 0 if is_response else self.hop_limit_for_response(rx, packet)
+        if next_hop_ack:
+            hop_limit = 0
+        else:
+            is_response = bool(packet.request_id or packet.reply_id)
+            hop_limit = 0 if is_response else self.hop_limit_for_response(rx, packet)
         ack = self.originate(
             rx,
             ROUTING_PORTNUM,
@@ -5302,6 +5366,38 @@ class Mesh:
     def _explicit(self, name):
         return name in getattr(self.conf, "_explicit_overrides", set())
 
+    def _firmware_periodic_allowed(self, radio, portnum):
+        """AirTime's periodic gate: 25% polite / 40% impolite, then half the duty cycle.
+
+        Applied to the modules that originate periodic traffic. NodeInfo is the impolite one;
+        position and telemetry are polite for everyone except the reporting roles; neighbour-info
+        is polite. The half-duty air gate is separate from Router's full-duty abort.
+        """
+        if portnum not in (
+            POSITION_PORTNUM,
+            NODEINFO_PORTNUM,
+            TELEMETRY_PORTNUM,
+            NEIGHBORINFO_PORTNUM,
+        ):
+            return True
+        if portnum == NODEINFO_PORTNUM:
+            polite = False
+        elif portnum == POSITION_PORTNUM:
+            polite = radio.role not in ("TRACKER", "TAK_TRACKER")
+        elif portnum == TELEMETRY_PORTNUM:
+            polite = radio.role != "SENSOR"
+        else:
+            polite = True
+        limit = 25.0 if polite else 40.0
+        if radio.channel_utilization_percent(self.now) >= limit:
+            return False
+        duty = self.duty_cycle_percent
+        if duty is None or duty >= 100.0 or getattr(self, "override_duty_cycle", False):
+            return True
+        if self.region_name == "EU_866" and radio.role in (ROUTER, ROUTER_LATE):
+            duty = max(duty, 10.0)
+        return radio.utilization_tx_percent(self.now) < duty * 0.5
+
     def _channel_util_allows(self, node, polite=True):
         """The firmware's channel-utilisation gate, when the run sets one explicitly.
 
@@ -5436,7 +5532,11 @@ class Mesh:
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
             return None
-        if portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
+        if self.firmware_send_gates:
+            if not self._firmware_periodic_allowed(radio, portnum):
+                self.stats["firmware_gate_blocked_sends"] += 1
+                return None
+        elif portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
             radio, polite=True
         ):
             # The periodic modules skip this send; text and replies are not gated, and there is no
@@ -5631,6 +5731,9 @@ def build(
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
+    firmware_send_gates=False,
+    firmware_position_dedup=False,
+    firmware_relay_retx=False,
     duty_cycle_percent=None,
     region_name="US",
     client_base_mode="develop",
@@ -5764,6 +5867,9 @@ def build(
         terrain=terrain,
         tm_rate_window_s=tm_rate_window_s,
         tm_rate_max_packets=tm_rate_max_packets,
+        firmware_send_gates=firmware_send_gates,
+        firmware_position_dedup=firmware_position_dedup,
+        firmware_relay_retx=firmware_relay_retx,
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
         client_base_mode=client_base_mode,

@@ -1300,6 +1300,15 @@ HISTORY = [
         "name their world and their protocol are unchanged; the rate switches default to the "
         "existing mix and move nothing on their own.",
     ),
+    (
+        "1.59.1",
+        "Three default-OFF levers for the highest-effect firmware gaps: --firmware-send-gates "
+        "(AirTime's 25/40 % periodic gate and half-duty air gate), --firmware-position-dedup "
+        "(the 6 h 6 min stationary floor and 6 h TrafficManagement dedup), and "
+        "--firmware-relay-retx (an intermediate next-hop relay's retransmission ladder and the "
+        "0-hop ACK that stops it). All are off by default, so an existing run is unchanged.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
