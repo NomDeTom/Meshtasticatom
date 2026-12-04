@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "busy-levers",
-  "question": "On the calibrated US MediumFast world at density 1 (and a lighter 0.5), which single lever relieves the busy mesh most - hot-tail position brought to the firmware default, position off, telemetry off, nodeinfo off, a lower hop limit, a different router share, or a faster preset - and what does each cost in text delivery?",
+  "question": "On the calibrated US MediumFast world at density 1 (and a lighter 0.5), which single lever relieves the busy mesh most - position at the uniform 1 h interval (a load-increase check against the 3.1 h observed mean), position off, telemetry off, nodeinfo off, a lower hop limit, a different router share, or a faster preset - and what does each cost in text delivery? The plan's hot-tail position lever (bring the p90 senders from ~1.18/h to 1/h) is not modelled by the uniform mix.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -51,7 +51,7 @@
   ],
   "arms": {
     "observed-nosfpp": [],
-    "position-default": [
+    "position-uniform-1h": [
       "--position-interval-s",
       "3600"
     ],
@@ -117,5 +117,5 @@
   "paired": false,
   "no_absence": false,
   "charts": true,
-  "note": "One lever at a time against observed-nosfpp on the calibrated world. position-default is the uniform firmware client interval (1 h; routers clamp to 12 h), not a per-node hot-tail cap, which the uniform mix cannot express; position-off and nodeinfo-off are the upper bounds. NodeInfo DMs are not a separate class in the sim (the nodeinfo arm is the broadcast), so that lever is unmodelled and must be read as a broadcast bound. faster-preset overrides the cell preset with SHORT_FAST (SF7/BW250); the world's links are referenced at MEDIUM_FAST, so the SNR stays put. router-share-05/28 replace the degree:0.10 assignment. No SF++ arm here: this is the mesh as it is today."
+  "note": "One lever at a time against observed-nosfpp on the calibrated world. position-uniform-1h sets the firmware client default 1 h (routers clamp to 12 h either way): against the 3.1 h observed mean that is 3.1x MORE client position traffic, a load-increase check, NOT the plan's hot-tail lever; the per-node hot-tail cap (p90 ~1.18/h -> 1/h) is unmodelled by the uniform mix. position-off and nodeinfo-off are the upper bounds. NodeInfo DMs are not a separate class in the sim (the nodeinfo arm is the broadcast), so nodeinfo-off is a broadcast bound, not the DM lever. The base is region EU_868, whose 10% TX duty applies; westcoast-mesh is a US/no-duty mesh, so every lever here is read on the EU-duty variant and a US/no-duty run is a separate check. faster-preset overrides the cell preset with SHORT_FAST (SF7/BW250); the world's links are referenced at MEDIUM_FAST, so the SNR stays put. router-share-05/28 replace the degree:0.10 assignment. No SF++ arm here: this is the mesh as it is today."
 }

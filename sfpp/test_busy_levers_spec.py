@@ -28,7 +28,7 @@ class BusyLeverSpecs(unittest.TestCase):
         self.assertEqual(sorted(spec["cells"]), ["MF-D0.5", "MF-D1"])
         self.assertEqual(len(spec["arms"]), 9)
         for arm in (
-            "observed-nosfpp", "position-default", "position-off", "telemetry-off",
+            "observed-nosfpp", "position-uniform-1h", "position-off", "telemetry-off",
             "nodeinfo-off", "hop-limit-2", "router-share-05", "router-share-28",
             "faster-preset",
         ):
