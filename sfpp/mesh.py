@@ -15,6 +15,7 @@ Everything the SR protocol sends goes through here and is charged for.
 """
 
 import bisect
+import hashlib
 import heapq
 import json
 import math
@@ -269,6 +270,61 @@ NEIGHBORINFO_PORTNUM = 71
 KEY_VERIFICATION_PORTNUM = 12  # KEY_VERIFICATION_APP, exempt from STRICT like routing
 TRACEROUTE_PORTNUM = 70  # TRACEROUTE_APP, whose payload is a RouteDiscovery
 ADMIN_PORTNUM = 6  # ADMIN_APP. PKI-encrypted to the target, so it needs the target's key
+
+# Baymesh 6 h hearings, per-packet mode of hop_start across observers (11.8 % of packets
+# conflict; mode is used, max breaks a tie). 4,229 packets. The base builds one deterministic
+# per-node limit from this; HopScaling may lower it per packet.
+OBSERVED_HOP_START_MATRIX = {
+    # Baymesh 6 h hearings, role x portnum class, mode hop_start across observers (11.8 % of
+    # packets conflict). Percentages after dropping hs0/1/2 for every class except neighbour
+    # info; the assignment renormalises the remaining values per row.
+    ("ROUTER", "position"): (47, {3: 59.6, 5: 10.6, 6: 2.1, 7: 27.7}),
+    ("ROUTER", "nodeinfo"): (112, {3: 36.6, 4: 4.5, 5: 11.6, 6: 3.6, 7: 41.1}),
+    ("ROUTER", "telemetry"): (89, {3: 43.8, 4: 2.2, 5: 16.9, 6: 1.1, 7: 31.5}),
+    ("ROUTER_LATE", "position"): (55, {3: 18.2, 5: 29.1, 6: 3.6, 7: 49.1}),
+    ("ROUTER_LATE", "nodeinfo"): (44, {3: 15.9, 4: 6.8, 5: 15.9, 6: 2.3, 7: 56.8}),
+    ("ROUTER_LATE", "telemetry"): (24, {3: 20.8, 4: 8.3, 5: 33.3, 7: 33.3}),
+    ("CLIENT_BASE", "position"): (676, {3: 8.7, 4: 39.1, 5: 7.8, 6: 5.5, 7: 38.0}),
+    ("CLIENT_BASE", "nodeinfo"): (235, {3: 9.4, 4: 18.3, 5: 15.3, 6: 12.3, 7: 43.8}),
+    ("CLIENT_BASE", "telemetry"): (141, {3: 12.1, 4: 14.2, 5: 17.0, 6: 14.2, 7: 36.9}),
+    ("CLIENT_BASE", "traceroute"): (29, {4: 37.9, 5: 31.0, 6: 6.9, 7: 24.1}),
+    ("CLIENT_BASE", "neighborinfo"): (23, {4: 30.4, 5: 8.7, 6: 17.4, 7: 43.5}),
+    ("CLIENT_BASE", "other"): (24, {7: 100.0}),
+    ("CLIENT_MUTE", "position"): (101, {3: 23.8, 5: 9.9, 6: 6.9, 7: 55.4}),
+    ("CLIENT_MUTE", "nodeinfo"): (194, {3: 10.3, 4: 4.6, 5: 4.1, 6: 37.1, 7: 41.2}),
+    ("CLIENT_MUTE", "telemetry"): (86, {3: 25.6, 4: 1.2, 5: 7.0, 7: 65.1}),
+    ("CLIENT", "position"): (897, {3: 23.1, 4: 12.9, 5: 20.6, 6: 6.6, 7: 35.5}),
+    ("CLIENT", "nodeinfo"): (733, {3: 38.6, 4: 9.4, 5: 10.0, 6: 9.7, 7: 31.2}),
+    ("CLIENT", "telemetry"): (331, {3: 30.5, 4: 16.0, 5: 15.4, 6: 4.5, 7: 32.6}),
+    ("CLIENT", "traceroute"): (92, {3: 5.4, 5: 13.0, 6: 27.2, 7: 53.3}),
+    ("CLIENT", "neighborinfo"): (46, {3: 56.5, 4: 19.6, 5: 4.3, 7: 19.6}),
+    ("CLIENT", "other"): (25, {6: 4.0, 7: 96.0}),
+    ("TRACKER", "position"): (74, {7: 100.0}),
+}
+# Inferred configured base (config.lora.hop_limit) from the per-sender maximum hop_start in the
+# Baymesh hearings: scaling only lowers, so the max is a lower bound on the base. Role-specific
+# because the observed maxima are. Percentages after dropping the 0-2 filtering artifacts.
+OBSERVED_CONFIGURED_HOP_BASE = {
+    CLIENT: ((3, 18.9), (4, 13.6), (5, 16.4), (6, 8.6), (7, 42.5)),
+    CLIENT_BASE: ((3, 10.5), (4, 14.0), (5, 15.1), (6, 11.6), (7, 48.8)),
+    CLIENT_MUTE: ((3, 16.5), (4, 4.4), (5, 8.8), (6, 9.9), (7, 60.4)),
+    ROUTER: ((3, 21.7), (4, 4.4), (5, 15.2), (6, 4.4), (7, 54.3)),
+    ROUTER_LATE: ((3, 16.1), (5, 12.9), (6, 3.2), (7, 67.8)),
+    "TRACKER": ((6, 50.0), (7, 50.0)),
+}
+OBSERVED_HOP_TARGET_NODES = 200
+HOP_START_CLASS = {
+    "position": "position",
+    "position_request": "position",
+    "position_reply": "position",
+    "telemetry": "telemetry",
+    "nodeinfo": "nodeinfo",
+    "nodeinfo_reply": "nodeinfo",
+    "neighbourinfo": "neighborinfo",
+    "traceroute": "traceroute",
+    "traceroute_reply": "traceroute",
+}
+
 
 # RouteDiscovery's route array. A traceroute that runs out of slots stops recording hops.
 TRACEROUTE_MAX_HOPS = 8
@@ -4996,7 +5052,6 @@ class Mesh:
             packet.length,
             kind="nodeinfo_reply",
             destination=packet.origin,
-            hop_limit=3,
         )
         if reply is not None:
             self.stats["nodeinfo_replies"] = self.stats.get("nodeinfo_replies", 0) + 1
@@ -5017,7 +5072,6 @@ class Mesh:
             packet.length,
             kind="position_reply",
             destination=packet.origin,
-            hop_limit=3,
         )
         if reply is not None:
             self.stats["position_replies"] = self.stats.get("position_replies", 0) + 1
@@ -5831,6 +5885,89 @@ def assign_amplifiers(node_count, amplifier_mix, rng):
     return [AMPLIFIERS[n] for n in drawn]
 
 
+def _hop_distribution(role, cls):
+    """One row's effective hop_start distribution, plus the sample size and its source."""
+    if (role, cls) in OBSERVED_HOP_START_MATRIX:
+        n, values = OBSERVED_HOP_START_MATRIX[(role, cls)]
+        source = "row"
+    else:
+        # A missing role/class cell falls back to the role's pooled rows, then the class's pooled
+        # rows, then the whole matrix. The report names which one was used.
+        candidates = [
+            (n, values)
+            for (r, c), (n, values) in OBSERVED_HOP_START_MATRIX.items()
+            if r == role
+        ]
+        source = "role-pooled"
+        if not candidates:
+            candidates = [
+                (n, values)
+                for (r, c), (n, values) in OBSERVED_HOP_START_MATRIX.items()
+                if c == cls
+            ]
+            source = "class-pooled"
+        if not candidates:
+            candidates = list(OBSERVED_HOP_START_MATRIX.values())
+            source = "matrix-pooled"
+        n = sum(item[0] for item in candidates)
+        values = {}
+        for count, row in candidates:
+            for hs, share in row.items():
+                values[hs] = values.get(hs, 0.0) + share * count
+    if cls != "neighborinfo":
+        values = {hs: share for hs, share in values.items() if hs >= 3}
+    if not values:
+        values = {7: 1.0}
+    total = sum(values.values())
+    values = {hs: share / total for hs, share in values.items()}
+    confidence = "high" if n >= 100 else ("medium" if n >= 30 else "low")
+    return values, n, source, confidence
+
+
+def _assign_configured_hop_base(mesh, node_count):
+    """A deterministic per-node configured hop limit (config.lora.hop_limit), 3-7.
+
+    The base is inferred from the per-sender maximum hop_start in the hearings (scaling only
+    lowers), by role. HopScaling then lowers the affected broadcasts; text broadcasts and
+    directed/unicast traffic keep this base. The role x class matrix is the validation target.
+    """
+    roles = sorted({node.role for node in mesh.nodes})
+    fallback = OBSERVED_CONFIGURED_HOP_BASE[CLIENT]
+    mesh.node_hop_limit = [3] * node_count
+    mesh.configured_hop_base_setup = {}
+    for role in roles:
+        indices = [i for i, node in enumerate(mesh.nodes) if node.role == role]
+        if not indices:
+            continue
+        values = OBSERVED_CONFIGURED_HOP_BASE.get(role, fallback)
+        total = sum(share for _, share in values)
+        raw = {hs: share / total * len(indices) for hs, share in values}
+        counts = {hs: int(value) for hs, value in raw.items()}
+        order = sorted(raw, key=lambda hs: (-(raw[hs] - counts[hs]), hs))
+        for hs in order[: max(0, len(indices) - sum(counts.values()))]:
+            counts[hs] += 1
+        salt = int.from_bytes(
+            hashlib.blake2b(f"{role}:configured-hop-base".encode(), digest_size=4).digest(),
+            "little",
+        )
+        ranked = sorted(
+            indices, key=lambda i: ((i * 2654435761 + salt) & 0xFFFFFFFF, i)
+        )
+        cursor = 0
+        for hs in sorted(counts):
+            for _ in range(counts[hs]):
+                mesh.node_hop_limit[ranked[cursor]] = hs
+                cursor += 1
+        mesh.configured_hop_base_setup[role] = {
+            "nodes": len(indices),
+            "distribution": {
+                str(hs): round(share / total * 100.0, 2) for hs, share in values
+            },
+            "assigned": {str(hs): counts.get(hs, 0) for hs in sorted(counts)},
+            "source": "per-sender max, hearings",
+        }
+
+
 def build(
     conf,
     node_count,
@@ -6052,7 +6189,9 @@ def build(
     mesh.sitings = sitings
     mesh.hop_assign = hop_assign
 
-    if hop_spread:
+    if hop_spread and hop_assign == "observed":
+        _assign_configured_hop_base(mesh, node_count)
+    elif hop_spread:
         # `centrality` reproduces how operators actually set this, and so confounds hop limit
         # with position; `random` breaks that correlation as a control. TRANSPORT.md.
         if hop_assign == "random":
