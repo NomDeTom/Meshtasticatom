@@ -147,6 +147,50 @@ class GatedPeriodicRetry(unittest.TestCase):
             mesh.run(60_000.0)
         self.assertEqual(sent, [])
         self.assertEqual(mesh.stats["firmware_gate_blocked_sends"], 1)
+        self.assertEqual(mesh.stats["firmware_gate_refused_occurrences"], 1)
+
+    def test_later_occurrences_while_a_retry_is_pending_are_coalesced(self):
+        # Three more periodic occurrences arrive while the first refused send waits. The firmware
+        # keeps one pending send per module, so they are dropped, not queued behind each other;
+        # exactly one send reaches the air when the gate opens.
+        mesh = _mesh()
+        mesh.now = 0.0
+        mesh.nodes[1].role = "CLIENT"
+        sent = []
+        mesh.on_originate = lambda node, packet: sent.append(packet)
+        util = {"value": 30.0}
+        with self._gate(util), mock.patch.object(
+            M.Node, "utilization_tx_percent", lambda self, now: 0.0
+        ):
+            self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+            for when in (1_000.0, 2_000.0, 3_000.0):
+                mesh.now = when
+                self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+            util["value"] = 0.0
+            mesh.run(10_000.0)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(mesh.stats["firmware_gate_refused_occurrences"], 1)
+        self.assertEqual(mesh.stats["firmware_gate_coalesced_sends"], 3)
+        self.assertEqual(mesh.stats["firmware_gate_blocked_sends"], 1)
+
+    def test_retry_attempts_are_counted_separately_from_refused_occurrences(self):
+        # Keep the gate closed for two retries: three blocked attempts, one distinct occurrence.
+        mesh = _mesh()
+        mesh.now = 0.0
+        mesh.nodes[1].role = "CLIENT"
+        util = {"value": 30.0}
+        with self._gate(util), mock.patch.object(
+            M.Node, "utilization_tx_percent", lambda self, now: 0.0
+        ):
+            self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+            mesh.run(5_000.0)
+            mesh.run(10_000.0)
+            self.assertEqual(mesh.stats["firmware_gate_blocked_sends"], 3)
+            self.assertEqual(mesh.stats["firmware_gate_refused_occurrences"], 1)
+            util["value"] = 0.0
+            mesh.run(15_000.0)
+        self.assertEqual(mesh.stats["firmware_gate_blocked_sends"], 3)
+        self.assertEqual(mesh.stats["firmware_gate_refused_occurrences"], 1)
 
 
 class PositionFloorAndDedup(unittest.TestCase):

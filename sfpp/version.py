@@ -1343,6 +1343,19 @@ HISTORY = [
         "refused positions and telemetry now return on the air. Runs that pass --no-position-floor "
         "and --no-position-relay-dedup reproduce the pre-floor position model aside from the gate.",
     ),
+    (
+        "1.61.1",
+        "A gate retry keeps one pending send per (node, kind), as the firmware keeps one pending "
+        "send per module: a later periodic occurrence while a refused send is waiting is dropped "
+        "rather than queued behind it, so N gated occurrences no longer produce N retry chains. "
+        "channel_util_blocked_sends and firmware_gate_blocked_sends still count every retry "
+        "attempt; firmware_gate_refused_occurrences counts distinct refused occurrences and "
+        "firmware_gate_coalesced_sends counts the dropped later occurrences. The send-gates A/B "
+        "reports the refused share from the distinct occurrence count.",
+        "INVALIDATES send-gates A/B results made at 1.61.0, where several retry chains could fire "
+        "together. Runs whose gate never refused a periodic send are unchanged; the other six "
+        "binding A/Bs are read as 1.61.0.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

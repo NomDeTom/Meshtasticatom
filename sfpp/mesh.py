@@ -2536,6 +2536,8 @@ class Mesh:
         self.firmware_nodeinfo_direct = bool(firmware_nodeinfo_direct)
         self.firmware_pki_failure = bool(firmware_pki_failure)
         self.firmware_traceroute_response = bool(firmware_traceroute_response)
+        # One pending gate retry per (node, kind): the firmware keeps one send per module.
+        self._gate_retry_pending = set()
         # Per-node reply/module state. Keyed by node index because the same Mesh serves every node.
         self.reply_timers = {}
         self.nodeinfo_seen = {}
@@ -2725,6 +2727,8 @@ class Mesh:
             "tm_rate_limit_drops": 0,
             "channel_util_blocked_sends": 0,
             "firmware_gate_blocked_sends": 0,
+            "firmware_gate_refused_occurrences": 0,
+            "firmware_gate_coalesced_sends": 0,
             "nodeinfo_direct_replies": 0,
             "nodeinfo_triggers": 0,
             "pki_unknown_pubkey_naks": 0,
@@ -5962,11 +5966,16 @@ class Mesh:
         aead_channel=False,
         position_interval_s=None,
         spoof_origin=None,
+        gate_retry=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
         Router::send, plus what `assume_key` and `pki` mean here - TRANSPORT.md.
         """
+        # A retry owns the one pending send for this (node, kind). Clear it before any early
+        # return so the module is free to schedule again if this attempt is refused.
+        if gate_retry:
+            self._gate_retry_pending.discard((node, kind))
         radio = self.nodes[node]
         if not radio.online:
             # The radio is off, so nothing is composed. Returning a packet anyway would let the
@@ -5984,6 +5993,15 @@ class Mesh:
         if not self._duty_allows(node):
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
+            return None
+        # The firmware keeps one pending send per module: a later periodic occurrence while a
+        # refused send is waiting is dropped, not queued behind it.
+        if (
+            not gate_retry
+            and getattr(self.conf, "CHANNEL_UTIL_TX_GATE_ENABLED", True)
+            and (node, kind) in self._gate_retry_pending
+        ):
+            self.stats["firmware_gate_coalesced_sends"] += 1
             return None
         if (
             getattr(self.conf, "CHANNEL_UTIL_TX_GATE_ENABLED", True)
@@ -6006,11 +6024,16 @@ class Mesh:
             )
             if not allowed:
                 # A refused position/telemetry send is retried at the module's own tick with the
-                # send stamp unchanged; NodeInfo waits a full interval.
+                # send stamp unchanged; NodeInfo waits a full interval. The attempt counters
+                # include every retry; the occurrence counter is the distinct send the gate
+                # refused, which is the denominator the smoke A/B reports.
                 self.stats["channel_util_blocked_sends"] += 1
                 self.stats["firmware_gate_blocked_sends"] += 1
+                if not gate_retry:
+                    self.stats["firmware_gate_refused_occurrences"] += 1
                 retry_ms = PERIODIC_GATE_RETRY_MS.get(kind)
                 if retry_ms is not None:
+                    self._gate_retry_pending.add((node, kind))
                     self.at(
                         self.now + retry_ms,
                         lambda: self.originate(
@@ -6032,6 +6055,7 @@ class Mesh:
                             aead_channel=aead_channel,
                             position_interval_s=position_interval_s,
                             spoof_origin=spoof_origin,
+                            gate_retry=True,
                         ),
                     )
                 return None
