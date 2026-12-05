@@ -1,0 +1,202 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sf-fanout-loss-extension",
+  "question": "Beyond the 0.10-0.25 loss sweep, does the hop-L1 to the recorded hearing percentages keep falling at 0.30/0.35 for SF12/11/9/7 at density 3.0/3.5, or bottom out? 24 h, 10 seeds, no SF++, observed profile, no congestion scaling, degree:0.10, text 0.16, world westcoast-mesh-observed-anon.",
+  "tool": "campaign",
+  "world": "none",
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "nosfpp": [
+      "--baseline"
+    ]
+  },
+  "cells": {
+    "SF12-l0.30-d3.0": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF12-l0.30-d3.5": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF12-l0.35-d3.0": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF12-l0.35-d3.5": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF11-l0.30-d3.0": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF11-l0.30-d3.5": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF11-l0.35-d3.0": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF11-l0.35-d3.5": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF9-l0.30-d3.0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF9-l0.30-d3.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF9-l0.35-d3.0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF9-l0.35-d3.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF7-l0.30-d3.0": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF7-l0.30-d3.5": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF7-l0.35-d3.0": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.35"
+    ],
+    "SF7-l0.35-d3.5": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.35"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-sf-fanout-loss-extension-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "note": "Extension of sf-fanout-loss-sweep above 0.25. Same 24 h observed-profile base and d07aaee model; 16 cells x 10 seeds = 160 jobs. Compute the picks from the job rows with the 6ee76e0 floor correction. If the best remains at the top (0.35), the flat-loss match is a bound, not a bottom, and the hop-shape gap is the limit."
+}
