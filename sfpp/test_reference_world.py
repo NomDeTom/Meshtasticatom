@@ -10,6 +10,7 @@ from pathlib import Path
 from . import campaign as C
 from . import reference_world as RW
 from . import replay_schedule as RS
+from . import traffic as T
 from .topology_real import load_topology
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -216,10 +217,17 @@ class TrafficRateSwitches(unittest.TestCase):
         self.assertEqual(mix["telemetry"].per_hour, 6.0)
         self.assertEqual(mix["nodeinfo"].per_hour, 3600.0 / 10800.0)
 
-    def test_no_override_keeps_the_mix(self):
+    def test_no_override_keeps_the_mix_with_the_observed_spread(self):
+        # The observed per-role sender spread is the default now, so the three device classes
+        # carry their role_spread; text and DM keep their class unchanged.
         opts = C.build_parser().parse_args([])
         for cls in C.MIX:
-            self.assertEqual(C._traffic_class(opts, cls), cls)
+            tuned = C._traffic_class(opts, cls)
+            if cls.name in T.OBSERVED_ROLE_SPREAD:
+                self.assertEqual(dict(tuned.role_spread), T.OBSERVED_ROLE_SPREAD[cls.name])
+                self.assertEqual(tuned.per_hour, cls.per_hour)
+            else:
+                self.assertEqual(tuned, cls)
 
 
 if __name__ == "__main__":

@@ -73,7 +73,10 @@ class DefaultIsUnchanged(unittest.TestCase):
         else:
             self.assertEqual(expected, got, path)
 
-    def test_the_default_cell_matches_2ba69c48(self):
+    def test_the_default_cell_matches_the_observed_base(self):
+        # The default cell now carries the observed per-role sender spread (this moves
+        # advert_bytes_d22 from 40182 to 40404; the hop base alone does not move it). The
+        # fixture is refreshed from 2ba69c48 for that intended default change.
         here = os.path.dirname(__file__)
         with open(
             os.path.join(here, "fixtures", "relaycost_default_2ba69c48.json"),
