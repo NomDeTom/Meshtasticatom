@@ -41,12 +41,7 @@
     "degree:0.10",
     "--density",
     "1",
-    "--position-interval-s",
-    "11170",
-    "--telemetry-interval-s",
-    "30770",
-    "--nodeinfo-interval-s",
-    "20900",
+    "--observed-per-role-rates",
     "--text-per-hour",
     "0.16"
   ],
