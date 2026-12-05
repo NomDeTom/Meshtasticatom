@@ -288,8 +288,8 @@ block sweep for mechanism and the cross for deployment advice.
 | ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--hop-limit`                      | 3            | one limit for every node                                                                                                                                |
 | `--hop-spread` / `--no-hop-spread` | **on**       | per-node limits 3-7                                                                                                                                     |
-| `--hop-assign`                     | `centrality` | `centrality` is realistic (edge nodes raise theirs) but confounds hop limit with position; `random` is the control that isolates the limit's own effect |
-| `--hop-target-nodes`               | 40           | how many nodes the hop recommendation aims to reach - `HopScalingModule`'s `TARGET_AFFECTED_NODES`. Scales the **hop limit**; `--congestion-pivot` is the other, unrelated scaling and stretches the **interval**. The one-hop ceiling follows this, keeping the firmware's 40:80 ratio |
+| `--hop-assign`                     | `observed` | `observed` assigns the role-specific configured base from the hearings deterministically; `centrality` is the old edge-node spread (confounded with position); `random` isolates the limit's own effect |
+| `--hop-target-nodes`               | 200          | how many nodes the hop recommendation aims to reach. The firmware literal is `HopScalingModule`'s `TARGET_AFFECTED_NODES` = 40; the observed base tunes it to 200. Scales the **hop limit**; `--congestion-pivot` is the other, unrelated scaling and stretches the **interval**. The one-hop ceiling follows this, keeping the 2:1 target:ceiling ratio |
 
 ### 4.3 Radio and firmware behaviour
 
