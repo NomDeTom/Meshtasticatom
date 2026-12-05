@@ -30,7 +30,7 @@ def _campaign(*flags):
     )
 
 
-def _small_cell():
+def _small_cell(*flags):
     return bench.scenario_t2(
         arm="enum",
         preset="SHORT_FAST",
@@ -53,6 +53,7 @@ def _small_cell():
             "--elapsed-windows",
             "--provide-transport",
             "broadcast",
+            *flags,
         ],
         away_archive=0,
         away_h="0.3,0.6",
@@ -74,9 +75,16 @@ class DefaultIsUnchanged(unittest.TestCase):
             self.assertEqual(expected, got, path)
 
     def test_the_default_cell_matches_the_observed_base(self):
-        # The default cell now carries the observed per-role sender spread (this moves
-        # advert_bytes_d22 from 40182 to 40404; the hop base alone does not move it). The
-        # fixture is refreshed from 2ba69c48 for that intended default change.
+        # The default cell now carries the observed per-role sender spread and, since 1.61.0,
+        # the sender's 6 h 6 min stationary floor and the relay-side 6 h position dedup (both
+        # are develop defaults). On this 10-node, 1 h cell those two controls are the only
+        # movers of advert_bytes_d22: the floor suppresses 9 of 15 position originations and
+        # the relay dedup drops 64 relay copies, so position packets fall 33 -> 12 and the
+        # whole-window advert cadence falls 182 -> 180 adverts. Each advert is 222 B including
+        # the 3 B d22 overhead, so the 2-advert drop is 444 B: 40404 -> 39960. The send gate
+        # refused no periodic sends here (--no-channel-util-gate leaves 39960), and the text
+        # class uses port 1, so TEXT_PORTNUMS cannot move it. The fixture is refreshed from
+        # 2ba69c48 for this intended default change.
         here = os.path.dirname(__file__)
         with open(
             os.path.join(here, "fixtures", "relaycost_default_2ba69c48.json"),
@@ -84,6 +92,27 @@ class DefaultIsUnchanged(unittest.TestCase):
         ) as handle:
             expected = json.load(handle)
         self._assert_unchanged(expected, _small_cell())
+
+    def test_the_floor_and_relay_dedup_are_the_only_movers_of_the_advert_bytes(self):
+        # Isolated controls on the same cell. Both off is the old observed base; the floor and
+        # the relay dedup each reduce the position traffic, and the 1 h run ends two whole-window
+        # adverts earlier. The two controls interact: with the floor on the relay dedup adds one
+        # advert, while with the floor off the relay's extra advert coincides with one of the
+        # floor's two, so both off is still 182 adverts.
+        both_off = _small_cell("--no-position-floor", "--no-position-relay-dedup")
+        floor_off = _small_cell("--no-position-floor")
+        relay_off = _small_cell("--no-position-relay-dedup")
+        both_on = _small_cell()
+        self.assertEqual(both_off["advert_bytes_d22"], 40404)
+        self.assertEqual(both_off["whole_window_adverts"], 182)
+        self.assertEqual(floor_off["advert_bytes_d22"], 40404)
+        self.assertEqual(relay_off["advert_bytes_d22"], 40182)
+        self.assertEqual(relay_off["whole_window_adverts"], 181)
+        self.assertEqual(both_on["advert_bytes_d22"], 39960)
+        self.assertEqual(both_on["whole_window_adverts"], 180)
+        self.assertEqual(both_off["traffic"]["packets_by_kind"]["position"], 33)
+        self.assertEqual(relay_off["traffic"]["packets_by_kind"]["position"], 15)
+        self.assertEqual(both_on["traffic"]["packets_by_kind"]["position"], 12)
 
 
 class ReplyHopLimit(unittest.TestCase):

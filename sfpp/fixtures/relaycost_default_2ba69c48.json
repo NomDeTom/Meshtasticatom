@@ -1,10 +1,10 @@
 {
  "absent_busiest": false,
  "advert_arm": "W",
- "advert_bytes_d22": 40404,
+ "advert_bytes_d22": 39960,
  "advert_capacity_distribution": {
   "17-32": 0,
-  "33-48": 182,
+  "33-48": 180,
   "4-8": 0,
   "9-16": 0
  },
@@ -13,24 +13,24 @@
  "advert_window_capacity": 48,
  "archive_channels": {
   "3": {
-   "air_util_tx_percent": 0.194,
-   "channel_util_percent": 1.832,
+   "air_util_tx_percent": 0.195,
+   "channel_util_percent": 1.736,
    "held_share": 1.0,
    "held_texts": 42,
    "live_text_share": 0.0,
    "live_texts": 0
   },
   "4": {
-   "air_util_tx_percent": 0.14,
-   "channel_util_percent": 1.832,
+   "air_util_tx_percent": 0.131,
+   "channel_util_percent": 1.736,
    "held_share": 1.0,
    "held_texts": 42,
    "live_text_share": 0.0,
    "live_texts": 0
   },
   "6": {
-   "air_util_tx_percent": 0.182,
-   "channel_util_percent": 1.832,
+   "air_util_tx_percent": 0.18,
+   "channel_util_percent": 1.736,
    "held_share": 1.0,
    "held_texts": 42,
    "live_text_share": 0.2381,
@@ -117,15 +117,15 @@
   "4": 10
  },
  "catchup_objects_injected": 10,
- "catchup_s": 244.0,
- "catchup_worst_s": 244.0,
+ "catchup_s": 251.0,
+ "catchup_worst_s": 251.0,
  "chain_link_bytes": 0,
  "chain_scratch": "on",
  "change_adverts": false,
  "clock_skew_ms": 0.0,
  "coordination": "leaderless",
  "d19": {
-  "busiest_node_channel_util_p90": 2.49,
+  "busiest_node_channel_util_p90": 2.279,
   "busiest_node_degree": null,
   "busiest_node_index": 0,
   "busiest_node_role": "ROUTER",
@@ -140,14 +140,14 @@
   "window_s": 3600.0
  },
  "delivery_latency_ms": {
-  "max": 406443.6411,
-  "mean": 26399.6405,
-  "median": 108.008,
+  "max": 395274.2278,
+  "mean": 26210.3686,
+  "median": 122.864,
   "min": 0.0,
-  "p10": 73.344,
-  "p90": 231.808
+  "p10": 83.248,
+  "p90": 132.768
  },
- "duplicate_item_requests": 1,
+ "duplicate_item_requests": 3,
  "duplicate_serves": 0,
  "enum_advert_sketch": true,
  "extra_loss": 0.0,
@@ -165,18 +165,18 @@
  },
  "final_audit_failures": 0,
  "follower_airtime_percent": {
-  "0": 0.722,
-  "1": 0.013,
-  "10": 0.018,
-  "11": 0.002,
-  "12": 0.01,
-  "2": 0.02,
-  "3": 0.236,
-  "4": 0.246,
-  "5": 0.021,
-  "6": 0.243,
-  "7": 0.012,
-  "8": 0.014,
+  "0": 0.703,
+  "1": 0.012,
+  "10": 0.021,
+  "11": 0.012,
+  "12": 0.0,
+  "2": 0.01,
+  "3": 0.251,
+  "4": 0.23,
+  "5": 0.01,
+  "6": 0.23,
+  "7": 0.022,
+  "8": 0.013,
   "9": 0.01
  },
  "frame_size_distribution": {
@@ -184,7 +184,7 @@
   "129-168": 0,
   "169-233": 0,
   "33-64": 0,
-  "65-128": 13
+  "65-128": 14
  },
  "holdoff_adverts": 0,
  "hole_age_h": null,
@@ -193,42 +193,42 @@
  "item_dedupe": true,
  "listen_only_archives": 0,
  "m13_by_node": {
-  "4": 244.0
+  "4": 251.0
  },
- "m13_catchup_s_p50": 244.0,
- "m13_catchup_s_p90": 244.0,
+ "m13_catchup_s_p50": 251.0,
+ "m13_catchup_s_p90": 251.0,
  "m13_target_role": "archive-held",
  "n": 10,
  "no_absence": false,
  "node_sr_tx_bytes": [
-  39482,
-  746,
-  746,
-  13982,
-  12430,
-  1314,
-  13893,
-  1095,
+  39133,
   438,
+  219,
+  14461,
+  11737,
+  1314,
+  13941,
+  876,
   438,
   657,
+  965,
   438,
-  527
+  219
  ],
  "node_tx_bytes": [
-  40718,
-  798,
-  860,
-  14582,
-  12430,
+  40150,
+  518,
+  333,
+  15061,
+  11737,
   1314,
-  14080,
-  1187,
-  524,
-  532,
-  720,
+  13966,
+  940,
+  504,
+  751,
+  965,
   481,
-  568
+  260
  ],
  "nodes": 13,
  "object_time": "stamped",
@@ -250,7 +250,7 @@
   0,
   0
  ],
- "pi_tx_bytes": 13982,
+ "pi_tx_bytes": 14461,
  "preload_buckets": 0,
  "preload_drop": 0.0,
  "preload_dropped": {},
@@ -326,11 +326,11 @@
  "scorecard": {
   "airtime": {
    "by_kind_s": {
-    "nodeinfo": 0.8,
-    "position": 1.4,
-    "sr:advert": 71.8,
+    "nodeinfo": 0.7,
+    "position": 0.5,
+    "sr:advert": 70.7,
     "sr:item_frame": 2.7,
-    "sr:item_request": 0.3,
+    "sr:item_request": 0.2,
     "telemetry": 0.3,
     "text": 1.5
    },
@@ -340,19 +340,19 @@
    "one_bucket": true,
    "per_node": {
     "all_s": [
-     36.1,
-     0.8,
-     0.9,
-     12.9,
-     10.9,
-     1.1,
-     12.5,
-     1.1,
+     35.4,
      0.5,
+     0.4,
+     13.3,
+     10.2,
+     1.1,
+     12.2,
+     0.9,
      0.5,
      0.7,
+     0.8,
      0.4,
-     0.6
+     0.3
     ],
     "node": [
      0,
@@ -371,52 +371,52 @@
     ],
     "sfpp_by_channel_s": {
      "0": [
-      34.2,
-      0.7,
-      0.7,
-      12.2,
-      10.9,
-      1.1,
-      12.1,
-      0.9,
+      33.9,
       0.4,
+      0.2,
+      12.5,
+      10.2,
+      1.1,
+      12.2,
+      0.8,
       0.4,
       0.6,
+      0.8,
       0.4,
-      0.5
+      0.2
      ]
     },
     "sfpp_by_preset_s": {
      "SHORT_FAST": [
-      34.2,
-      0.7,
-      0.7,
-      12.2,
-      10.9,
-      1.1,
-      12.1,
-      0.9,
+      33.9,
       0.4,
+      0.2,
+      12.5,
+      10.2,
+      1.1,
+      12.2,
+      0.8,
       0.4,
       0.6,
+      0.8,
       0.4,
-      0.5
+      0.2
      ]
     },
     "sfpp_s": [
-     34.2,
-     0.7,
-     0.7,
-     12.2,
-     10.9,
-     1.1,
-     12.1,
-     0.9,
+     33.9,
      0.4,
+     0.2,
+     12.5,
+     10.2,
+     1.1,
+     12.2,
+     0.8,
      0.4,
      0.6,
+     0.8,
      0.4,
-     0.5
+     0.2
     ]
    },
    "phases": {
@@ -437,24 +437,24 @@
       "sr:advert": 5.7
      },
      {
-      "sr:advert": 64.5,
+      "sr:advert": 63.4,
       "sr:item_frame": 2.7,
-      "sr:item_request": 0.3
+      "sr:item_request": 0.2
      }
     ],
     "sfpp_s": [
      1.7,
      5.7,
-     67.5
+     66.3
     ]
    },
    "presets": [
     "SHORT_FAST"
    ],
    "sfpp_by_kind_s": {
-    "sr:advert": 71.8,
+    "sr:advert": 70.7,
     "sr:item_frame": 2.7,
-    "sr:item_request": 0.3
+    "sr:item_request": 0.2
    }
   },
   "archive_backlog": {
@@ -622,19 +622,19 @@
    "step_s": 3600.0
   },
   "mesh_counters": {
-   "airtime_ms": 78897.92000000001,
-   "bytes_on_air": 88794,
+   "airtime_ms": 76718.08000000007,
+   "bytes_on_air": 86980,
    "dropped_to_backoff_cap": 0,
    "dropped_unsigned_strict": 0,
    "duty_blocked_sends": 0,
    "lost_to_collision": 0,
    "lost_to_half_duplex": 0,
-   "lost_to_phy": 32,
+   "lost_to_phy": 30,
    "nodes_brought_up": 1,
    "nodes_taken_down": 1,
    "queue_drops": 0,
    "sends_while_offline": 7,
-   "transmissions": 490
+   "transmissions": 460
   },
   "node_cost": {
    "gate": {
@@ -675,49 +675,49 @@
      0.0
     ],
     "chutil_mean": [
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832,
-     1.832
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736,
+     1.736
     ],
     "chutil_p90": [
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49,
-     2.49
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279,
+     2.279
     ],
     "chutil_peak": [
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885,
-     3.885
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35,
+     3.35
     ],
     "duty_blocked": [
      0,
@@ -735,19 +735,19 @@
      0
     ],
     "main_tx_s": [
-     36.1,
-     0.8,
-     0.9,
-     12.9,
-     10.9,
-     1.1,
-     12.5,
-     1.1,
+     35.4,
      0.5,
+     0.4,
+     13.3,
+     10.2,
+     1.1,
+     12.2,
+     0.9,
      0.5,
      0.7,
+     0.8,
      0.4,
-     0.6
+     0.3
     ],
     "polite_closed_share": [
      0.0,
@@ -780,19 +780,19 @@
      0.0
     ],
     "sfpp_tx_s": [
-     34.2,
-     0.7,
-     0.7,
-     12.2,
-     10.9,
-     1.1,
-     12.1,
-     0.9,
+     33.9,
      0.4,
+     0.2,
+     12.5,
+     10.2,
+     1.1,
+     12.2,
+     0.8,
      0.4,
      0.6,
+     0.8,
      0.4,
-     0.5
+     0.2
     ],
     "tx_ge_cap_share": [
      0.0,
@@ -825,41 +825,41 @@
      0.0
     ],
     "tx_mean": [
-     0.513,
-     0.013,
-     0.009,
-     0.194,
-     0.14,
-     0.019,
-     0.182,
-     0.019,
-     0.003,
+     0.503,
      0.007,
-     0.006,
-     0.009,
-     0.008
+     0.005,
+     0.195,
+     0.131,
+     0.023,
+     0.18,
+     0.012,
+     0.003,
+     0.013,
+     0.012,
+     0.007,
+     0.007
     ],
     "tx_peak": [
-     0.998,
-     0.021,
-     0.024,
-     0.353,
-     0.302,
-     0.031,
-     0.346,
-     0.031,
+     0.972,
      0.014,
-     0.015,
-     0.019,
+     0.011,
+     0.363,
+     0.284,
+     0.031,
+     0.334,
+     0.024,
+     0.013,
+     0.02,
+     0.024,
      0.012,
-     0.016
+     0.008
     ]
    },
    "samples_every_s": 30.0,
    "summary": {
     "archive_nodes": 3,
-    "chutil_p90_max": 2.49,
-    "chutil_peak_max": 3.885,
+    "chutil_p90_max": 2.279,
+    "chutil_peak_max": 3.35,
     "duty_blocked_total": 0,
     "nodes_chutil_p90_ge_max": 0,
     "nodes_chutil_p90_ge_polite": 0,
@@ -873,35 +873,35 @@
     "send_closed_archive_mean": 0.0,
     "send_closed_max": 0.0,
     "send_closed_mean": 0.0,
-    "sfpp_share_of_airtime": 0.9506,
+    "sfpp_share_of_airtime": 0.9609,
     "top_sfpp_senders": [
      {
       "archive": false,
       "node": 0,
-      "sfpp_share": 0.9474,
-      "sfpp_tx_s": 34.2,
-      "tx_peak": 0.998
+      "sfpp_share": 0.9576,
+      "sfpp_tx_s": 33.9,
+      "tx_peak": 0.972
      },
      {
       "archive": true,
       "node": 3,
-      "sfpp_share": 0.9457,
-      "sfpp_tx_s": 12.2,
-      "tx_peak": 0.353
+      "sfpp_share": 0.9398,
+      "sfpp_tx_s": 12.5,
+      "tx_peak": 0.363
      },
      {
       "archive": true,
       "node": 6,
-      "sfpp_share": 0.968,
-      "sfpp_tx_s": 12.1,
-      "tx_peak": 0.346
+      "sfpp_share": 1.0,
+      "sfpp_tx_s": 12.2,
+      "tx_peak": 0.334
      },
      {
       "archive": true,
       "node": 4,
       "sfpp_share": 1.0,
-      "sfpp_tx_s": 10.9,
-      "tx_peak": 0.302
+      "sfpp_tx_s": 10.2,
+      "tx_peak": 0.284
      },
      {
       "archive": false,
@@ -911,7 +911,7 @@
       "tx_peak": 0.031
      }
     ],
-    "tx_peak_max": 0.998,
+    "tx_peak_max": 0.972,
     "tx_peak_max_node": 0
    }
   },
@@ -1144,14 +1144,14 @@
     "unrepaired": 0
    },
    "session": {
-    "max_s": 406.4,
+    "max_s": 395.3,
     "missing_after_1h": null,
     "missing_after_1h_of": 0,
     "missing_after_6h": null,
     "missing_after_6h_of": 0,
-    "p50_s": 326.6,
-    "p90_s": 396.5,
-    "p99_s": 396.5,
+    "p50_s": 330.9,
+    "p90_s": 385.3,
+    "p99_s": 385.3,
     "pairs": 10,
     "repaired": 10,
     "unrepaired": 0
@@ -1166,48 +1166,48 @@
     "missed": 10,
     "recoverable": 10,
     "t_return_s": 480.0,
-    "tau_100_s": 243.5,
-    "tau_50_s": 88.6,
-    "tau_90_s": 189.4
+    "tau_100_s": 250.5,
+    "tau_50_s": 80.8,
+    "tau_90_s": 202.1
    }
   ],
   "sfpp_share": {
    "busiest_hour": {
-    "airtime_s": 78.9,
-    "airtime_share": 0.9491,
-    "bytes": 88794,
-    "bytes_share": 0.9706,
-    "sfpp_airtime_s": 74.9,
-    "sfpp_bytes": 86186,
+    "airtime_s": 76.7,
+    "airtime_share": 0.9602,
+    "bytes": 86980,
+    "bytes_share": 0.9754,
+    "sfpp_airtime_s": 73.7,
+    "sfpp_bytes": 84836,
     "start_h": 0
    },
    "hours": [
     {
-     "airtime_s": 78.9,
-     "airtime_share": 0.9491,
-     "bytes": 88794,
-     "bytes_share": 0.9706,
-     "sfpp_airtime_s": 74.9,
-     "sfpp_bytes": 86186,
+     "airtime_s": 76.7,
+     "airtime_share": 0.9602,
+     "bytes": 86980,
+     "bytes_share": 0.9754,
+     "sfpp_airtime_s": 73.7,
+     "sfpp_bytes": 84836,
      "start_h": 0
     }
    ],
    "run": {
-    "airtime_s": 78.9,
-    "airtime_share": 0.9493,
-    "bytes": 88794,
-    "bytes_share": 0.9706,
-    "sfpp_airtime_s": 74.9,
-    "sfpp_bytes": 86186
+    "airtime_s": 76.7,
+    "airtime_share": 0.9609,
+    "bytes": 86980,
+    "bytes_share": 0.9754,
+    "sfpp_airtime_s": 73.7,
+    "sfpp_bytes": 84836
    }
   },
   "transmissions": {
-   "airtime_s": 74.9,
+   "airtime_s": 73.7,
    "by_kind": {
     "sr:advert": {
-     "airtime_s": 71.8,
-     "frames": 381,
-     "no_text": 381,
+     "airtime_s": 70.7,
+     "frames": 375,
+     "no_text": 375,
      "redundant": 0,
      "relay": 0,
      "useful": 0
@@ -1216,14 +1216,14 @@
      "airtime_s": 2.7,
      "frames": 29,
      "no_text": 0,
-     "redundant": 3,
-     "relay": 16,
+     "redundant": 4,
+     "relay": 15,
      "useful": 10
     },
     "sr:item_request": {
-     "airtime_s": 0.3,
-     "frames": 7,
-     "no_text": 7,
+     "airtime_s": 0.2,
+     "frames": 5,
+     "no_text": 5,
      "redundant": 0,
      "relay": 0,
      "useful": 0
@@ -1232,20 +1232,20 @@
    "copies_after_first": {
     "max": 4,
     "mean": 1.9,
-    "median": 1.5,
+    "median": 1.0,
     "min": 1,
     "n": 10,
     "p10": 1,
     "p90": 3,
     "per_text": [
      3,
-     4,
+     3,
+     1,
      1,
      3,
-     2,
+     4,
      1,
      1,
-     2,
      1,
      1
     ],
@@ -1254,14 +1254,14 @@
    "duplicate_serves": 0,
    "never_delivered_texts": 0,
    "never_delivered_transmissions": 0,
-   "no_text": 388,
+   "no_text": 380,
    "preload_useful_frames": 0,
-   "redundant": 3,
-   "relay": 16,
+   "redundant": 4,
+   "relay": 15,
    "text_frames": 29,
    "texts_carried": 10,
    "texts_delivered": 10,
-   "total": 417,
+   "total": 409,
    "useful": 10
   }
  },
@@ -1272,9 +1272,9 @@
  "servers": 3,
  "sfpp": {
   "accepts_past_own_window": 0,
-  "advert_bytes": 39858,
-  "advert_bytes_d22": 40404,
-  "adverts": 182,
+  "advert_bytes": 39420,
+  "advert_bytes_d22": 39960,
+  "adverts": 180,
   "chain_round_trips": 0,
   "chase_bytes_0_6": 0,
   "chase_bytes_12_24": 0,
@@ -1296,17 +1296,17 @@
   "enum_retries": 0,
   "frame_filing_refused": 0,
   "frames_resent": 0,
-  "frames_sent": 13,
+  "frames_sent": 14,
   "hop_by_reach_frames": 0,
-  "item_request_bytes": 166,
-  "item_requests": 7,
+  "item_request_bytes": 130,
+  "item_requests": 5,
   "item_retries": 0,
   "objects_moved": 10,
   "overheard_recheck": 0,
-  "paced_frames": 7,
-  "paced_wait_ms": 265870.17246824456,
-  "provide_bytes": 1157,
-  "provides": 13,
+  "paced_frames": 9,
+  "paced_wait_ms": 309717.4629579845,
+  "provide_bytes": 1246,
+  "provides": 14,
   "queue_busy_advert": 0,
   "range_listing_frames": 0,
   "range_listing_holes": 0,
@@ -1357,39 +1357,39 @@
  "snr_jitter": false,
  "snr_jitter_default_sd": 1.5,
  "snr_jitter_links": 0,
- "sr_airtime_ms": 74880.1,
- "sr_bytes": 41181,
+ "sr_airtime_ms": 73663.6,
+ "sr_bytes": 40796,
  "summary_cache_hits": 0,
  "summary_cache_invalidations": 30,
- "summary_cache_misses": 518,
+ "summary_cache_misses": 512,
  "tombstones_held": 0,
  "traffic": {
   "acks_delivered": 0,
   "acks_sent": 0,
   "airtime_by_kind": {
-   "nodeinfo": 0.8,
-   "position": 1.4,
-   "sr:advert": 71.8,
+   "nodeinfo": 0.7,
+   "position": 0.5,
+   "sr:advert": 70.7,
    "sr:item_frame": 2.7,
-   "sr:item_request": 0.3,
+   "sr:item_request": 0.2,
    "telemetry": 0.3,
    "text": 1.5
   },
-  "airtime_ms": 78897.9,
+  "airtime_ms": 76718.1,
   "bytes_by_kind": {
-   "nodeinfo": 564,
-   "position": 682,
-   "sr:advert": 83439,
+   "nodeinfo": 488,
+   "position": 234,
+   "sr:advert": 82125,
    "sr:item_frame": 2581,
-   "sr:item_request": 166,
+   "sr:item_request": 130,
    "telemetry": 162,
-   "text": 1200
+   "text": 1260
   },
-  "bytes_on_air": 88794,
-  "cancel_refused_by_role": 43,
+  "bytes_on_air": 86980,
+  "cancel_refused_by_role": 34,
   "cancelled_by_weaker_relay": 0,
   "cancelled_reach_lost": 0,
-  "channel_utilisation": 0.022,
+  "channel_utilisation": 0.021,
   "client_base_dupes_direct": 0,
   "client_base_fillins": 0,
   "congestion_coefficient": 1.0,
@@ -1398,7 +1398,7 @@
   "cr_var_no_basis": 0,
   "cr_var_preset": 0,
   "cr_var_slower": 0,
-  "deferrals": 118,
+  "deferrals": 101,
   "dm_blocked_no_key": 0,
   "dropped_downgrade": 0,
   "dropped_ignored_relay": 0,
@@ -1420,7 +1420,7 @@
   "hop_limit_preserved": 0,
   "hop_limit_zeroed": 0,
   "hop_rolls": 14,
-  "hop_samples": 2717,
+  "hop_samples": 2575,
   "hop_unthrottled_rolls": 14,
   "hop_upgrades": 0,
   "hops_exhausted": 0,
@@ -1430,27 +1430,27 @@
   "lost_to_half_duplex": 0,
   "lost_to_noise_excursion": 0,
   "lost_to_noise_floor": 0,
-  "lost_to_phy": 32,
+  "lost_to_phy": 30,
   "next_hop_ambiguous": 0,
   "next_hop_fallbacks": 0,
   "next_hop_learned": 0,
   "next_hop_unicast": 0,
-  "next_hop_unresolved": 1,
+  "next_hop_unresolved": 0,
   "node_air_util_tx_percent": {
-   "max": 0.5133,
-   "mean": 0.0864,
+   "max": 0.5034,
+   "mean": 0.0845,
    "median": 0.0125,
-   "min": 0.0035,
-   "p10": 0.0064,
-   "p90": 0.1821
+   "min": 0.003,
+   "p10": 0.0045,
+   "p90": 0.1797
   },
   "node_channel_util_percent": {
-   "max": 1.8324,
-   "mean": 1.8324,
-   "median": 1.8324,
-   "min": 1.8324,
-   "p10": 1.8324,
-   "p90": 1.8324
+   "max": 1.7361,
+   "mean": 1.7361,
+   "median": 1.7361,
+   "min": 1.7361,
+   "p10": 1.7361,
+   "p90": 1.7361
   },
   "nodedb_evictions": 0,
   "nodes_brought_up": 1,
@@ -1465,23 +1465,23 @@
    "text": 0
   },
   "packets_by_kind": {
-   "nodeinfo": 14,
-   "position": 33,
-   "sr:advert": 381,
+   "nodeinfo": 12,
+   "position": 12,
+   "sr:advert": 375,
    "sr:item_frame": 29,
-   "sr:item_request": 7,
+   "sr:item_request": 5,
    "telemetry": 6,
-   "text": 20
+   "text": 21
   },
   "packets_refused_too_large_strict": 0,
   "packets_signed": 0,
   "packets_too_large_to_sign": 0,
   "queue_drops": 0,
   "rebroadcast_suppressed_by_mode": 0,
-  "rebroadcasts": 261,
-  "rebroadcasts_cancelled": 2372,
-  "rebroadcasts_queued": 2633,
-  "receptions": 5782,
+  "rebroadcasts": 243,
+  "rebroadcasts_cancelled": 2208,
+  "rebroadcasts_queued": 2515,
+  "receptions": 5429,
   "reliable_failures": 0,
   "reliable_retx": 0,
   "role_unavailable_in_version": 0,
@@ -1499,7 +1499,7 @@
   "traceroute_routes_learned": 0,
   "traceroute_uncorroborated": 0,
   "traceroutes_sent": 0,
-  "transmissions": 490,
+  "transmissions": 460,
   "tx_power_var_broadcast_kept": 0,
   "tx_power_var_db_saved": 0.0,
   "tx_power_var_no_basis": 0,
@@ -1513,7 +1513,7 @@
  "wage": false,
  "wage_standard_tiers": [],
  "wage_tomb": false,
- "whole_window_adverts": 182,
+ "whole_window_adverts": 180,
  "whole_window_failures": 0,
  "whole_window_skips": 0,
  "window_exchange": "per-node",
