@@ -44,8 +44,7 @@ class BusyLeverSpecs(unittest.TestCase):
         for cell, args in world["cells"].items():
             densities[cell] = args[args.index("--density") + 1]
         self.assertEqual(densities, {"MF-D3": "3", "MF-D1.5": "1.5"})
-        self.assertIn("--position-interval-s", world["base"])
-        self.assertIn("11170", world["base"])
+        self.assertIn("--observed-per-role-rates", world["base"])
 
     def test_drop_test_on_the_realistic_world(self):
         spec = self._spec("drop-test-westcoast-mesh")
@@ -54,8 +53,7 @@ class BusyLeverSpecs(unittest.TestCase):
         self.assertIn("degree:0.10", spec["base"])
         self.assertIn("--no-congestion-scaling", spec["base"])
         self.assertIn("0.15", spec["base"])
-        self.assertIn("11170", spec["base"])
-        self.assertIn("30770", spec["base"])
+        self.assertIn("--observed-per-role-rates", spec["base"])
         self.assertEqual(sorted(spec["cells"]), ["density-3", "density-6"])
         self.assertEqual(len(spec["arms"]), 8)
         for arm in (

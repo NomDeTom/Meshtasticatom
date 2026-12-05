@@ -24,8 +24,7 @@ class LossSweepSpec(unittest.TestCase):
         self.assertIn("degree:0.10", base)
         self.assertIn("--no-congestion-scaling", base)
         self.assertEqual(base[base.index("--density") + 1], "3")
-        self.assertIn("11170", base)
-        self.assertIn("30770", base)
+        self.assertIn("--observed-per-role-rates", base)
         self.assertNotIn("--mvp", base)
         self.assertEqual(sorted(spec["arms"]), ["observed-nosfpp", "observed-sfpp"])
 
