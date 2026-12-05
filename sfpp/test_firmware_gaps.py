@@ -193,6 +193,169 @@ class GatedPeriodicRetry(unittest.TestCase):
         self.assertEqual(mesh.stats["firmware_gate_refused_occurrences"], 1)
 
 
+class GateRetryTallies(unittest.TestCase):
+    """The gate-retry spacing counters are output only; the equivalence test pins that."""
+
+    NEW_STATS = {
+        "delayed_sends",
+        "retry_attempts",
+        "delayed_then_close_sends",
+        "delayed_then_close_bytes",
+        "delayed_then_close_airtime_ms",
+        "max_retry_wait_s",
+    }
+
+    def _gate(self, util):
+        return mock.patch.object(
+            M.Node, "channel_utilization_percent", lambda self, now: util["value"]
+        )
+
+    def _open_tx(self):
+        return mock.patch.object(
+            M.Node, "utilization_tx_percent", lambda self, now: 0.0
+        )
+
+    def _delayed(self, mesh, portnum, kind, retry_ms, **kwargs):
+        mesh.now = 0.0
+        mesh.nodes[1].role = "CLIENT"
+        sent = []
+        mesh.on_originate = lambda node, packet: sent.append(packet)
+        util = {"value": 30.0}
+        with self._gate(util), self._open_tx():
+            self.assertIsNone(
+                mesh.originate(1, portnum, 20, kind=kind, **kwargs)
+            )
+            util["value"] = 0.0
+            mesh.run(retry_ms)
+        return sent
+
+    def test_a_delayed_position_counts_one_send_and_five_second_wait(self):
+        mesh = _mesh()
+        sent = self._delayed(mesh, T.POSITION_APP, "position", 5_000.0)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(mesh.stats["delayed_sends"], 1)
+        self.assertEqual(mesh.stats["retry_attempts"], 1)
+        self.assertAlmostEqual(mesh.stats["max_retry_wait_s"], 5.0)
+
+    def test_a_delayed_telemetry_counts_one_send_and_sixty_second_wait(self):
+        mesh = _mesh()
+        sent = self._delayed(
+            mesh,
+            T.TELEMETRY_APP,
+            "telemetry",
+            60_000.0,
+            periodic_interval_s=3600.0,
+        )
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(mesh.stats["delayed_sends"], 1)
+        self.assertEqual(mesh.stats["retry_attempts"], 1)
+        self.assertAlmostEqual(mesh.stats["max_retry_wait_s"], 60.0)
+
+    def test_a_close_send_inside_the_interval_is_counted_once(self):
+        mesh = _mesh(firmware_position_floor=False)
+        self._delayed(mesh, T.POSITION_APP, "position", 5_000.0)
+        mesh.now = 7_000.0
+        close = mesh.originate(
+            1, T.POSITION_APP, 20, kind="position", position_interval_s=3600.0
+        )
+        self.assertIsNotNone(close)
+        self.assertEqual(mesh.stats["delayed_then_close_sends"], 1)
+        self.assertEqual(mesh.stats["delayed_then_close_bytes"], close.length)
+        self.assertEqual(
+            mesh.stats["delayed_then_close_airtime_ms"],
+            mesh.airtime_ms(close.length, close.coding_rate),
+        )
+        # A second ordinary send a full interval later is not a second close send.
+        mesh.now = 7_000.0 + 3_600_000.0 + 1.0
+        self.assertIsNotNone(
+            mesh.originate(
+                1, T.POSITION_APP, 20, kind="position", position_interval_s=3600.0
+            )
+        )
+        self.assertEqual(mesh.stats["delayed_then_close_sends"], 1)
+
+    def test_a_coalesced_occurrence_adds_nothing_to_the_close_send_tally(self):
+        mesh = _mesh()
+        mesh.now = 0.0
+        mesh.nodes[1].role = "CLIENT"
+        util = {"value": 30.0}
+        with self._gate(util), self._open_tx():
+            self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+            mesh.now = 1_000.0
+            self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+            util["value"] = 0.0
+            mesh.run(5_000.0)
+        self.assertEqual(mesh.stats["firmware_gate_coalesced_sends"], 1)
+        self.assertEqual(mesh.stats["delayed_sends"], 1)
+        self.assertEqual(mesh.stats["delayed_then_close_sends"], 0)
+
+    def test_nodeinfo_and_neighbourinfo_refusals_add_no_retry_tallies(self):
+        for portnum, kind, util in (
+            (T.NODEINFO_APP, "nodeinfo", 41.0),
+            (T.NEIGHBORINFO_APP, "neighbourinfo", 41.0),
+        ):
+            with self.subTest(kind=kind):
+                mesh = _mesh()
+                mesh.now = 0.0
+                with self._gate({"value": util}), self._open_tx():
+                    self.assertIsNone(mesh.originate(1, portnum, 20, kind=kind))
+                    mesh.run(60_000.0)
+                self.assertEqual(mesh.stats["retry_attempts"], 0)
+                self.assertEqual(mesh.stats["delayed_sends"], 0)
+                self.assertEqual(mesh._gate_retry_pending, {})
+                self.assertEqual(mesh.stats["delayed_then_close_sends"], 0)
+
+    def test_a_gate_that_never_closes_has_zero_tallies(self):
+        mesh = _mesh()
+        mesh.now = 0.0
+        self.assertIsNotNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+        self.assertIsNotNone(
+            mesh.originate(
+                1,
+                T.TELEMETRY_APP,
+                20,
+                kind="telemetry",
+                periodic_interval_s=3600.0,
+            )
+        )
+        for key in self.NEW_STATS:
+            self.assertEqual(mesh.stats[key], 0)
+        self.assertEqual(mesh._gate_retry_pending, {})
+
+    def test_the_gate_retry_counters_change_no_behaviour(self):
+        def run(observe):
+            mesh = _mesh(observe_gate_retry=observe)
+            mesh.now = 0.0
+            mesh.nodes[1].role = "CLIENT"
+            sent = []
+            mesh.on_originate = lambda node, packet: sent.append(packet)
+            util = {"value": 30.0}
+            with self._gate(util), self._open_tx():
+                self.assertIsNone(
+                    mesh.originate(1, T.POSITION_APP, 20, kind="position")
+                )
+                mesh.now = 1_000.0
+                self.assertIsNone(
+                    mesh.originate(1, T.POSITION_APP, 20, kind="position")
+                )
+                util["value"] = 0.0
+                mesh.run(10_000.0)
+            return mesh, sent
+
+        counted, counted_sent = run(True)
+        plain, plain_sent = run(False)
+        self.assertGreater(counted.stats["delayed_sends"], 0)
+        self.assertEqual(plain.stats["delayed_sends"], 0)
+        self.assertEqual(
+            [(p.id, p.portnum) for p in counted_sent],
+            [(p.id, p.portnum) for p in plain_sent],
+        )
+        for key, value in counted.stats.items():
+            if key in self.NEW_STATS:
+                continue
+            self.assertEqual(value, plain.stats[key], key)
+
+
 class PositionFloorAndDedup(unittest.TestCase):
     def _send(self, mesh, node=0, interval_s=3600.0):
         return mesh.originate(

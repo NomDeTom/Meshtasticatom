@@ -2456,6 +2456,7 @@ class Mesh:
         firmware_nodeinfo_direct=False,
         firmware_pki_failure=False,
         firmware_traceroute_response=False,
+        observe_gate_retry=True,
         duty_cycle_percent=None,
         region_name="US",
         client_base_mode="develop",
@@ -2537,7 +2538,13 @@ class Mesh:
         self.firmware_pki_failure = bool(firmware_pki_failure)
         self.firmware_traceroute_response = bool(firmware_traceroute_response)
         # One pending gate retry per (node, kind): the firmware keeps one send per module.
-        self._gate_retry_pending = set()
+        # The value is the first refusal time, so a delayed send can report how long it waited.
+        self._gate_retry_pending = {}
+        # The last successful periodic send per (node, kind) and whether it was a retry, so the
+        # next ordinary send can be tallied when it lands inside one configured interval.
+        self._last_periodic_send = {}
+        # Counters only: True unless the equivalence test asks for the untallied path.
+        self.observe_gate_retry = bool(observe_gate_retry)
         # Per-node reply/module state. Keyed by node index because the same Mesh serves every node.
         self.reply_timers = {}
         self.nodeinfo_seen = {}
@@ -2729,6 +2736,12 @@ class Mesh:
             "firmware_gate_blocked_sends": 0,
             "firmware_gate_refused_occurrences": 0,
             "firmware_gate_coalesced_sends": 0,
+            "delayed_sends": 0,
+            "retry_attempts": 0,
+            "delayed_then_close_sends": 0,
+            "delayed_then_close_bytes": 0,
+            "delayed_then_close_airtime_ms": 0.0,
+            "max_retry_wait_s": 0.0,
             "nodeinfo_direct_replies": 0,
             "nodeinfo_triggers": 0,
             "pki_unknown_pubkey_naks": 0,
@@ -5965,6 +5978,7 @@ class Mesh:
         assume_key=False,
         aead_channel=False,
         position_interval_s=None,
+        periodic_interval_s=None,
         spoof_origin=None,
         gate_retry=False,
     ):
@@ -5972,10 +5986,14 @@ class Mesh:
 
         Router::send, plus what `assume_key` and `pki` mean here - TRANSPORT.md.
         """
-        # A retry owns the one pending send for this (node, kind). Clear it before any early
-        # return so the module is free to schedule again if this attempt is refused.
+        # A retry owns the one pending send for this (node, kind). Pop it before any early
+        # return so the module is free to schedule again if this attempt is refused; keep the
+        # first refusal time so a successful delayed send can report its wait.
+        refused_at = None
         if gate_retry:
-            self._gate_retry_pending.discard((node, kind))
+            refused_at = self._gate_retry_pending.pop((node, kind), None)
+            if self.observe_gate_retry:
+                self.stats["retry_attempts"] += 1
         radio = self.nodes[node]
         if not radio.online:
             # The radio is off, so nothing is composed. Returning a packet anyway would let the
@@ -6033,7 +6051,8 @@ class Mesh:
                     self.stats["firmware_gate_refused_occurrences"] += 1
                 retry_ms = PERIODIC_GATE_RETRY_MS.get(kind)
                 if retry_ms is not None:
-                    self._gate_retry_pending.add((node, kind))
+                    first = refused_at if gate_retry and refused_at is not None else self.now
+                    self._gate_retry_pending[(node, kind)] = first
                     self.at(
                         self.now + retry_ms,
                         lambda: self.originate(
@@ -6176,6 +6195,16 @@ class Mesh:
                 ),
             )
         sent = self.send(node, packet)
+        if sent is not None:
+            self._note_periodic_send(
+                node,
+                kind,
+                packet,
+                gate_retry,
+                refused_at,
+                position_interval_s,
+                periodic_interval_s,
+            )
         if (
             sent is not None
             and self.firmware_position_floor
@@ -6187,6 +6216,43 @@ class Mesh:
         if self.on_originate is not None:
             self.on_originate(node, packet)
         return packet
+
+    def _note_periodic_send(
+        self,
+        node,
+        kind,
+        packet,
+        gate_retry,
+        refused_at,
+        position_interval_s,
+        periodic_interval_s,
+    ):
+        """Tally the gate-retry spacing error. Output only; no decision reads these counters."""
+        if not self.observe_gate_retry or kind not in ("position", "telemetry"):
+            return
+        key = (node, kind)
+        if gate_retry:
+            self.stats["delayed_sends"] += 1
+            if refused_at is not None:
+                wait_s = (self.now - refused_at) / 1000.0
+                if wait_s > self.stats["max_retry_wait_s"]:
+                    self.stats["max_retry_wait_s"] = wait_s
+            self._last_periodic_send[key] = (self.now, True)
+            return
+        previous = self._last_periodic_send.get(key)
+        interval_s = position_interval_s if kind == "position" else periodic_interval_s
+        if (
+            previous is not None
+            and previous[1]
+            and interval_s is not None
+            and (self.now - previous[0]) < float(interval_s) * 1000.0
+        ):
+            self.stats["delayed_then_close_sends"] += 1
+            self.stats["delayed_then_close_bytes"] += packet.length
+            self.stats["delayed_then_close_airtime_ms"] += self.airtime_ms(
+                packet.length, packet.coding_rate
+            )
+        self._last_periodic_send[key] = (self.now, False)
 
 
 def assign_platforms(node_count, platform_mix, rng):
@@ -6368,6 +6434,7 @@ def build(
     firmware_nodeinfo_direct=False,
     firmware_pki_failure=False,
     firmware_traceroute_response=False,
+    observe_gate_retry=True,
     duty_cycle_percent=None,
     region_name="US",
     client_base_mode="develop",
@@ -6509,6 +6576,7 @@ def build(
         firmware_nodeinfo_direct=firmware_nodeinfo_direct,
         firmware_pki_failure=firmware_pki_failure,
         firmware_traceroute_response=firmware_traceroute_response,
+        observe_gate_retry=observe_gate_retry,
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
         client_base_mode=client_base_mode,

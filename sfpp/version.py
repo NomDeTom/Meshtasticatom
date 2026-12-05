@@ -1356,6 +1356,14 @@ HISTORY = [
         "together. Runs whose gate never refused a periodic send are unchanged; the other six "
         "binding A/Bs are read as 1.61.0.",
     ),
+    (
+        "1.61.2",
+        "Gate-retry spacing counters only: delayed_sends, retry_attempts, "
+        "delayed_then_close_sends/bytes/airtime_ms, max_retry_wait_s and retry_pending_at_end, plus "
+        "the known-error bound (delayed-then-close airtime over position plus telemetry airtime). "
+        "Every value is output only; no default, retry timing or packet changes.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

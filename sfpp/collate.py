@@ -114,6 +114,15 @@ METRICS = {
     "misdecodes": ("sfpp", "misdecodes"),
     "decode_fail_share": ("_derived", "decode_fail_share"),
     "exchanges": ("sfpp", "exchanges"),
+    # Gate-retry spacing counters. They are output only; the last one is the known-error
+    # bound as a share of position+telemetry airtime.
+    "delayed_sends": ("traffic", "delayed_sends"),
+    "retry_attempts": ("traffic", "retry_attempts"),
+    "delayed_then_close_sends": ("traffic", "delayed_then_close_sends"),
+    "delayed_then_close_bytes": ("traffic", "delayed_then_close_bytes"),
+    "delayed_then_close_airtime_ms": ("traffic", "delayed_then_close_airtime_ms"),
+    "retry_pending_at_end": ("traffic", "retry_pending_at_end"),
+    "gate_retry_known_error_bound": ("traffic", "gate_retry_known_error_bound"),
     "chutil_p10": ("traffic", "node_channel_util_percent", "p10"),
     "chutil_median": ("traffic", "node_channel_util_percent", "median"),
     "chutil_p90": ("traffic", "node_channel_util_percent", "p90"),

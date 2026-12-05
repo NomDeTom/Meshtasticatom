@@ -9298,6 +9298,11 @@ class Campaign:
                     str(k): v for k, v in self.mesh.bytes_by_kind.items()
                 },
                 **{k: v for k, v in self.mesh.stats.items() if k != "airtime_ms"},
+                # What the gate-retry spacing could not settle inside this run, and the known-error
+                # bound: the airtime of sends that landed inside one interval of a delayed one,
+                # over the position plus telemetry airtime. Output only; no decision reads it.
+                "retry_pending_at_end": len(self.mesh._gate_retry_pending),
+                "gate_retry_known_error_bound": self._gate_retry_bound(),
             },
             "baseline": {
                 "text_reception_mean": round(statistics.mean(rates), 4) if rates else 0,
@@ -9806,6 +9811,15 @@ class Campaign:
             if self.opts.nodes <= PER_NODE_DETAIL_MAX_NODES:
                 out["all"]["per_node"] = [round(s, 4) for s in shares]
         return out
+
+    def _gate_retry_bound(self):
+        """Known-error bound from gate-retry spacing, as a share of position+telemetry airtime."""
+        periodic_ms = sum(
+            self.mesh.airtime_by_kind.get(kind, 0.0)
+            for kind in ("position", "telemetry")
+        )
+        close_ms = self.mesh.stats.get("delayed_then_close_airtime_ms", 0.0)
+        return round(close_ms / periodic_ms, 6) if periodic_ms > 0 else None
 
     def _dm_report(self):
         """Did the DM reach the node it was addressed to?

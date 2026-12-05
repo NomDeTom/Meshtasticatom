@@ -595,6 +595,23 @@ class Generator:
             return float(self.broadcast_interval_s)
         return 3600.0 / cls.per_hour
 
+    def telemetry_interval_s(self, node_index):
+        """The configured interval for one node's device telemetry, before density and throttle.
+
+        The observed per-role spread carries a per-node rate; otherwise the explicit interval or
+        the class default is the configured one. Used only by the gate-retry spacing counter.
+        """
+        cls = next(c for c in self.mix if c.name == "telemetry")
+        if "telemetry" in self.rate_by_node and node_index in self.rate_by_node["telemetry"]:
+            rate = self.rate_by_node["telemetry"][node_index]
+            if rate > 0:
+                return 3600.0 / rate
+        if self._unscaled_role(node_index) and cls.router_per_hour is not None:
+            return 1.0 / cls.router_per_hour
+        if self.broadcast_interval_s:
+            return float(self.broadcast_interval_s)
+        return 3600.0 / cls.per_hour
+
     def class_rate(self, name, node_index):
         """The offered per-node rate for a class and node, before the congestion coefficient.
 
@@ -809,7 +826,11 @@ class Generator:
                 kwargs = (
                     {"position_interval_s": self.position_interval_s(node)}
                     if cls.name == "position"
-                    else {}
+                    else (
+                        {"periodic_interval_s": self.telemetry_interval_s(node)}
+                        if cls.name == "telemetry"
+                        else {}
+                    )
                 )
                 self.mesh.originate(node, cls.portnum, size, kind=cls.name, **kwargs)
             self._count(cls.name, node)
