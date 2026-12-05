@@ -38,7 +38,7 @@
     "--capture-collision",
     "--track-detection",
     "--topology-file",
-    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "sfpp/worlds/364_westcoast/364_westcoast-topology.json",
     "--role-assign",
     "degree:0.10",
     "--no-congestion-scaling",

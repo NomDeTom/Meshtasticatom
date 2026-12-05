@@ -368,7 +368,7 @@ function renderBusy(camps) {
 function renderCalib(camps) {
   const c = camps[0];
   let html = header(camps);
-  html += `<p class="muted">Sim (arm observed-nosfpp) vs observed targets (westcoast-mesh-observed-anon); PASS = within a third of the target. Heard and recv are the mean over position/nodeinfo/telemetry from the archive job rows when loaded.</p>`;
+  html += `<p class="muted">Sim (arm observed-nosfpp) vs observed targets (364_westcoast); PASS = within a third of the target. Heard and recv are the mean over position/nodeinfo/telemetry from the archive job rows when loaded.</p>`;
   html += `<table><tr><th>cell</th><th>node p50</th><th>node p90</th><th>node max</th><th>router p50</th><th>router p90</th><th>router &gt;25%</th><th>heard</th><th>recv</th><th>passes</th></tr>`;
   for (const [name, cell] of Object.entries(c.cells)) {
     const arm = "observed-nosfpp";

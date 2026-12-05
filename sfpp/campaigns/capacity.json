@@ -36,7 +36,7 @@
     "--capture-collision",
     "--track-detection",
     "--topology-file",
-    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "sfpp/worlds/364_westcoast/364_westcoast-topology.json",
     "--role-assign",
     "degree:0.10",
     "--extra-loss",
@@ -762,5 +762,5 @@
       "delivery_within_points": 2
     }
   },
-  "note": "Calibrated capacity: the topology is westcoast-mesh-observed-anon and every cell runs at 3x the old density label (D1 is density 3 = today). --extra-loss 0.15 is in the base; the -obs cells add --no-congestion-scaling because the measured intervals already carry the devices' scaling, while the -fw cells keep the firmware-default scaling that defines that profile. Router and archive utilisation calibrate at D3-e15; average-node utilisation keeps the audience residual, so read the functional limit on the router/archive side as well as p90."
+  "note": "Calibrated capacity: the topology is 364_westcoast and every cell runs at 3x the old density label (D1 is density 3 = today). --extra-loss 0.15 is in the base; the -obs cells add --no-congestion-scaling because the measured intervals already carry the devices' scaling, while the -fw cells keep the firmware-default scaling that defines that profile. Router and archive utilisation calibrate at D3-e15; average-node utilisation keeps the audience residual, so read the functional limit on the router/archive side as well as p90."
 }

@@ -7,7 +7,7 @@ from pathlib import Path
 from . import campaign_runner as CR
 
 ROOT = Path(__file__).resolve().parents[1]
-WORLD = "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json"
+WORLD = "sfpp/worlds/364_westcoast/364_westcoast-topology.json"
 LOSSES = ("0.10", "0.125", "0.15", "0.175", "0.20", "0.225", "0.25")
 
 
