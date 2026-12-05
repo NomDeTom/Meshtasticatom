@@ -995,6 +995,15 @@ def metrics_of(result):
         "airtime_text_s": by_kind.get("text"),
         "airtime_position_s": by_kind.get("position"),
         "airtime_telemetry_s": by_kind.get("telemetry"),
+        # Gate-retry spacing: output only. The bound is delayed-then-close airtime over
+        # position plus telemetry airtime.
+        "delayed_sends": traffic.get("delayed_sends"),
+        "retry_attempts": traffic.get("retry_attempts"),
+        "delayed_then_close_sends": traffic.get("delayed_then_close_sends"),
+        "delayed_then_close_bytes": traffic.get("delayed_then_close_bytes"),
+        "delayed_then_close_airtime_ms": traffic.get("delayed_then_close_airtime_ms"),
+        "retry_pending_at_end": traffic.get("retry_pending_at_end"),
+        "gate_retry_known_error_bound": traffic.get("gate_retry_known_error_bound"),
         # Adverts alone, not all SF++ traffic: a cadence switch spends this and the rest of the
         # protocol is the cost it has to keep paying.
         "advert_airtime_s": scorecard_kinds.get("sr:advert"),

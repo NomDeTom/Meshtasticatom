@@ -80,6 +80,12 @@ METRICS = (
     Metric("airtime_text_s", "Text airtime", "s", "airtime", False),
     Metric("airtime_position_s", "Position airtime", "s", "airtime", False),
     Metric("airtime_telemetry_s", "Telemetry airtime", "s", "airtime", False),
+    Metric("delayed_sends", "Gate-delayed sends", "sends", "airtime", False),
+    Metric("retry_attempts", "Gate retry attempts", "retries", "airtime", False),
+    Metric("delayed_then_close_sends", "Delayed-then-close sends", "sends", "airtime", False),
+    Metric("delayed_then_close_airtime_ms", "Delayed-then-close airtime", "ms", "airtime", False),
+    Metric("retry_pending_at_end", "Retries pending at end", "retries", "airtime", False),
+    Metric("gate_retry_known_error_bound", "Gate-retry known-error bound", "share", "airtime", False),
     Metric("collisions", "Packets lost to collision", "pkts", "collisions", False),
     Metric("relays", "Relayed packets", "pkts", "collisions", False),
     Metric("serve_once_refusals", "Serve-once refusals", "refusals", "protocol", False),
@@ -270,6 +276,7 @@ ALWAYS_METRICS = (
     "router_node_util_over_25_p90",
     "router_node_util_over_25_max",
     "busiest_node_util_p90",
+    "gate_retry_known_error_bound",
 )
 
 
