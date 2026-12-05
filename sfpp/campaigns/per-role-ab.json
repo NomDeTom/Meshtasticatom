@@ -1,0 +1,94 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "per-role-ab",
+  "question": "On the calibrated westcoast-mesh world, does the observed per-role send-frequency spread change load, delivery or the hearing shape compared with the single population intervals 11170/30770/20900? Same cells and 3 seeds, nosfpp only, so the intervals are the only difference; report paired load/router p90, delivery, heard share/receivers/hops and the per-role originated counts.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--hours",
+    "24",
+    "--window-hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "old-intervals": [
+      "--baseline",
+      "--position-interval-s",
+      "11170",
+      "--telemetry-interval-s",
+      "30770",
+      "--nodeinfo-interval-s",
+      "20900"
+    ],
+    "new-spread": [
+      "--baseline",
+      "--observed-per-role-rates"
+    ]
+  },
+  "cells": {
+    "D3-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "D4.5-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-per-role-ab-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "The old arm's explicit intervals clear the role spread (campaign._traffic_class); the new arm uses the observed per-role distribution. nosfpp isolates the interval change from SF++."
+}
