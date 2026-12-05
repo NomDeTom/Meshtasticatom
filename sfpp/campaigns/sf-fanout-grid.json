@@ -1,0 +1,312 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sf-fanout-grid",
+  "question": "On the calibrated westcoast-mesh world, per spreading factor (SF12, SF11, SF9, SF7), what does the mesh carry at today's load and at the earlier capacity densities, with the observed per-role rate default and all current improvements, no SF++? Densities are absolute node-density multipliers: today's load is 3.5 (the per-role A/B router interpolation), 3.0 is the earlier capacity D1, and 4.5/6/9/12 are the earlier D1.5/2/3/4 cells so every number is directly comparable. 6 h cells, 10 seeds.",
+  "tool": "campaign",
+  "world": "none",
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "6",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--extra-loss",
+    "0.15"
+  ],
+  "arms": {
+    "nosfpp": [
+      "--baseline"
+    ]
+  },
+  "cells": {
+    "SF7-d3.0-obs": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF7-d3.5-obs": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF7-d4.5-obs": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "4.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF7-d6-obs": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "6",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF7-d9-obs": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "9",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF7-d12-obs": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "12",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF9-d3.0-obs": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF9-d3.5-obs": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF9-d4.5-obs": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF9-d6-obs": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF9-d9-obs": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "9",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF9-d12-obs": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "12",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF11-d3.0-obs": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF11-d3.5-obs": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF11-d4.5-obs": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "4.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF11-d6-obs": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "6",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF11-d9-obs": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "9",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF11-d12-obs": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "12",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF12-d3.0-obs": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF12-d3.5-obs": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF12-d4.5-obs": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "4.5",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF12-d6-obs": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "6",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF12-d9-obs": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "9",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ],
+    "SF12-d12-obs": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "12",
+      "--observed-per-role-rates",
+      "--text-per-hour",
+      "0.16",
+      "--no-congestion-scaling"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-sf-fanout-grid-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "Every cell is the observed profile with the per-role sender spread, no congestion scaling, the D3-e15 calibration base (extra-loss 0.15) and no SF++. Today's load is 3.5 by the per-role A/B router interpolation; 3.0 reproduces the earlier capacity D1 so the new model can be read against runs 47256642114/47256845647/47270431943/47314676003 at the same density and duration (6 h). The capacity rule keeps p90 node utilisation under 25% and flood delivery within 2 points of the d3.5 cell. Hearing shape is not the grid's job: the 24 h sf-fanout-hearing cells carry it."
+}
