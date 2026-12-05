@@ -1355,6 +1355,21 @@ class Campaign:
                 getattr(opts, "firmware_position_dedup", False)
             ),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
+            firmware_reply_construction=bool(
+                getattr(opts, "firmware_reply_construction", False)
+            ),
+            firmware_nodeinfo_suppression=bool(
+                getattr(opts, "firmware_nodeinfo_suppression", False)
+            ),
+            firmware_nodeinfo_direct=bool(
+                getattr(opts, "firmware_nodeinfo_direct", False)
+            ),
+            firmware_pki_failure=bool(
+                getattr(opts, "firmware_pki_failure", False)
+            ),
+            firmware_traceroute_response=bool(
+                getattr(opts, "firmware_traceroute_response", False)
+            ),
             duty_cycle_percent=duty_cycle_percent,
             region_name=self.region,
         )
@@ -10515,6 +10530,38 @@ def build_parser():
         help="give an intermediate next-hop relay its own directed retransmission ladder and "
         "send the 0-hop ACK that stops it when the next hop is us. Off by default, so only the "
         "originator retries as before",
+    )
+    ap.add_argument(
+        "--firmware-reply-construction",
+        action="store_true",
+        help="build replies as the firmware does: response hop limit from the request, inherit "
+        "want_ack, RELIABLE priority, and the 3 min position/neighbour and 30 min NodeInfo reply "
+        "throttles. Off by default",
+    )
+    ap.add_argument(
+        "--firmware-nodeinfo-suppression",
+        action="store_true",
+        help="NodeInfoModule's 12 h requester suppression and its 30 min reply throttle, plus "
+        "the new-node and channel-change NodeInfo triggers. Off by default",
+    )
+    ap.add_argument(
+        "--firmware-nodeinfo-direct",
+        action="store_true",
+        help="TrafficManagement's cached NodeInfo direct answers: a router may answer a request "
+        "within one hop from a <6 h key-proven entry, hop 0, with the per-requester/target/global "
+        "throttles. Off by default (the firmware config is 0)",
+    )
+    ap.add_argument(
+        "--firmware-pki-failure",
+        action="store_true",
+        help="unknown-key encrypted packet to us sends PKI_UNKNOWN_PUBKEY NAK and our NodeInfo; "
+        "an ACK to a keyed peer carries the 8-byte proof. Off by default",
+    )
+    ap.add_argument(
+        "--firmware-traceroute-response",
+        action="store_true",
+        help="traceroute replies take the response hop limit, refuse a multi-hop broadcast "
+        "request, and carry the per-hop SNR arrays. Off by default",
     )
     ap.add_argument(
         "--signature-policy",

@@ -275,6 +275,8 @@ TRACEROUTE_MAX_HOPS = 8
 # Each hop in the route is a 4-byte NodeNum plus a byte of SNR, on top of the request's own header.
 TRACEROUTE_BYTES_PER_HOP = 5
 TRACEROUTE_BASE_BYTES = 12
+NODEINFO_TRIGGER_BYTES = 40  # the class's default NodeInfo length
+ACK_PROOF_BYTES = 8  # meshtastic_Routing_ack_proof_t::bytes
 TEXT_PORTNUMS = frozenset({1, 8})  # TEXT_MESSAGE_APP and TEXT_MESSAGE_COMPRESSED_APP
 
 # Router.cpp:483: the hop recommendation is applied to routine device broadcasts and to nothing
@@ -842,6 +844,8 @@ class Packet:
         # Two arrays, not one: mesh.proto tags 1 and 3. Conflating them taught return-leg relays
         # as forward hops on an asymmetric mesh. TRANSPORT.md.
         "route_back",
+        "route_snr",
+        "route_back_snr",
         "request_id",
         "reply_id",
         "opaque",
@@ -892,6 +896,8 @@ class Packet:
         # not a traceroute; a list is the hops recorded so far, in order.
         self.route = None
         self.route_back = None
+        self.route_snr = None
+        self.route_back_snr = None
         self.relay_index = None
         self.priority = (
             priority
@@ -945,6 +951,10 @@ class Packet:
         clone.tx_power_delta = self.tx_power_delta
         clone.route = None if self.route is None else list(self.route)
         clone.route_back = None if self.route_back is None else list(self.route_back)
+        clone.route_snr = None if self.route_snr is None else list(self.route_snr)
+        clone.route_back_snr = (
+            None if self.route_back_snr is None else list(self.route_back_snr)
+        )
         clone.relay_index = self.relay_index
         return clone
 
@@ -2372,6 +2382,11 @@ class Mesh:
         tm_rate_max_packets=0,
         firmware_position_dedup=False,
         firmware_relay_retx=False,
+        firmware_reply_construction=False,
+        firmware_nodeinfo_suppression=False,
+        firmware_nodeinfo_direct=False,
+        firmware_pki_failure=False,
+        firmware_traceroute_response=False,
         duty_cycle_percent=None,
         region_name="US",
         client_base_mode="develop",
@@ -2445,6 +2460,18 @@ class Mesh:
         # The two default-off firmware-gap levers. The periodic send gates are on by default.
         self.firmware_position_dedup = bool(firmware_position_dedup)
         self.firmware_relay_retx = bool(firmware_relay_retx)
+        self.firmware_reply_construction = bool(firmware_reply_construction)
+        self.firmware_nodeinfo_suppression = bool(firmware_nodeinfo_suppression)
+        self.firmware_nodeinfo_direct = bool(firmware_nodeinfo_direct)
+        self.firmware_pki_failure = bool(firmware_pki_failure)
+        self.firmware_traceroute_response = bool(firmware_traceroute_response)
+        # Per-node reply/module state. Keyed by node index because the same Mesh serves every node.
+        self.reply_timers = {}
+        self.nodeinfo_seen = {}
+        self.nodeinfo_cache = {}
+        self.nodeinfo_reply_throttle = {}
+        self.nodeinfo_direct_throttle = {}
+        self.channel_generation = [0] * len(nodes)
         self.duty_cycle_percent = (
             None if duty_cycle_percent is None else float(duty_cycle_percent)
         )
@@ -2627,6 +2654,11 @@ class Mesh:
             "tm_rate_limit_drops": 0,
             "channel_util_blocked_sends": 0,
             "firmware_gate_blocked_sends": 0,
+            "nodeinfo_direct_replies": 0,
+            "nodeinfo_triggers": 0,
+            "pki_unknown_pubkey_naks": 0,
+            "pki_nodeinfo_replies": 0,
+            "reply_throttled": 0,
             "position_dedup_drops": 0,
             "position_floor_suppressed": 0,
             "relay_retransmissions": 0,
@@ -4422,6 +4454,7 @@ class Mesh:
         if heard.opaque:
             # Never enters history, NodeDB, or the app layer. The only thing 2.8 does with a packet
             # it cannot decrypt is relay the outer header and let hop exhaustion bound it.
+            self._maybe_pki_failure(rx, heard)
             self._relay_opaque(rx, heard)
             return
 
@@ -4495,6 +4528,7 @@ class Mesh:
 
         # NodeDB::updateFrom. getHopsAway is hop_start - hop_limit, so a packet that has not been
         # relayed yet is what tells us a peer is a direct neighbour.
+        was_known = packet.origin in node.nodedb
         record = self.note_heard(
             rx, packet.origin, hops_away=packet.hops_taken(), rssi=packet.rx_rssi
         )
@@ -4510,6 +4544,9 @@ class Mesh:
             # keeps a non-authoritative copy, so an evicted peer can still be read.
             record.has_key = True
             self._cache_cold_key(rx, packet.origin)
+            self._nodeinfo_cache_store(
+                rx, packet, record.has_key or packet.xeddsa_signed
+            )
         fresh = SeenRecord(
             packet.origin,
             packet.hop_limit,
@@ -4525,9 +4562,13 @@ class Mesh:
         if self.on_receive is not None:
             self.on_receive(node, packet, rssi, snr)
         self._perhaps_ack(rx, heard)
+        if self._perhaps_nodeinfo_direct(rx, heard) is not None:
+            return
         self._perhaps_nodeinfo_reply(rx, heard)
         self._perhaps_position_reply(rx, heard)
+        self._perhaps_neighborinfo_reply(rx, heard)
         self._perhaps_traceroute_reply(rx, heard)
+        self._maybe_nodeinfo_trigger(rx, packet.origin, was_known)
         self.perhaps_rebroadcast(rx, heard)
 
     # ---- extra repeats (RepeatScalingModule) -------------------------------------------
@@ -4961,6 +5002,8 @@ class Mesh:
         )
         if packet is not None:
             packet.route = []
+            if self.firmware_traceroute_response:
+                packet.route_snr = []
             self.stats["traceroutes_sent"] += 1
         return packet
 
@@ -4976,10 +5019,147 @@ class Mesh:
         if leg is None or len(leg) >= TRACEROUTE_MAX_HOPS:
             return
         leg.append(rx)
+        if self.firmware_traceroute_response:
+            snr_leg = relay.route_snr if outbound else relay.route_back_snr
+            if snr_leg is not None:
+                snr_leg.append(relay.rx_snr)
         # The packet grows with every hop either leg records, which is the airtime a traceroute
         # costs; both arrays ride the same RouteDiscovery.
         recorded = len(relay.route) + len(relay.route_back or [])
         relay.length = TRACEROUTE_BASE_BYTES + recorded * TRACEROUTE_BYTES_PER_HOP
+
+    # ---- reply / trigger helpers (gap items 4, 5, 6, 9) --------------------------------
+
+    def _reply_allowed(self, rx, kind, window_ms):
+        """A per-node module reply throttle; True and stamps only when the window is clear."""
+        key = (rx, kind)
+        last = self.reply_timers.get(key)
+        if last is not None and (self.now - last) < window_ms:
+            return False
+        self.reply_timers[key] = self.now
+        return True
+
+    def _nodeinfo_cache_store(self, rx, packet, key_proven):
+        """Remember the last NodeInfo identity this node heard, for a direct cache answer."""
+        self.nodeinfo_cache[(rx, packet.origin)] = (
+            self.now,
+            packet.length,
+            bool(key_proven),
+        )
+
+    def _nodeinfo_direct_allowed(self, rx, requester, target):
+        """TrafficManagement's per-requester / per-target / 1 s global direct-response throttle."""
+        if not self._reply_allowed(rx, ("nodeinfo_direct_req", requester), 60_000.0):
+            return False
+        if not self._reply_allowed(rx, ("nodeinfo_direct_tgt", target), 60_000.0):
+            return False
+        return self._reply_allowed(rx, ("nodeinfo_direct_global", 0), 1_000.0)
+
+    def _perhaps_nodeinfo_direct(self, rx, packet):
+        """TrafficManagementModule: a non-addressee answers a NodeInfo request from cache."""
+        if (
+            not self.firmware_nodeinfo_direct
+            or packet.portnum != NODEINFO_PORTNUM
+            or not packet.want_response
+            or packet.destination == BROADCAST
+            or packet.destination == rx
+            or packet.origin == rx
+        ):
+            return None
+        node = self.nodes[rx]
+        max_hops = 1 if node.is_router_like() else 0
+        hops_away = packet.hops_taken()
+        if hops_away < 0 or hops_away > max_hops:
+            return None
+        cached = self.nodeinfo_cache.get((rx, packet.destination))
+        if cached is None:
+            return None
+        heard_at, length, key_proven = cached
+        if not key_proven or (self.now - heard_at) >= FIRMWARE_POSITION_DEDUP_MS:
+            return None
+        if not self._nodeinfo_direct_allowed(rx, packet.origin, packet.destination):
+            return None
+        reply = self.originate(
+            rx,
+            NODEINFO_PORTNUM,
+            length,
+            kind="nodeinfo_direct",
+            destination=packet.origin,
+            hop_limit=0,
+            request_id=packet.id,
+            spoof_origin=packet.destination,
+        )
+        if reply is not None:
+            self.stats["nodeinfo_direct_replies"] = (
+                self.stats.get("nodeinfo_direct_replies", 0) + 1
+            )
+        return reply
+
+    def _maybe_nodeinfo_trigger(self, rx, origin, was_known):
+        """MeshService sends our NodeInfo with wantReplies on a new node, half-empty store."""
+        if not self.firmware_nodeinfo_suppression or was_known or origin == rx:
+            return None
+        node = self.nodes[rx]
+        if len(node.nodedb) * 2 >= node.max_num_nodes:
+            return None
+        reply = self.originate(
+            rx,
+            NODEINFO_PORTNUM,
+            NODEINFO_TRIGGER_BYTES,
+            kind="nodeinfo_trigger",
+            destination=origin,
+            want_response=True,
+        )
+        if reply is not None:
+            self.stats["nodeinfo_triggers"] = self.stats.get("nodeinfo_triggers", 0) + 1
+        return reply
+
+    def notify_channel_change(self, node):
+        """NodeInfoModule's channel-generation change: send NodeInfo and ask for replies."""
+        self.channel_generation[node] += 1
+        return self.originate(
+            node,
+            NODEINFO_PORTNUM,
+            NODEINFO_TRIGGER_BYTES,
+            kind="nodeinfo_channel_change",
+            destination=BROADCAST,
+            want_response=True,
+        )
+
+    def _maybe_pki_failure(self, rx, packet):
+        """ReliableRouter: unknown-key encrypted packet -> PKI_UNKNOWN_PUBKEY NAK + NodeInfo."""
+        if (
+            not self.firmware_pki_failure
+            or not packet.opaque
+            or packet.destination != rx
+            or packet.origin == rx
+            or self.nodes[rx].knows_key(packet.origin)
+        ):
+            return None
+        self.originate(
+            rx,
+            ROUTING_PORTNUM,
+            ACK_PAYLOAD_BYTES,
+            kind="nak",
+            destination=packet.origin,
+            priority=PRIORITY_ACK,
+            request_id=packet.id,
+        )
+        self.stats["pki_unknown_pubkey_naks"] = (
+            self.stats.get("pki_unknown_pubkey_naks", 0) + 1
+        )
+        reply = self.originate(
+            rx,
+            NODEINFO_PORTNUM,
+            NODEINFO_TRIGGER_BYTES,
+            kind="pki_nodeinfo",
+            destination=packet.origin,
+        )
+        if reply is not None:
+            self.stats["pki_nodeinfo_replies"] = (
+                self.stats.get("pki_nodeinfo_replies", 0) + 1
+            )
+        return reply
 
     def _perhaps_nodeinfo_reply(self, rx, packet):
         """NodeInfoModule::allocReply at the addressee of a request that set want_response."""
@@ -4990,13 +5170,35 @@ class Mesh:
             or packet.origin == rx
         ):
             return None
+        if self.firmware_nodeinfo_suppression:
+            key = (rx, packet.origin)
+            last = self.nodeinfo_seen.get(key)
+            self.nodeinfo_seen[key] = self.now
+            if last is not None and (self.now - last) < 12 * 60 * 60 * 1000.0:
+                self.stats["reply_throttled"] += 1
+                return None
+        if (
+            self.firmware_nodeinfo_suppression or self.firmware_reply_construction
+        ) and not self._reply_allowed(rx, "nodeinfo_reply", 30 * 60 * 1000.0):
+            self.stats["reply_throttled"] += 1
+            return None
+        if self.firmware_reply_construction:
+            hop_limit = self.hop_limit_for_response(rx, packet)
+            want_ack = packet.want_ack
+            priority = PRIORITY_RELIABLE
+        else:
+            hop_limit = 3
+            want_ack = False
+            priority = None
         reply = self.originate(
             rx,
             NODEINFO_PORTNUM,
             packet.length,
             kind="nodeinfo_reply",
             destination=packet.origin,
-            hop_limit=3,
+            hop_limit=hop_limit,
+            want_ack=want_ack,
+            priority=priority,
         )
         if reply is not None:
             self.stats["nodeinfo_replies"] = self.stats.get("nodeinfo_replies", 0) + 1
@@ -5011,22 +5213,81 @@ class Mesh:
             or packet.origin == rx
         ):
             return None
+        if self.firmware_reply_construction:
+            if not self._reply_allowed(rx, "position_reply", 3 * 60 * 1000.0):
+                self.stats["reply_throttled"] += 1
+                return None
+            hop_limit = self.hop_limit_for_response(rx, packet)
+            want_ack = packet.want_ack
+            priority = PRIORITY_RELIABLE
+        else:
+            hop_limit = 3
+            want_ack = False
+            priority = None
         reply = self.originate(
             rx,
             POSITION_PORTNUM,
             packet.length,
             kind="position_reply",
             destination=packet.origin,
-            hop_limit=3,
+            hop_limit=hop_limit,
+            want_ack=want_ack,
+            priority=priority,
         )
         if reply is not None:
             self.stats["position_replies"] = self.stats.get("position_replies", 0) + 1
+        return reply
+
+    def _perhaps_neighborinfo_reply(self, rx, packet):
+        """NeighborInfoModule::allocReply, 3 min throttle."""
+        if (
+            packet.portnum != NEIGHBORINFO_PORTNUM
+            or not packet.want_response
+            or packet.destination != rx
+            or packet.origin == rx
+        ):
+            return None
+        if self.firmware_reply_construction:
+            if not self._reply_allowed(rx, "neighborinfo_reply", 3 * 60 * 1000.0):
+                self.stats["reply_throttled"] += 1
+                return None
+            hop_limit = self.hop_limit_for_response(rx, packet)
+            want_ack = packet.want_ack
+            priority = PRIORITY_RELIABLE
+        else:
+            hop_limit = 3
+            want_ack = False
+            priority = None
+        reply = self.originate(
+            rx,
+            NEIGHBORINFO_PORTNUM,
+            packet.length,
+            kind="neighborinfo_reply",
+            destination=packet.origin,
+            hop_limit=hop_limit,
+            want_ack=want_ack,
+            priority=priority,
+        )
+        if reply is not None:
+            self.stats["neighborinfo_replies"] = (
+                self.stats.get("neighborinfo_replies", 0) + 1
+            )
         return reply
 
     def _perhaps_traceroute_reply(self, rx, packet):
         """The destination answers, carrying the route the request accumulated on the way out."""
         if packet.route is None or packet.request_id or packet.destination != rx:
             return None
+        if self.firmware_traceroute_response:
+            if packet.destination == BROADCAST and packet.hops_taken() > 0:
+                return None
+            hop_limit = self.hop_limit_for_response(rx, packet)
+            want_ack = packet.want_ack
+            priority = PRIORITY_RELIABLE
+        else:
+            hop_limit = None
+            want_ack = False
+            priority = None
         reply = self.originate(
             rx,
             TRACEROUTE_PORTNUM,
@@ -5034,12 +5295,18 @@ class Mesh:
             kind="traceroute_reply",
             destination=packet.origin,
             request_id=packet.id,
+            hop_limit=hop_limit,
+            want_ack=want_ack,
+            priority=priority,
         )
         if reply is not None:
             reply.route = list(packet.route)
             # The way home is recorded separately, so the forward path stays exactly what the
             # request measured however the reply is routed back.
             reply.route_back = []
+            if self.firmware_traceroute_response:
+                reply.route_snr = list(packet.route_snr or [])
+                reply.route_back_snr = []
             self.stats["traceroute_replies"] += 1
         return reply
 
@@ -5154,10 +5421,13 @@ class Mesh:
             hop_limit = 0
         else:
             hop_limit = self.hop_limit_for_response(rx, packet)
+        ack_length = ACK_PAYLOAD_BYTES
+        if self.firmware_pki_failure and node.knows_key(packet.origin):
+            ack_length += ACK_PROOF_BYTES
         ack = self.originate(
             rx,
             ROUTING_PORTNUM,
-            ACK_PAYLOAD_BYTES,
+            ack_length,
             kind="ack",
             hop_limit=hop_limit,
             destination=packet.origin,
@@ -5620,6 +5890,7 @@ class Mesh:
         assume_key=False,
         aead_channel=False,
         position_interval_s=None,
+        spoof_origin=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -5740,6 +6011,8 @@ class Mesh:
             opaque=opaque,
             aead_channel=aead_channel,
         )
+        if spoof_origin is not None:
+            packet.origin = spoof_origin
         self._apply_hop_policy(radio, packet)
         chosen_cr = self._dynamic_coding_rate(radio, packet)
         if chosen_cr is not None:
@@ -5877,6 +6150,11 @@ def build(
     tm_rate_max_packets=0,
     firmware_position_dedup=False,
     firmware_relay_retx=False,
+    firmware_reply_construction=False,
+    firmware_nodeinfo_suppression=False,
+    firmware_nodeinfo_direct=False,
+    firmware_pki_failure=False,
+    firmware_traceroute_response=False,
     duty_cycle_percent=None,
     region_name="US",
     client_base_mode="develop",
@@ -6012,6 +6290,11 @@ def build(
         tm_rate_max_packets=tm_rate_max_packets,
         firmware_position_dedup=firmware_position_dedup,
         firmware_relay_retx=firmware_relay_retx,
+        firmware_reply_construction=firmware_reply_construction,
+        firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
+        firmware_nodeinfo_direct=firmware_nodeinfo_direct,
+        firmware_pki_failure=firmware_pki_failure,
+        firmware_traceroute_response=firmware_traceroute_response,
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
         client_base_mode=client_base_mode,
