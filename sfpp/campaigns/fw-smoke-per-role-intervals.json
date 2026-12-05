@@ -1,0 +1,92 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fw-smoke-per-role-intervals",
+  "question": "The observed per-role send-frequency spread is the new default. Does it change load or delivery against the old single population intervals (position 11170 s, telemetry 30770 s, NodeInfo 20900 s) on the same degree:0.10 role mix? The low- and high-density cells check that the role mix binds at both loads. Report per run the realised originated-by-role rates against the observed table, plus node/utilisation and delivery. Two arms, two cells, two seeds, six hours.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--hours",
+    "6",
+    "--window-hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "old-intervals": [
+      "--baseline",
+      "--position-interval-s",
+      "11170",
+      "--telemetry-interval-s",
+      "30770",
+      "--nodeinfo-interval-s",
+      "20900"
+    ],
+    "new-spread": [
+      "--baseline",
+      "--observed-per-role-rates"
+    ]
+  },
+  "cells": {
+    "low-d1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1",
+      "--extra-loss",
+      "0.15"
+    ],
+    "high-d6": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-smoke-per-role-intervals-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true
+}

@@ -1,0 +1,92 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fw-smoke-hop-base",
+  "question": "The observed per-node hop base + HopScaling is opt-in; the default is the centrality spread with a target of 40 affected nodes. Does the opt-in change the hearing-hop shape where the hop limit limits reach? The high-density cell is where the limit should bind; the low-density cell is the control where it may not, and is void if so. Report per run the originated hop_start distribution, hops-away, reach and the hearing receivers/hops. Two arms, two cells, two seeds, six hours.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--hours",
+    "6",
+    "--window-hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "off-centrality": [
+      "--baseline",
+      "--hop-assign",
+      "centrality",
+      "--hop-target-nodes",
+      "40"
+    ],
+    "on-observed": [
+      "--baseline",
+      "--hop-assign",
+      "observed",
+      "--hop-target-nodes",
+      "80"
+    ]
+  },
+  "cells": {
+    "low-d1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1",
+      "--extra-loss",
+      "0.15"
+    ],
+    "high-d6": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-smoke-hop-base-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true
+}

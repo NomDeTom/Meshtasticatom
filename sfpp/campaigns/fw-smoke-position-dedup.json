@@ -1,0 +1,61 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "fw-smoke-position-dedup",
+  "question": "Does the firmware's stationary position floor (6 h 6 min) and the 6 h TrafficManagement dedup cut position airtime when the configured interval is the firmware-default 1 h? All nodes in this world are stationary, so the floor should hold every position after the first; a low- and a high-density cell check that the effect is load-independent. Report per run the position sends that reached the air, the sender-floor suppressions, and position airtime. Two source caveats are recorded in the results note: the floor is unconditional in the firmware and relay-side dedup ships on, so 'dedup-off' is a pre-floor firmware, and the position_dedup_drops counter mostly counts ordinary flooded duplicates, so this test reads the floor suppression and airtime instead. Two arms, two cells, two seeds, eight hours: enough for a second send after the 6 h 6 min floor.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "none",
+    "--hours",
+    "8",
+    "--region",
+    "EU_868",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--position-interval-s",
+    "3600",
+    "--text-per-hour",
+    "0.16",
+    "--capture-collision"
+  ],
+  "arms": {
+    "dedup-off": [],
+    "dedup-on": [
+      "--firmware-position-dedup"
+    ]
+  },
+  "cells": {
+    "low-d1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1",
+      "--extra-loss",
+      "0.15"
+    ],
+    "high-d6": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-smoke-position-dedup-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false
+}
