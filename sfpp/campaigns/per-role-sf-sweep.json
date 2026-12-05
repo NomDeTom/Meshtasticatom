@@ -1,0 +1,115 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "per-role-sf-sweep",
+  "question": "On the calibrated westcoast-mesh world at today's load with the observed per-role send-frequency spread and hop base, how do delivery, reach and utilisation move across SF7-SF12? Plain non-SF++ (nosfpp only), 2 seeds, low cells; report delivery/reach/reach ceiling and router p90 per SF.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--hours",
+    "6",
+    "--window-hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "nosfpp": [
+      "--baseline"
+    ]
+  },
+  "cells": {
+    "SF7": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF8": [
+      "--preset",
+      "SHORT_SLOW",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF9": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF10": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF11": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF12": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-per-role-sf-sweep-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true,
+  "note": "Plain non-SF++ SF7-SF12 at the observed per-role intervals and hop base (today's load, density 3), 2 seeds."
+}
