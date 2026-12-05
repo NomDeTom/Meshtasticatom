@@ -2144,8 +2144,8 @@ class ExtraRepeats(unittest.TestCase):
         self.assertTrue(mesh._should_cancel_dupe(0, self.text(packet_id=6)))
         self.assertEqual(mesh.stats["extra_repeats_suppressed"], 1)
 
-    def test_without_the_module_the_exact_neighbour_count_is_used(self):
-        """An older release has no estimator, so the hot store answers instead."""
+    def test_without_variable_hops_the_neighbour_gate_is_skipped(self):
+        """The firmware applies the direct-neighbour limit only under HAS_VARIABLE_HOPS."""
         mesh = small_mesh(nodes=20, profile=M.Profile("2.7", extra_repeats=True))
         for node in mesh.nodes:
             node.util_ring = [0.0] * len(node.util_ring)
@@ -2153,7 +2153,26 @@ class ExtraRepeats(unittest.TestCase):
         self.assertIsNone(mesh.nodes[0].hop_scaling)
         for peer in range(1, 12):
             heard(mesh, 0, peer, hops_away=0)
-        self.assertTrue(mesh._should_cancel_dupe(0, self.text()))
+        self.assertFalse(mesh._should_cancel_dupe(0, self.text()))
+
+    def test_a_threshold_one_broadcast_takes_no_tracker_slot(self):
+        mesh = self.mesh()
+        self.assertTrue(mesh._should_cancel_dupe(0, self.text(packet_id=90, portnum=3)))
+        self.assertTrue(all(entry is None for entry in mesh.nodes[0].repeat_counts))
+
+    def test_the_tracker_is_at_least_the_tx_queue(self):
+        self.assertGreaterEqual(M.REPEAT_TRACKER_SIZE, M.QUEUE_DEPTH)
+
+    def test_a_relay_that_was_not_queued_does_not_cache_its_portnum(self):
+        mesh = self.mesh()
+        packet = self.text(packet_id=91, portnum=1)
+        packet.destination = 5
+        packet.next_hop = mesh.nodes[0].relay_byte
+        mesh.send = lambda *args, **kwargs: None
+        mesh.perhaps_rebroadcast(0, packet)
+        self.assertIsNone(
+            mesh._repeat_lookup_portnum(mesh.nodes[0], (packet.origin, packet.id))
+        )
 
     def test_a_router_still_never_cancels(self):
         """The role gate runs first, so tolerating copies cannot make a router cancel one."""
