@@ -117,7 +117,7 @@ class TestReproducesBaseline(unittest.TestCase):
         self.assertEqual(hop.hop_target_nodes, 80)
         self.assertEqual(hop.congestion_pivot, T.CONGESTION_PIVOT)
         self.assertEqual(congestion.congestion_pivot, 80)
-        self.assertEqual(congestion.hop_target_nodes, M.OBSERVED_HOP_TARGET_NODES)
+        self.assertEqual(congestion.hop_target_nodes, M.HopScaling.TARGET_AFFECTED_NODES)
 
     def test_the_scalings_move_what_they_claim_to_move(self):
         # Hop scaling reaches further as its target rises; congestion scaling stretches intervals

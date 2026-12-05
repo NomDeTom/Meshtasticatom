@@ -10735,9 +10735,9 @@ def build_parser():
     ap.add_argument(
         "--hop-target-nodes",
         type=int,
-        default=M.OBSERVED_HOP_TARGET_NODES,
-        help="how many nodes the hop recommendation aims to reach. The firmware literal is 40; the "
-        "observed base tunes it to 200, which is the inferred scaling input. Old runs pass 40",
+        default=M.HopScaling.TARGET_AFFECTED_NODES,
+        help="how many nodes the hop recommendation aims to reach - HopScalingModule's literal 40. "
+        "The observed-hop experiment tunes it to 80; see --hop-assign observed",
     )
     ap.add_argument(
         "--congestion-pivot",
@@ -11160,10 +11160,10 @@ def build_parser():
     )
     ap.add_argument(
         "--hop-assign",
-        default="observed",
+        default="centrality",
         choices=("observed", "centrality", "random"),
-        help="observed assigns the hearing hop_start distribution deterministically; centrality "
-        "is the old operator-style spread (confounded with position); random isolates it",
+        help="centrality is the operator-style spread (confounded with position); random isolates "
+        "it; observed assigns the hearing-hop experiment's deterministic configured base",
     )
     ap.add_argument(
         "--no-hop-spread",
