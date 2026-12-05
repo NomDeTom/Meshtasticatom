@@ -112,12 +112,12 @@ class TestReproducesBaseline(unittest.TestCase):
         parser = build_parser()
         hop = parser.parse_args(D.TRAFFIC + self.flags_for("hop-scaling-80"))
         congestion = parser.parse_args(D.TRAFFIC + self.flags_for("congestion-80"))
-        # Moving one arm must leave the other at its firmware default, or the cross is measuring
+        # Moving one arm must leave the other at its base default, or the cross is measuring
         # two changes and attributing them to one.
         self.assertEqual(hop.hop_target_nodes, 80)
         self.assertEqual(hop.congestion_pivot, T.CONGESTION_PIVOT)
         self.assertEqual(congestion.congestion_pivot, 80)
-        self.assertEqual(congestion.hop_target_nodes, M.HopScaling.TARGET_AFFECTED_NODES)
+        self.assertEqual(congestion.hop_target_nodes, M.OBSERVED_HOP_TARGET_NODES)
 
     def test_the_scalings_move_what_they_claim_to_move(self):
         # Hop scaling reaches further as its target rises; congestion scaling stretches intervals
