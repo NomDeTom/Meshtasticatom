@@ -1361,8 +1361,11 @@ class Campaign:
             jitter_seed=seed,
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
-            firmware_position_dedup=bool(
-                getattr(opts, "firmware_position_dedup", False)
+            firmware_position_floor=bool(
+                getattr(opts, "position_floor", True)
+            ),
+            firmware_position_relay_dedup=bool(
+                getattr(opts, "position_relay_dedup", True)
             ),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             firmware_reply_construction=bool(
@@ -10553,11 +10556,22 @@ def build_parser():
         "cycle. Off by default",
     )
     ap.add_argument(
-        "--firmware-position-dedup",
-        action="store_true",
-        help="hold a static position to the firmware's 6 h 6 min stationary floor and drop a "
-        "repeat inside the 6 h TrafficManagement window. Off by default, so static worlds keep "
-        "the configured rate and every existing run reproduces",
+        "--position-floor",
+        dest="position_floor",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="hold a static position to the firmware's 6 h 6 min stationary floor. On by "
+        "default, because the firmware's floor is unconditional (PositionModule.cpp); "
+        "--no-position-floor is the off arm",
+    )
+    ap.add_argument(
+        "--position-relay-dedup",
+        dest="position_relay_dedup",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="drop an unchanged position a relay hears inside the 6 h TrafficManagement "
+        "window. On by default, because relay-side dedup ships enabled (NodeDB.cpp); "
+        "--no-position-relay-dedup is the off arm",
     )
     ap.add_argument(
         "--firmware-relay-retx",

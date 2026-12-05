@@ -236,6 +236,14 @@ class QueueOrder(unittest.TestCase):
         admin = mesh.originate(0, M.ADMIN_PORTNUM, 40)
         self.assertEqual(admin.priority, M.PRIORITY_HIGH)
 
+    def test_compressed_text_is_high_and_waypoint_is_not(self):
+        """TEXT_MESSAGE_COMPRESSED_APP is 7; 8 is WAYPOINT_APP (portnums.proto)."""
+        mesh = small_mesh(nodes=6)
+        compressed = mesh.originate(0, 7, 40)
+        self.assertEqual(compressed.priority, M.PRIORITY_HIGH)
+        waypoint = mesh.originate(0, 8, 40)
+        self.assertNotEqual(waypoint.priority, M.PRIORITY_HIGH)
+
     def test_a_request_that_is_not_text_gets_response_priority(self):
         """fixPriority's response branch, which the text branch precedes."""
         mesh = small_mesh(nodes=6)
@@ -2039,6 +2047,18 @@ class ExtraRepeats(unittest.TestCase):
         mesh = self.mesh()
         for portnum in (3, 4, 67, 70):
             self.assertTrue(mesh._should_cancel_dupe(0, self.text(portnum=portnum)))
+        self.assertEqual(mesh.stats["extra_repeats_tolerated"], 0)
+
+    def test_compressed_text_tolerates_one_duplicate_and_waypoint_does_not(self):
+        """TEXT_MESSAGE_COMPRESSED_APP is 7; 8 is WAYPOINT_APP (portnums.proto)."""
+        mesh = self.mesh()
+        compressed = self.text(packet_id=30, portnum=7)
+        self.assertFalse(mesh._should_cancel_dupe(0, compressed))
+        self.assertEqual(mesh.stats["extra_repeats_tolerated"], 1)
+        self.assertTrue(mesh._should_cancel_dupe(0, compressed))
+
+        mesh = self.mesh()
+        self.assertTrue(mesh._should_cancel_dupe(0, self.text(packet_id=31, portnum=8)))
         self.assertEqual(mesh.stats["extra_repeats_tolerated"], 0)
 
     def test_an_undecodable_packet_is_classified_by_its_header(self):

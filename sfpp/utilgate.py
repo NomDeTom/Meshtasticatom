@@ -59,15 +59,20 @@ def air_limit(duty):
     return duty * DUTY_SHARE
 
 
-def check(mesh, node, polite):
-    """(allowed, reason) at this instant, using the node's own two airtime rings."""
+def check(mesh, node, polite, air=True):
+    """(allowed, reason) at this instant, using the node's own two airtime rings.
+
+    `air=False` skips the last-hour TX ring: PositionModule.cpp:585 tests channel utilisation
+    only, while telemetry, NodeInfo and neighbour-info test both.
+    """
     radio = mesh.nodes[node]
     limit = channel_limit(polite, mesh)
     if radio.channel_utilization_percent(mesh.now) >= limit:
         return False, "channel"
-    ceiling = air_limit(effective_duty_percent(mesh, node))
-    if ceiling is not None and radio.utilization_tx_percent(mesh.now) >= ceiling:
-        return False, "air"
+    if air:
+        ceiling = air_limit(effective_duty_percent(mesh, node))
+        if ceiling is not None and radio.utilization_tx_percent(mesh.now) >= ceiling:
+            return False, "air"
     return True, None
 
 

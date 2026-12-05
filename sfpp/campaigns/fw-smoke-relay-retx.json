@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "fw-smoke-relay-retx",
-  "question": "Does giving an intermediate next-hop relay its own directed retransmission ladder and the 0-hop ACK change directed delivery? The binding condition is directed traffic that crosses learned next hops, so the run uses --dm-transport transport with DMs and traceroutes and six hours for the routes to warm up. Report per run the next-hop-routed count, relay ladders started, DM reception, ACK delivery and the directed share. A low-density cell is the control where next hops may be too few to bind; call it void if so. The earlier two-hour test fired only 13 ladders and reported broadcast-text delivery, which the lever cannot change, so this cell is deliberately longer and reads the directed metric. Two arms, two cells, two seeds, six hours.",
+  "question": "Does giving an intermediate next-hop relay its own directed retransmission ladder and the 0-hop ACK change directed delivery? The binding condition is directed traffic that crosses learned next hops, so the run uses --dm-transport transport with DMs and traceroutes and six hours for the routes to warm up. Report per run the next-hop-routed count, relay ladders started, DM reception, ACK delivery and the directed share. A low-density cell is the control where next hops may be too few to bind; call it void if so. The earlier two-hour test fired only 13 ladders and reported broadcast-text delivery, which the lever cannot change, so this cell is deliberately longer and reads the directed metric. Two arms, two cells, five seeds, six hours.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -53,7 +53,10 @@
   },
   "seeds": [
     1,
-    2
+    2,
+    3,
+    4,
+    5
   ],
   "parallel": 2,
   "memory_max": "1500M",

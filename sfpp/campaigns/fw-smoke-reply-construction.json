@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "fw-smoke-reply-construction",
-  "question": "Does the firmware's reply construction change request/reply traffic? The bundle is the response hop limit, want_ack inheritance, RELIABLE priority, the 3/30 min reply throttles, the 12 h NodeInfo requester suppression, the cached direct NodeInfo answer, the PKI unknown-key NAK plus NodeInfo, and the traceroute response hop and SNR arrays. The westcoast traffic profile supplies NodeInfo and position requests, PKI DMs and traceroutes. A low- and a high-density cell check that the request/reply traffic binds at both loads. Report per run the request/reply class counts, the reply and trigger counters, the unknown-key NAKs, directed delivery and the directed share. Two arms, two cells, two seeds, four hours.",
+  "question": "Does the firmware's reply construction change request/reply traffic? The bundle is the response hop limit, want_ack inheritance, RELIABLE priority, the 3/30 min reply throttles, the 12 h NodeInfo requester suppression, the cached direct NodeInfo answer, the PKI unknown-key NAK plus NodeInfo, and the traceroute response hop and SNR arrays. The westcoast traffic profile supplies NodeInfo and position requests, PKI DMs and traceroutes. A low- and a high-density cell check that the request/reply traffic binds at both loads. Report per run the request/reply class counts, the reply and trigger counters, the unknown-key NAKs, directed delivery and the directed share. Two arms, two cells, five seeds, four hours.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -53,7 +53,10 @@
   },
   "seeds": [
     1,
-    2
+    2,
+    3,
+    4,
+    5
   ],
   "parallel": 2,
   "memory_max": "1500M",

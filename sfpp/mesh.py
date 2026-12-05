@@ -239,6 +239,15 @@ FIRMWARE_POSITION_DEDUP_MS = 6 * 60 * 60 * 1000.0
 FIRMWARE_POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60
 FIRMWARE_TRACKER_DEDUP_MS = 60 * 60 * 1000.0
 FIRMWARE_LOST_FOUND_DEDUP_MS = 15 * 60 * 1000.0
+# A gate-refused periodic send keeps its occurrence and comes back at the module's own tick:
+# PositionModule.cpp:475 returns RUNONCE_INTERVAL (5 s), device telemetry returns its 60 s
+# phone interval with the send stamp unchanged; NodeInfo waits a full interval (NodeInfoModule.cpp:242).
+FIRMWARE_POSITION_RETRY_MS = 5_000.0
+FIRMWARE_TELEMETRY_RETRY_MS = 60_000.0
+PERIODIC_GATE_RETRY_MS = {
+    "position": FIRMWARE_POSITION_RETRY_MS,
+    "telemetry": FIRMWARE_TELEMETRY_RETRY_MS,
+}
 # TrafficManagementModule: 19-bit position precision is the firmware default, and
 # 2^(32-19) * 1e-7 degrees is about 91 m at 111.32 km/degree. The sim world is planar metres,
 # so the same cell is used on x/y; this is the one translation in the dedup model.
@@ -336,7 +345,7 @@ TRACEROUTE_BYTES_PER_HOP = 5
 TRACEROUTE_BASE_BYTES = 12
 NODEINFO_TRIGGER_BYTES = 40  # the class's default NodeInfo length
 ACK_PROOF_BYTES = 8  # meshtastic_Routing_ack_proof_t::bytes
-TEXT_PORTNUMS = frozenset({1, 8})  # TEXT_MESSAGE_APP and TEXT_MESSAGE_COMPRESSED_APP
+TEXT_PORTNUMS = frozenset({1, 7})  # TEXT_MESSAGE_APP and TEXT_MESSAGE_COMPRESSED_APP (8 is WAYPOINT_APP)
 
 # Router.cpp:483: the hop recommendation is applied to routine device broadcasts and to nothing
 # else. A text message keeps whatever hop limit its operator set.
@@ -2439,7 +2448,8 @@ class Mesh:
         terrain=None,
         tm_rate_window_s=0.0,
         tm_rate_max_packets=0,
-        firmware_position_dedup=False,
+        firmware_position_floor=True,
+        firmware_position_relay_dedup=True,
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -2516,8 +2526,10 @@ class Mesh:
         # asks for it to be enforced rather than only reported.
         self.tm_rate_window_s = float(tm_rate_window_s or 0.0)
         self.tm_rate_max_packets = int(tm_rate_max_packets or 0)
-        # The two default-off firmware-gap levers. The periodic send gates are on by default.
-        self.firmware_position_dedup = bool(firmware_position_dedup)
+        # The periodic send gates are on by default. The sender's stationary floor and the
+        # relay-side position dedup both ship on in develop; each has its own control.
+        self.firmware_position_floor = bool(firmware_position_floor)
+        self.firmware_position_relay_dedup = bool(firmware_position_relay_dedup)
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.firmware_reply_construction = bool(firmware_reply_construction)
         self.firmware_nodeinfo_suppression = bool(firmware_nodeinfo_suppression)
@@ -4525,7 +4537,7 @@ class Mesh:
             return
 
         if (
-            self.firmware_position_dedup
+            self.firmware_position_relay_dedup
             and heard.portnum == POSITION_PORTNUM
             and packet.origin != rx
             and packet.destination != rx
@@ -5985,16 +5997,46 @@ class Mesh:
             )
         ):
             allowed, _reason = UG.check(
-                self, node, self._periodic_polite(radio, portnum)
+                self,
+                node,
+                self._periodic_polite(radio, portnum),
+                # PositionModule.cpp:585 tests channel utilisation only; the other periodic
+                # modules test last-hour TX against half the duty cycle as well.
+                air=(portnum != POSITION_PORTNUM),
             )
             if not allowed:
-                # The periodic modules skip this send; text and replies are not gated, and there
-                # is no retry chain in the firmware's hook.
+                # A refused position/telemetry send is retried at the module's own tick with the
+                # send stamp unchanged; NodeInfo waits a full interval.
                 self.stats["channel_util_blocked_sends"] += 1
                 self.stats["firmware_gate_blocked_sends"] += 1
+                retry_ms = PERIODIC_GATE_RETRY_MS.get(kind)
+                if retry_ms is not None:
+                    self.at(
+                        self.now + retry_ms,
+                        lambda: self.originate(
+                            node,
+                            portnum,
+                            length,
+                            kind=kind,
+                            payload=payload,
+                            hop_limit=hop_limit,
+                            destination=destination,
+                            want_ack=want_ack,
+                            want_response=want_response,
+                            priority=priority,
+                            request_id=request_id,
+                            reply_id=reply_id,
+                            opaque=opaque,
+                            pki=pki,
+                            assume_key=assume_key,
+                            aead_channel=aead_channel,
+                            position_interval_s=position_interval_s,
+                            spoof_origin=spoof_origin,
+                        ),
+                    )
                 return None
         if (
-            self.firmware_position_dedup
+            self.firmware_position_floor
             and portnum == POSITION_PORTNUM
             and kind == "position"
             and position_interval_s is not None
@@ -6112,7 +6154,7 @@ class Mesh:
         sent = self.send(node, packet)
         if (
             sent is not None
-            and self.firmware_position_dedup
+            and self.firmware_position_floor
             and portnum == POSITION_PORTNUM
             and kind == "position"
         ):
@@ -6294,7 +6336,8 @@ def build(
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
-    firmware_position_dedup=False,
+    firmware_position_floor=True,
+    firmware_position_relay_dedup=True,
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -6434,7 +6477,8 @@ def build(
         terrain=terrain,
         tm_rate_window_s=tm_rate_window_s,
         tm_rate_max_packets=tm_rate_max_packets,
-        firmware_position_dedup=firmware_position_dedup,
+        firmware_position_floor=firmware_position_floor,
+        firmware_position_relay_dedup=firmware_position_relay_dedup,
         firmware_relay_retx=firmware_relay_retx,
         firmware_reply_construction=firmware_reply_construction,
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,

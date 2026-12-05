@@ -26,17 +26,20 @@ def _mesh(**kwargs):
     )
 
 
-class FlagsAreDefaultOff(unittest.TestCase):
-    def test_two_levers_default_off_and_the_gate_default_on(self):
+class Defaults(unittest.TestCase):
+    def test_the_floor_and_relay_dedup_default_on_and_relay_retx_off(self):
         opts = C.build_parser().parse_args([])
-        for name in ("firmware_position_dedup", "firmware_relay_retx"):
-            self.assertFalse(getattr(opts, name), name)
+        self.assertTrue(opts.position_floor)
+        self.assertTrue(opts.position_relay_dedup)
+        self.assertFalse(opts.firmware_relay_retx)
         self.assertTrue(M.make_config().CHANNEL_UTIL_TX_GATE_ENABLED)
 
-    def test_build_levers_default_off(self):
+    def test_build_defaults(self):
         mesh = _mesh()
-        for name in ("firmware_position_dedup", "firmware_relay_retx"):
-            self.assertFalse(getattr(mesh, name), name)
+        self.assertTrue(mesh.firmware_position_floor)
+        self.assertTrue(mesh.firmware_position_relay_dedup)
+        self.assertFalse(mesh.firmware_relay_retx)
+        self.assertTrue(mesh.conf.CHANNEL_UTIL_TX_GATE_ENABLED)
 
 
 class SendGates(unittest.TestCase):
@@ -70,16 +73,80 @@ class SendGates(unittest.TestCase):
             self._blocked(True, T.TELEMETRY_APP, role="CLIENT", util=30.0, kind="telemetry")
         )
 
-    def test_the_air_half_duty_gate_closes_the_periodic_send(self):
-        mesh = _mesh()
-        mesh.duty_cycle_percent = 10.0
-        node = mesh.nodes[1]
+    @staticmethod
+    def _set_tx_air(mesh, index, fraction):
+        node = mesh.nodes[index]
         node.util_ring = [0.0] * len(node.util_ring)
         node.tx_ring = [0.0] * len(node.tx_ring)
-        node.tx_ring[0] = 0.06 * 3_600_000.0
+        node.tx_ring[0] = fraction * 3_600_000.0
         node.tx_index = 0
         node.tx_epoch = mesh.now
-        self.assertTrue(mesh.originate(1, T.POSITION_APP, 20, kind="position") is None)
+
+    def test_position_ignores_the_half_duty_air_gate(self):
+        """PositionModule.cpp:585 tests channel utilisation only, not last-hour TX."""
+        mesh = _mesh()
+        mesh.duty_cycle_percent = 10.0
+        self._set_tx_air(mesh, 1, 0.06)
+        self.assertIsNotNone(mesh.originate(1, T.POSITION_APP, 20, kind="position"))
+
+    def test_device_telemetry_still_closes_on_the_air_gate(self):
+        mesh = _mesh()
+        mesh.duty_cycle_percent = 10.0
+        mesh.nodes[1].role = "CLIENT"
+        self._set_tx_air(mesh, 1, 0.06)
+        self.assertIsNone(mesh.originate(1, T.TELEMETRY_APP, 24, kind="telemetry"))
+
+    def test_nodeinfo_still_closes_on_the_air_gate(self):
+        mesh = _mesh()
+        mesh.duty_cycle_percent = 10.0
+        self._set_tx_air(mesh, 1, 0.06)
+        self.assertIsNone(mesh.originate(1, T.NODEINFO_APP, 40, kind="nodeinfo"))
+
+
+class GatedPeriodicRetry(unittest.TestCase):
+    """A refused position/telemetry send keeps its occurrence and comes back at the module's tick."""
+
+    def _gate(self, util):
+        return mock.patch.object(
+            M.Node, "channel_utilization_percent", lambda self, now: util["value"]
+        )
+
+    def _sent(self, mesh, portnum, kind, retry_ms):
+        mesh.now = 0.0
+        mesh.nodes[1].role = "CLIENT"
+        sent = []
+        mesh.on_originate = lambda node, packet: sent.append(packet)
+        util = {"value": 30.0}
+        with self._gate(util), mock.patch.object(
+            M.Node, "utilization_tx_percent", lambda self, now: 0.0
+        ):
+            self.assertIsNone(mesh.originate(1, portnum, 20, kind=kind))
+            self.assertEqual(mesh.stats["firmware_gate_blocked_sends"], 1)
+            util["value"] = 0.0
+            mesh.run(retry_ms - 1.0)
+            self.assertEqual(sent, [])
+            mesh.run(retry_ms)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0].portnum, portnum)
+
+    def test_a_refused_position_retries_after_five_seconds(self):
+        self._sent(_mesh(), T.POSITION_APP, "position", 5_000.0)
+
+    def test_a_refused_telemetry_send_retries_after_sixty_seconds(self):
+        self._sent(_mesh(), T.TELEMETRY_APP, "telemetry", 60_000.0)
+
+    def test_a_refused_nodeinfo_waits_a_full_interval_and_is_not_retried(self):
+        mesh = _mesh()
+        mesh.now = 0.0
+        sent = []
+        mesh.on_originate = lambda node, packet: sent.append(packet)
+        with self._gate({"value": 41.0}), mock.patch.object(
+            M.Node, "utilization_tx_percent", lambda self, now: 0.0
+        ):
+            self.assertIsNone(mesh.originate(1, T.NODEINFO_APP, 40, kind="nodeinfo"))
+            mesh.run(60_000.0)
+        self.assertEqual(sent, [])
+        self.assertEqual(mesh.stats["firmware_gate_blocked_sends"], 1)
 
 
 class PositionFloorAndDedup(unittest.TestCase):
@@ -93,7 +160,7 @@ class PositionFloorAndDedup(unittest.TestCase):
         )
 
     def test_stationary_client_is_held_to_the_6h6m_floor(self):
-        mesh = _mesh(firmware_position_dedup=True)
+        mesh = _mesh()
         mesh.now = 0.0
         self.assertIsNotNone(self._send(mesh))
         mesh.now = 60 * 60 * 1000.0
@@ -103,22 +170,22 @@ class PositionFloorAndDedup(unittest.TestCase):
         self.assertGreaterEqual(mesh.stats["position_floor_suppressed"], 1)
 
     def test_a_moved_node_is_not_held_to_the_stationary_floor(self):
-        mesh = _mesh(firmware_position_dedup=True)
+        mesh = _mesh()
         mesh.now = 0.0
         self.assertIsNotNone(self._send(mesh))
         mesh.nodes[0].x += 500.0  # well past the ~91 m default cell
         mesh.now = 60 * 60 * 1000.0
         self.assertIsNotNone(self._send(mesh))
 
-    def test_without_the_lever_the_configured_interval_still_applies(self):
-        mesh = _mesh(firmware_position_dedup=False)
+    def test_without_the_floor_the_configured_interval_still_applies(self):
+        mesh = _mesh(firmware_position_floor=False)
         mesh.now = 0.0
         self.assertIsNotNone(self._send(mesh))
         mesh.now = 60 * 60 * 1000.0
         self.assertIsNotNone(self._send(mesh))
 
     def test_a_static_position_is_dropped_within_the_6h_window(self):
-        mesh = _mesh(firmware_position_dedup=True)
+        mesh = _mesh()
         first = M.Packet(1, 0, T.POSITION_APP, 20, kind="position")
         second = M.Packet(2, 0, T.POSITION_APP, 20, kind="position")
         mesh.now = 0.0
@@ -128,7 +195,7 @@ class PositionFloorAndDedup(unittest.TestCase):
         self.assertGreaterEqual(mesh.stats["position_dedup_drops"], 1)
 
     def test_a_moved_position_passes_the_receiver_dedup(self):
-        mesh = _mesh(firmware_position_dedup=True)
+        mesh = _mesh()
         mesh.now = 0.0
         mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
         mesh.nodes[0].x += 500.0
@@ -137,10 +204,34 @@ class PositionFloorAndDedup(unittest.TestCase):
         self.assertEqual(mesh.stats["position_dedup_drops"], 0)
 
     def test_without_the_lever_a_static_position_is_not_deduped(self):
-        mesh = _mesh(firmware_position_dedup=False)
+        mesh = _mesh(firmware_position_relay_dedup=False)
         mesh.now = 0.0
         mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
         mesh.now = 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+    def test_the_floor_and_the_relay_dedup_are_independent(self):
+        # Floor off, relay dedup still on: the sender keeps its interval, the relay still drops
+        # an unchanged position inside the window.
+        mesh = _mesh(firmware_position_floor=False)
+        mesh.now = 0.0
+        self.assertIsNotNone(self._send(mesh))
+        mesh.now = 60 * 60 * 1000.0
+        self.assertIsNotNone(self._send(mesh))
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 2 * 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertGreaterEqual(mesh.stats["position_dedup_drops"], 1)
+
+        # Floor on, relay dedup off: the sender holds, the relay passes the duplicate.
+        mesh = _mesh(firmware_position_relay_dedup=False)
+        mesh.now = 0.0
+        self.assertIsNotNone(self._send(mesh))
+        mesh.now = 60 * 60 * 1000.0
+        self.assertIsNone(self._send(mesh))
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 2 * 60 * 60 * 1000.0
         mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
         self.assertEqual(mesh.stats["position_dedup_drops"], 0)
 

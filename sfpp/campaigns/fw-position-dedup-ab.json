@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "fw-position-dedup-ab",
-  "question": "Does the firmware's static-position floor (6 h 6 min) and 6 h TrafficManagement dedup cut position airtime when the configured interval is the firmware-default 1 h? Two arms, one cell, one seed, two hours: a smoke A/B for the default-OFF lever, not a sweep.",
+  "question": "Does the firmware's static-position floor (6 h 6 min) and 6 h TrafficManagement dedup cut position airtime when the configured interval is the firmware-default 1 h? Both ship on in develop, so the develop arm is empty and the off arm disables both controls. Two arms, one cell, one seed, two hours: a smoke A/B, not a sweep; the five-seed low/high version is fw-smoke-position-dedup.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -28,9 +28,10 @@
     "--capture-collision"
   ],
   "arms": {
-    "dedup-off": [],
-    "dedup-on": [
-      "--firmware-position-dedup"
+    "develop-on": [],
+    "floor-dedup-off": [
+      "--no-position-floor",
+      "--no-position-relay-dedup"
     ]
   },
   "cells": {

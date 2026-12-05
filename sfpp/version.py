@@ -1328,6 +1328,21 @@ HISTORY = [
         "All default off, so existing runs reproduce.",
         None,
     ),
+    (
+        "1.61.0",
+        "The firmware-lever review's four corrections. A gate-refused periodic send keeps its "
+        "occurrence and retries at the module's own tick: position every 5 s and device telemetry "
+        "every 60 s with the send stamp unchanged, while NodeInfo still waits a full interval. "
+        "Position no longer tests the half-duty airtime ring (PositionModule.cpp:585 tests channel "
+        "utilisation only); telemetry, NodeInfo and neighbour-info keep it. The sender's 6 h 6 min "
+        "stationary floor and the relay-side 6 h position dedup are now separate controls, both on "
+        "by default (--no-position-floor and --no-position-relay-dedup are the off arms). "
+        "TEXT_PORTNUMS is {1, 7}: compressed text is 7 and 8 is WAYPOINT_APP.",
+        "INVALIDATES every run made with the old default-off floor/dedup or the old TEXT_PORTNUMS "
+        "set, and any send-gates A/B whose refused periodic sends were dropped rather than retried: "
+        "refused positions and telemetry now return on the air. Runs that pass --no-position-floor "
+        "and --no-position-relay-dedup reproduce the pre-floor position model aside from the gate.",
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

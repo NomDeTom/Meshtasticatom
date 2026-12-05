@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "fw-smoke-send-gates",
-  "question": "The firmware's periodic send gates (25% polite / 40% impolite channel utilisation, half-duty airtime) are on by default. Do they bind only where a node's channel utilisation crosses those limits? A low-density cell is the control where the gate should never close; the high-density cell is where it should. Report per run the node and router channel-utilisation percentiles, own-TX air percentiles, and the share of periodic sends the gate refused. The arm difference depends on two source findings, recorded in the results note: a gated position/telemetry send is dropped in the sim but retried in the firmware, and the sim applies the air gate to position where the firmware tests channel only. Two arms, two cells, two seeds, four hours: a binding smoke, not a sweep.",
+  "question": "The firmware's periodic send gates (25% polite / 40% impolite channel utilisation, half-duty airtime) are on by default. Do they bind only where a node's channel utilisation crosses those limits? A low-density cell is the control where the gate should never close; the high-density cell is where it should. A refused position retries every 5 s and refused device telemetry every 60 s with the send stamp unchanged, and position is not subject to the airtime half-duty gate, so the gate delays those sends rather than removing them. Report per run the node and router channel-utilisation percentiles, own-TX air percentiles, the share of periodic sends the gate refused, and delivery. Two arms, two cells, five seeds, four hours: a binding smoke, not a sweep.",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -47,7 +47,10 @@
   },
   "seeds": [
     1,
-    2
+    2,
+    3,
+    4,
+    5
   ],
   "parallel": 2,
   "memory_max": "1500M",
