@@ -330,7 +330,7 @@ These choose the mesh rules an SF++ packet travels under: release profile, roles
 | `--platform-mix` | uniform | board mix, which sets each node's hot store: a named mix, or one board for all |
 | `--congestion-mode` | adaptive | adaptive recomputes the broadcast throttle per node from that node's own online count at the moment it sends, as the firmware does; static applies one mesh-wide coefficient for the whole run |
 | `--no-congestion-scaling` | off | disable the firmware's node-count broadcast scaling (Default.h congestionScalingCoefficient) |
-| `--hop-target-nodes` | 200 | how many nodes the hop recommendation aims to reach; the firmware literal is 40, the observed base tunes it to 200 |
+| `--hop-target-nodes` | 80 | how many nodes the hop recommendation aims to reach; the firmware literal is 40, the observed base tunes it to 80 |
 | `--congestion-pivot` | 40 | node count below which nothing throttles at all |
 | `--congestion-input` | hotstore | what drives the throttle: the hot store (what the firmware does, and saturates), true mesh size (the unbounded ideal), or measured channel utilisation |
 | `--no-adopt-hop-recommendation` | off | compute the hop recommendation but do not apply it, holding the feedback loop open as the control against a mesh whose nodes all adopt it |

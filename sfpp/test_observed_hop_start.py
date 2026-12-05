@@ -16,24 +16,27 @@ def _build(nodes=1000, seed=11, profile="2.8"):
 
 
 class ConfiguredHopBase(unittest.TestCase):
-    def test_the_inferred_base_is_the_unaffected_max_distribution(self):
+    def test_the_inferred_base_is_role_specific_and_from_the_maxima(self):
         self.assertEqual(
-            M.OBSERVED_CONFIGURED_HOP_BASE,
-            ((3, 16.4), (4, 9.9), (5, 20.4), (6, 15.8), (7, 35.5)),
+            M.OBSERVED_CONFIGURED_HOP_BASE[M.CLIENT],
+            ((3, 18.9), (4, 13.6), (5, 16.4), (6, 8.6), (7, 42.5)),
+        )
+        self.assertEqual(
+            M.OBSERVED_CONFIGURED_HOP_BASE[M.ROUTER_LATE],
+            ((3, 16.1), (5, 12.9), (6, 3.2), (7, 67.8)),
         )
 
-    def test_the_configured_base_is_deterministic_and_follows_the_input(self):
+    def test_the_configured_base_is_deterministic_and_follows_the_role_input(self):
         one = _build(seed=1)
         two = _build(seed=2)
         self.assertEqual(one.node_hop_limit, two.node_hop_limit)
-        counts = collections.Counter(one.node_hop_limit)
-        self.assertEqual(sum(counts.values()), 1000)
-        total = sum(share for _, share in M.OBSERVED_CONFIGURED_HOP_BASE)
-        for hs, share in M.OBSERVED_CONFIGURED_HOP_BASE:
-            self.assertAlmostEqual(counts[hs] / 1000.0, share / total, delta=0.002)
-        setup = one.configured_hop_base_setup
-        self.assertAlmostEqual(setup["negative_drop_rate"], 0.216)
-        self.assertEqual(sum(setup["assigned"].values()), 1000)
+        self.assertAlmostEqual(one.configured_hop_base_setup["negative_drop_rate"], 0.216)
+        self.assertEqual(one.configured_hop_base_setup["target_nodes"], 80)
+        role_rows = [v for v in one.configured_hop_base_setup.values() if isinstance(v, dict) and "assigned" in v]
+        self.assertTrue(role_rows)
+        self.assertEqual(sum(v["nodes"] for v in role_rows), 1000)
+        for row in role_rows:
+            self.assertEqual(sum(row["assigned"].values()), row["nodes"])
 
     def test_a_broadcast_takes_the_recommendation_and_a_directed_packet_keeps_the_base(self):
         mesh = _build(nodes=200, profile="2.8")

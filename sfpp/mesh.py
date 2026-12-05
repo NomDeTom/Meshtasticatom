@@ -301,15 +301,21 @@ OBSERVED_HOP_START_MATRIX = {
     ("CLIENT", "other"): (25, {6: 4.0, 7: 96.0}),
     ("TRACKER", "position"): (74, {7: 100.0}),
 }
-# Inferred configured base (config.lora.hop_limit) from the per-sender maximum hop_start over
-# UNAFFECTED packets (text broadcast or directed; at least one sample). This is a lower-bound
-# estimate because scaling only lowers, and single-sample bases are noisy: on those senders about
-# 21.6 % of affected packets sit above the inferred base (a negative drop). Percentages as heard;
-# the 1/2 artifacts are dropped and the rest renormalised in the assignment.
-OBSERVED_CONFIGURED_HOP_BASE = (
-    (3, 16.4), (4, 9.9), (5, 20.4), (6, 15.8), (7, 35.5),
-)
-OBSERVED_HOP_TARGET_NODES = 200
+# Inferred configured base (config.lora.hop_limit) from the per-node maximum hop_start over all
+# packets: scaling only lowers, so the max is a lower bound on the base and, unlike a single
+# unaffected sample, it is not distorted by a reduced-hop reply. Role-specific because the maxima
+# are. Percentages after dropping the 0-2 filtering artifacts. The >=1-unaffected cross-check is
+# 3 16.4 / 4 9.9 / 5 20.4 / 6 15.8 / 7 35.5; its single-sample bases are noisy (21.6 % of affected
+# packets sit above them).
+OBSERVED_CONFIGURED_HOP_BASE = {
+    CLIENT: ((3, 18.9), (4, 13.6), (5, 16.4), (6, 8.6), (7, 42.5)),
+    CLIENT_BASE: ((3, 10.5), (4, 14.0), (5, 15.1), (6, 11.6), (7, 48.8)),
+    CLIENT_MUTE: ((3, 16.5), (4, 4.4), (5, 8.8), (6, 9.9), (7, 60.4)),
+    ROUTER: ((3, 21.7), (4, 4.4), (5, 15.2), (6, 4.4), (7, 54.3)),
+    ROUTER_LATE: ((3, 16.1), (5, 12.9), (6, 3.2), (7, 67.8)),
+    "TRACKER": ((6, 50.0), (7, 50.0)),
+}
+OBSERVED_HOP_TARGET_NODES = 80
 HOP_START_CLASS = {
     "position": "position",
     "position_request": "position",
@@ -5922,39 +5928,51 @@ def _hop_distribution(role, cls):
 
 
 def _assign_configured_hop_base(mesh, node_count):
-    """The deterministic per-node configured hop limit (config.lora.hop_limit), 3-7.
+    """A deterministic per-node configured hop limit (config.lora.hop_limit), 3-7.
 
-    Inferred from the per-sender maximum hop_start over unaffected packets (text broadcast or
-    directed) with at least one sample. HopScaling then lowers the affected broadcasts;
-    text/directed keep this base. The role x class matrix is the validation target.
+    The base is inferred from the per-node maximum hop_start in the hearings (scaling only
+    lowers), by role. HopScaling then lowers the affected broadcasts; text and directed traffic
+    keep this base. The role x class matrix is the validation target.
     """
-    values = OBSERVED_CONFIGURED_HOP_BASE
-    total = sum(share for _, share in values)
-    raw = {hs: share / total * node_count for hs, share in values}
-    counts = {hs: int(value) for hs, value in raw.items()}
-    order = sorted(raw, key=lambda hs: (-(raw[hs] - counts[hs]), hs))
-    for hs in order[: max(0, node_count - sum(counts.values()))]:
-        counts[hs] += 1
-    salt = int.from_bytes(
-        hashlib.blake2b(b"configured-hop-base", digest_size=4).digest(), "little"
-    )
-    ranked = sorted(
-        range(node_count), key=lambda i: ((i * 2654435761 + salt) & 0xFFFFFFFF, i)
-    )
-    limits = [0] * node_count
-    cursor = 0
-    for hs in sorted(counts):
-        for _ in range(counts[hs]):
-            limits[ranked[cursor]] = hs
-            cursor += 1
-    mesh.node_hop_limit = limits
+    roles = sorted({node.role for node in mesh.nodes})
+    fallback = OBSERVED_CONFIGURED_HOP_BASE[CLIENT]
+    mesh.node_hop_limit = [3] * node_count
     mesh.configured_hop_base_setup = {
-        "distribution": {str(hs): round(share / total * 100.0, 2) for hs, share in values},
-        "assigned": {str(hs): counts.get(hs, 0) for hs in sorted(counts)},
-        "mean": round(sum(limits) / max(1, node_count), 3),
-        "source": "per-sender max over unaffected packets, >=1 sample",
+        "target_nodes": OBSERVED_HOP_TARGET_NODES,
         "negative_drop_rate": 0.216,
+        "unaffected_check": {"3": 16.4, "4": 9.9, "5": 20.4, "6": 15.8, "7": 35.5},
     }
+    for role in roles:
+        indices = [i for i, node in enumerate(mesh.nodes) if node.role == role]
+        if not indices:
+            continue
+        values = OBSERVED_CONFIGURED_HOP_BASE.get(role, fallback)
+        total = sum(share for _, share in values)
+        raw = {hs: share / total * len(indices) for hs, share in values}
+        counts = {hs: int(value) for hs, value in raw.items()}
+        order = sorted(raw, key=lambda hs: (-(raw[hs] - counts[hs]), hs))
+        for hs in order[: max(0, len(indices) - sum(counts.values()))]:
+            counts[hs] += 1
+        salt = int.from_bytes(
+            hashlib.blake2b(f"{role}:configured-hop-base".encode(), digest_size=4).digest(),
+            "little",
+        )
+        ranked = sorted(
+            indices, key=lambda i: ((i * 2654435761 + salt) & 0xFFFFFFFF, i)
+        )
+        cursor = 0
+        for hs in sorted(counts):
+            for _ in range(counts[hs]):
+                mesh.node_hop_limit[ranked[cursor]] = hs
+                cursor += 1
+        mesh.configured_hop_base_setup[role] = {
+            "nodes": len(indices),
+            "distribution": {
+                str(hs): round(share / total * 100.0, 2) for hs, share in values
+            },
+            "assigned": {str(hs): counts.get(hs, 0) for hs in sorted(counts)},
+            "source": "per-node max, hearings",
+        }
 
 
 def build(
