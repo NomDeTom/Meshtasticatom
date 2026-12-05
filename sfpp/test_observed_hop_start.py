@@ -62,11 +62,15 @@ class ConfiguredHopBase(unittest.TestCase):
         self.assertEqual(M.HOP_START_CLASS["traceroute_reply"], "traceroute")
         self.assertEqual(M.HOP_START_CLASS.get("text", "other"), "other")
 
-    def test_the_parser_defaults_to_the_observed_base(self):
+    def test_the_parser_keeps_the_hop_experiment_opt_in(self):
+        # The hearing-hop matrix did not pass its acceptance test, so the hop base is opt-in;
+        # the observed per-role intervals are the default.
         opts = C.build_parser().parse_args([])
-        self.assertEqual(opts.hop_assign, "observed")
+        self.assertEqual(opts.hop_assign, "centrality")
+        self.assertEqual(opts.hop_target_nodes, M.HopScaling.TARGET_AFFECTED_NODES)
         self.assertTrue(opts.observed_per_role_rates)
-        self.assertEqual(opts.hop_target_nodes, M.OBSERVED_HOP_TARGET_NODES)
+        observed = C.build_parser().parse_args(["--hop-assign", "observed"])
+        self.assertEqual(observed.hop_assign, "observed")
 
     def test_the_opt_out_restores_the_old_base(self):
         opts = C.build_parser().parse_args(

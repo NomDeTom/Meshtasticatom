@@ -330,14 +330,14 @@ These choose the mesh rules an SF++ packet travels under: release profile, roles
 | `--platform-mix` | uniform | board mix, which sets each node's hot store: a named mix, or one board for all |
 | `--congestion-mode` | adaptive | adaptive recomputes the broadcast throttle per node from that node's own online count at the moment it sends, as the firmware does; static applies one mesh-wide coefficient for the whole run |
 | `--no-congestion-scaling` | off | disable the firmware's node-count broadcast scaling (Default.h congestionScalingCoefficient) |
-| `--hop-target-nodes` | 80 | how many nodes the hop recommendation aims to reach; the firmware literal is 40, the observed base tunes it to 80 |
+| `--hop-target-nodes` | 40 | how many nodes the hop recommendation aims to reach - HopScalingModule's literal 40 |
 | `--congestion-pivot` | 40 | node count below which nothing throttles at all |
 | `--congestion-input` | hotstore | what drives the throttle: the hot store (what the firmware does, and saturates), true mesh size (the unbounded ideal), or measured channel utilisation |
 | `--no-adopt-hop-recommendation` | off | compute the hop recommendation but do not apply it, holding the feedback loop open as the control against a mesh whose nodes all adopt it |
 | `--hop-limit` | 3 | one hop limit for every node; --hop-spread replaces it with 3-7 |
 | `--hop-spread` | on | per-node hop limits 3-7 by centrality, instead of one value for everyone |
 | `--no-hop-spread` | on | one hop limit for everyone; the control against --hop-spread |
-| `--hop-assign` | observed | observed uses the role-specific configured base from the hearings; centrality is the old edge spread; random isolates the limit |
+| `--hop-assign` | centrality | centrality is the operator-style edge spread; random isolates it; observed is the hearing-hop experiment |
 
 #### PinSketch decoding
 
