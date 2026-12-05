@@ -256,15 +256,20 @@ def _traffic_class(opts, cls):
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
             # An explicit interval is a single population rate and wins over the per-role table.
-            cls = replace(cls, per_hour=3600.0 / float(seconds), role_rates=())
+            cls = replace(
+                cls,
+                per_hour=3600.0 / float(seconds),
+                role_rates=(),
+                role_spread=(),
+            )
             # A router's position cannot go below 12 h on the default channel; telemetry may.
             if cls.name == "position":
                 cls = replace(cls, router_per_hour=3600.0 / max(float(seconds), 43200.0))
             elif cls.name == "telemetry":
                 cls = replace(cls, router_per_hour=3600.0 / float(seconds))
-        elif getattr(opts, "observed_per_role_rates", False) and cls.name in T.OBSERVED_ROLE_RATES:
+        elif getattr(opts, "observed_per_role_rates", False) and cls.name in T.OBSERVED_ROLE_SPREAD:
             cls = replace(
-                cls, role_rates=tuple(T.OBSERVED_ROLE_RATES[cls.name].items())
+                cls, role_spread=tuple(T.OBSERVED_ROLE_SPREAD[cls.name].items())
             )
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
@@ -9165,6 +9170,9 @@ class Campaign:
                     for name, counts in self.generator.originated_by_role.items()
                 },
                 "role_counts": self.generator.role_counts(),
+                # The assigned per-node rates behind the run: share, p50/p90/max and all-node mean
+                # beside the observed table, identical on every seed because no RNG is drawn.
+                "role_rate_setup": self.generator.role_rate_setup,
                 "congestion_coefficient": round(self.generator.congestion, 3),
                 "congestion_input": self.generator.congestion_input,
                 # What the mesh can see of its own size, unbounded by any hot store. The gap

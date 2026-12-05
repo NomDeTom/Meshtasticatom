@@ -12,6 +12,7 @@ and to be missed - which is what the baseline measures.
 
 import hashlib
 import math
+import statistics
 from dataclasses import dataclass
 
 # Portnums, from mesh.proto.
@@ -57,6 +58,9 @@ class Class:
     # Per-role rates where the capture separates them. Empty uses `per_hour` for every role; the
     # aggregate `per_hour` stays the captured mean the share check compares.
     role_rates: tuple = ()
+    # Per-role (share, p50, p90, max, mean) for a class whose senders have a measured spread. The
+    # Generator turns this into a deterministic per-node rate list; no RNG is drawn.
+    role_spread: tuple = ()
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
@@ -431,6 +435,104 @@ class Generator:
             count = max(1, int(round(node_count * cls.node_fraction)))
             chosen = rng.sample(range(node_count), count)
             self.emitters[cls.name] = set(chosen)
+        # The measured per-sender spread is laid onto the role's nodes once, deterministically,
+        # so every seed sees the same per-node rates and the population quantiles are fixed.
+        self.rate_by_node = {}
+        self.role_rate_setup = {}
+        for cls in mix:
+            if cls.role_spread:
+                by_node, setup = self._assign_role_spread(cls.name, cls.role_spread)
+                self.rate_by_node[cls.name] = by_node
+                self.role_rate_setup[cls.name] = setup
+
+    def _assign_role_spread(self, class_name, spread):
+        """One deterministic rate per node, matching the measured share and quantiles.
+
+        Senders take a rank envelope: the median rank is p50, the 90th percentile is p90, the top
+        sender is max, and a middle exponent is solved by bisection so the all-node mean is the
+        measured integral. The sender set and the ranks come from the node index, not the RNG.
+        """
+        by_node = {}
+        setup = {}
+        for role, (share, p50, p90, mx, mean_all) in spread:
+            indices = [i for i, node in enumerate(self.mesh.nodes) if node.role == role]
+            for i in indices:
+                by_node[i] = 0.0
+            n = len(indices)
+            if n == 0:
+                continue
+            senders = min(n, max(1, int(round(share * n)))) if share > 0 else 0
+            if senders == 0:
+                setup[role] = {
+                    "nodes": n, "senders": 0, "share": 0.0,
+                    "p50": 0.0, "p90": 0.0, "max": 0.0, "mean": 0.0,
+                    "observed_share": share, "observed_p50": p50,
+                    "observed_p90": p90, "observed_max": mx, "observed_mean": mean_all,
+                    "mean_residual": -mean_all,
+                }
+                continue
+            r50 = senders // 2
+            r90 = max(r50 + 1, min(senders - 2, int(math.ceil(0.9 * senders)) - 1))
+            r90 = max(r50, min(r90, senders - 1))
+
+            def rates_for(b):
+                rates = [0.0] * senders
+                for k in range(r50):
+                    rates[k] = p50 * (k + 1) / r50
+                rates[r50] = p50
+                if r90 > r50:
+                    rates[r90] = p90
+                    for k in range(r50 + 1, r90):
+                        t = (k - r50) / (r90 - r50)
+                        rates[k] = p50 + (p90 - p50) * (t ** b)
+                for k in range(r90 + 1, senders - 1):
+                    rates[k] = p90
+                rates[senders - 1] = mx
+                return rates
+
+            target = mean_all * n / senders
+            lo, hi = 0.01, 200.0
+            if sum(rates_for(hi)) / senders > target:
+                b = hi
+            elif sum(rates_for(lo)) / senders < target:
+                b = lo
+            else:
+                for _ in range(60):
+                    mid = (lo + hi) / 2.0
+                    if sum(rates_for(mid)) / senders > target:
+                        lo = mid
+                    else:
+                        hi = mid
+                b = (lo + hi) / 2.0
+            assigned = sorted(rates_for(b))
+            salt = int.from_bytes(
+                hashlib.blake2b(f"{class_name}:{role}".encode(), digest_size=4).digest(),
+                "little",
+            )
+            order = sorted(
+                indices, key=lambda i: ((i * 2654435761 + salt) & 0xFFFFFFFF, i)
+            )
+            for rank, i in enumerate(order[:senders]):
+                by_node[i] = assigned[rank]
+            sender_mean = sum(assigned) / senders
+            all_mean = sender_mean * senders / n
+            setup[role] = {
+                "nodes": n,
+                "senders": senders,
+                "share": senders / n,
+                "p50": statistics.median(assigned),
+                "p90": assigned[r90],
+                "max": assigned[-1],
+                "mean": all_mean,
+                "mean_senders": sender_mean,
+                "observed_share": share,
+                "observed_p50": p50,
+                "observed_p90": p90,
+                "observed_max": mx,
+                "observed_mean": mean_all,
+                "mean_residual": all_mean - mean_all,
+            }
+        return by_node, setup
 
     def _unscaled_role(self, node_index):
         """Whether this node's role is outside Default.cpp's congestion scaling."""
@@ -487,6 +589,11 @@ class Generator:
         or device traffic; text is the archived user traffic. Density multiplies every rate by n.
         """
         cls = next(c for c in self.mix if c.name == name)
+        if name in self.rate_by_node and node_index in self.rate_by_node[name]:
+            rate = self.rate_by_node[name][node_index]
+            if name in ("position", "telemetry"):
+                return rate * self.density / self.throttle.get(name, 1)
+            return rate * self.density
         if cls.role_rates and not (cls.directed and cls.name == "dm"):
             rate = dict(cls.role_rates).get(self.mesh.nodes[node_index].role)
             if rate is not None:
@@ -794,27 +901,28 @@ _EASTCOAST = (
 
 # Baymesh (westcoast) 21.7 d, mean per node per hour over all the role's nodes, so the share of a
 # role that sends is already folded in. A role outside the table keeps its class's population rate.
-OBSERVED_ROLE_RATES = {
+OBSERVED_ROLE_SPREAD = {
+    # share sending, p50 / p90 / max per hour among senders, and the all-node mean (the integral)
     "position": {
-        CLIENT: 0.294,
-        CLIENT_BASE: 0.524,
-        CLIENT_MUTE: 0.126,
-        ROUTER: 0.077,
-        ROUTER_LATE: 0.243,
+        CLIENT: (0.68, 0.17, 1.18, 6.6, 0.294),
+        CLIENT_BASE: (0.75, 0.17, 1.57, 11.2, 0.524),
+        CLIENT_MUTE: (0.47, 0.15, 0.62, 1.5, 0.126),
+        ROUTER: (0.61, 0.08, 0.15, 1.1, 0.077),
+        ROUTER_LATE: (0.67, 0.08, 1.27, 2.0, 0.243),
     },
     "telemetry": {
-        CLIENT: 0.093,
-        CLIENT_BASE: 0.111,
-        CLIENT_MUTE: 0.050,
-        ROUTER: 0.140,
-        ROUTER_LATE: 0.092,
+        CLIENT: (0.33, 0.15, 0.59, 2.1, 0.093),
+        CLIENT_BASE: (0.39, 0.17, 0.64, 1.4, 0.111),
+        CLIENT_MUTE: (0.26, 0.10, 0.52, 1.7, 0.050),
+        ROUTER: (0.47, 0.17, 0.50, 2.0, 0.140),
+        ROUTER_LATE: (0.49, 0.08, 0.46, 0.6, 0.092),
     },
     "nodeinfo": {
-        CLIENT: 0.155,
-        CLIENT_BASE: 0.191,
-        CLIENT_MUTE: 0.165,
-        ROUTER: 0.275,
-        ROUTER_LATE: 0.171,
+        CLIENT: (0.98, 0.12, 0.32, 1.7, 0.155),
+        CLIENT_BASE: (0.99, 0.17, 0.33, 0.9, 0.191),
+        CLIENT_MUTE: (0.96, 0.14, 0.32, 0.8, 0.165),
+        ROUTER: (0.98, 0.27, 0.34, 1.9, 0.275),
+        ROUTER_LATE: (0.95, 0.16, 0.33, 0.5, 0.171),
     },
 }
 
@@ -824,11 +932,11 @@ OBSERVED_ROLE_RATES = {
 _OBSERVED = {
     "westcoast": (
                   Class("position", POSITION_APP, 0.155, 20, 4, 1.0, router_per_hour=1.0 / 12,
-                        role_rates=tuple(OBSERVED_ROLE_RATES["position"].items())),
+                        role_spread=tuple(OBSERVED_ROLE_SPREAD["position"].items())),
                   Class("telemetry", TELEMETRY_APP, 0.063, 24, 6, 1.0, router_per_hour=1.0 / 12,
-                        role_rates=tuple(OBSERVED_ROLE_RATES["telemetry"].items())),
+                        role_spread=tuple(OBSERVED_ROLE_SPREAD["telemetry"].items())),
                   Class("nodeinfo", NODEINFO_APP, 0.086, 40, 8, 1.0, congestion_scaled=False,
-                        role_rates=tuple(OBSERVED_ROLE_RATES["nodeinfo"].items())),
+                        role_spread=tuple(OBSERVED_ROLE_SPREAD["nodeinfo"].items())),
                   Class("text", TEXT_MESSAGE_APP, 0.0075, 53, 20, 0.4, archived=True)),
     "eastcoast": (Class("position", POSITION_APP, 0.196, 20, 4, 1.0, router_per_hour=1.0 / 12),
                   Class("telemetry", TELEMETRY_APP, 0.114, 24, 6, 1.0, router_per_hour=1.0 / 12),
