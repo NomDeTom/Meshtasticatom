@@ -25,7 +25,7 @@ class CalibrationLoadSpec(unittest.TestCase):
         self.assertIn(WORLD, spec["base"])
         self.assertIn("--no-congestion-scaling", spec["base"])
         self.assertIn("degree:0.10", spec["base"])
-        self.assertIn("11170", spec["base"])
+        self.assertIn("--observed-per-role-rates", spec["base"])
         self.assertNotIn("--mvp", spec["base"])
 
     def test_cells_walk_the_load_and_loss_axes(self):

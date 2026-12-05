@@ -255,12 +255,22 @@ def _traffic_class(opts, cls):
     elif interval_option:
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
-            cls = replace(cls, per_hour=3600.0 / float(seconds))
+            # An explicit interval is a single population rate and wins over the per-role table.
+            cls = replace(
+                cls,
+                per_hour=3600.0 / float(seconds),
+                role_rates=(),
+                role_spread=(),
+            )
             # A router's position cannot go below 12 h on the default channel; telemetry may.
             if cls.name == "position":
                 cls = replace(cls, router_per_hour=3600.0 / max(float(seconds), 43200.0))
             elif cls.name == "telemetry":
                 cls = replace(cls, router_per_hour=3600.0 / float(seconds))
+        elif getattr(opts, "observed_per_role_rates", False) and cls.name in T.OBSERVED_ROLE_SPREAD:
+            cls = replace(
+                cls, role_spread=tuple(T.OBSERVED_ROLE_SPREAD[cls.name].items())
+            )
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
@@ -1465,6 +1475,9 @@ class Campaign:
         self.counters = Counters()
         # packet id -> (hops, latency_ms) for DMs that reached the node they were addressed to.
         self.dm_delivered = {}
+        # Every locally originated packet's on-air hop_start, for the hearing-shape check.
+        self.originated_hop_start = {}
+        self.originated_hop_start_by_kind = {}
         # Which route an addressed SR message takes. `hop-by-hop` is the fiction every published
         # chain cost was measured under; `flood` is what the firmware sends without a learned
         # route; `transport` is a DM through next-hop routing and its retry ladder.
@@ -4208,6 +4221,13 @@ class Campaign:
 
         It is not a reception: the delivery and bystander counters are untouched.
         """
+        self.originated_hop_start[packet.hop_start] = (
+            self.originated_hop_start.get(packet.hop_start, 0) + 1
+        )
+        kind = packet.kind or ""
+        role = self.mesh.nodes[node].role
+        by_role = self.originated_hop_start_by_kind.setdefault(kind, {}).setdefault(role, {})
+        by_role[packet.hop_start] = by_role.get(packet.hop_start, 0) + 1
         proxy = self.class_campaigns.get(packet.kind)
         if proxy is not None:
             proxy._on_originate(node, packet)
@@ -9172,6 +9192,21 @@ class Campaign:
             "adaptive": self._adaptive_report(),
             "traffic": {
                 "originated": dict(self.generator.originated),
+                # The same counts split by the emitting role, and the role population, so the
+                # observed per-role frequency can be checked against the realised run.
+                "originated_by_role": {
+                    name: dict(counts)
+                    for name, counts in self.generator.originated_by_role.items()
+                },
+                "role_counts": self.generator.role_counts(),
+                # The assigned per-node rates behind the run: share, p50/p90/max and all-node mean
+                # beside the observed table, identical on every seed because no RNG is drawn.
+                "role_rate_setup": self.generator.role_rate_setup,
+                "originated_hop_start": dict(self.originated_hop_start),
+                "originated_hop_start_by_kind": self.originated_hop_start_by_kind,
+                "configured_hop_base_setup": getattr(
+                    self.mesh, "configured_hop_base_setup", {}
+                ),
                 "congestion_coefficient": round(self.generator.congestion, 3),
                 "congestion_input": self.generator.congestion_input,
                 # What the mesh can see of its own size, unbounded by any hot store. The gap
@@ -10700,10 +10735,9 @@ def build_parser():
     ap.add_argument(
         "--hop-target-nodes",
         type=int,
-        default=M.HopScaling.TARGET_AFFECTED_NODES,
-        help="how many nodes the hop recommendation aims to reach - HopScalingModule's literal 40. "
-        "A different mechanism from --congestion-pivot: this scales the hop limit, that scales the "
-        "broadcast interval",
+        default=M.OBSERVED_HOP_TARGET_NODES,
+        help="how many nodes the hop recommendation aims to reach. The firmware literal is 40; the "
+        "observed base tunes it to 200, which is the inferred scaling input. Old runs pass 40",
     )
     ap.add_argument(
         "--congestion-pivot",
@@ -10737,6 +10771,20 @@ def build_parser():
         default=None,
         help="texts each eligible node composes per hour (the mix's 1.2 by default). The load "
         "axis of the default campaign moves this and the device intervals together",
+    )
+    ap.add_argument(
+        "--observed-per-role-rates",
+        action="store_true",
+        default=True,
+        help="send position, telemetry and NodeInfo at the observed per-role frequency and sender "
+        "spread (CLIENT, CLIENT_BASE, CLIENT_MUTE, ROUTER, ROUTER_LATE) instead of one population "
+        "interval. On by default; an explicit --*-interval-s overrides it",
+    )
+    ap.add_argument(
+        "--no-observed-per-role-rates",
+        dest="observed_per_role_rates",
+        action="store_false",
+        help="the pre-spread base: one population interval per class, for reproducing old runs",
     )
     ap.add_argument(
         "--position-interval-s",
@@ -11112,9 +11160,10 @@ def build_parser():
     )
     ap.add_argument(
         "--hop-assign",
-        default="centrality",
-        choices=("centrality", "random"),
-        help="centrality is realistic but confounds hop limit with position; random isolates it",
+        default="observed",
+        choices=("observed", "centrality", "random"),
+        help="observed assigns the hearing hop_start distribution deterministically; centrality "
+        "is the old operator-style spread (confounded with position); random isolates it",
     )
     ap.add_argument(
         "--no-hop-spread",
