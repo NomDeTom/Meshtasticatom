@@ -378,6 +378,10 @@ class RelayCostSummary(unittest.TestCase):
         self.assertEqual(metrics["range_listing_holes"], 2)
         self.assertEqual(metrics["doomed_decode_skips"], 9)
 
+    def test_metrics_of_surfaces_the_gate_retry_wait(self):
+        metrics = CR.metrics_of({"traffic": {"max_retry_wait_s": 268.0}})
+        self.assertEqual(metrics["max_retry_wait_s"], 268.0)
+
     def test_the_spec_rule_passes_on_the_on_cell_counters(self):
         with open("sfpp/campaigns/relay-cost.json", encoding="utf-8") as handle:
             spec = CR.normalize(json.load(handle))

@@ -1364,6 +1364,11 @@ HISTORY = [
         "Every value is output only; no default, retry timing or packet changes.",
         None,
     ),
+    (
+        "1.61.3",
+        "Adds max_retry_wait_s to the collated results. Output only; no behaviour change.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

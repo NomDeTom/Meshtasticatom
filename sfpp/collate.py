@@ -122,6 +122,7 @@ METRICS = {
     "delayed_then_close_bytes": ("traffic", "delayed_then_close_bytes"),
     "delayed_then_close_airtime_ms": ("traffic", "delayed_then_close_airtime_ms"),
     "retry_pending_at_end": ("traffic", "retry_pending_at_end"),
+    "max_retry_wait_s": ("traffic", "max_retry_wait_s"),
     "gate_retry_known_error_bound": ("traffic", "gate_retry_known_error_bound"),
     "chutil_p10": ("traffic", "node_channel_util_percent", "p10"),
     "chutil_median": ("traffic", "node_channel_util_percent", "median"),

@@ -1003,6 +1003,7 @@ def metrics_of(result):
         "delayed_then_close_bytes": traffic.get("delayed_then_close_bytes"),
         "delayed_then_close_airtime_ms": traffic.get("delayed_then_close_airtime_ms"),
         "retry_pending_at_end": traffic.get("retry_pending_at_end"),
+        "max_retry_wait_s": traffic.get("max_retry_wait_s"),
         "gate_retry_known_error_bound": traffic.get("gate_retry_known_error_bound"),
         # Adverts alone, not all SF++ traffic: a cadence switch spends this and the rest of the
         # protocol is the cost it has to keep paying.

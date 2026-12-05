@@ -85,6 +85,7 @@ METRICS = (
     Metric("delayed_then_close_sends", "Delayed-then-close sends", "sends", "airtime", False),
     Metric("delayed_then_close_airtime_ms", "Delayed-then-close airtime", "ms", "airtime", False),
     Metric("retry_pending_at_end", "Retries pending at end", "retries", "airtime", False),
+    Metric("max_retry_wait_s", "Longest gate retry wait", "s", "airtime", False),
     Metric("gate_retry_known_error_bound", "Gate-retry known-error bound", "share", "airtime", False),
     Metric("collisions", "Packets lost to collision", "pkts", "collisions", False),
     Metric("relays", "Relayed packets", "pkts", "collisions", False),
@@ -281,6 +282,7 @@ ALWAYS_METRICS = (
     "delayed_then_close_sends",
     "delayed_then_close_airtime_ms",
     "retry_pending_at_end",
+    "max_retry_wait_s",
     "gate_retry_known_error_bound",
 )
 
