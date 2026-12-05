@@ -480,9 +480,10 @@ class Generator:
     def class_rate(self, name, node_index):
         """The offered per-node rate for a class and node, before the congestion coefficient.
 
-        Position and telemetry follow the firmware's router defaults: ROUTER/ROUTER_LATE send
-        12 h there, and an explicit position interval is clamped up to 12 h on the default
-        channel (Default.h:19-20,84-87; NodeDB.cpp:725-728). NodeInfo and DMs are unscaled user
+        A class with a per-role table sends at the node's observed role rate, which supersedes
+        the firmware's router defaults. Without one, position and telemetry follow those defaults
+        (ROUTER/ROUTER_LATE 12 h; an explicit position interval clamps up to 12 h on the default
+        channel, Default.h:19-20,84-87; NodeDB.cpp:725-728). NodeInfo and DMs are unscaled user
         or device traffic; text is the archived user traffic. Density multiplies every rate by n.
         """
         cls = next(c for c in self.mix if c.name == name)
