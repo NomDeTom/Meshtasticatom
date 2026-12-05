@@ -25,6 +25,7 @@ TELEMETRY_APP = 67
 # firmware changing.
 CLIENT = "CLIENT"
 CLIENT_MUTE = "CLIENT_MUTE"
+CLIENT_BASE = "CLIENT_BASE"
 ROUTER = "ROUTER"
 ROUTER_LATE = "ROUTER_LATE"
 
@@ -376,6 +377,9 @@ class Generator:
         # which stays the text-only denominator the coverage metrics were built on.
         self.class_order = {}
         self.originated = {c.name: 0 for c in mix}
+        # The same count split by the emitting node's role, so the run can be compared with the
+        # observed per-role send frequency instead of only the population mean.
+        self.originated_by_role = {}
         # The denominator for reception-over-time: only the generator knows when it composed
         # something. A bin_ms of 0 leaves it inert, so a run without the series pays nothing.
         self.bin_ms = 0.0
@@ -482,9 +486,11 @@ class Generator:
         or device traffic; text is the archived user traffic. Density multiplies every rate by n.
         """
         cls = next(c for c in self.mix if c.name == name)
-        if cls.directed and cls.name != "dm" and cls.role_rates:
+        if cls.role_rates and not (cls.directed and cls.name == "dm"):
             rate = dict(cls.role_rates).get(self.mesh.nodes[node_index].role)
             if rate is not None:
+                if name in ("position", "telemetry"):
+                    return rate * self.density / self.throttle.get(name, 1)
                 return rate * self.density
         if cls.archived:
             return cls.per_hour * (self.text_scale if name == "text" else 1.0) * self.density
@@ -588,8 +594,7 @@ class Generator:
                 self.objects[obj.message_hash] = obj
                 self.text_order.append(obj.message_hash)
                 self.class_order.setdefault("text", []).append(obj.message_hash)
-            self.originated[cls.name] += 1
-            self._note_origination(cls.name)
+            self._count(cls.name, node)
             return
         if cls.name == "neighbourinfo":
             if dropped:
@@ -597,8 +602,7 @@ class Generator:
             packet = self.mesh.originate(node, cls.portnum, size, kind=cls.name)
             if packet is None:
                 return
-            self.originated[cls.name] += 1
-            self._note_origination(cls.name)
+            self._count(cls.name, node)
             return
         peers = [p for p in radio.nodedb if p != node and self.mesh.nodes[p].online]
         if not peers:
@@ -634,8 +638,7 @@ class Generator:
             )
         if packet is None:
             return
-        self.originated[cls.name] += 1
-        self._note_origination(cls.name)
+        self._count(cls.name, node)
 
     def _schedule_one(self, node, cls, when, adaptive=False, dropped=False):
         size = self._size(cls)
@@ -672,10 +675,23 @@ class Generator:
                 if dropped:
                     return
                 self.mesh.originate(node, cls.portnum, size, kind=cls.name)
-            self.originated[cls.name] += 1
-            self._note_origination(cls.name)
+            self._count(cls.name, node)
 
         self.mesh.at(when, emit)
+
+    def _count(self, name, node):
+        self.originated[name] += 1
+        role = self.mesh.nodes[node].role
+        counts = self.originated_by_role.setdefault(name, {})
+        counts[role] = counts.get(role, 0) + 1
+        self._note_origination(name)
+
+    def role_counts(self):
+        """How many nodes carry each role in this run."""
+        counts = {}
+        for node in self.mesh.nodes:
+            counts[node.role] = counts.get(node.role, 0) + 1
+        return counts
 
     def _note_origination(self, name):
         """Which time bin this packet was composed in. Inert unless `bin_ms` was set."""
@@ -774,13 +790,44 @@ _EASTCOAST = (
     Class("routing_ack", ROUTING_APP, 0.013, 29.0, 0, 1.0, directed=True, reply_to="want_ack_packet"),
     Class("position_request", POSITION_APP, 0.004, 45.1, 12, 1.0, directed=True, reply_to="position_request"),
 )
+
+# Baymesh (westcoast) 21.7 d, mean per node per hour over all the role's nodes, so the share of a
+# role that sends is already folded in. A role outside the table keeps its class's population rate.
+OBSERVED_ROLE_RATES = {
+    "position": {
+        CLIENT: 0.294,
+        CLIENT_BASE: 0.524,
+        CLIENT_MUTE: 0.126,
+        ROUTER: 0.077,
+        ROUTER_LATE: 0.243,
+    },
+    "telemetry": {
+        CLIENT: 0.093,
+        CLIENT_BASE: 0.111,
+        CLIENT_MUTE: 0.050,
+        ROUTER: 0.140,
+        ROUTER_LATE: 0.092,
+    },
+    "nodeinfo": {
+        CLIENT: 0.155,
+        CLIENT_BASE: 0.191,
+        CLIENT_MUTE: 0.165,
+        ROUTER: 0.275,
+        ROUTER_LATE: 0.171,
+    },
+}
+
 # Broadcast classes as captured. These are the profile's own broadcast rates, so the share check
 # reads the same mix a run uses. Text is the archived class and keeps DEFAULT_MIX's 40% emitters;
 # its per_hour is the per-emitter rate that yields the captured per-node mean.
 _OBSERVED = {
-    "westcoast": (Class("position", POSITION_APP, 0.155, 20, 4, 1.0, router_per_hour=1.0 / 12),
-                  Class("telemetry", TELEMETRY_APP, 0.063, 24, 6, 1.0, router_per_hour=1.0 / 12),
-                  Class("nodeinfo", NODEINFO_APP, 0.086, 40, 8, 1.0, congestion_scaled=False),
+    "westcoast": (
+                  Class("position", POSITION_APP, 0.155, 20, 4, 1.0, router_per_hour=1.0 / 12,
+                        role_rates=tuple(OBSERVED_ROLE_RATES["position"].items())),
+                  Class("telemetry", TELEMETRY_APP, 0.063, 24, 6, 1.0, router_per_hour=1.0 / 12,
+                        role_rates=tuple(OBSERVED_ROLE_RATES["telemetry"].items())),
+                  Class("nodeinfo", NODEINFO_APP, 0.086, 40, 8, 1.0, congestion_scaled=False,
+                        role_rates=tuple(OBSERVED_ROLE_RATES["nodeinfo"].items())),
                   Class("text", TEXT_MESSAGE_APP, 0.0075, 53, 20, 0.4, archived=True)),
     "eastcoast": (Class("position", POSITION_APP, 0.196, 20, 4, 1.0, router_per_hour=1.0 / 12),
                   Class("telemetry", TELEMETRY_APP, 0.114, 24, 6, 1.0, router_per_hour=1.0 / 12),

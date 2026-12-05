@@ -255,12 +255,17 @@ def _traffic_class(opts, cls):
     elif interval_option:
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
-            cls = replace(cls, per_hour=3600.0 / float(seconds))
+            # An explicit interval is a single population rate and wins over the per-role table.
+            cls = replace(cls, per_hour=3600.0 / float(seconds), role_rates=())
             # A router's position cannot go below 12 h on the default channel; telemetry may.
             if cls.name == "position":
                 cls = replace(cls, router_per_hour=3600.0 / max(float(seconds), 43200.0))
             elif cls.name == "telemetry":
                 cls = replace(cls, router_per_hour=3600.0 / float(seconds))
+        elif getattr(opts, "observed_per_role_rates", False) and cls.name in T.OBSERVED_ROLE_RATES:
+            cls = replace(
+                cls, role_rates=tuple(T.OBSERVED_ROLE_RATES[cls.name].items())
+            )
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
@@ -9153,6 +9158,13 @@ class Campaign:
             "adaptive": self._adaptive_report(),
             "traffic": {
                 "originated": dict(self.generator.originated),
+                # The same counts split by the emitting role, and the role population, so the
+                # observed per-role frequency can be checked against the realised run.
+                "originated_by_role": {
+                    name: dict(counts)
+                    for name, counts in self.generator.originated_by_role.items()
+                },
+                "role_counts": self.generator.role_counts(),
                 "congestion_coefficient": round(self.generator.congestion, 3),
                 "congestion_input": self.generator.congestion_input,
                 # What the mesh can see of its own size, unbounded by any hot store. The gap
@@ -10672,6 +10684,13 @@ def build_parser():
         default=None,
         help="texts each eligible node composes per hour (the mix's 1.2 by default). The load "
         "axis of the default campaign moves this and the device intervals together",
+    )
+    ap.add_argument(
+        "--observed-per-role-rates",
+        action="store_true",
+        help="send position, telemetry and NodeInfo at the observed per-role frequency (CLIENT, "
+        "CLIENT_BASE, CLIENT_MUTE, ROUTER, ROUTER_LATE) instead of one population interval. An "
+        "explicit --position-interval-s/--telemetry-interval-s/--nodeinfo-interval-s overrides it",
     )
     ap.add_argument(
         "--position-interval-s",
