@@ -276,6 +276,11 @@ ALWAYS_METRICS = (
     "router_node_util_over_25_p90",
     "router_node_util_over_25_max",
     "busiest_node_util_p90",
+    "delayed_sends",
+    "retry_attempts",
+    "delayed_then_close_sends",
+    "delayed_then_close_airtime_ms",
+    "retry_pending_at_end",
     "gate_retry_known_error_bound",
 )
 
