@@ -124,6 +124,21 @@ METRICS = {
     "retry_pending_at_end": ("traffic", "retry_pending_at_end"),
     "max_retry_wait_s": ("traffic", "max_retry_wait_s"),
     "gate_retry_known_error_bound": ("traffic", "gate_retry_known_error_bound"),
+    # Position-class archive hearing shape, from the per-job by_class block.
+    "hearing_heard_share": ("by_class", "position", "archive_heard_share"),
+    "hearing_receivers_mean": ("by_class", "position", "archive_receivers_per_packet", "mean"),
+    "hearing_receivers_p50": ("by_class", "position", "archive_receivers_per_packet", "median"),
+    "hearing_receivers_p90": ("by_class", "position", "archive_receivers_per_packet", "p90"),
+    "hearing_snr_p10_db": ("by_class", "position", "archive_snr", "p10"),
+    "hearing_snr_p50_db": ("by_class", "position", "archive_snr", "median"),
+    "hearing_snr_p90_db": ("by_class", "position", "archive_snr", "p90"),
+    "hearing_position_sends": ("_derived", "hearing_position_sends"),
+    "hearing_heard_share_on_air": ("_derived", "hearing_heard_share_on_air"),
+    "hearing_receivers_mean_on_air": ("_derived", "hearing_receivers_mean_on_air"),
+    **{
+        f"hearing_hops_{hop}_pct": ("_derived", f"hearing_hops_{hop}_pct")
+        for hop in range(8)
+    },
     "chutil_p10": ("traffic", "node_channel_util_percent", "p10"),
     "chutil_median": ("traffic", "node_channel_util_percent", "median"),
     "chutil_p90": ("traffic", "node_channel_util_percent", "p90"),
@@ -350,6 +365,21 @@ def derived(report):
         if any(v is not None for v in overhead_parts)
         else None
     )
+    traffic = report.get("traffic") or {}
+    position = ((report.get("by_class") or {}).get("position") or {})
+    hop_counts = position.get("archive_hop_counts") or {}
+    hop_total = sum(hop_counts.values()) if hop_counts else 0
+    orig_pos = (traffic.get("originated") or {}).get("position")
+    floor_supp = traffic.get("position_floor_suppressed")
+    sends = orig_pos - floor_supp if orig_pos is not None and floor_supp is not None else None
+    heard_raw = position.get("archive_heard_share")
+    recv_raw = (position.get("archive_receivers_per_packet") or {}).get("mean")
+    if sends is not None and sends > 0 and orig_pos:
+        scale = orig_pos / sends
+        heard_on_air = (heard_raw or 0.0) * scale
+        recv_on_air = (recv_raw or 0.0) * scale
+    else:
+        heard_on_air, recv_on_air = heard_raw, recv_raw
     moved = sfpp.get("objects_moved")
     # What the overhead bought. A protocol carrying one object per hundred messages and one
     # carrying one per three are the same row on every other measure in this digest.
@@ -379,6 +409,17 @@ def derived(report):
         "sr_messages": overhead,
         "messages_per_object": per_object,
         "bytes_per_object": bytes_per_object,
+        **{
+            f"hearing_hops_{hop}_pct": (
+                round(100.0 * hop_counts.get(str(hop), 0) / hop_total, 4)
+                if hop_total
+                else None
+            )
+            for hop in range(8)
+        },
+        "hearing_position_sends": sends,
+        "hearing_heard_share_on_air": heard_on_air,
+        "hearing_receivers_mean_on_air": recv_on_air,
     }
 
 

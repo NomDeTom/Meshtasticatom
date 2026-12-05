@@ -382,6 +382,41 @@ class RelayCostSummary(unittest.TestCase):
         metrics = CR.metrics_of({"traffic": {"max_retry_wait_s": 268.0}})
         self.assertEqual(metrics["max_retry_wait_s"], 268.0)
 
+    def test_metrics_of_surfaces_the_position_hearing_shape(self):
+        report = {
+            "by_class": {
+                "position": {
+                    "archive_heard_share": 0.656,
+                    "archive_receivers_per_packet": {"mean": 4.64, "median": 4.0, "p90": 8.0},
+                    "archive_snr": {"p10": -8.0, "median": 0.8, "p90": 9.0},
+                    "archive_hop_counts": {
+                        "0": 8, "1": 14, "2": 19, "3": 22,
+                        "4": 18, "5": 11, "6": 5, "7": 3,
+                    },
+                }
+            }
+        }
+        metrics = CR.metrics_of(report)
+        self.assertEqual(metrics["hearing_heard_share"], 0.656)
+        self.assertEqual(metrics["hearing_receivers_mean"], 4.64)
+        self.assertEqual(metrics["hearing_receivers_p50"], 4.0)
+        self.assertEqual(metrics["hearing_receivers_p90"], 8.0)
+        self.assertEqual(metrics["hearing_snr_p10_db"], -8.0)
+        self.assertEqual(metrics["hearing_snr_p50_db"], 0.8)
+        self.assertEqual(metrics["hearing_snr_p90_db"], 9.0)
+        for hop, want in enumerate((8, 14, 19, 22, 18, 11, 5, 3)):
+            self.assertAlmostEqual(metrics[f"hearing_hops_{hop}_pct"], want, places=6)
+
+        # The floor-corrected view divides by the sends that reached the air, not attempts.
+        report["traffic"] = {
+            "originated": {"position": 1000},
+            "position_floor_suppressed": 900,
+        }
+        corrected = CR.metrics_of(report)
+        self.assertEqual(corrected["hearing_position_sends"], 100)
+        self.assertAlmostEqual(corrected["hearing_heard_share_on_air"], 6.56)
+        self.assertAlmostEqual(corrected["hearing_receivers_mean_on_air"], 46.4)
+
     def test_the_spec_rule_passes_on_the_on_cell_counters(self):
         with open("sfpp/campaigns/relay-cost.json", encoding="utf-8") as handle:
             spec = CR.normalize(json.load(handle))

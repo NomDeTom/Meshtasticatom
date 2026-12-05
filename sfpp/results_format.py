@@ -13,7 +13,12 @@ SHARE_METRICS = {
     "delivery_ratio",
     "reach_per_text",
     "m18_airtime_share",
+    "hearing_heard_share",
+    "hearing_heard_share_on_air",
 }
+
+# A negative SNR is a physical value, not an interval to clamp at zero.
+NO_CLAMP_METRICS = {"hearing_snr_p10_db", "hearing_snr_p50_db", "hearing_snr_p90_db"}
 PERCENT_METRICS = {"busiest_node_util_p90", "m11_busiest_node_channel_util_p90"}
 
 

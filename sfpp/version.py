@@ -1374,6 +1374,19 @@ HISTORY = [
         "Adds delayed_then_close_bytes to the collated results view. Output only; no behaviour change.",
         None,
     ),
+    (
+        "1.61.5",
+        "Adds the position-class archive hearing shape to the collated results: heard share, "
+        "receivers per packet mean/p50/p90, hops 0-7 share and direct SNR p10/p50/p90. Output only; "
+        "no behaviour change.",
+        None,
+    ),
+    (
+        "1.61.6",
+        "Adds a floor-corrected on-air archive heard share and receivers/packet mean for the "
+        "position-class hearing shape. Output only; no behaviour change.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]

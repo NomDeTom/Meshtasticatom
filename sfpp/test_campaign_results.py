@@ -126,6 +126,24 @@ class Display(unittest.TestCase):
             self.assertIn(key, keys)
         self.assertLess(keys.index("delivery_ratio"), keys.index("collisions"))
 
+    def test_the_hearing_shape_is_in_the_collated_view(self):
+        metrics = RV.build_results(RV.load_campaign(FIXTURE))["cells"]["busy"]["metrics"]
+        for key in (
+            "hearing_heard_share",
+            "hearing_receivers_mean",
+            "hearing_receivers_p50",
+            "hearing_receivers_p90",
+            "hearing_hops_0_pct",
+            "hearing_hops_7_pct",
+            "hearing_snr_p10_db",
+            "hearing_snr_p50_db",
+            "hearing_snr_p90_db",
+            "hearing_position_sends",
+            "hearing_heard_share_on_air",
+            "hearing_receivers_mean_on_air",
+        ):
+            self.assertIn(key, metrics)
+
     def test_the_gate_retry_bytes_tally_is_in_the_collated_view(self):
         metrics = RV.build_results(RV.load_campaign(FIXTURE))["cells"]["busy"]["metrics"]
         self.assertIn("delayed_then_close_bytes", metrics)

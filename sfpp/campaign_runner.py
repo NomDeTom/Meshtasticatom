@@ -948,6 +948,29 @@ def metrics_of(result):
     per_text = bonus.get("nodes_per_text") or {}
     sfpp = result.get("sfpp") or {}
     counters = result.get("counters") or {}
+    position = ((result.get("by_class") or {}).get("position") or {})
+    hearing = position if "archive_heard_share" in position else {}
+    receivers = hearing.get("archive_receivers_per_packet") or {}
+    snr = hearing.get("archive_snr") or {}
+    hop_counts = hearing.get("archive_hop_counts") or {}
+    hop_total = sum(hop_counts.values()) if hop_counts else 0
+    originated_position = (traffic.get("originated") or {}).get("position")
+    floor_suppressed = traffic.get("position_floor_suppressed")
+    on_air_sends = (
+        originated_position - floor_suppressed
+        if originated_position is not None and floor_suppressed is not None
+        else None
+    )
+    if on_air_sends is not None and on_air_sends > 0 and originated_position:
+        # The archive share/mean divide by originated attempts, including the stationary-floor
+        # suppressions. Divide by the sends that reached the air instead, so the hearing is
+        # comparable with the floor-off observed/reference runs.
+        scale = originated_position / on_air_sends
+        heard_on_air = (hearing.get("archive_heard_share") or 0.0) * scale
+        recv_on_air = (receivers.get("mean") or 0.0) * scale
+    else:
+        heard_on_air = hearing.get("archive_heard_share")
+        recv_on_air = receivers.get("mean")
 
     def counter(name):
         value = sfpp.get(name)
@@ -995,6 +1018,25 @@ def metrics_of(result):
         "airtime_text_s": by_kind.get("text"),
         "airtime_position_s": by_kind.get("position"),
         "airtime_telemetry_s": by_kind.get("telemetry"),
+        # The position-class archive hearing shape the loss fit reads, per job.
+        "hearing_heard_share": hearing.get("archive_heard_share"),
+        "hearing_receivers_mean": receivers.get("mean"),
+        "hearing_receivers_p50": receivers.get("median"),
+        "hearing_receivers_p90": receivers.get("p90"),
+        "hearing_position_sends": on_air_sends,
+        "hearing_heard_share_on_air": heard_on_air,
+        "hearing_receivers_mean_on_air": recv_on_air,
+        "hearing_snr_p10_db": snr.get("p10"),
+        "hearing_snr_p50_db": snr.get("median"),
+        "hearing_snr_p90_db": snr.get("p90"),
+        **{
+            f"hearing_hops_{hop}_pct": (
+                round(100.0 * hop_counts.get(str(hop), 0) / hop_total, 4)
+                if hop_total
+                else None
+            )
+            for hop in range(8)
+        },
         # Gate-retry spacing: output only. The bound is delayed-then-close airtime over
         # position plus telemetry airtime.
         "delayed_sends": traffic.get("delayed_sends"),

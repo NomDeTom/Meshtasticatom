@@ -88,6 +88,24 @@ METRICS = (
     Metric("retry_pending_at_end", "Retries pending at end", "retries", "airtime", False),
     Metric("max_retry_wait_s", "Longest gate retry wait", "s", "airtime", False),
     Metric("gate_retry_known_error_bound", "Gate-retry known-error bound", "share", "airtime", False),
+    Metric("hearing_heard_share", "Archive heard share (position)", "share", "hearing", False),
+    Metric("hearing_receivers_mean", "Archive receivers/packet mean", "receivers", "hearing", False),
+    Metric("hearing_receivers_p50", "Archive receivers/packet p50", "receivers", "hearing", False),
+    Metric("hearing_receivers_p90", "Archive receivers/packet p90", "receivers", "hearing", False),
+    Metric("hearing_position_sends", "Position sends (floor-corrected)", "sends", "hearing", False),
+    Metric("hearing_heard_share_on_air", "Archive heard share (position, on air)", "share", "hearing", False),
+    Metric("hearing_receivers_mean_on_air", "Archive receivers/packet on air", "receivers", "hearing", False),
+    Metric("hearing_snr_p10_db", "Archive direct SNR p10", "dB", "hearing", False),
+    Metric("hearing_snr_p50_db", "Archive direct SNR p50", "dB", "hearing", False),
+    Metric("hearing_snr_p90_db", "Archive direct SNR p90", "dB", "hearing", False),
+    Metric("hearing_hops_0_pct", "Archive hops 0 share", "%", "hearing", False),
+    Metric("hearing_hops_1_pct", "Archive hops 1 share", "%", "hearing", False),
+    Metric("hearing_hops_2_pct", "Archive hops 2 share", "%", "hearing", False),
+    Metric("hearing_hops_3_pct", "Archive hops 3 share", "%", "hearing", False),
+    Metric("hearing_hops_4_pct", "Archive hops 4 share", "%", "hearing", False),
+    Metric("hearing_hops_5_pct", "Archive hops 5 share", "%", "hearing", False),
+    Metric("hearing_hops_6_pct", "Archive hops 6 share", "%", "hearing", False),
+    Metric("hearing_hops_7_pct", "Archive hops 7 share", "%", "hearing", False),
     Metric("collisions", "Packets lost to collision", "pkts", "collisions", False),
     Metric("relays", "Relayed packets", "pkts", "collisions", False),
     Metric("serve_once_refusals", "Serve-once refusals", "refusals", "protocol", False),
@@ -286,6 +304,24 @@ ALWAYS_METRICS = (
     "retry_pending_at_end",
     "max_retry_wait_s",
     "gate_retry_known_error_bound",
+    "hearing_heard_share",
+    "hearing_receivers_mean",
+    "hearing_receivers_p50",
+    "hearing_receivers_p90",
+    "hearing_position_sends",
+    "hearing_heard_share_on_air",
+    "hearing_receivers_mean_on_air",
+    "hearing_snr_p10_db",
+    "hearing_snr_p50_db",
+    "hearing_snr_p90_db",
+    "hearing_hops_0_pct",
+    "hearing_hops_1_pct",
+    "hearing_hops_2_pct",
+    "hearing_hops_3_pct",
+    "hearing_hops_4_pct",
+    "hearing_hops_5_pct",
+    "hearing_hops_6_pct",
+    "hearing_hops_7_pct",
 )
 
 
@@ -495,7 +531,9 @@ def build_results(campaign):
                 "better_text": RF.better_text(key),
                 "range": list(RF.metric_range(key, unit)),
                 "display": {
-                    arm: RF.format_value(row, key, unit)
+                    arm: RF.format_value(
+                        row, key, unit, clamp=key not in RF.NO_CLAMP_METRICS
+                    )
                     for arm, row in arm_rows.items()
                 },
                 "test_display": {
