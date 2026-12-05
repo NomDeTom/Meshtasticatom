@@ -27,6 +27,8 @@ from .vendor import ensure_on_path
 
 ensure_on_path()
 
+from . import utilgate as UG
+
 BROADCAST = 0xFFFFFFFF
 NO_NEXT_HOP_PREFERENCE = 0
 
@@ -222,7 +224,8 @@ def signed_data_fits(length):
 
 # RepeatScalingModule, branch `extra-repeats`: text tolerates a second copy because it is the one
 # class with no ACK behind it. The module's own thresholds, none of them validated.
-REPEAT_TRACKER_SIZE = 8
+# RepeatScalingModule::DUPE_COUNT_TRACKER_SIZE = MAX_TX_QUEUE (16) in the firmware branch.
+REPEAT_TRACKER_SIZE = 16
 REPEAT_THRESHOLD_TEXT = 2
 REPEAT_THRESHOLD_DEFAULT = 1
 BUSY_CHANNEL_UTIL_PERCENT = 10.0
@@ -230,12 +233,39 @@ BUSY_AIR_UTIL_TX_PERCENT = 4.0
 BUSY_DIRECT_ACTIVE_NODES = 10
 # mesh.proto: the periodic modules the firmware's channel-utilisation gate applies to.
 PERIODIC_GATE_PORTNUMS = (3, 4, 67)  # POSITION_APP, NODEINFO_APP, TELEMETRY_APP
+# The firmware's position dedup window and the sender's stationary floor (Default.h:26,46).
+FIRMWARE_POSITION_DEDUP_MS = 6 * 60 * 60 * 1000.0
+FIRMWARE_POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60
+FIRMWARE_TRACKER_DEDUP_MS = 60 * 60 * 1000.0
+FIRMWARE_LOST_FOUND_DEDUP_MS = 15 * 60 * 1000.0
+# TrafficManagementModule: 19-bit position precision is the firmware default, and
+# 2^(32-19) * 1e-7 degrees is about 91 m at 111.32 km/degree. The sim world is planar metres,
+# so the same cell is used on x/y; this is the one translation in the dedup model.
+POSITION_PRECISION_CELL_M = (2 ** (32 - 19)) * 1e-7 * 111_320.0
+
+
+def position_fingerprint(x, y):
+    """TrafficManagementModule::computePositionFingerprint on the sim's planar coordinates.
+
+    The firmware hashes the low four bits of the truncated latitude and longitude cell, with 0
+    remapped to 0xFF as the "not seen" sentinel (TrafficManagementModule.cpp:1048-1068,
+    1317-1323). A cell is about 91 m at the 19-bit default; a moved node crosses it.
+    """
+    lat_cell = int(math.floor(y / POSITION_PRECISION_CELL_M))
+    lon_cell = int(math.floor(x / POSITION_PRECISION_CELL_M))
+    fingerprint = ((lat_cell & 0xF) << 4) | (lon_cell & 0xF)
+    return fingerprint or 0xFF
+# NextHopRouter.h: NUM_INTERMEDIATE_RETX, the attempts a relay gives a directed copy.
+NUM_INTERMEDIATE_RETX = 3
 
 # mesh.proto portnums the transport itself reads. NodeInfo is the one that carries a public key, so
 # it is where a node learns whom it can encrypt to.
+POSITION_PORTNUM = 3
 NODEINFO_PORTNUM = 4
 POSITION_PORTNUM = 3
 ROUTING_PORTNUM = 5  # ROUTING_APP, which is what an ACK is
+TELEMETRY_PORTNUM = 67
+NEIGHBORINFO_PORTNUM = 71
 KEY_VERIFICATION_PORTNUM = 12  # KEY_VERIFICATION_APP, exempt from STRICT like routing
 TRACEROUTE_PORTNUM = 70  # TRACEROUTE_APP, whose payload is a RouteDiscovery
 ADMIN_PORTNUM = 6  # ADMIN_APP. PKI-encrypted to the target, so it needs the target's key
@@ -1336,9 +1366,12 @@ class Node:
         "tx_index",
         "tx_epoch",
         "repeat_counts",
-        "repeat_slot",
+        "repeat_seq",
         "route_cache",
         "tm_rate",
+        "tm_position",
+        "position_sent_at",
+        "position_sent_fp",
         "hop_scaling",
         "observed_hops",
         "required_hop",
@@ -1442,12 +1475,18 @@ class Node:
         # RepeatScalingModule's ring of (sender, id) duplicate counts, replaced round-robin and
         # small enough to thrash on a busy mesh - which is why its size is modelled.
         self.repeat_counts = [None] * REPEAT_TRACKER_SIZE
-        self.repeat_slot = 0
+        self.repeat_seq = 0
         # TrafficManagementModule's overflow cache of next-hop hints, unbounded by the hot store,
         # so it can hold a route for a node the NodeDB evicted or never admitted.
         self.route_cache = {}
         # TrafficManagementModule's per-sender rate window: origin node number -> receive times.
         self.tm_rate = {}
+        # TrafficManagementModule's position dedup: origin -> (fingerprint, time last let through).
+        self.tm_position = {}
+        # PositionModule's sender-side stationary floor: when this node last put a position on
+        # the air and in which cell, so only an unchanged position is held to the floor.
+        self.position_sent_at = None
+        self.position_sent_fp = None
         # The firmware's estimator, when this node's release has it, and the exhaustive count the
         # transport can take for free. Reporting both is what says how far apart they are.
         self.hop_scaling = None
@@ -2331,6 +2370,8 @@ class Mesh:
         terrain=None,
         tm_rate_window_s=0.0,
         tm_rate_max_packets=0,
+        firmware_position_dedup=False,
+        firmware_relay_retx=False,
         duty_cycle_percent=None,
         region_name="US",
         client_base_mode="develop",
@@ -2401,6 +2442,9 @@ class Mesh:
         # asks for it to be enforced rather than only reported.
         self.tm_rate_window_s = float(tm_rate_window_s or 0.0)
         self.tm_rate_max_packets = int(tm_rate_max_packets or 0)
+        # The two default-off firmware-gap levers. The periodic send gates are on by default.
+        self.firmware_position_dedup = bool(firmware_position_dedup)
+        self.firmware_relay_retx = bool(firmware_relay_retx)
         self.duty_cycle_percent = (
             None if duty_cycle_percent is None else float(duty_cycle_percent)
         )
@@ -2581,6 +2625,11 @@ class Mesh:
             "dropped_nonstandard_portnum": 0,
             "dropped_ignored_relay": 0,
             "tm_rate_limit_drops": 0,
+            "channel_util_blocked_sends": 0,
+            "firmware_gate_blocked_sends": 0,
+            "position_dedup_drops": 0,
+            "position_floor_suppressed": 0,
+            "relay_retransmissions": 0,
             "duty_blocked_sends": 0,
             "nodes_taken_down": 0,
             "nodes_brought_up": 0,
@@ -4383,6 +4432,33 @@ class Mesh:
             node.pending.pop(packet.id, None)
             return
 
+        if (
+            self.firmware_position_dedup
+            and heard.portnum == POSITION_PORTNUM
+            and packet.origin != rx
+            and packet.destination != rx
+        ):
+            origin = self.nodes[packet.origin]
+            fingerprint = position_fingerprint(origin.x, origin.y)
+            window_ms = FIRMWARE_POSITION_DEDUP_MS
+            if origin.role in ("TRACKER", "TAK_TRACKER"):
+                window_ms = min(window_ms, FIRMWARE_TRACKER_DEDUP_MS)
+            elif origin.role == "LOST_AND_FOUND":
+                window_ms = min(window_ms, FIRMWARE_LOST_FOUND_DEDUP_MS)
+            last = node.tm_position.get(packet.origin)
+            if (
+                last is not None
+                and last[0] == fingerprint
+                and (self.now - last[1]) < window_ms
+            ):
+                # TrafficManagementModule: only an unchanged position inside the window is
+                # consumed. A moved node's new cell passes and refreshes the record.
+                self.stats["position_dedup_drops"] += 1
+                self._cancel_sending(rx, packet.id)
+                node.pending.pop(packet.id, None)
+                return
+            node.tm_position[packet.origin] = (fingerprint, self.now)
+
         if self._tm_rate_limited(rx, heard):
             self.stats["tm_rate_limit_drops"] += 1
             self._cancel_sending(rx, packet.id)
@@ -4459,7 +4535,8 @@ class Mesh:
     def _mesh_too_busy_for_extra_repeats(self, rx):
         """meshTooBusyForExtraRepeats: three unvalidated constants, any one of which forces 1.
 
-        The neighbour count is an estimate, so the threshold reads low - TRANSPORT.md.
+        The neighbour count is the hop histogram's zero-hop bucket scaled by its denominator, as
+        the firmware reads it - not the raw sampled count.
         """
         node = self.nodes[rx]
         if node.channel_utilization_percent(self.now) > BUSY_CHANNEL_UTIL_PERCENT:
@@ -4467,7 +4544,7 @@ class Mesh:
         if node.utilization_tx_percent(self.now) > BUSY_AIR_UTIL_TX_PERCENT:
             return True
         neighbours = (
-            node.hop_scaling.last_per_hop[0]
+            node.hop_scaling.last_scaled_per_hop[0]
             if node.hop_scaling is not None
             else node.direct_neighbours
         )
@@ -4475,17 +4552,79 @@ class Mesh:
             return True
         return False
 
+    def _repeat_find(self, node, key):
+        """RepeatScalingModule::findEntry, keyed by (sender, id)."""
+        for index, entry in enumerate(node.repeat_counts):
+            if entry is not None and entry[0] == key:
+                return index, entry
+        return None, None
+
+    def _repeat_claim(self, node, key):
+        """RepeatScalingModule::claimEntry: a free slot, else the oldest claim."""
+        free = None
+        oldest_index = 0
+        oldest_seq = None
+        for index, entry in enumerate(node.repeat_counts):
+            if entry is None:
+                if free is None:
+                    free = index
+                continue
+            if oldest_seq is None or entry[2] < oldest_seq:
+                oldest_seq = entry[2]
+                oldest_index = index
+        index = free if free is not None else oldest_index
+        node.repeat_seq += 1
+        entry = [key, 0, node.repeat_seq, None]
+        node.repeat_counts[index] = entry
+        return index, entry
+
+    def _repeat_lookup_portnum(self, node, key):
+        """RepeatScalingModule::lookupNotedPortnum for an opaque duplicate."""
+        _index, entry = self._repeat_find(node, key)
+        return None if entry is None else entry[3]
+
+    def _repeat_note_scheduled(self, node, packet):
+        """RepeatScalingModule::noteScheduled: remember a queued relay's decoded portnum.
+
+        A threshold-1 broadcast is already judged correctly by its header, so the firmware does
+        not spend a slot on it. Anything else keeps its portnum for a later encrypted copy.
+        """
+        if packet.opaque:
+            return
+        portnum = packet.portnum
+        if packet.destination == BROADCAST and portnum not in TEXT_PORTNUMS:
+            return
+        key = (packet.origin, packet.id)
+        _index, entry = self._repeat_find(node, key)
+        if entry is None:
+            _index, entry = self._repeat_claim(node, key)
+        node.repeat_seq += 1
+        entry[2] = node.repeat_seq
+        entry[3] = portnum
+
     def _dupe_cancel_threshold(self, rx, packet):
         """RepeatScalingModule::getDupeCancelThreshold. Text tolerates one heard copy; nothing else.
 
-        An undecodable packet is classified from its plaintext header: flooded is text-like.
+        An undecodable packet is classified from its cached portnum when we queued a relay of the
+        same id, else from its plaintext header: only a non-broadcast flooded DM is text-like.
         """
         if packet.opaque:
-            threshold = (
-                REPEAT_THRESHOLD_TEXT
-                if packet.next_hop == NO_NEXT_HOP_PREFERENCE
-                else REPEAT_THRESHOLD_DEFAULT
+            cached = self._repeat_lookup_portnum(
+                self.nodes[rx], (packet.origin, packet.id)
             )
+            if cached is not None:
+                threshold = (
+                    REPEAT_THRESHOLD_TEXT
+                    if cached in TEXT_PORTNUMS
+                    else REPEAT_THRESHOLD_DEFAULT
+                )
+            else:
+                threshold = (
+                    REPEAT_THRESHOLD_TEXT
+                    if packet.destination != BROADCAST
+                    and packet.next_hop == NO_NEXT_HOP_PREFERENCE
+                    else REPEAT_THRESHOLD_DEFAULT
+                )
         elif packet.portnum in TEXT_PORTNUMS:
             threshold = REPEAT_THRESHOLD_TEXT
         else:
@@ -4499,25 +4638,26 @@ class Mesh:
         """RepeatScalingModule::shouldCancelDupe - count this copy, and say whether to give up.
 
         Without the module the answer is yes on the first duplicate, as every release does.
+        Threshold 1 needs no slot; threshold 2 tolerates the first heard copy and cancels on the
+        second. The slot is claimed by oldest claim, and noteScheduled() refreshes it.
         """
         node = self.nodes[rx]
         if not node.profile.extra_repeats:
             return True
         threshold = self._dupe_cancel_threshold(rx, packet)
         key = (packet.origin, packet.id)
-        for index, entry in enumerate(node.repeat_counts):
-            if entry is not None and entry[0] == key:
-                count = entry[1] + 1
-                if count >= threshold:
-                    node.repeat_counts[index] = None
-                    return True
-                node.repeat_counts[index] = (key, count)
-                self.stats["extra_repeats_tolerated"] += 1
-                return False
-        if 1 >= threshold:
+        index, entry = self._repeat_find(node, key)
+        if threshold <= 1:
+            if entry is not None:
+                node.repeat_counts[index] = None
             return True
-        node.repeat_counts[node.repeat_slot] = (key, 1)
-        node.repeat_slot = (node.repeat_slot + 1) % REPEAT_TRACKER_SIZE
+        if entry is None:
+            index, entry = self._repeat_claim(node, key)
+        count = entry[1] + 1
+        if count >= threshold:
+            node.repeat_counts[index] = None
+            return True
+        entry[1] = count
         self.stats["extra_repeats_tolerated"] += 1
         return False
 
@@ -4789,6 +4929,18 @@ class Mesh:
         entry = self.send(rx, relay, token=record)
         if entry is not None:
             node.pending[packet.id] = record
+            self._repeat_note_scheduled(node, relay)
+            if (
+                self.firmware_relay_retx
+                and relay.destination != BROADCAST
+                and relay.next_hop != NO_NEXT_HOP_PREFERENCE
+                and node.profile.reliable_retx
+                and (relay.hop_limit > 0 or relay.want_ack)
+            ):
+                # NextHopRouter::sendWithNextHop: an intermediate relay of a directed packet
+                # starts its own retransmission ladder, not only the originator.
+                self._start_retransmission(rx, relay, NUM_INTERMEDIATE_RETX)
+                self.stats["relay_retransmissions"] += 1
         return entry is not None
 
     # ---- traceroute (TraceRouteModule) -------------------------------------------------
@@ -4983,7 +5135,10 @@ class Mesh:
     def _perhaps_ack(self, rx, packet):
         """ReliableRouter::sendAckNak at the destination of a packet that asked to be acknowledged.
 
-        Only the addressee answers, and a response gets a hop-limited ACK rather than a flood.
+        Only a want_ack packet gets an ACK. A plain request takes the response hop limit; a
+        response (request_id/reply_id set) gets a 0-hop ACK only when it came directly or by a
+        known next hop - otherwise the firmware sends no ACK. This matches ReliableRouter.cpp:126-147
+        and NextHopRouter.cpp:164-171 at develop bbd48f730.
         """
         node = self.nodes[rx]
         if not node.profile.reliable_retx or not packet.want_ack:
@@ -4991,7 +5146,12 @@ class Mesh:
         if packet.destination != rx or packet.origin == rx:
             return None
         is_response = bool(packet.request_id or packet.reply_id)
-        hop_limit = 0 if is_response else self.hop_limit_for_response(rx, packet)
+        if is_response:
+            if packet.hops_taken() != 0 and packet.next_hop == NO_NEXT_HOP_PREFERENCE:
+                return None
+            hop_limit = 0
+        else:
+            hop_limit = self.hop_limit_for_response(rx, packet)
         ack = self.originate(
             rx,
             ROUTING_PORTNUM,
@@ -5350,29 +5510,21 @@ class Mesh:
         """This node's configured hop limit. Operators do not all set 3."""
         return self.node_hop_limit[node] if self.node_hop_limit else self.hop_limit
 
-    def _explicit(self, name):
-        return name in getattr(self.conf, "_explicit_overrides", set())
+    def _periodic_polite(self, radio, portnum):
+        """The firmware's polite/impolite choice for a periodic module.
 
-    def _channel_util_allows(self, node, polite=True):
-        """The firmware's channel-utilisation gate, when the run sets one explicitly.
-
-        The historical mesh constants are kept for an unset Config, so a baseline run is unchanged.
+        NodeInfo is the one impolite originator (40%), position and telemetry are impolite only
+        for the reporting roles, and neighbour-info is polite. A position/telemetry request or
+        reply is phone traffic, not a periodic module send, and is not gated.
         """
-        if not self._explicit("CHANNEL_UTIL_TX_GATE_ENABLED") and not self._explicit(
-            "CHANNEL_UTIL_TX_LIMIT_PERCENT"
-        ):
-            return True
-        conf = self.conf
-        if self._explicit("CHANNEL_UTIL_TX_GATE_ENABLED") and not conf.CHANNEL_UTIL_TX_GATE_ENABLED:
-            return True
-        if polite and (
-            not self._explicit("CHANNEL_UTIL_TX_GATE_POLITE")
-            or conf.CHANNEL_UTIL_TX_GATE_POLITE
-        ):
-            limit = conf.CHANNEL_UTIL_POLITE_TX_LIMIT_PERCENT
-        else:
-            limit = conf.CHANNEL_UTIL_TX_LIMIT_PERCENT
-        return node.channel_utilization_percent(self.now) <= limit
+        if portnum == NODEINFO_PORTNUM:
+            return False
+        if portnum == POSITION_PORTNUM:
+            return radio.role not in ("TRACKER", "TAK_TRACKER")
+        if portnum == TELEMETRY_PORTNUM:
+            # DeviceTelemetry is impolite for SENSOR, ROUTER and ROUTER_LATE.
+            return radio.role not in ("SENSOR", ROUTER, ROUTER_LATE)
+        return True
 
     def _dynamic_coding_rate(self, node, packet):
         """DCR: the vendored scorer, with a mesh adapter for the packet and node it expects."""
@@ -5465,6 +5617,7 @@ class Mesh:
         pki=False,
         assume_key=False,
         aead_channel=False,
+        position_interval_s=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -5488,15 +5641,43 @@ class Mesh:
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
             return None
-        if portnum in PERIODIC_GATE_PORTNUMS and not self._channel_util_allows(
-            radio, polite=True
-        ):
-            # The periodic modules skip this send; text and replies are not gated, and there is no
-            # retry chain in the firmware's hook.
-            self.stats["channel_util_blocked_sends"] = (
-                self.stats.get("channel_util_blocked_sends", 0) + 1
+        if (
+            getattr(self.conf, "CHANNEL_UTIL_TX_GATE_ENABLED", True)
+            and kind not in ("position_request", "position_reply", "telemetry_reply")
+            and portnum
+            in (
+                POSITION_PORTNUM,
+                NODEINFO_PORTNUM,
+                TELEMETRY_PORTNUM,
+                NEIGHBORINFO_PORTNUM,
             )
-            return None
+        ):
+            allowed, _reason = UG.check(
+                self, node, self._periodic_polite(radio, portnum)
+            )
+            if not allowed:
+                # The periodic modules skip this send; text and replies are not gated, and there
+                # is no retry chain in the firmware's hook.
+                self.stats["channel_util_blocked_sends"] += 1
+                self.stats["firmware_gate_blocked_sends"] += 1
+                return None
+        if (
+            self.firmware_position_dedup
+            and portnum == POSITION_PORTNUM
+            and kind == "position"
+            and position_interval_s is not None
+        ):
+            fingerprint = position_fingerprint(radio.x, radio.y)
+            unchanged = radio.position_sent_fp == fingerprint
+            interval_s = float(position_interval_s)
+            if unchanged and radio.role != "LOST_AND_FOUND":
+                interval_s = max(interval_s, FIRMWARE_POSITION_FLOOR_S)
+            if (
+                radio.position_sent_at is not None
+                and (self.now - radio.position_sent_at) < interval_s * 1000.0
+            ):
+                self.stats["position_floor_suppressed"] += 1
+                return None
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
             # it asks for an ACK, then text/admin are raised to HIGH, a response to RESPONSE, and
@@ -5594,7 +5775,15 @@ class Mesh:
                     else radio.profile.unicast_attempts
                 ),
             )
-        self.send(node, packet)
+        sent = self.send(node, packet)
+        if (
+            sent is not None
+            and self.firmware_position_dedup
+            and portnum == POSITION_PORTNUM
+            and kind == "position"
+        ):
+            radio.position_sent_at = self.now
+            radio.position_sent_fp = position_fingerprint(radio.x, radio.y)
         if self.on_originate is not None:
             self.on_originate(node, packet)
         return packet
@@ -5684,6 +5873,8 @@ def build(
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
+    firmware_position_dedup=False,
+    firmware_relay_retx=False,
     duty_cycle_percent=None,
     region_name="US",
     client_base_mode="develop",
@@ -5817,6 +6008,8 @@ def build(
         terrain=terrain,
         tm_rate_window_s=tm_rate_window_s,
         tm_rate_max_packets=tm_rate_max_packets,
+        firmware_position_dedup=firmware_position_dedup,
+        firmware_relay_retx=firmware_relay_retx,
         duty_cycle_percent=duty_cycle_percent,
         region_name=region_name,
         client_base_mode=client_base_mode,

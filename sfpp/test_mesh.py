@@ -2042,12 +2042,18 @@ class ExtraRepeats(unittest.TestCase):
         self.assertEqual(mesh.stats["extra_repeats_tolerated"], 0)
 
     def test_an_undecodable_packet_is_classified_by_its_header(self):
-        """Flooded traffic is treated as text-like; directed traffic is not."""
+        """Only a non-broadcast flooded DM is text-like; a broadcast opaque copy cancels first."""
         mesh = self.mesh()
-        flooded = self.text(portnum=99)
-        flooded.opaque = True
-        self.assertFalse(mesh._should_cancel_dupe(0, flooded))
-        directed = self.text(packet_id=6, portnum=99)
+        flooded_dm = self.text(portnum=99)
+        flooded_dm.opaque = True
+        flooded_dm.destination = 5
+        self.assertFalse(mesh._should_cancel_dupe(0, flooded_dm))
+        self.assertTrue(mesh._should_cancel_dupe(0, flooded_dm))
+        broadcast = self.text(packet_id=6, portnum=99)
+        broadcast.opaque = True
+        broadcast.next_hop = M.NO_NEXT_HOP_PREFERENCE
+        self.assertTrue(mesh._should_cancel_dupe(0, broadcast))
+        directed = self.text(packet_id=7, portnum=99)
         directed.opaque = True
         directed.next_hop = 0x40
         self.assertTrue(mesh._should_cancel_dupe(0, directed))
@@ -2057,16 +2063,51 @@ class ExtraRepeats(unittest.TestCase):
         self.assertTrue(mesh._should_cancel_dupe(0, self.text()))
         self.assertEqual(mesh.stats["extra_repeats_tolerated"], 0)
 
-    def test_the_ring_holds_only_eight_conversations(self):
-        """Eight entries, replaced round-robin, so a busy mesh forgets what it was tolerating."""
+    def test_the_ring_holds_one_slot_per_tx_queue_entry(self):
+        """Sixteen entries, as MAX_TX_QUEUE, evicting the oldest claim."""
         mesh = self.mesh()
-        self.assertEqual(M.REPEAT_TRACKER_SIZE, 8)
+        self.assertEqual(M.REPEAT_TRACKER_SIZE, 16)
         first = self.text(packet_id=100)
         self.assertFalse(mesh._should_cancel_dupe(0, first))
-        for packet_id in range(200, 208):
+        for packet_id in range(200, 216):
             mesh._should_cancel_dupe(0, self.text(packet_id=packet_id))
         # The first packet's count has been evicted, so its next duplicate starts again at one.
         self.assertFalse(mesh._should_cancel_dupe(0, first))
+
+    def test_note_scheduled_refreshes_the_oldest_claim(self):
+        mesh = self.mesh()
+        first = self.text(packet_id=100)
+        self.assertFalse(mesh._should_cancel_dupe(0, first))
+        for packet_id in range(200, 215):
+            mesh._should_cancel_dupe(0, self.text(packet_id=packet_id))
+        mesh._repeat_note_scheduled(mesh.nodes[0], first)
+        mesh._should_cancel_dupe(0, self.text(packet_id=216))
+        # Refreshing first made the second claim the oldest; first still holds its count.
+        self.assertTrue(mesh._should_cancel_dupe(0, first))
+
+    def test_a_queued_relay_caches_its_portnum_for_an_opaque_copy(self):
+        mesh = self.mesh()
+        decoded = self.text(packet_id=77, portnum=1)
+        mesh._repeat_note_scheduled(mesh.nodes[0], decoded)
+        opaque = self.text(packet_id=77, portnum=99)
+        opaque.opaque = True
+        opaque.next_hop = M.NO_NEXT_HOP_PREFERENCE
+        self.assertFalse(mesh._should_cancel_dupe(0, opaque))
+        self.assertTrue(mesh._should_cancel_dupe(0, opaque))
+
+    def test_busy_uses_the_scaled_zero_hop_estimate(self):
+        mesh = self.mesh()
+        node = mesh.nodes[0]
+        node.hop_scaling.last_per_hop = [0] * (M.HopScaling.MAX_HOP + 1)
+        node.hop_scaling.last_scaled_per_hop = [11] + [0] * M.HopScaling.MAX_HOP
+        self.assertTrue(mesh._should_cancel_dupe(0, self.text()))
+        self.assertEqual(mesh.stats["extra_repeats_suppressed"], 1)
+
+    def test_the_campaign_flag_engages_the_module(self):
+        from . import campaign as C
+
+        opts = C.build_parser().parse_args(["--extra-repeats"])
+        self.assertTrue(C._profile_for(opts).extra_repeats)
 
     def test_a_busy_channel_forces_the_threshold_back_to_one(self):
         mesh = self.mesh()

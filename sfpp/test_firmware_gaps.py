@@ -1,0 +1,213 @@
+"""The highest-effect firmware gaps: default-on send gates and two default-OFF levers.
+
+RED first: on the parent none of these switches exists and every run reproduces the old
+behaviour. The tests pin the firmware rule the lever turns on, not a tuned value.
+"""
+import random
+import unittest
+from unittest import mock
+
+from sfpp import campaign as C
+from sfpp import mesh as M
+from sfpp import traffic as T
+
+POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60  # Default.h:26 stationary sender floor
+
+
+def _mesh(**kwargs):
+    return M.build(
+        M.make_config(),
+        12,
+        6000.0,
+        random.Random(5),
+        hop_limit=3,
+        profile="2.8",
+        **kwargs,
+    )
+
+
+class FlagsAreDefaultOff(unittest.TestCase):
+    def test_two_levers_default_off_and_the_gate_default_on(self):
+        opts = C.build_parser().parse_args([])
+        for name in ("firmware_position_dedup", "firmware_relay_retx"):
+            self.assertFalse(getattr(opts, name), name)
+        self.assertTrue(M.make_config().CHANNEL_UTIL_TX_GATE_ENABLED)
+
+    def test_build_levers_default_off(self):
+        mesh = _mesh()
+        for name in ("firmware_position_dedup", "firmware_relay_retx"):
+            self.assertFalse(getattr(mesh, name), name)
+
+
+class SendGates(unittest.TestCase):
+    def _blocked(self, gate_on, portnum, role="CLIENT", util=30.0, kind="position"):
+        mesh = _mesh()
+        mesh.conf.CHANNEL_UTIL_TX_GATE_ENABLED = gate_on
+        mesh.nodes[1].role = role
+        with mock.patch.object(
+            M.Node, "channel_utilization_percent", lambda self, now: util
+        ), mock.patch.object(M.Node, "utilization_tx_percent", lambda self, now: 0.0):
+            return mesh.originate(1, portnum, 20, kind=kind) is None
+
+    def test_position_is_polite_on_by_default_and_off_with_the_switch(self):
+        self.assertTrue(self._blocked(True, T.POSITION_APP))
+        self.assertFalse(self._blocked(False, T.POSITION_APP))
+
+    def test_nodeinfo_uses_the_impolite_40_percent(self):
+        self.assertFalse(self._blocked(True, T.NODEINFO_APP, util=30.0, kind="nodeinfo"))
+        self.assertTrue(self._blocked(True, T.NODEINFO_APP, util=41.0, kind="nodeinfo"))
+
+    def test_tracker_position_uses_the_impolite_40_percent(self):
+        self.assertFalse(
+            self._blocked(True, T.POSITION_APP, role="TRACKER", util=30.0)
+        )
+
+    def test_router_device_telemetry_uses_the_impolite_40_percent(self):
+        self.assertFalse(
+            self._blocked(True, T.TELEMETRY_APP, role="ROUTER", util=30.0, kind="telemetry")
+        )
+        self.assertTrue(
+            self._blocked(True, T.TELEMETRY_APP, role="CLIENT", util=30.0, kind="telemetry")
+        )
+
+    def test_the_air_half_duty_gate_closes_the_periodic_send(self):
+        mesh = _mesh()
+        mesh.duty_cycle_percent = 10.0
+        node = mesh.nodes[1]
+        node.util_ring = [0.0] * len(node.util_ring)
+        node.tx_ring = [0.0] * len(node.tx_ring)
+        node.tx_ring[0] = 0.06 * 3_600_000.0
+        node.tx_index = 0
+        node.tx_epoch = mesh.now
+        self.assertTrue(mesh.originate(1, T.POSITION_APP, 20, kind="position") is None)
+
+
+class PositionFloorAndDedup(unittest.TestCase):
+    def _send(self, mesh, node=0, interval_s=3600.0):
+        return mesh.originate(
+            node,
+            T.POSITION_APP,
+            20,
+            kind="position",
+            position_interval_s=interval_s,
+        )
+
+    def test_stationary_client_is_held_to_the_6h6m_floor(self):
+        mesh = _mesh(firmware_position_dedup=True)
+        mesh.now = 0.0
+        self.assertIsNotNone(self._send(mesh))
+        mesh.now = 60 * 60 * 1000.0
+        self.assertIsNone(self._send(mesh))
+        mesh.now = POSITION_FLOOR_S * 1000.0
+        self.assertIsNotNone(self._send(mesh))
+        self.assertGreaterEqual(mesh.stats["position_floor_suppressed"], 1)
+
+    def test_a_moved_node_is_not_held_to_the_stationary_floor(self):
+        mesh = _mesh(firmware_position_dedup=True)
+        mesh.now = 0.0
+        self.assertIsNotNone(self._send(mesh))
+        mesh.nodes[0].x += 500.0  # well past the ~91 m default cell
+        mesh.now = 60 * 60 * 1000.0
+        self.assertIsNotNone(self._send(mesh))
+
+    def test_without_the_lever_the_configured_interval_still_applies(self):
+        mesh = _mesh(firmware_position_dedup=False)
+        mesh.now = 0.0
+        self.assertIsNotNone(self._send(mesh))
+        mesh.now = 60 * 60 * 1000.0
+        self.assertIsNotNone(self._send(mesh))
+
+    def test_a_static_position_is_dropped_within_the_6h_window(self):
+        mesh = _mesh(firmware_position_dedup=True)
+        first = M.Packet(1, 0, T.POSITION_APP, 20, kind="position")
+        second = M.Packet(2, 0, T.POSITION_APP, 20, kind="position")
+        mesh.now = 0.0
+        mesh._receive(1, first, -90.0)
+        mesh.now = 60 * 60 * 1000.0
+        mesh._receive(1, second, -90.0)
+        self.assertGreaterEqual(mesh.stats["position_dedup_drops"], 1)
+
+    def test_a_moved_position_passes_the_receiver_dedup(self):
+        mesh = _mesh(firmware_position_dedup=True)
+        mesh.now = 0.0
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.nodes[0].x += 500.0
+        mesh.now = 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+    def test_without_the_lever_a_static_position_is_not_deduped(self):
+        mesh = _mesh(firmware_position_dedup=False)
+        mesh.now = 0.0
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+
+class RelayRetransmissionAndAck(unittest.TestCase):
+    def test_a_relay_starts_its_own_retransmission(self):
+        mesh = _mesh(firmware_relay_retx=True)
+        packet = M.Packet(20, 0, T.POSITION_APP, 20, hop_limit=2, destination=5)
+        packet.next_hop = mesh.nodes[2].relay_byte
+        mesh.get_next_hop = lambda rx, destination, relay: mesh.nodes[3].relay_byte
+        mesh._receive(2, packet, -90.0)
+        self.assertIn(20, mesh.nodes[2].reliable)
+
+        mesh = _mesh(firmware_relay_retx=False)
+        packet = M.Packet(20, 0, T.POSITION_APP, 20, hop_limit=2, destination=5)
+        packet.next_hop = mesh.nodes[2].relay_byte
+        mesh.get_next_hop = lambda rx, destination, relay: mesh.nodes[3].relay_byte
+        mesh._receive(2, packet, -90.0)
+        self.assertNotIn(20, mesh.nodes[2].reliable)
+
+    def test_a_non_want_ack_packet_gets_no_ack(self):
+        mesh = _mesh(firmware_relay_retx=True)
+        packet = M.Packet(30, 0, T.POSITION_APP, 20, hop_limit=2, destination=1)
+        packet.next_hop = mesh.nodes[1].relay_byte
+        self.assertIsNone(mesh._perhaps_ack(1, packet))
+        self.assertEqual(mesh.stats["acks_sent"], 0)
+
+    def test_a_want_ack_response_gets_a_zero_hop_ack(self):
+        mesh = _mesh(firmware_relay_retx=True)
+        direct = M.Packet(
+            31, 0, T.POSITION_APP, 20, hop_limit=2, destination=1, request_id=99, want_ack=True
+        )
+        ack = mesh._perhaps_ack(1, direct)
+        self.assertIsNotNone(ack)
+        self.assertEqual(ack.hop_limit, 0)
+        self.assertEqual(ack.destination, direct.origin)
+        self.assertEqual(ack.request_id, direct.id)
+
+        indirect = M.Packet(
+            32, 0, T.POSITION_APP, 20, hop_limit=2, destination=1, request_id=99, want_ack=True
+        )
+        indirect.hop_start = 3
+        indirect.next_hop = mesh.nodes[2].relay_byte
+        ack = mesh._perhaps_ack(1, indirect)
+        self.assertIsNotNone(ack)
+        self.assertEqual(ack.hop_limit, 0)
+
+    def test_a_want_ack_response_with_no_direct_or_next_hop_gets_no_ack(self):
+        mesh = _mesh(firmware_relay_retx=True)
+        packet = M.Packet(
+            33, 0, T.POSITION_APP, 20, hop_limit=2, destination=1, request_id=99, want_ack=True
+        )
+        packet.hop_start = 3
+        packet.next_hop = M.NO_NEXT_HOP_PREFERENCE
+        self.assertIsNone(mesh._perhaps_ack(1, packet))
+        self.assertEqual(mesh.stats["acks_sent"], 0)
+
+    def test_the_relay_starts_the_intermediate_ladder(self):
+        mesh = _mesh(firmware_relay_retx=True)
+        packet = M.Packet(32, 0, T.POSITION_APP, 20, hop_limit=2, destination=5)
+        packet.next_hop = mesh.nodes[2].relay_byte
+        mesh.get_next_hop = lambda rx, destination, relay: mesh.nodes[3].relay_byte
+        mesh._receive(2, packet, -90.0)
+        record = mesh.nodes[2].reliable[32]
+        self.assertEqual(record["left"], M.NUM_INTERMEDIATE_RETX - 1)
+        self.assertEqual(record["initial"], M.NUM_INTERMEDIATE_RETX - 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

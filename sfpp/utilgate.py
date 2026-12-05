@@ -14,8 +14,22 @@ DUTY_SHARE = 0.5
 DRAIN_RETRY_MS = 20_000.0
 
 
-def channel_limit(polite):
-    """The channel-utilisation ceiling this kind of traffic has to stay under."""
+def channel_limit(polite, mesh=None):
+    """The channel-utilisation ceiling this kind of traffic has to stay under.
+
+    The firmware constants are the defaults; an explicit --channel-util-*-limit-percent
+    override on the run's Config is honoured so the periodic modules and SF++ share one gate.
+    """
+    if mesh is not None:
+        conf = getattr(mesh, "conf", None)
+        if conf is not None:
+            name = (
+                "CHANNEL_UTIL_POLITE_TX_LIMIT_PERCENT"
+                if polite
+                else "CHANNEL_UTIL_TX_LIMIT_PERCENT"
+            )
+            default = POLITE_CHANNEL_PERCENT if polite else CHANNEL_PERCENT
+            return float(getattr(conf, name, default))
     return POLITE_CHANNEL_PERCENT if polite else CHANNEL_PERCENT
 
 
@@ -48,7 +62,7 @@ def air_limit(duty):
 def check(mesh, node, polite):
     """(allowed, reason) at this instant, using the node's own two airtime rings."""
     radio = mesh.nodes[node]
-    limit = channel_limit(polite)
+    limit = channel_limit(polite, mesh)
     if radio.channel_utilization_percent(mesh.now) >= limit:
         return False, "channel"
     ceiling = air_limit(effective_duty_percent(mesh, node))

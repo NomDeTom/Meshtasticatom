@@ -473,6 +473,22 @@ class Generator:
             return len(TEXT_LENGTH_COUNTS)
         return max(8, int(self.rng.gauss(cls.mean_bytes, cls.sigma_bytes)))
 
+    def position_interval_s(self, node_index):
+        """The configured interval for one node's position, before density and throttle.
+
+        The sender floor is applied at Meshtastic's originate path, where movement is known; the
+        rate here stays the configured one so a moving node is not slowed.
+        """
+        cls = next(c for c in self.mix if c.name == "position")
+        if self._unscaled_role(node_index):
+            if self.broadcast_interval_s:
+                return max(float(self.broadcast_interval_s), 43200.0)
+            if cls.router_per_hour is not None:
+                return 1.0 / cls.router_per_hour
+        if self.broadcast_interval_s:
+            return float(self.broadcast_interval_s)
+        return 3600.0 / cls.per_hour
+
     def class_rate(self, name, node_index):
         """The offered per-node rate for a class and node, before the congestion coefficient.
 
@@ -487,21 +503,29 @@ class Generator:
             if rate is not None:
                 return rate * self.density
         if cls.archived:
-            return cls.per_hour * (self.text_scale if name == "text" else 1.0) * self.density
-        if name in ("position", "telemetry") and self._unscaled_role(node_index):
+            rate = cls.per_hour * (self.text_scale if name == "text" else 1.0) * self.density
+        elif name in ("position", "telemetry") and self._unscaled_role(node_index):
             if self.broadcast_interval_s:
                 seconds = float(self.broadcast_interval_s)
                 if name == "position":
                     seconds = max(seconds, 43200.0)
-                return 3600.0 / seconds * self.density / self.throttle.get(name, 1)
-            if cls.router_per_hour is not None:
-                return cls.router_per_hour * self.density / self.throttle.get(name, 1)
-        base = (
-            3600.0 / self.broadcast_interval_s
-            if self.broadcast_interval_s
-            else cls.per_hour
-        )
-        return base * self.density / self.throttle.get(name, 1)
+                rate = 3600.0 / seconds * self.density / self.throttle.get(name, 1)
+            elif cls.router_per_hour is not None:
+                rate = cls.router_per_hour * self.density / self.throttle.get(name, 1)
+            else:
+                rate = (
+                    3600.0 / self.broadcast_interval_s
+                    if self.broadcast_interval_s
+                    else cls.per_hour
+                ) * self.density / self.throttle.get(name, 1)
+        else:
+            base = (
+                3600.0 / self.broadcast_interval_s
+                if self.broadcast_interval_s
+                else cls.per_hour
+            )
+            rate = base * self.density / self.throttle.get(name, 1)
+        return rate
 
     def schedule(self, duration_ms):
         """Lay every originated packet onto the mesh's event queue."""
@@ -671,7 +695,12 @@ class Generator:
             else:
                 if dropped:
                     return
-                self.mesh.originate(node, cls.portnum, size, kind=cls.name)
+                kwargs = (
+                    {"position_interval_s": self.position_interval_s(node)}
+                    if cls.name == "position"
+                    else {}
+                )
+                self.mesh.originate(node, cls.portnum, size, kind=cls.name, **kwargs)
             self.originated[cls.name] += 1
             self._note_origination(cls.name)
 

@@ -1351,6 +1351,10 @@ class Campaign:
             jitter_seed=seed,
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
+            firmware_position_dedup=bool(
+                getattr(opts, "firmware_position_dedup", False)
+            ),
+            firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             duty_cycle_percent=duty_cycle_percent,
             region_name=self.region,
         )
@@ -10497,6 +10501,20 @@ def build_parser():
         help="the firmware's utilisation gate for SF++ traffic: adverts and exchange starts "
         "under 25%% channel utilisation, every send under 40%%, both under half the region duty "
         "cycle. Off by default",
+    )
+    ap.add_argument(
+        "--firmware-position-dedup",
+        action="store_true",
+        help="hold a static position to the firmware's 6 h 6 min stationary floor and drop a "
+        "repeat inside the 6 h TrafficManagement window. Off by default, so static worlds keep "
+        "the configured rate and every existing run reproduces",
+    )
+    ap.add_argument(
+        "--firmware-relay-retx",
+        action="store_true",
+        help="give an intermediate next-hop relay its own directed retransmission ladder and "
+        "send the 0-hop ACK that stops it when the next hop is us. Off by default, so only the "
+        "originator retries as before",
     )
     ap.add_argument(
         "--signature-policy",
