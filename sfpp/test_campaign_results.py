@@ -126,6 +126,10 @@ class Display(unittest.TestCase):
             self.assertIn(key, keys)
         self.assertLess(keys.index("delivery_ratio"), keys.index("collisions"))
 
+    def test_the_gate_retry_bytes_tally_is_in_the_collated_view(self):
+        metrics = RV.build_results(RV.load_campaign(FIXTURE))["cells"]["busy"]["metrics"]
+        self.assertIn("delayed_then_close_bytes", metrics)
+
     def test_a_delta_display_is_not_clamped_to_the_metric_range(self):
         # With three seeds the CI is shown, which is where the clamping used to appear. A delta's
         # negative half is a real result, not a value outside a physical range.

@@ -1369,6 +1369,11 @@ HISTORY = [
         "Adds max_retry_wait_s to the collated results. Output only; no behaviour change.",
         None,
     ),
+    (
+        "1.61.4",
+        "Adds delayed_then_close_bytes to the collated results view. Output only; no behaviour change.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
