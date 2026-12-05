@@ -1,0 +1,267 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sf-fanout-loss-flooroff",
+  "question": "Floor-off settling run: with --no-position-floor, what flat per-reception loss matches the full recorded hearing target (heard 0.656 primary, receivers 4.64, hops 0:8 1:14 2:19 3:22 4:18 5:11 6:5 7:3, SNR +0.8 dB) for SF12/11/9/7 at density 3.0/3.5? This removes the floor-correction assumption and gives the conditional receivers p50/p90. Losses 0.10/0.20/0.30, 24 h, 10 seeds, nosfpp, observed profile, no congestion scaling, degree:0.10, text 0.16, world westcoast-mesh-observed-anon.",
+  "tool": "campaign",
+  "world": "none",
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16",
+    "--no-position-floor"
+  ],
+  "arms": {
+    "nosfpp": [
+      "--baseline"
+    ]
+  },
+  "cells": {
+    "SF12-l0.10-d3.0": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF12-l0.10-d3.5": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF12-l0.20-d3.0": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF12-l0.20-d3.5": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF12-l0.30-d3.0": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF12-l0.30-d3.5": [
+      "--preset",
+      "BW250_SF12",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF11-l0.10-d3.0": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF11-l0.10-d3.5": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF11-l0.20-d3.0": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF11-l0.20-d3.5": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF11-l0.30-d3.0": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF11-l0.30-d3.5": [
+      "--preset",
+      "LONG_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF9-l0.10-d3.0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF9-l0.10-d3.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF9-l0.20-d3.0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF9-l0.20-d3.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF9-l0.30-d3.0": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF9-l0.30-d3.5": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF7-l0.10-d3.0": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF7-l0.10-d3.5": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.10"
+    ],
+    "SF7-l0.20-d3.0": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF7-l0.20-d3.5": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.20"
+    ],
+    "SF7-l0.30-d3.0": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.30"
+    ],
+    "SF7-l0.30-d3.5": [
+      "--preset",
+      "SHORT_FAST",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.30"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-sf-fanout-loss-flooroff-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "note": "Floor off (--no-position-floor), relay dedup still on. 24 cells x 10 seeds = 240 jobs. This is the settling run for the full-target re-pick: heard share primary, then receivers and hops; the floor correction is not needed and the raw conditional p50/p90 are available. Do not extend the floor-on sweep above 0.35."
+}
