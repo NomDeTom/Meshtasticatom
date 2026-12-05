@@ -1,0 +1,58 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "none",
+    "--hours",
+    "2",
+    "--region",
+    "EU_868",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--traffic-profile",
+    "westcoast",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16",
+    "--capture-collision"
+  ],
+  "seeds": [
+    1
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 1800,
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "name": "fw-pki-failure",
+  "question": "Do the unknown-key PKI NAK/NodeInfo trigger and the 8-byte ACK proof change PKI delivery or airtime on the calibrated westcoast-mesh mix? Two arms, one cell, one seed, two hours: a smoke A/B, not a sweep.",
+  "arms": {
+    "off": [],
+    "on": [
+      "--firmware-pki-failure"
+    ]
+  },
+  "cells": {
+    "D3-e15": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3",
+      "--extra-loss",
+      "0.15"
+    ]
+  },
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-pki-failure-{sha}"
+}

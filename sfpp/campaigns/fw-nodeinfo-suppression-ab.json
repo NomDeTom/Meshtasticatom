@@ -1,0 +1,56 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--protocol",
+    "none",
+    "--hours",
+    "2",
+    "--region",
+    "EU_868",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--traffic-profile",
+    "westcoast",
+    "--position-interval-s",
+    "11170",
+    "--telemetry-interval-s",
+    "30770",
+    "--nodeinfo-interval-s",
+    "20900",
+    "--text-per-hour",
+    "0.16",
+    "--capture-collision"
+  ],
+  "seeds": [
+    1
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 1800,
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "name": "fw-nodeinfo-suppression",
+  "question": "Does NodeInfo's 12 h requester suppression, 30 min throttle and new-node trigger change NodeInfo traffic or early discovery on the calibrated westcoast-mesh mix? Two arms, one cell, one seed, two hours: a smoke A/B, not a sweep.",
+  "arms": {
+    "off": [],
+    "on": [
+      "--firmware-nodeinfo-suppression"
+    ]
+  },
+  "cells": {
+    "MF-D1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1"
+    ]
+  },
+  "output": "/home/user/Meshtasticatom-sim-results/sim-fw-nodeinfo-suppression-{sha}"
+}

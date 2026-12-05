@@ -1317,6 +1317,17 @@ HISTORY = [
         "keep the old behaviour; the extra-repeats correction changes only arms with "
         "--extra-repeats.",
     ),
+    (
+        "1.60.1",
+        "Five default-OFF reply/response levers from the review plan: --firmware-reply-construction "
+        "(response hop, want_ack inheritance, RELIABLE priority, 3/30 min reply throttles), "
+        "--firmware-nodeinfo-suppression (12 h requester suppression, 30 min throttle, new-node "
+        "and channel-change triggers), --firmware-nodeinfo-direct (cached NodeInfo answers), "
+        "--firmware-pki-failure (unknown-key NAK + NodeInfo, 8-byte ACK proof) and "
+        "--firmware-traceroute-response (response hop, multi-hop-broadcast refusal, SNR arrays). "
+        "All default off, so existing runs reproduce.",
+        None,
+    ),
 ]
 
 SIM_VERSION = HISTORY[-1][0]
