@@ -33,9 +33,7 @@
     "--first-held-out",
     "auto",
     "--topology-file",
-    "sfpp/worlds/bench-trio/bench-trio-line.json",
-    "--topology-inclusion",
-    "all"
+    "sfpp/worlds/bench-trio/bench-trio-line.json"
   ],
   "arms": {
     "on": []

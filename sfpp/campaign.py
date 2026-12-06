@@ -263,41 +263,72 @@ def _central_body(scenario, mesh, mode):
         for j in directed[i]:
             if 0 <= j < n:
                 incoming[j].add(i)
+    # A topology file whose links are listed in one direction only is a directed fixture, not a
+    # mesh with sparse reverse observations: the line and fork tests are that shape. Applying the
+    # strong rule there would keep one node and silently throw the fixture away. Use the weak
+    # component for such a table and record the fallback loudly in the metadata.
+    undirected = {tuple(sorted((i, j))) for i in range(n) for j in directed[i]}
+    reciprocal = sum(1 for a, b in undirected if b in directed[a] and a in directed[b])
+    one_way_table = bool(undirected) and reciprocal / len(undirected) < 0.25
+    if one_way_table:
+        weak = {i: set(directed[i]) | set(incoming[i]) for i in range(n)}
+        adj = weak
+        rule = "weak"
+    else:
+        adj = directed
+        rule = "strong"
     # Strongly connected components: a node stays only when the body can reach it and it can
     # reach the body. A single live direction is not enough, which is what stranded the 713 world.
-    seen = set()
-    order = []
-    for start in range(n):
-        if start in seen:
-            continue
-        stack = [(start, False)]
-        while stack:
-            u, done = stack.pop()
-            if done:
-                order.append(u)
+    if one_way_table:
+        seen = set()
+        comps = []
+        for start in range(n):
+            if start in seen:
                 continue
-            if u in seen:
+            stack, comp = [start], []
+            seen.add(start)
+            while stack:
+                u = stack.pop()
+                comp.append(u)
+                for v in adj[u]:
+                    if v not in seen:
+                        seen.add(v)
+                        stack.append(v)
+            comps.append(comp)
+    else:
+        seen = set()
+        order = []
+        for start in range(n):
+            if start in seen:
                 continue
-            seen.add(u)
-            stack.append((u, True))
-            for v in sorted(directed[u], reverse=True):
-                if v not in seen:
-                    stack.append((v, False))
-    assigned = set()
-    comps = []
-    for start in reversed(order):
-        if start in assigned:
-            continue
-        stack, comp = [start], []
-        assigned.add(start)
-        while stack:
-            u = stack.pop()
-            comp.append(u)
-            for v in incoming[u]:
-                if v not in assigned:
-                    assigned.add(v)
-                    stack.append(v)
-        comps.append(comp)
+            stack = [(start, False)]
+            while stack:
+                u, done = stack.pop()
+                if done:
+                    order.append(u)
+                    continue
+                if u in seen:
+                    continue
+                seen.add(u)
+                stack.append((u, True))
+                for v in sorted(directed[u], reverse=True):
+                    if v not in seen:
+                        stack.append((v, False))
+        assigned = set()
+        comps = []
+        for start in reversed(order):
+            if start in assigned:
+                continue
+            stack, comp = [start], []
+            assigned.add(start)
+            while stack:
+                u = stack.pop()
+                comp.append(u)
+                for v in incoming[u]:
+                    if v not in assigned:
+                        assigned.add(v)
+                        stack.append(v)
+            comps.append(comp)
     comps.sort(key=lambda c: (-len(c), min(c) if c else n))
     central = sorted(comps[0])
     keep = set(central)
@@ -312,7 +343,13 @@ def _central_body(scenario, mesh, mode):
     current = mesh.conf.current_preset
     meta = {
         "mode": mode,
-        "applied": mode == "central",
+        "link_rule": rule,
+        "one_way_table": one_way_table,
+        "warning": (
+            "one-way link table: central-body filtering used the weak component"
+            if one_way_table and mode == "central" else None
+        ),
+        "applied": mode == "central" and len(central) < n,
         "threshold_db": round(float(M._phy().effective_sensitivity(mesh.conf)), 3),
         "sf": current.get("sf"),
         "bw": current.get("bw"),

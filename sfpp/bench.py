@@ -77,7 +77,9 @@ def _opts(
 ):
     if topology_file:
         # The place decides the node count, geometry and archives; the bench's own shape does not.
-        geometry = ["--topology-file", str(topology_file)]
+        # Bench fixtures may deliberately put archives in more than one component, so keep their
+        # population unfiltered. A campaign run is the place where central-body filtering applies.
+        geometry = ["--topology-file", str(topology_file), "--topology-inclusion", "all"]
     elif calibration:
         geometry = [
             "--nodes", "3",

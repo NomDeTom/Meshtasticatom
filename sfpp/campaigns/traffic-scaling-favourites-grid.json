@@ -37,8 +37,6 @@
     "--track-detection",
     "--topology-file",
     "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
-    "--topology-inclusion",
-    "all",
     "--role-assign",
     "degree:0.10",
     "--favourite-routers"

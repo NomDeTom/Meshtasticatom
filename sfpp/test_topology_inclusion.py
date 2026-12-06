@@ -139,6 +139,20 @@ class CentralBodyInclusion(unittest.TestCase):
         self.assertEqual(len(filtered.points), 2)
         self.assertGreater(meta["components_before"], 1)
 
+
+    def test_a_one_way_table_is_not_cut_to_one_node(self):
+        fixture = scenario()
+        fixture.links = {
+            (0, 1): 0.0, (1, 2): 0.0, (2, 3): 0.0, (3, 4): 0.0,
+        }
+        filtered, meta = _central_body(fixture, probe(fixture), "central")
+        self.assertTrue(meta["one_way_table"])
+        self.assertEqual(meta["link_rule"], "weak")
+        self.assertEqual(meta["nodes_included"], 5)
+        self.assertFalse(meta["applied"])
+        self.assertIn("one-way link table", meta["warning"])
+        self.assertEqual(len(filtered.points), 5)
+
     def test_the_real_364_world_counts(self):
         path = (
             Path(__file__).resolve().parent
