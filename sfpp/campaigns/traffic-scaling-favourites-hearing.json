@@ -1,0 +1,226 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "traffic-scaling-favourites-hearing",
+  "question": "Zero-cost favourite-router hearing sweep: all router-like nodes favourite each other, densities 1.5/3.0/4.5/6.0 x losses 0.10/0.1375/0.175/0.2125/0.25, one seed, 24 h, new-default 364, MediumFast, observed profile, no congestion scaling, degree:0.10, floor/dedup, nosfpp, --favourite-routers. Measure heard, receivers, hops 0-2/4-7 and direct SNR.",
+  "tool": "campaign",
+  "world": "none",
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16",
+    "--favourite-routers"
+  ],
+  "arms": {
+    "nosfpp": [
+      "--baseline"
+    ]
+  },
+  "cells": {
+    "MF-d1.5-l0.1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1.5",
+      "--extra-loss",
+      "0.1"
+    ],
+    "MF-d1.5-l0.1375": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1.5",
+      "--extra-loss",
+      "0.1375"
+    ],
+    "MF-d1.5-l0.175": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1.5",
+      "--extra-loss",
+      "0.175"
+    ],
+    "MF-d1.5-l0.2125": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1.5",
+      "--extra-loss",
+      "0.2125"
+    ],
+    "MF-d1.5-l0.25": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "1.5",
+      "--extra-loss",
+      "0.25"
+    ],
+    "MF-d3-l0.1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.1"
+    ],
+    "MF-d3-l0.1375": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.1375"
+    ],
+    "MF-d3-l0.175": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.175"
+    ],
+    "MF-d3-l0.2125": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.2125"
+    ],
+    "MF-d3-l0.25": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.25"
+    ],
+    "MF-d4.5-l0.1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--extra-loss",
+      "0.1"
+    ],
+    "MF-d4.5-l0.1375": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--extra-loss",
+      "0.1375"
+    ],
+    "MF-d4.5-l0.175": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--extra-loss",
+      "0.175"
+    ],
+    "MF-d4.5-l0.2125": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--extra-loss",
+      "0.2125"
+    ],
+    "MF-d4.5-l0.25": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "4.5",
+      "--extra-loss",
+      "0.25"
+    ],
+    "MF-d6-l0.1": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6.0",
+      "--extra-loss",
+      "0.1"
+    ],
+    "MF-d6-l0.1375": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6.0",
+      "--extra-loss",
+      "0.1375"
+    ],
+    "MF-d6-l0.175": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6.0",
+      "--extra-loss",
+      "0.175"
+    ],
+    "MF-d6-l0.2125": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6.0",
+      "--extra-loss",
+      "0.2125"
+    ],
+    "MF-d6-l0.25": [
+      "--preset",
+      "MEDIUM_FAST",
+      "--density",
+      "6.0",
+      "--extra-loss",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/traffic-scaling-favourites-hearing-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "note": "Zero-cost favourites: all router-like nodes favourite each other; 20 cells x 1 seed, 24 h."
+}
