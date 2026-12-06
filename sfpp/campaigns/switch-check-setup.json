@@ -38,7 +38,9 @@
     "--retention-rows",
     "0",
     "--topology-file",
-    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json"
+    "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--topology-inclusion",
+    "all"
   ],
   "arms": {
     "baseline": [],

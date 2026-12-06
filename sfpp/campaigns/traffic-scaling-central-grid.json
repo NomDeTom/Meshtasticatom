@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "traffic-scaling-central-grid",
-  "question": "Central-body 364 topology (353 included / 11 isolated excluded at SF9/BW250): repeat the 7 densities x 8 losses traffic-scaling matrix, one seed, new-default 364, MediumFast/SF9, observed profile, no congestion scaling, degree:0.10, floor/dedup, nosfpp. The filtered world contains only the central component.",
+  "question": "Central-body 364 topology (353 included / 11 isolated excluded at SF9/BW250): repeat the 7 densities x 8 losses traffic-scaling matrix, one seed, new-default 364, MediumFast/SF9, observed profile, no congestion scaling, degree:0.10, floor/dedup, nosfpp. The run filters the full world to its central component.",
   "tool": "campaign",
   "world": "none",
   "base": [

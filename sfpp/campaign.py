@@ -227,74 +227,114 @@ def parse_role_assign(value):
     return fraction
 
 
-def _central_body(scenario, conf, mode):
-    """Identify the largest live component and optionally restrict a topology-file scenario to it.
+def _central_body(scenario, mesh, mode):
+    """Identify the largest two-way live component and optionally restrict a topology run to it.
 
     `all` keeps every node but records what a central-body run would exclude. `central` filters the
     scenario before the mesh is built, so all per-node structures and traffic are sized from the
-    included set. The live graph is the pre-jitter topology-link graph at the run's preset, not the
-    terrain/PHY graph; topology files carry measured SNRs, so this is the run's link graph.
+    included set. The component is read from the mesh's built link graph - after terrain, link
+    calibration and `--conf` overrides - rather than from a second link rule. A node stays in the
+    body only when both directions of its link are live; on the 713-node world that removes the
+    one-way nodes that would otherwise keep the 0th percentile stranded.
     """
-    if scenario is None or not scenario.fixed_geometry or not scenario.links:
-        if mode == "central":
-            raise SystemExit(
-                "--topology-inclusion central needs a --topology-file world with explicit links; "
-                "synthetic scenarios have no fixed link table to filter"
-            )
-        return {"mode": mode, "nodes_before": None, "nodes_included": None,
-                "nodes_excluded": None, "central_body_nodes": None}
-
-    current = conf.current_preset
-    ref = conf.MODEM_PRESETS.get(scenario.link_reference_preset) or current
-    threshold = M.DEMOD_SNR_LIMIT_DB[int(current["sf"])] + 10.0 * math.log10(
-        float(current["bw"]) / float(ref["bw"])
-    )
+    if scenario is None:
+        return scenario, {
+            "mode": mode, "applied": False, "nodes_before": None, "nodes_included": None,
+            "nodes_excluded": None, "central_body_nodes": None, "excluded_if_central": [],
+            "excluded_reasons": {}, "components_before": None, "largest_before": None,
+            "isolated_before": None, "components_included": None, "largest_included": None,
+            "min_degree_included": None, "threshold_db": None, "sf": None, "bw": None,
+            "jitter_enabled": False, "post_jitter_isolated": None,
+        }
     n = len(scenario.points)
-    directed = scenario.links
-    pairs = {}
-    for (a, b), snr in directed.items():
-        key = (a, b) if a < b else (b, a)
-        if snr is None:
-            continue
-        pairs[key] = max(pairs.get(key, -math.inf), float(snr))
-    live = {key for key, snr in pairs.items() if snr >= threshold}
-    adj = {i: set() for i in range(n)}
-    for a, b in live:
-        adj[a].add(b)
-        adj[b].add(a)
+    if not scenario.fixed_geometry or not scenario.links or mesh is None:
+        return scenario, {
+            "mode": mode, "applied": False, "nodes_before": n, "nodes_included": n,
+            "nodes_excluded": 0, "central_body_nodes": None, "excluded_if_central": [],
+            "excluded_reasons": {}, "components_before": None, "largest_before": None,
+            "isolated_before": None, "components_included": None, "largest_included": None,
+            "min_degree_included": None, "threshold_db": None, "sf": None, "bw": None,
+            "jitter_enabled": bool(getattr(mesh, "snr_jitter", False)),
+            "post_jitter_isolated": None,
+        }
+    directed = [set(row) for row in mesh.neighbours]
+    incoming = {i: set() for i in range(n)}
+    for i in range(n):
+        for j in directed[i]:
+            if 0 <= j < n:
+                incoming[j].add(i)
+    # Strongly connected components: a node stays only when the body can reach it and it can
+    # reach the body. A single live direction is not enough, which is what stranded the 713 world.
     seen = set()
-    comps = []
+    order = []
     for start in range(n):
         if start in seen:
             continue
+        stack = [(start, False)]
+        while stack:
+            u, done = stack.pop()
+            if done:
+                order.append(u)
+                continue
+            if u in seen:
+                continue
+            seen.add(u)
+            stack.append((u, True))
+            for v in sorted(directed[u], reverse=True):
+                if v not in seen:
+                    stack.append((v, False))
+    assigned = set()
+    comps = []
+    for start in reversed(order):
+        if start in assigned:
+            continue
         stack, comp = [start], []
-        seen.add(start)
+        assigned.add(start)
         while stack:
             u = stack.pop()
             comp.append(u)
-            for v in adj[u]:
-                if v not in seen:
-                    seen.add(v)
+            for v in incoming[u]:
+                if v not in assigned:
+                    assigned.add(v)
                     stack.append(v)
         comps.append(comp)
-    comps.sort(key=lambda c: (-len(c), c[0] if c else n))
+    comps.sort(key=lambda c: (-len(c), min(c) if c else n))
     central = sorted(comps[0])
     keep = set(central)
     excluded = [i for i in range(n) if i not in keep]
+    def reason(i):
+        if not directed[i] and not incoming[i]:
+            return "isolated"
+        if not (directed[i] & incoming[i]):
+            return "one_way"
+        return "small_component"
+    reasons = {str(i): reason(i) for i in excluded}
+    current = mesh.conf.current_preset
     meta = {
         "mode": mode,
-        "threshold_db": round(threshold, 3),
+        "applied": mode == "central",
+        "threshold_db": round(float(M._phy().effective_sensitivity(mesh.conf)), 3),
+        "sf": current.get("sf"),
+        "bw": current.get("bw"),
         "nodes_before": n,
         "nodes_included": len(central) if mode == "central" else n,
         "nodes_excluded": len(excluded) if mode == "central" else 0,
         "central_body_nodes": len(central),
+        "excluded_if_central": excluded,
+        "excluded_reasons": reasons,
         "components_before": len(comps),
         "largest_before": len(comps[0]),
-        "isolated_before": sum(1 for i in range(n) if not adj[i]),
-        "excluded_if_central": excluded,
+        "isolated_before": sum(
+            1 for i in range(n) if not directed[i] and not incoming[i]
+        ),
+        "components_included": 1,
+        "largest_included": len(central),
+        "min_degree_included": min((len(directed[i]) for i in central), default=0),
+        "jitter_enabled": bool(getattr(mesh, "snr_jitter", False)),
+        "post_jitter_isolated": None,
     }
     if mode != "central":
-        return meta
+        return scenario, meta
 
     archives = [i for i in scenario.archives if i not in keep]
     if archives:
@@ -341,7 +381,6 @@ def _central_body(scenario, conf, mode):
         foreign=pick(scenario.foreign),
     )
     return filtered, meta
-
 
 # The traffic mix. NodeInfo is every three hours in the firmware's defaults, not hourly.
 MIX = (
@@ -1339,13 +1378,6 @@ class Campaign:
             if self.scenario.links:
                 raise ValueError("--mirror cannot apply to a topology file's link table")
             self.scenario = TR.mirror(self.scenario, mirror)
-        central = _central_body(
-            self.scenario, self.conf, getattr(opts, "topology_inclusion", "all")
-        )
-        if isinstance(central, tuple):
-            self.scenario, self.topology_inclusion = central
-        else:
-            self.topology_inclusion = central
         self.terrain = TR.apply(
             self.conf,
             self.scenario,
@@ -1381,6 +1413,35 @@ class Campaign:
             # structure is sized from it, and the report records opts as the run. MODEL.md.
             opts.nodes = self.scenario.node_count
             self.area = max(self.area, 2.0 * self.scenario.extent())
+        # Inclusion is decided from the mesh's own built link graph, after terrain, calibration
+        # and --conf. Build a throwaway mesh on a copy of the RNG so the probe cannot move the
+        # run's random stream; synthetic and landform worlds have no fixed link table and are
+        # recorded without filtering rather than refused.
+        if self.scenario is not None and self.scenario.links:
+            probe_rng = random.Random()
+            probe_rng.setstate(self.rng.getstate())
+            probe = M.build(
+                self.conf,
+                len(self.scenario.points),
+                self.area,
+                probe_rng,
+                scenario=self.scenario,
+                terrain=self.terrain,
+                fixed_links=self.scenario.links,
+                link_reference_preset=self.scenario.link_reference_preset,
+                link_spread=self.scenario.link_spread,
+                ignore_relays=self.scenario.ignore_relays,
+            )
+            self.scenario, self.topology_inclusion = _central_body(
+                self.scenario, probe, getattr(opts, "topology_inclusion", "central")
+            )
+            if self.scenario.fixed_geometry:
+                opts.nodes = self.scenario.node_count
+                self.area = max(self.area, 2.0 * self.scenario.extent())
+        else:
+            self.scenario, self.topology_inclusion = _central_body(
+                self.scenario, None, getattr(opts, "topology_inclusion", "central")
+            )
         # Two signing policies, because an archive is the sender whose adverts and replays D2 is
         # about and the rest of the mesh is not. `--signature-policy` is the mesh default (and the
         # receive policy everywhere); `--signed`/`--archive-signature-policy` changes the archives
@@ -11153,8 +11214,8 @@ def build_parser():
     ap.add_argument(
         "--topology-inclusion",
         choices=("all", "central"),
-        default="all",
-        help="all keeps every topology-file node (legacy). central keeps only the largest live component at the run preset, before jitter, and reports included/excluded counts; archives outside it are refused",
+        default="central",
+        help="central (default) keeps only the largest two-way live component at the run preset, before jitter, and reports included/excluded counts; archives outside it are refused. all keeps every topology-file node (legacy; add this to reproduce an old result)",
     )
     ap.add_argument(
         "--scenario",

@@ -63,6 +63,8 @@
     "nearest",
     "--topology-file",
     "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-topology.json",
+    "--topology-inclusion",
+    "all",
     "--replay-texts",
     "sfpp/worlds/uk-mesh-region-observed-anon/uk-mesh-region-observed-anon-schedule.csv",
     "--pacer-max-frames",
