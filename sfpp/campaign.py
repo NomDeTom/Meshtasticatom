@@ -227,6 +227,122 @@ def parse_role_assign(value):
     return fraction
 
 
+def _central_body(scenario, conf, mode):
+    """Identify the largest live component and optionally restrict a topology-file scenario to it.
+
+    `all` keeps every node but records what a central-body run would exclude. `central` filters the
+    scenario before the mesh is built, so all per-node structures and traffic are sized from the
+    included set. The live graph is the pre-jitter topology-link graph at the run's preset, not the
+    terrain/PHY graph; topology files carry measured SNRs, so this is the run's link graph.
+    """
+    if scenario is None or not scenario.fixed_geometry or not scenario.links:
+        if mode == "central":
+            raise SystemExit(
+                "--topology-inclusion central needs a --topology-file world with explicit links; "
+                "synthetic scenarios have no fixed link table to filter"
+            )
+        return {"mode": mode, "nodes_before": None, "nodes_included": None,
+                "nodes_excluded": None, "central_body_nodes": None}
+
+    current = conf.current_preset
+    ref = conf.MODEM_PRESETS.get(scenario.link_reference_preset) or current
+    threshold = M.DEMOD_SNR_LIMIT_DB[int(current["sf"])] + 10.0 * math.log10(
+        float(current["bw"]) / float(ref["bw"])
+    )
+    n = len(scenario.points)
+    directed = scenario.links
+    pairs = {}
+    for (a, b), snr in directed.items():
+        key = (a, b) if a < b else (b, a)
+        if snr is None:
+            continue
+        pairs[key] = max(pairs.get(key, -math.inf), float(snr))
+    live = {key for key, snr in pairs.items() if snr >= threshold}
+    adj = {i: set() for i in range(n)}
+    for a, b in live:
+        adj[a].add(b)
+        adj[b].add(a)
+    seen = set()
+    comps = []
+    for start in range(n):
+        if start in seen:
+            continue
+        stack, comp = [start], []
+        seen.add(start)
+        while stack:
+            u = stack.pop()
+            comp.append(u)
+            for v in adj[u]:
+                if v not in seen:
+                    seen.add(v)
+                    stack.append(v)
+        comps.append(comp)
+    comps.sort(key=lambda c: (-len(c), c[0] if c else n))
+    central = sorted(comps[0])
+    keep = set(central)
+    excluded = [i for i in range(n) if i not in keep]
+    meta = {
+        "mode": mode,
+        "threshold_db": round(threshold, 3),
+        "nodes_before": n,
+        "nodes_included": len(central) if mode == "central" else n,
+        "nodes_excluded": len(excluded) if mode == "central" else 0,
+        "central_body_nodes": len(central),
+        "components_before": len(comps),
+        "largest_before": len(comps[0]),
+        "isolated_before": sum(1 for i in range(n) if not adj[i]),
+        "excluded_if_central": excluded,
+    }
+    if mode != "central":
+        return meta
+
+    archives = [i for i in scenario.archives if i not in keep]
+    if archives:
+        raise SystemExit(
+            "central-body inclusion would exclude archive/gateway nodes "
+            f"{archives}; refusing to silently change the archive count"
+        )
+    remap = {old: new for new, old in enumerate(central)}
+    def pick(values):
+        return [values[i] for i in central] if values else values
+    def remap_ignored(values):
+        if not values:
+            return values
+        return [[remap[j] for j in values[i] if j in remap] for i in central]
+    filtered_links = {}
+    for (a, b), snr in scenario.links.items():
+        if a in keep and b in keep:
+            filtered_links[(remap[a], remap[b])] = snr
+    filtered_spread = {
+        (remap[a], remap[b]): value
+        for (a, b), value in (scenario.link_spread or {}).items()
+        if a in keep and b in keep
+    }
+    filtered_ignored = {
+        (remap[a], remap[b]): value
+        for (a, b), value in (scenario.link_samples_ignored or {}).items()
+        if a in keep and b in keep
+    }
+    filtered = replace(
+        scenario,
+        points=pick(scenario.points),
+        antenna_height=pick(scenario.antenna_height),
+        absolute_altitude=pick(scenario.absolute_altitude),
+        roles=pick(scenario.roles),
+        hop_limits=pick(scenario.hop_limits),
+        antenna_gain=pick(scenario.antenna_gain),
+        noise_level=pick(scenario.noise_level),
+        terrain_rows=pick(scenario.terrain_rows),
+        archives=[remap[i] for i in scenario.archives],
+        links=filtered_links,
+        link_spread=filtered_spread,
+        ignore_relays=remap_ignored(scenario.ignore_relays),
+        link_samples_ignored=filtered_ignored,
+        foreign=pick(scenario.foreign),
+    )
+    return filtered, meta
+
+
 # The traffic mix. NodeInfo is every three hours in the firmware's defaults, not hourly.
 MIX = (
     T.Class("position", T.POSITION_APP, 1.0, 20, 4, 1.0, router_per_hour=1.0 / 12),
@@ -1223,6 +1339,13 @@ class Campaign:
             if self.scenario.links:
                 raise ValueError("--mirror cannot apply to a topology file's link table")
             self.scenario = TR.mirror(self.scenario, mirror)
+        central = _central_body(
+            self.scenario, self.conf, getattr(opts, "topology_inclusion", "all")
+        )
+        if isinstance(central, tuple):
+            self.scenario, self.topology_inclusion = central
+        else:
+            self.topology_inclusion = central
         self.terrain = TR.apply(
             self.conf,
             self.scenario,
@@ -9148,6 +9271,7 @@ class Campaign:
                 # fold-in is indistinguishable from one after it.
                 "firmware_profile": self.mesh.profile.name,
                 "topology": getattr(self.mesh, "topology", "uniform"),
+                "topology_inclusion": self.topology_inclusion,
                 "diameter": self.mesh.diameter(),
             },
             # Which models produced this row. A JSON that does not name them cannot be compared with
@@ -11025,6 +11149,12 @@ def build_parser():
         help="an anonymised topology file from sfpp.topology_real: node indices, local metres, "
         "roles, archive flags and a directed SNR for every link. Its geometry decides the node "
         "count and its archive flags decide the archives",
+    )
+    ap.add_argument(
+        "--topology-inclusion",
+        choices=("all", "central"),
+        default="all",
+        help="all keeps every topology-file node (legacy). central keeps only the largest live component at the run preset, before jitter, and reports included/excluded counts; archives outside it are refused",
     )
     ap.add_argument(
         "--scenario",
