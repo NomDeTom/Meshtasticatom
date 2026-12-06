@@ -37,8 +37,10 @@
     "--track-detection",
     "--role-assign",
     "degree:0.10",
+    "--topology-inclusion",
+    "central",
     "--topology-file",
-    "sfpp/worlds/364_westcoast-central-sf9bw250/364_westcoast-central-sf9bw250-topology.json"
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json"
   ],
   "arms": {
     "nosfpp": [
