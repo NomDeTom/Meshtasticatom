@@ -1,0 +1,138 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sf-fanout-hearing-sf10-sf8",
+  "question": "On the calibrated westcoast-mesh world at the current sfpp-sr tip, with the new default, what is the 24 h hearing shape for SF10 (MEDIUM_SLOW) and SF8 (SHORT_SLOW) at densities 3.0/3.5 and losses 0.15/0.25? Observed profile, no congestion scaling, degree:0.10, text 0.16, nosfpp, 10 seeds.",
+  "tool": "campaign",
+  "world": "none",
+  "base": [
+    "--protocol",
+    "enum",
+    "--change-adverts",
+    "--coordination",
+    "leaderless",
+    "--object-time",
+    "stamped",
+    "--window-margin-s",
+    "300",
+    "--retention-rows",
+    "0",
+    "--advert-arm",
+    "W",
+    "--advert-window-capacity",
+    "adaptive",
+    "--item-dedupe",
+    "--elapsed-windows",
+    "--retention-hours",
+    "48",
+    "--window-hours",
+    "24",
+    "--hours",
+    "24",
+    "--region",
+    "EU_868",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection",
+    "--topology-file",
+    "sfpp/worlds/westcoast-mesh-observed-anon/westcoast-mesh-observed-anon-topology.json",
+    "--role-assign",
+    "degree:0.10",
+    "--no-congestion-scaling",
+    "--observed-per-role-rates",
+    "--text-per-hour",
+    "0.16"
+  ],
+  "arms": {
+    "nosfpp": [
+      "--baseline"
+    ]
+  },
+  "cells": {
+    "SF10-l0.15-d3.0": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF10-l0.25-d3.0": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.25"
+    ],
+    "SF10-l0.15-d3.5": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF10-l0.25-d3.5": [
+      "--preset",
+      "MEDIUM_SLOW",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.25"
+    ],
+    "SF8-l0.15-d3.0": [
+      "--preset",
+      "SHORT_SLOW",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF8-l0.25-d3.0": [
+      "--preset",
+      "SHORT_SLOW",
+      "--density",
+      "3.0",
+      "--extra-loss",
+      "0.25"
+    ],
+    "SF8-l0.15-d3.5": [
+      "--preset",
+      "SHORT_SLOW",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.15"
+    ],
+    "SF8-l0.25-d3.5": [
+      "--preset",
+      "SHORT_SLOW",
+      "--density",
+      "3.5",
+      "--extra-loss",
+      "0.25"
+    ]
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "timeout_s": 5400,
+  "output": "/home/user/Meshtasticatom-sim-results/sim-sf-fanout-hearing-sf10-sf8-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": false,
+  "note": "Same new-default base as the SF12/11/9/7 loss sweep, restricted to SF10/SF8 and the two key losses (0.15 and 0.25) at densities 3.0/3.5. 24 h, 10 seeds, nosfpp, observed profile, no congestion scaling."
+}
