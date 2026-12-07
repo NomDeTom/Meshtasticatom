@@ -1,8 +1,10 @@
 """Packet replay: schedule captured packets with their times, classes and entry hop limits."""
 
 import unittest
+from types import SimpleNamespace
 
 from . import replay
+from . import traffic as T
 
 
 class FakePacket:
@@ -47,6 +49,18 @@ def data():
             {"t": 1003.5, "src": 7, "portnum": 3, "length": 40, "proxy": False},
         ],
     }
+
+
+class Count(unittest.TestCase):
+    def test_an_unlisted_kind_is_counted_not_a_key_error(self):
+        gen = SimpleNamespace(
+            originated={}, originated_by_role={}, warmup_until_ms=0, bin_ms=0,
+            mesh=SimpleNamespace(now=0.0, nodes=[SimpleNamespace(role="CLIENT")]),
+            _note_origination=lambda name: None,
+        )
+        T.Generator._count(gen, "neighbourinfo", 0)
+        self.assertEqual(gen.originated["neighbourinfo"], 1)
+        self.assertEqual(gen.originated_by_role["neighbourinfo"], {"CLIENT": 1})
 
 
 class Replay(unittest.TestCase):
