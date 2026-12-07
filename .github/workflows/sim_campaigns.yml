@@ -61,7 +61,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: sim-campaigns-${{ inputs.spec }}-${{ inputs.commit || github.sha }}-${{ inputs.cells }}
+  # One run per dispatch: a startup-failed or stuck run must not hold a shared slot forever.
+  group: sim-campaigns-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
