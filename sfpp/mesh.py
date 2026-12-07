@@ -2601,6 +2601,7 @@ class Mesh:
         self.b_neighbours = None
         self.b_tx_airtime_ms_by_node = None
         self.away_from_a = {}
+        self.away_ms = []
         self.second_channel_preset = None
         self.pending_channel = None
         for node in self.nodes:
@@ -3932,12 +3933,16 @@ class Mesh:
         for node in self.nodes:
             node.channel_b = RadioChannel()
         self.b_tx_airtime_ms_by_node = [0.0] * len(self.nodes)
+        self.away_ms = [0.0] * len(self.nodes)
 
     def away_on_a(self, index, until):
         """A single-radio client is on B until `until` and cannot hear A meanwhile."""
         if index in getattr(self, "dual_radio", ()):
             return
-        self.away_from_a[index] = max(self.away_from_a.get(index, 0.0), until)
+        previous = self.away_from_a.get(index, 0.0)
+        if until > previous and self.away_ms:
+            self.away_ms[index] += until - max(previous, self.now)
+        self.away_from_a[index] = max(previous, until)
 
     def airtime_ms_b(self, length, coding_rate=None):
         from lib import phy as _p

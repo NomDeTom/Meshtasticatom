@@ -1630,6 +1630,7 @@ class Campaign:
         self.mesh.on_sfpp_relay_dedupe = self._on_sfpp_relay_dedupe
         self.second_channel_preset = getattr(opts, "second_channel_preset", None)
         self.b_catchup_waits = []
+        self._b_request_ms = {}
         self.second_channel_adverts = bool(
             getattr(opts, "second_channel_adverts", False))
         self.dual_radio_share = float(getattr(opts, "dual_radio_share", 0.0) or 0.0)
@@ -5154,8 +5155,8 @@ class Campaign:
         preset = self.mesh.b_preset if use_b else None
         if use_b and src not in set(self.mesh.archive_indexes):
             self.mesh.away_on_a(src, self.mesh.now + 120000.0)
-        if use_b and kind in ("sr:item_frame", "sr:provide"):
-            payload["_b_sent_ms"] = self.mesh.now
+        if use_b and kind == "sr:item_request":
+            self._b_request_ms[src] = self.mesh.now
         if dst is None or direct:
             self.mesh.originate(
                 src,
@@ -7576,9 +7577,9 @@ class Campaign:
             payload.get("signature_overhead") or 0
         ) != 0:
             return  # advert-only fields; a frame carrying one is from another shape
-        sent_ms = payload.get("_b_sent_ms")
-        if sent_ms is not None:
-            self.b_catchup_waits.append(max(0.0, self.mesh.now - float(sent_ms)))
+        requested_ms = self._b_request_ms.pop(node_index, None)
+        if requested_ms is not None:
+            self.b_catchup_waits.append(max(0.0, self.mesh.now - float(requested_ms)))
         message_hash = payload.get("hash")
         part = payload.get("part")
         index = int(payload.get("index", 0))
@@ -9541,6 +9542,7 @@ class Campaign:
 
         out = {
             "nodes": n,
+            "per_node": [round(x, 4) for x in completeness],
             "p50": round(st.median(completeness), 4),
             "bottom_fifth_mean": group(bottom)["completeness"],
             "bottom_fifth": group(bottom),
@@ -9661,6 +9663,22 @@ class Campaign:
                             max(0, int(0.9 * len(self.b_catchup_waits)) - 1)] / 1000.0, 1)
                         if self.b_catchup_waits else None),
                     "frames": len(self.b_catchup_waits),
+                    "away_seconds_total": round(sum(self.mesh.away_ms) / 1000.0, 1),
+                    "away_seconds_per_single_radio_client": (
+                        round(sum(self.mesh.away_ms) / 1000.0
+                              / max(1, self.opts.nodes - len(self.mesh.archive_indexes)), 1)),
+                    "cache_audience": (lambda audience: {
+                        "nodes": len(audience),
+                        "indices": audience,
+                        "completeness": (
+                            round(sum(history["per_node"][i] for i in audience)
+                                  / max(1, len(audience)), 4)
+                            if audience else None),
+                    })(sorted({
+                        i for a in self.mesh.archive_indexes
+                        for i in (self.mesh.b_neighbours[a] if self.mesh.b_neighbours else [])
+                        if i not in self.mesh.archive_indexes
+                    })),
                     "nodes": len(self.mesh.nodes),
                 }
                 if self.mesh.b_neighbours is not None else None

@@ -1,0 +1,82 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-channel-b-check",
+ "question": "Cache-audience check for channel B: text-history completeness for nodes within one B hop of an archive against the same nodes with SF++ on A, the time single-radio clients spend away, and request-to-item-frame tau90, at x1/x2.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "sfpp-a": [
+   "--mvp"
+  ],
+  "b-fast-evidence": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "evidence"
+  ]
+ },
+ "cells": {
+  "x1": [
+   "--density",
+   "2.51"
+  ],
+  "x2": [
+   "--density",
+   "5.02"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-channel-b-check-{sha}"
+}
