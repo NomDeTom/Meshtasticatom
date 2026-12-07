@@ -6,9 +6,9 @@ from . import reach
 
 
 class States(unittest.TestCase):
-    def test_a_heard_packet_is_heard_even_if_the_mask_says_down(self):
+    def test_a_heard_packet_at_a_down_gateway_is_unknown(self):
         row = reach.states([0], set(), [0, 1])
-        self.assertEqual(row, {"heard": 1, "missed": 0, "unknown": 1})
+        self.assertEqual(row, {"heard": 0, "missed": 0, "unknown": 2})
 
     def test_up_but_not_heard_is_missed_and_not_up_is_unknown(self):
         row = reach.states([0], [0, 1, 2], [0, 1, 2, 3])

@@ -63,6 +63,19 @@ class Replay(unittest.TestCase):
         self.assertEqual(gen.counted, [("nodeinfo", 3), ("telemetry", 5),
                                        ("position", 7)])
 
+    def test_text_and_neighbourinfo_replay_with_their_classes(self):
+        mesh = FakeMesh()
+        replay_data = {"window": [1000.0, 1001.0], "packets": [
+            {"t": 1000.5, "src": 3, "portnum": 1, "length": 60},
+            {"t": 1000.6, "src": 4, "portnum": 71, "length": 42},
+        ]}
+        gen = FakeGenerator(mesh, replay_data)
+        replay.schedule(gen, 2 * 3600 * 1000)
+        for fn in mesh.scheduled:
+            fn()
+        self.assertEqual(mesh.emitted, [(3, 1, 60, "text", None),
+                                        (4, 71, 42, "neighbourinfo", None)])
+
     def test_packets_outside_the_run_are_dropped(self):
         mesh = FakeMesh()
         gen = FakeGenerator(mesh, data())

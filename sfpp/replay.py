@@ -7,7 +7,8 @@ it entered the world. The schedule is installed on the generator by the campaign
 
 import json
 
-REPLAY_KIND = {3: "position", 4: "nodeinfo", 67: "telemetry"}
+REPLAY_KIND = {1: "text", 3: "position", 4: "nodeinfo", 67: "telemetry",
+               71: "neighbourinfo"}
 
 
 def load(path):
