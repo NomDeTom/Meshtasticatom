@@ -1,0 +1,71 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "westcoast-v4-availability-fit",
+  "question": "On the 297-node v4 world at the capture text rate, with the position floor and position relay dedup off, which presence exponent k in {1,2,3,4} puts the simulated direct success (any 0-hop copy at the observer, binned by the sender-observer link SNR) inside the capture's 95 % interval in >= 80 % of the 3 dB bins with >= 30 opportunities at the training observers, with every class reported against its own target? The same run carries the sense lever at k=2 (off, capped, twice the cap).",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "1",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--topology-file",
+    "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+    "--protocol",
+    "none",
+    "--observed-per-role-rates",
+    "--no-congestion-scaling",
+    "--density",
+    "2.51",
+    "--text-per-hour",
+    "0.0335",
+    "--topology-inclusion",
+    "all",
+    "--no-position-floor",
+    "--no-position-relay-dedup"
+  ],
+  "arms": {
+    "availability": []
+  },
+  "cells": {
+    "k-1": [
+      "--availability-k",
+      "1"
+    ],
+    "k-2": [
+      "--availability-k",
+      "2"
+    ],
+    "k-3": [
+      "--availability-k",
+      "3"
+    ],
+    "k-4": [
+      "--availability-k",
+      "4"
+    ],
+    "sense-off-k2": [
+      "--availability-k",
+      "2",
+      "--topology-file",
+      "sfpp/worlds/297_westcoast-v4-sense-off/297_westcoast-v4-sense-off-topology.json"
+    ],
+    "sense-2x-k2": [
+      "--availability-k",
+      "2",
+      "--topology-file",
+      "sfpp/worlds/297_westcoast-v4-sense-2x/297_westcoast-v4-sense-2x-topology.json"
+    ]
+  },
+  "seeds": [
+    7
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-fit-{sha}"
+}

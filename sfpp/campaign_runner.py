@@ -948,6 +948,8 @@ def metrics_of(result):
     per_text = bonus.get("nodes_per_text") or {}
     sfpp = result.get("sfpp") or {}
     counters = result.get("counters") or {}
+    history = result.get("text_history") or {}
+    second = result.get("second_channel") or {}
     position = ((result.get("by_class") or {}).get("position") or {})
     hearing = position if "archive_heard_share" in position else {}
     receivers = hearing.get("archive_receivers_per_packet") or {}
@@ -979,6 +981,25 @@ def metrics_of(result):
     by_kind = traffic.get("airtime_by_kind") or {}
     scorecard_kinds = (card.get("airtime") or {}).get("by_kind_s") or {}
     out = {
+        "channel_b_util_p50": (second.get("node_channel_util_percent") or {}).get("median"),
+        "channel_b_util_p90": (second.get("node_channel_util_percent") or {}).get("p90"),
+        "channel_b_tau90_s": second.get("tau90_s"),
+        "channel_b_frames": second.get("frames"),
+        "channel_b_away_seconds": second.get("away_seconds_total"),
+        "channel_b_cache_completeness": (second.get("cache_audience") or {}).get("completeness"),
+        "text_history_p50": history.get("p50"),
+        "text_history_bottom_fifth": history.get("bottom_fifth_mean"),
+        "text_history_far_fifth": history.get("far_fifth_mean"),
+        "text_history_bottom_degree": (history.get("bottom_fifth") or {}).get("degree"),
+        "text_history_bottom_presence": (history.get("bottom_fifth") or {}).get("presence"),
+        "text_history_bottom_hops": (history.get("bottom_fifth") or {}).get("archive_hops_p50"),
+        "text_history_bottom_hops_p90": (history.get("bottom_fifth") or {}).get("archive_hops_p90"),
+        "text_history_far_degree": (history.get("far_fifth") or {}).get("degree"),
+        "text_history_far_presence": (history.get("far_fifth") or {}).get("presence"),
+        "text_history_far_hops": (history.get("far_fifth") or {}).get("archive_hops_p50"),
+        "text_history_far_hops_p90": (history.get("far_fifth") or {}).get("archive_hops_p90"),
+        "text_history_bottom_ring": (history.get("bottom_fifth") or {}).get("ring_share"),
+        "text_history_far_ring": (history.get("far_fifth") or {}).get("ring_share"),
         "sfpp_airtime_s": round(airtime, 3) if airtime is not None else None,
         "m18_airtime_share": None if sfpp_off else (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
         "m13_tau90_s": None if sfpp_off else (round(sum(taus) / len(taus), 3) if taus else None),
@@ -1028,6 +1049,8 @@ def metrics_of(result):
         ),
         "observer_snr_median": (position.get("observer_snr") or {}).get("median"),
         "observer_direct_success_by_snr": position.get("observer_direct_success_by_snr"),
+        "observer_direct_success_by_snr_table": position.get(
+            "observer_direct_success_by_snr_table"),
         "hearing_receivers_mean": receivers.get("mean"),
         "hearing_receivers_p50": receivers.get("median"),
         "hearing_receivers_p90": receivers.get("p90"),
@@ -1140,6 +1163,22 @@ def metrics_of(result):
         out[f"{kind}_m13_tau90_s"] = (
             round(sum(taus) / len(taus), 3) if taus else None
         )
+    for class_name in ("position", "telemetry", "nodeinfo", "text"):
+        cls = (result.get("by_class") or {}).get(class_name) or {}
+        out[f"observer_{class_name}_heard_share_training"] = cls.get(
+            "observer_training_heard_share")
+        out[f"observer_{class_name}_heard_share_holdout"] = cls.get(
+            "observer_holdout_heard_share")
+        out[f"observer_{class_name}_conditioned_packets"] = cls.get(
+            "observer_conditioned_packets")
+        out[f"observer_{class_name}_receivers_per_packet"] = (
+            cls.get("observer_receivers_per_packet") or {}).get("mean")
+        out[f"observer_{class_name}_snr_median"] = (
+            cls.get("observer_snr") or {}).get("median")
+        out[f"observer_{class_name}_direct_success_by_snr"] = cls.get(
+            "observer_direct_success_by_snr")
+        out[f"observer_{class_name}_direct_success_by_snr_table"] = cls.get(
+            "observer_direct_success_by_snr_table")
     client = result.get("client") or {}
     m23 = client.get("m23") or {}
     out["m23_tau90_s"] = m23.get("tau90_s")

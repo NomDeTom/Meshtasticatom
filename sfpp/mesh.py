@@ -918,6 +918,8 @@ class Packet:
         "reply_id",
         "opaque",
         "aead_channel",
+        "channel",
+        "preset",
     )
 
     def __init__(
@@ -982,6 +984,8 @@ class Packet:
         # An AES-CCM channel authenticates every packet, so Strict does not require a signature on
         # one and the sender does not add a redundant one (Router.cpp:722-726, :1246-1258).
         self.aead_channel = aead_channel
+        self.channel = 0
+        self.preset = None
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
@@ -1008,6 +1012,8 @@ class Packet:
             opaque=self.opaque,
             aead_channel=self.aead_channel,
         )
+        clone.channel = self.channel
+        clone.preset = self.preset
         clone.hop_start = self.hop_start
         clone.relay_node = self.relay_node
         clone.next_hop = self.next_hop
@@ -1396,6 +1402,61 @@ class QueueEntry:
         self.backoffs = 0
 
 
+class RadioChannel:
+    """A second radio's own busy time and utilisation rings. No shared state with channel A."""
+
+    __slots__ = ("sense_until", "busy_until", "util_ring", "util_index", "util_epoch",
+                 "tx_ring", "tx_index", "tx_epoch")
+
+    def __init__(self):
+        self.sense_until = 0.0
+        self.busy_until = 0.0
+        self.util_ring = [0.0] * 6
+        self.util_index = 0
+        self.util_epoch = 0.0
+        self.tx_ring = [0.0] * 60
+        self.tx_index = 0
+        self.tx_epoch = 0.0
+
+    def log_airtime(self, now, ms):
+        elapsed = int((now - self.util_epoch) // 10000.0)
+        if elapsed > 0:
+            if elapsed >= len(self.util_ring):
+                self.util_ring = [0.0] * len(self.util_ring)
+                self.util_index = 0
+            else:
+                for _ in range(elapsed):
+                    self.util_index = (self.util_index + 1) % len(self.util_ring)
+                    self.util_ring[self.util_index] = 0.0
+            self.util_epoch += elapsed * 10000.0
+        self.util_ring[self.util_index] += ms
+
+    def sense_busy(self, start, end):
+        charged = max(0.0, end - max(start, self.sense_until))
+        if end > self.sense_until:
+            self.sense_until = end
+        if charged:
+            self.log_airtime(end, charged)
+        return charged
+
+    def channel_utilization_percent(self, now):
+        self.log_airtime(now, 0.0)
+        return (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
+
+    def log_tx_airtime(self, now, ms):
+        elapsed = int((now - self.tx_epoch) // 60000.0)
+        if elapsed > 0:
+            if elapsed >= len(self.tx_ring):
+                self.tx_ring = [0.0] * len(self.tx_ring)
+                self.tx_index = 0
+            else:
+                for _ in range(elapsed):
+                    self.tx_index = (self.tx_index + 1) % len(self.tx_ring)
+                    self.tx_ring[self.tx_index] = 0.0
+            self.tx_epoch += elapsed * 60000.0
+        self.tx_ring[self.tx_index] += ms
+
+
 class Node:
     __slots__ = (
         "index",
@@ -1412,6 +1473,8 @@ class Node:
         "app",
         "busy_until",
         "sense_until",
+        "background_busy_percent",
+        "channel_b",
         "originates_dm",
         "queue_depth",
         # 2.8 state
@@ -1492,6 +1555,10 @@ class Node:
         # What the energy detector saw, ours and everyone else's, where busy_until is only our
         # own transmission. It exists so overlapping signals are charged once - TRAPS 5.
         self.sense_until = 0.0
+        # A sensitivity arm: channel time occupied by traffic the capture cannot see. It is added
+        # to the utilisation the node reports and to the gate that reads it; zero is byte-identical.
+        self.background_busy_percent = 0.0
+        self.channel_b = None
         self.queue_depth = 0
 
         # A real 32-bit node number, so two nodes can share a last byte as they do on a real mesh.
@@ -1774,7 +1841,8 @@ class Node:
 
     def channel_utilization_percent(self, now):
         self.log_airtime(now, 0.0)  # roll the ring forward before reading it
-        return (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
+        measured = (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
+        return min(100.0, measured + self.background_busy_percent)
 
     def log_tx_airtime(self, now, ms):
         """AirTime's second ring: our own transmissions only, per minute over the last hour.
@@ -1802,15 +1870,19 @@ class Node:
 class Transmission:
     """A packet occupying the channel. Reception is decided when it ends."""
 
-    __slots__ = ("packet", "tx_node", "start", "end", "sender_role", "uid")
+    __slots__ = ("packet", "tx_node", "start", "end", "sender_role", "uid", "channel",
+                 "preset")
 
-    def __init__(self, packet, tx_node, start, end, sender_role, uid=None):
+    def __init__(self, packet, tx_node, start, end, sender_role, uid=None,
+                 channel=0, preset=None):
         self.packet = packet
         self.tx_node = tx_node
         self.start = start
         self.end = end
         self.sender_role = sender_role
         self.uid = uid
+        self.channel = channel
+        self.preset = preset
 
 
 def place_nodes(count, area, rng, min_dist=300.0):
@@ -2472,8 +2544,10 @@ class Mesh:
         fixed_links=None,
         link_reference_preset=None,
         link_availability=None,
+        link_availability_source=None,
         sense=None,
         availability_k=None,
+        background_busy_percent=0.0,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2519,7 +2593,19 @@ class Mesh:
         self.fixed_links = fixed_links
         # v4 presence: a listed link decodes only when this draw passes, then the PER draw.
         self.link_availability = dict(link_availability or {})
+        # Where each pair's presence came from. Table-sourced presence already encodes the
+        # capture's own per-opportunity rate, so k never scales it; k fits measured links only.
+        self.link_availability_source = dict(link_availability_source or {})
         self.availability_k = availability_k
+        self.background_busy_percent = float(background_busy_percent or 0.0)
+        self.b_neighbours = None
+        self.b_tx_airtime_ms_by_node = None
+        self.away_from_a = {}
+        self.away_ms = []
+        self.second_channel_preset = None
+        self.pending_channel = None
+        for node in self.nodes:
+            node.background_busy_percent = self.background_busy_percent
         # Sense-only pairs (a, b, rssi_dbm): audible airtime, never a decode link.
         self.sense_pairs = list(sense or [])
         self.sense_only = set()
@@ -3631,7 +3717,15 @@ class Mesh:
         if not radio.online:
             radio.queue.clear()
             return
-        if self._channel_busy(node) or radio.busy_until > self.now:
+        channel = int(getattr(entry.packet, "channel", 0) or 0)
+        if channel == 0 and self.away_from_a.get(node, 0.0) > self.now:
+            entry.tx_after = max(entry.tx_after or 0.0, self.away_from_a[node])
+            self._arm(node, entry.tx_after)
+            return
+        busy_b = radio.channel_b is not None and radio.channel_b.busy_until > self.now
+        if (channel == 1 and busy_b) or (
+            channel == 0 and (self._channel_busy(node) or radio.busy_until > self.now)
+        ):
             self.stats["deferrals"] += 1
             entry.backoffs += 1
             cap = radio.profile.max_backoffs
@@ -3682,14 +3776,24 @@ class Mesh:
         return True
 
     def _start_send(self, node, packet):
-        duration = self.airtime_ms(packet.length, packet.coding_rate)
+        channel = int(getattr(packet, "channel", 0) or 0)
+        duration = (
+            self.airtime_ms_b(packet.length, packet.coding_rate)
+            if channel == 1 else self.airtime_ms(packet.length, packet.coding_rate)
+        )
         radio = self.nodes[node]
-        radio.busy_until = self.now + duration
-        # Air-util-TX is charged here because a radio never overlaps itself, so start time is fine.
-        # Channel utilisation is charged in _deliver instead, with the receivers, so every interval
-        # reaches sense_busy() in end order and the union is exact.
-        radio.log_tx_airtime(self.now, duration)
-        self.tx_airtime_ms_by_node[node] += duration
+        if channel == 1:
+            radio.channel_b.busy_until = self.now + duration
+            radio.channel_b.log_tx_airtime(self.now, duration)
+            if self.b_tx_airtime_ms_by_node is not None:
+                self.b_tx_airtime_ms_by_node[node] += duration
+        else:
+            radio.busy_until = self.now + duration
+            # Air-util-TX is charged here because a radio never overlaps itself, so start time is
+            # fine. Channel utilisation is charged in _deliver, with the receivers, so every
+            # interval reaches sense_busy() in end order and the union is exact.
+            radio.log_tx_airtime(self.now, duration)
+            self.tx_airtime_ms_by_node[node] += duration
         phase_key = packet.kind or packet.portnum
         if str(packet.kind or "").startswith(("sr:", "chain:")):
             self.sr_tx_airtime_ms_by_node[node] += duration
@@ -3699,8 +3803,11 @@ class Mesh:
         packet.relay_node = radio.relay_byte
         packet.relay_index = node  # instrumentation only; see the slot comment
         self.next_tx_uid += 1
+        channel = int(getattr(packet, "channel", 0) or 0)
+        preset = getattr(packet, "preset", None)
         tx = Transmission(
-            packet, node, self.now, self.now + duration, radio.role, self.next_tx_uid
+            packet, node, self.now, self.now + duration, radio.role, self.next_tx_uid,
+            channel=channel, preset=preset,
         )
         self.transmissions.append(tx)
         if self.on_transmit is not None:
@@ -3766,8 +3873,147 @@ class Mesh:
         """The ducting lift in force at an instant. Zero unless a duct is configured and open."""
         return self.ducting.gain_db_at(t_ms) if self.ducting else 0.0
 
+    def enable_second_channel(self, preset, archive_indexes, back_channel="none",
+                              dual_radio_share=0.0, path_model=None, world_noise=None):
+        """Turn on channel B: a separate slot, a faster preset, archives on both radios."""
+        conf = self.conf
+        self.second_channel_preset = preset
+        self.b_preset = conf.MODEM_PRESETS[preset]
+        self.b_sf = self.b_preset["sf"]
+        self.b_cr = self.b_preset["cr"]
+        from lib import phy as _p
+
+        self.b_sens = _p.effective_sensitivity(conf, preset=self.b_preset)
+        self.b_cad = _p.effective_cad_threshold(conf, preset=self.b_preset)
+        self.archive_indexes = sorted(set(archive_indexes))
+        share = max(0.0, min(1.0, float(dual_radio_share or 0.0)))
+        self.dual_radio = {
+            i for i in range(len(self.nodes))
+            if ((i * 2654435761) % 1000) / 1000.0 < share
+        }
+        n = len(self.nodes)
+        self.b_neighbours = []
+        for tx in range(n):
+            row = [rx for rx in self.neighbours[tx] if self.rssi[tx][rx] >= self.b_sens]
+            self.b_neighbours.append(row)
+        if back_channel in ("evidence", "designed"):
+            archives = self.archive_indexes
+            for a in archives:
+                for b in archives:
+                    if a >= b:
+                        continue
+                    linked = b in self.b_neighbours[a]
+                    if not linked and back_channel == "designed":
+                        pa = self.nodes[a].position()
+                        pb = self.nodes[b].position()
+                        d_m = max(1.0, math.hypot(pa[0] - pb[0], pa[1] - pb[1]))
+                        if path_model:
+                            # The world's own v4 fit, at archive router heights.
+                            d_km = max(0.05, d_m / 1000.0)
+                            ha = self.nodes[a].antenna_height_m or 1.5
+                            hb = self.nodes[b].antenna_height_m or 1.5
+                            snr = (float(path_model["intercept"])
+                                   - 10.0 * float(path_model["n"]) * math.log10(d_km)
+                                   + float(path_model["height_a"]) * math.log10(ha / 1.5)
+                                   + float(path_model["height_b"]) * math.log10(hb / 1.5))
+                            noise = conf.NOISE_LEVEL if world_noise is None else float(world_noise)
+                            rssi = snr + noise
+                        else:
+                            loss = _p.estimate_path_loss(
+                                conf, d_m, conf.FREQ,
+                                self.nodes[a].antenna_height_m or 1.5,
+                                self.nodes[b].antenna_height_m or 1.5)
+                            rssi = conf.PTX + 2 * conf.GL - loss
+                        linked = rssi >= self.b_sens
+                    if linked:
+                        if b not in self.b_neighbours[a]:
+                            self.b_neighbours[a].append(b)
+                        if a not in self.b_neighbours[b]:
+                            self.b_neighbours[b].append(a)
+        for node in self.nodes:
+            node.channel_b = RadioChannel()
+        self.b_tx_airtime_ms_by_node = [0.0] * len(self.nodes)
+        self.away_ms = [0.0] * len(self.nodes)
+
+    def away_on_a(self, index, until):
+        """A single-radio client is on B until `until` and cannot hear A meanwhile."""
+        if index in getattr(self, "dual_radio", ()):
+            return
+        previous = self.away_from_a.get(index, 0.0)
+        if until > previous and self.away_ms:
+            self.away_ms[index] += until - max(previous, self.now)
+        self.away_from_a[index] = max(previous, until)
+
+    def airtime_ms_b(self, length, coding_rate=None):
+        from lib import phy as _p
+
+        return _p.airtime(
+            self.conf, self.b_sf, coding_rate or self.b_cr, length,
+            self.b_preset["bw"])
+
+    def _deliver_b(self, tx):
+        """Deliver one frame on the separate catch-up channel.
+
+        Channel B is a designed deployment: its own collision domain, busy time and faster preset.
+        It shares no busy time, airtime ring or interference with channel A.
+        """
+        packet = tx.packet
+        interferers = [o for o in self._overlapping(tx) if getattr(o, "channel", 0) == 1]
+        self._prune()
+        transmitting = {o.tx_node for o in interferers}
+        audience = self.b_neighbours[tx.tx_node]
+        tx_rssi = self.rssi[tx.tx_node]
+        self.nodes[tx.tx_node].channel_b.sense_busy(tx.start, tx.end)
+        for rx in audience:
+            if tx_rssi[rx] >= self.b_cad:
+                self.nodes[rx].channel_b.sense_busy(tx.start, tx.end)
+        for rx in audience:
+            rssi = tx_rssi[rx]
+            if rssi < self.b_sens:
+                self.stats["lost_to_noise_floor"] += 1
+                continue
+            if not self.nodes[rx].online or rx in transmitting:
+                if rx in transmitting:
+                    self.stats["lost_to_half_duplex"] += 1
+                continue
+            if (rx not in self.archive_indexes
+                    and self.away_from_a.get(rx, 0.0) <= tx.start):
+                # A single-radio client is only on B during its catch-up session.
+                continue
+            avail = self.link_availability.get((tx.tx_node, rx))
+            if avail is not None:
+                if avail <= 0.0 or _availability_uniform(
+                    tx.tx_node, rx, packet.id
+                ) >= avail:
+                    self.stats["lost_to_availability"] += 1
+                    continue
+            if not self._survives_capture_b(tx, rssi):
+                self.stats["lost_to_collision"] += 1
+                continue
+            if self._lost_to_phy(
+                rssi, packet.length, packet.coding_rate, rx, tx.start, tx.end,
+                preset=tx.preset,
+            ):
+                self.stats["lost_to_phy"] += 1
+                continue
+            self.stats["receptions"] += 1
+            previous_tx = self.current_tx
+            self.current_tx = tx
+            try:
+                outcome = self._receive(rx, packet, rssi)
+            finally:
+                self.current_tx = previous_tx
+            if outcome is not None:
+                pass
+
+    def _survives_capture_b(self, tx, rssi):
+        """Channel B has no capture model: its own busy time decides only collisions."""
+        return True
+
     def _deliver(self, tx):
         """Decide, at end of transmission, who actually received it."""
+        if getattr(tx, "channel", 0) == 1:
+            return self._deliver_b(tx)
         packet = tx.packet
         interferers = self._overlapping(tx)
         self._prune()
@@ -3839,6 +4085,10 @@ class Mesh:
                     trace["audience"][str(rx)] = "noise_floor"
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
+            if self.away_from_a.get(rx, 0.0) > tx.start and rx not in self.dual_radio:
+                if trace is not None:
+                    trace["audience"][str(rx)] = "away_b"
+                continue
             if not self.nodes[rx].online:
                 if trace is not None:
                     trace["audience"][str(rx)] = "offline"
@@ -3851,7 +4101,9 @@ class Mesh:
             if self.availability_k is not None:
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
-                    probability = avail ** self.availability_k
+                    source = self.link_availability_source.get((tx.tx_node, rx))
+                    exponent = 1.0 if source in ("table", "table-imputed") else self.availability_k
+                    probability = avail ** exponent
                     if probability <= 0.0 or _availability_uniform(
                         tx.tx_node, rx, packet.id
                     ) >= probability:
@@ -3974,18 +4226,18 @@ class Mesh:
         if callback is not None and kind and str(kind).startswith("sr:"):
             callback(tx_node, rx, kind)
 
-    def _length_loss_success(self, level, length, coding_rate):
+    def _length_loss_success(self, level, length, coding_rate, sf=None):
         """The success probability for one RSSI level under the selected length-loss model."""
         import lib.radio_loss as radio_loss
 
         model = getattr(self, "length_loss_model", "sim")
         if model == "sim":
             return radio_loss.payload_success_probability(
-                self.conf, level, coding_rate, length
+                self.conf, level, coding_rate, length, sf=sf
             )
         reference = self.conf.PHY_LOSS_REFERENCE_PACKET_BYTES
         base = radio_loss.payload_success_probability(
-            self.conf, level, coding_rate, reference
+            self.conf, level, coding_rate, reference, sf=sf
         )
         if model == "none":
             return base
@@ -3996,7 +4248,8 @@ class Mesh:
         airtime_s = self.airtime_ms(length, coding_rate) / 1000.0
         return base * math.exp(-((airtime_s / tau) ** gamma))
 
-    def _lost_to_phy(self, rssi, length, coding_rate=None, rx=None, start=0.0, end=0.0):
+    def _lost_to_phy(self, rssi, length, coding_rate=None, rx=None, start=0.0, end=0.0,
+                     preset=None):
         """The empirical SNR-to-PER curve. More redundancy survives a worse link.
 
         One draw whatever the profile, and noise arrives as an RSSI penalty - TRANSPORT.md.
@@ -4010,9 +4263,10 @@ class Mesh:
         if not self.conf.PHY_LOSS_MODEL_ENABLED:
             return False
         cr = coding_rate or self.conf.current_preset["cr"]
+        sf = (preset or self.conf.current_preset)["sf"]
 
         def success(level):
-            return self._length_loss_success(level, length, cr)
+            return self._length_loss_success(level, length, cr, sf=sf)
 
         draw = self.rng.random()
         if self.noise is None or rx is None:
@@ -6026,6 +6280,8 @@ class Mesh:
         periodic_interval_s=None,
         spoof_origin=None,
         gate_retry=False,
+        channel=0,
+        preset=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -6200,6 +6456,8 @@ class Mesh:
             opaque=opaque,
             aead_channel=aead_channel,
         )
+        packet.channel = int(channel or 0)
+        packet.preset = preset
         if spoof_origin is not None:
             packet.origin = spoof_origin
         self._apply_hop_policy(radio, packet)
@@ -6469,8 +6727,10 @@ def build(
     terrain=None,
     fixed_links=None,
     link_availability=None,
+    link_availability_source=None,
     sense=None,
     availability_k=None,
+    background_busy_percent=0.0,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
@@ -6633,8 +6893,10 @@ def build(
         zero_hop_relay=zero_hop_relay,
         fixed_links=fixed_links,
         link_availability=link_availability,
+        link_availability_source=link_availability_source,
         sense=sense,
         availability_k=availability_k,
+        background_busy_percent=background_busy_percent,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(

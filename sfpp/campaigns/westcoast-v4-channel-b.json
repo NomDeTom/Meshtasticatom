@@ -1,0 +1,116 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-channel-b",
+ "question": "At x1 and x2 NYC text rate, does moving SF++ catch-up to a separate SHORT_FAST channel (adverts on A; SHORT_TURBO bracket; adverts-on-B, designed back-channel and 0.2 dual-radio arms) save main-channel utilisation at acceptable tau90 and bottom-fifth/far-group completeness, against flooding only and SF++ on A? Pass lines: main-channel node p50/p90 saved vs SF++ on A; tau90; history completeness.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "flood": [
+   "--baseline"
+  ],
+  "sfpp-a": [
+   "--mvp"
+  ],
+  "b-fast-evidence": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "evidence"
+  ],
+  "b-fast-adverts": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "evidence",
+   "--second-channel-adverts"
+  ],
+  "b-fast-designed": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "designed"
+  ],
+  "b-turbo-evidence": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_TURBO",
+   "--back-channel",
+   "evidence"
+  ],
+  "b-fast-dual": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "evidence",
+   "--dual-radio-share",
+   "0.2"
+  ]
+ },
+ "cells": {
+  "x1": [
+   "--density",
+   "2.51"
+  ],
+  "x2": [
+   "--density",
+   "5.02"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-channel-b-{sha}"
+}

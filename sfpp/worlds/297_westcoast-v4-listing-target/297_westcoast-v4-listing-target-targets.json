@@ -1,0 +1,295 @@
+{
+ "world": "3xx",
+ "node_count": 297,
+ "observer_count": 44,
+ "window": "2026-12-03T00:00Z-06:00Z",
+ "source": "scripts/build_targets.py over the local capture",
+ "utilisation_pct": {
+  "all": {
+   "n": 105,
+   "p50": 8.5388,
+   "p90": 16.6692
+  },
+  "routers": {
+   "n": 19,
+   "p50": 11.5326,
+   "p90": 19.8628
+  },
+  "non_routers": {
+   "n": 86,
+   "p50": 7.8275,
+   "p90": 15.6997
+  },
+  "share_reports_above_25": 0.0208
+ },
+ "hearing": {
+  "position": {
+   "conditioned_packets": 659,
+   "training": {
+    "packets": 539,
+    "heard_share": 0.8179,
+    "receivers_per_packet": 14.328,
+    "hop_counts": {
+     "0": 5.6,
+     "1": 9.7,
+     "2": 16.7,
+     "3": 21.8,
+     "4": 19.4,
+     "5": 16.1,
+     "6": 7.2,
+     "7": 3.6
+    },
+    "direct_snr_p10_p50_p90": [
+     -9.0,
+     1.5,
+     11.25
+    ]
+   },
+   "holdout": {
+    "packets": 574,
+    "heard_share": 0.871,
+    "receivers_per_packet": 4.068,
+    "hop_counts": {
+     "0": 6.2,
+     "1": 11.9,
+     "2": 15.8,
+     "3": 22.3,
+     "4": 18.9,
+     "5": 14.0,
+     "6": 7.7,
+     "7": 3.2
+    },
+    "direct_snr_p10_p50_p90": [
+     -9.5,
+     0.0,
+     8.0
+    ]
+   }
+  },
+  "nodeinfo": {
+   "conditioned_packets": 392,
+   "training": {
+    "packets": 350,
+    "heard_share": 0.8929,
+    "receivers_per_packet": 15.411,
+    "hop_counts": {
+     "0": 7.4,
+     "1": 13.1,
+     "2": 18.7,
+     "3": 20.7,
+     "4": 16.1,
+     "5": 12.7,
+     "6": 6.8,
+     "7": 4.5
+    },
+    "direct_snr_p10_p50_p90": [
+     -9.0,
+     0.0,
+     10.0
+    ]
+   },
+   "holdout": {
+    "packets": 322,
+    "heard_share": 0.8214,
+    "receivers_per_packet": 4.513,
+    "hop_counts": {
+     "0": 8.3,
+     "1": 15.2,
+     "2": 18.4,
+     "3": 21.1,
+     "4": 15.3,
+     "5": 11.6,
+     "6": 6.0,
+     "7": 4.1
+    },
+    "direct_snr_p10_p50_p90": [
+     -10.0,
+     0.0,
+     7.5
+    ]
+   }
+  },
+  "telemetry": {
+   "conditioned_packets": 257,
+   "training": {
+    "packets": 238,
+    "heard_share": 0.9261,
+    "receivers_per_packet": 16.331,
+    "hop_counts": {
+     "0": 7.5,
+     "1": 18.2,
+     "2": 18.9,
+     "3": 22.8,
+     "4": 16.1,
+     "5": 10.7,
+     "6": 3.6,
+     "7": 2.2
+    },
+    "direct_snr_p10_p50_p90": [
+     -8.75,
+     -0.75,
+     8.25
+    ]
+   },
+   "holdout": {
+    "packets": 213,
+    "heard_share": 0.8288,
+    "receivers_per_packet": 4.611,
+    "hop_counts": {
+     "0": 10.8,
+     "1": 20.3,
+     "2": 16.8,
+     "3": 22.1,
+     "4": 15.6,
+     "5": 9.9,
+     "6": 3.0,
+     "7": 1.5
+    },
+    "direct_snr_p10_p50_p90": [
+     -9.75,
+     -0.5,
+     7.75
+    ]
+   }
+  }
+ },
+ "direct_success_by_snr": {
+  "-20": {
+   "links": 1,
+   "opportunities": 2,
+   "successes": 0,
+   "rate": 0.0,
+   "ci95": [
+    0.0,
+    0.6576
+   ]
+  },
+  "-17": {
+   "links": 5,
+   "opportunities": 13,
+   "successes": 0,
+   "rate": 0.0,
+   "ci95": [
+    0.0,
+    0.2281
+   ]
+  },
+  "-14": {
+   "links": 38,
+   "opportunities": 135,
+   "successes": 11,
+   "rate": 0.0815,
+   "ci95": [
+    0.0461,
+    0.14
+   ]
+  },
+  "-11": {
+   "links": 76,
+   "opportunities": 370,
+   "successes": 16,
+   "rate": 0.0432,
+   "ci95": [
+    0.0268,
+    0.0691
+   ]
+  },
+  "-8": {
+   "links": 62,
+   "opportunities": 249,
+   "successes": 38,
+   "rate": 0.1526,
+   "ci95": [
+    0.1132,
+    0.2025
+   ]
+  },
+  "-5": {
+   "links": 40,
+   "opportunities": 198,
+   "successes": 45,
+   "rate": 0.2273,
+   "ci95": [
+    0.1744,
+    0.2905
+   ]
+  },
+  "-2": {
+   "links": 28,
+   "opportunities": 85,
+   "successes": 16,
+   "rate": 0.1882,
+   "ci95": [
+    0.1193,
+    0.2841
+   ]
+  },
+  "1": {
+   "links": 23,
+   "opportunities": 81,
+   "successes": 15,
+   "rate": 0.1852,
+   "ci95": [
+    0.1156,
+    0.2833
+   ]
+  },
+  "4": {
+   "links": 16,
+   "opportunities": 69,
+   "successes": 20,
+   "rate": 0.2899,
+   "ci95": [
+    0.1962,
+    0.4057
+   ]
+  },
+  "7": {
+   "links": 10,
+   "opportunities": 18,
+   "successes": 2,
+   "rate": 0.1111,
+   "ci95": [
+    0.031,
+    0.328
+   ]
+  },
+  "10": {
+   "links": 13,
+   "opportunities": 158,
+   "successes": 139,
+   "rate": 0.8797,
+   "ci95": [
+    0.8198,
+    0.9216
+   ]
+  },
+  "13": {
+   "links": 1,
+   "opportunities": 5,
+   "successes": 0,
+   "rate": 0.0,
+   "ci95": [
+    0.0,
+    0.4345
+   ]
+  }
+ },
+ "density": {
+  "o_cap": 1719,
+  "o_sim1": 1104,
+  "in_world_hearing_share": 0.6205,
+  "value": 2.509,
+  "note": "generator-only count at density 1 with --observed-per-role-rates and the capture text rate; see world-v4/generator-count.json"
+ },
+ "text": {
+  "world_texts_6h": 23,
+  "sim_nyc_texts_6h_density1": 110,
+  "capture_rate_fraction_of_nyc": 0.2091
+ },
+ "per_role_rates": {
+  "flag": "--observed-per-role-rates",
+  "profile": "westcoast",
+  "source": "existing sim profile; not recomputed here"
+ }
+}

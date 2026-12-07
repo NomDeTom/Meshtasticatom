@@ -1,0 +1,78 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-capacity-534",
+ "question": "534-node cross-check at x1 and x4: flooding vs SF++, background 0, same NYC text rate and k=3, on the 534 world's own targets.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/534_westcoast-v4/534_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "flood": [
+   "--baseline"
+  ],
+  "sfpp": [
+   "--mvp"
+  ]
+ },
+ "cells": {
+  "x1": [
+   "--density",
+   "1.521"
+  ],
+  "x4": [
+   "--density",
+   "6.084"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-capacity-534-{sha}"
+}

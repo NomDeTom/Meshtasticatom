@@ -1118,7 +1118,7 @@ def apply_mvp(opts):
     return opts
 
 
-def whole_window_capacity(rule, writes, window_count, observed):
+def whole_window_capacity(rule, writes, window_count, observed, maximum=48):
     """The W-advert capacity under one rule, clamped to [4, 48].
 
     `writes` is what the archive wrote since its previous advert; `window_count` is the set it
@@ -1135,7 +1135,7 @@ def whole_window_capacity(rule, writes, window_count, observed):
         capacity = math.ceil(1.5 * writes)
     else:
         capacity = int(rule)
-    return max(4, min(48, capacity))
+    return max(4, min(int(maximum), capacity))
 
 
 def progress_line(
@@ -1271,12 +1271,13 @@ class Campaign:
         self.range_depth_max = 0
         self.advert_arm = getattr(opts, "advert_arm", "B")
         raw_capacity = str(getattr(opts, "advert_window_capacity", None) or "48")
+        self.advert_window_max = int(getattr(opts, "advert_window_max", 48) or 48)
         self.advert_window_capacity_adaptive = raw_capacity == "adaptive"
         self.advert_window_capacity_per_peer = raw_capacity == "per-peer"
         self.advert_window_capacity = (
-            48
+            self.advert_window_max
             if self.advert_window_capacity_adaptive or self.advert_window_capacity_per_peer
-            else max(4, min(48, int(raw_capacity)))
+            else max(4, min(self.advert_window_max, int(raw_capacity)))
         )
         # The firmware's sfpp_window_capacity: size the sketch from the window it covers.
         self.window_aware_capacity = bool(
@@ -1566,8 +1567,13 @@ class Campaign:
             link_availability=(
                 self.scenario.link_availability if self.scenario is not None else None
             ),
+            link_availability_source=(
+                getattr(self.scenario, "link_availability_source", None)
+                if self.scenario is not None else None
+            ),
             sense=(self.scenario.sense if self.scenario is not None else None),
             availability_k=getattr(opts, "availability_k", None),
+            background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
                 if self.scenario is not None
@@ -1622,6 +1628,13 @@ class Campaign:
             getattr(opts, "sfpp_relay_dedupe", False)
         )
         self.mesh.on_sfpp_relay_dedupe = self._on_sfpp_relay_dedupe
+        self.second_channel_preset = getattr(opts, "second_channel_preset", None)
+        self.b_catchup_waits = []
+        self._b_request_ms = {}
+        self.second_channel_adverts = bool(
+            getattr(opts, "second_channel_adverts", False))
+        self.dual_radio_share = float(getattr(opts, "dual_radio_share", 0.0) or 0.0)
+        self.back_channel = str(getattr(opts, "back_channel", "none") or "none")
         self.mesh.length_loss_model = self.length_loss_model
         self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
         self.mesh.steep_loss_exponent = self.steep_loss_exponent
@@ -2089,6 +2102,64 @@ class Campaign:
             for server in self.servers.values():
                 server.sid_cache.clear()
 
+    @staticmethod
+    def _greedy_pick(adjacency, candidates, bottom, count):
+        """Greedily pick archives that shorten the bottom fifth's path to the nearest one."""
+        nodes = set(adjacency) | {b for row in adjacency.values() for b in row} | set(bottom)
+        reverse = {n: [] for n in nodes}
+        for a, row in adjacency.items():
+            for b in row:
+                reverse.setdefault(b, []).append(a)
+        dist = {}
+        for candidate in candidates:
+            seen = {candidate: 0}
+            frontier = [candidate]
+            while frontier:
+                nxt = []
+                for node in frontier:
+                    for peer in reverse.get(node, ()):
+                        if peer not in seen:
+                            seen[peer] = seen[node] + 1
+                            nxt.append(peer)
+                frontier = nxt
+            dist[candidate] = seen
+        chosen = []
+        for _ in range(count):
+            best = None
+            best_cost = None
+            for candidate in candidates:
+                if candidate in chosen:
+                    continue
+                reach = dist[candidate]
+                cost = sum(
+                    min([reach[b] for b in bottom if b in reach] or [99])
+                    for b in bottom
+                )
+                if best_cost is None or cost < best_cost:
+                    best, best_cost = candidate, cost
+            if best is None:
+                break
+            chosen.append(best)
+        return sorted(chosen)
+
+    def _greedy_archives(self, count):
+        scenario = getattr(self, "scenario", None)
+        adjacency = {}
+        if scenario is not None and getattr(scenario, "links", None):
+            avail = getattr(scenario, "link_availability", {}) or {}
+            for (a, b) in scenario.links:
+                value = avail.get((a, b))
+                if value is None or value >= 0.1:
+                    adjacency.setdefault(a, []).append(b)
+        else:
+            adjacency = {i: list(row) for i, row in enumerate(self.mesh.neighbours)}
+        degree = {i: len(row) for i, row in adjacency.items()}
+        ranked = sorted(range(self.opts.nodes), key=lambda i: (degree.get(i, 0), i))
+        bottom = ranked[: max(1, len(ranked) // 5)]
+        candidates = list(getattr(scenario, "observers", None) or [])
+        candidates = [c for c in candidates if c < self.opts.nodes] or list(range(self.opts.nodes))
+        return self._greedy_pick(adjacency, candidates, bottom, count)
+
     def _place_servers(self, archive=True):
         """Choose the archive positions, or with `archive=False` mark them without running one.
 
@@ -2099,7 +2170,11 @@ class Campaign:
             if self.scenario is not None and self.scenario.archives
             else []
         )
-        if recorded:
+        selection = str(getattr(self.opts, "archive_selection", "recorded") or "recorded")
+        if archive and selection == "greedy-bottom-fifth":
+            indexes = self._greedy_archives(self.server_count())
+            wanted = len(indexes)
+        elif recorded:
             indexes = recorded
             wanted = len(indexes)
         else:
@@ -2194,6 +2269,24 @@ class Campaign:
                 self.servers[i].liar = True
         if self.mvp:
             self._schedule_maintenance()
+        if self.second_channel_preset:
+            path_model = None
+            world_noise = None
+            topology_file = getattr(self.opts, "topology_file", None)
+            if topology_file:
+                try:
+                    radio = (json.loads(Path(topology_file).read_text())
+                             .get("radio_model") or {})
+                    path_model = radio.get("path_loss")
+                    world_noise = radio.get("default_noise_dbm")
+                except (OSError, ValueError):
+                    path_model = None
+            self.mesh.enable_second_channel(
+                self.second_channel_preset, list(self.servers.keys()),
+                back_channel=self.back_channel,
+                dual_radio_share=self.dual_radio_share,
+                path_model=path_model, world_noise=world_noise,
+            )
 
     def _place_observers(self):
         """Pick ordinary nodes spread through the mesh, preferring the middle over the fringe."""
@@ -2243,6 +2336,18 @@ class Campaign:
         if self.warmup_ms and packet.id in getattr(self.generator, "warmup_ids", ()):
             return
         kind = packet.kind or str(packet.portnum)
+        # A direct copy can arrive after a relayed first copy; the direct set is updated
+        # before the first-copy dedup so any 0-hop copy counts.
+        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+            heard = self.observer_by_class.setdefault(kind, {})
+            entry = heard.setdefault(
+                packet.id,
+                {"nodes": 0, "hops": [], "snr": [], "observers": set(),
+                 "hearings": [], "direct": set(), "sender": None},
+            )
+            entry["sender"] = packet.origin
+            if packet.hops_taken() == 0:
+                entry["direct"].add(node.index)
         seen = self.heard_by_class.setdefault(kind, {})
         key = (node.index, packet.id)
         if key in seen:
@@ -2261,7 +2366,8 @@ class Campaign:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
                 packet.id,
-                {"nodes": 0, "hops": [], "snr": [], "observers": set(), "hearings": []},
+                {"nodes": 0, "hops": [], "snr": [], "observers": set(),
+                 "hearings": [], "direct": set(), "sender": packet.origin},
             )
             entry["nodes"] += 1
             entry["observers"].add(node.index)
@@ -5041,6 +5147,17 @@ class Campaign:
             return False
         # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
         priority = M.PRIORITY_BACKGROUND if self.mvp else None
+        b_kinds = ("sr:item_request", "sr:item_frame", "sr:provide", "sr:not_held",
+                   "sr:frame_request", "sr:enum_provide")
+        use_b = bool(self.mesh.second_channel_preset) and (
+            str(kind) in b_kinds
+            or (self.second_channel_adverts and str(kind).startswith("sr:advert")))
+        channel = 1 if use_b else 0
+        preset = self.mesh.b_preset if use_b else None
+        if use_b and src not in set(self.mesh.archive_indexes):
+            self.mesh.away_on_a(src, self.mesh.now + 120000.0)
+        if use_b and kind == "sr:item_request":
+            self._b_request_ms[src] = self.mesh.now
         if dst is None or direct:
             self.mesh.originate(
                 src,
@@ -5058,15 +5175,19 @@ class Campaign:
                 ),
                 hop_limit=hop_limit,
                 priority=priority,
+                channel=channel,
+                preset=preset,
             )
         else:
             self._unicast(
-                src, dst, kind, payload, length, hop_limit=hop_limit, priority=priority
+                src, dst, kind, payload, length, hop_limit=hop_limit, priority=priority,
+                channel=channel, preset=preset,
             )
         return True
 
     def _unicast(
-        self, src, dst, kind, payload, length, attempt=0, hop_limit=None, priority=None
+        self, src, dst, kind, payload, length, attempt=0, hop_limit=None, priority=None,
+        channel=0, preset=None,
     ):
         """An addressed SR message, by one of three routes.
 
@@ -5086,6 +5207,8 @@ class Campaign:
                 want_ack=False,
                 hop_limit=hop_limit,
                 priority=priority,
+                channel=channel,
+                preset=preset,
             )
         if self.dm_transport == "transport":
             packet = self.mesh.originate(
@@ -5097,6 +5220,8 @@ class Campaign:
                 destination=dst,
                 want_ack=True,
                 priority=priority,
+                channel=channel,
+                preset=preset,
             )
             if packet is not None:
                 self.counters.dm_via_transport += 1
@@ -5104,14 +5229,16 @@ class Campaign:
         path = self._path(src, dst)
         if path is None or len(path) < 2:
             return
-        self._unicast_hop(path, 0, kind, payload, length, attempt)
+        self._unicast_hop(path, 0, kind, payload, length, attempt,
+                          channel=channel, preset=preset)
 
     @staticmethod
     def _addressed_hops(path):
         """Relays an addressed request took: the path's links minus the final delivery."""
         return max(0, len(path) - 2)
 
-    def _unicast_hop(self, path, i, kind, payload, length, attempt):
+    def _unicast_hop(self, path, i, kind, payload, length, attempt,
+                     channel=0, preset=None):
         if i >= len(path) - 1:
             # Addressed hop-by-hop carries no decrementing header; the path's links minus the
             # final one are the relays the request took, the same count as hops_taken.
@@ -5130,6 +5257,8 @@ class Campaign:
             payload=payload,
             destination=path[-1],
         )
+        packet.channel = channel
+        packet.preset = preset
         self.mesh.nodes[a].seen[packet.id] = self.mesh.now
         self.mesh.send(a, packet)
         # Reception on this hop is the transport's own draw, applied here because an addressed
@@ -5144,9 +5273,11 @@ class Campaign:
             if lost:
                 self._shrink_failure(self.servers.get(path[0]), decode=True)
                 if attempt < self.opts.sr_retries:
-                    self._unicast_hop(path, i, kind, payload, length, attempt + 1)
+                    self._unicast_hop(path, i, kind, payload, length, attempt + 1,
+                                      channel=channel, preset=preset)
                 return
-            self._unicast_hop(path, i + 1, kind, payload, length, attempt)
+            self._unicast_hop(path, i + 1, kind, payload, length, attempt,
+                              channel=channel, preset=preset)
 
         self.mesh.at(self.mesh.now + delay, onward)
 
@@ -5444,7 +5575,9 @@ class Campaign:
                     if bounds is None
                     else len(self._range_members(server, bounds[0], bounds[1]))
                 )
-            capacity = whole_window_capacity("window-aware", writes, window_count, writes)
+            capacity = whole_window_capacity(
+                "window-aware", writes, window_count, writes,
+                maximum=self.advert_window_max)
         elif self.advert_window_capacity_per_peer:
             observed = max(
                 (
@@ -5454,11 +5587,15 @@ class Campaign:
                 ),
                 default=writes,
             )
-            capacity = whole_window_capacity("per-peer", writes, 0, observed)
+            capacity = whole_window_capacity(
+                "per-peer", writes, 0, observed, maximum=self.advert_window_max)
         elif self.advert_window_capacity_adaptive:
-            capacity = whole_window_capacity("write-driven", writes, 0, writes)
+            capacity = whole_window_capacity(
+                "write-driven", writes, 0, writes, maximum=self.advert_window_max)
         else:
-            capacity = whole_window_capacity(str(self.advert_window_capacity), writes, 0, writes)
+            capacity = whole_window_capacity(
+                str(self.advert_window_capacity), writes, 0, writes,
+                maximum=self.advert_window_max)
         if self.shrink_on_loss:
             capacity = min(capacity, self._shrink_cap(server))
         return capacity
@@ -7441,6 +7578,10 @@ class Campaign:
             payload.get("signature_overhead") or 0
         ) != 0:
             return  # advert-only fields; a frame carrying one is from another shape
+        b_requests = getattr(self, "_b_request_ms", None)
+        requested_ms = b_requests.pop(node_index, None) if b_requests else None
+        if requested_ms is not None:
+            self.b_catchup_waits.append(max(0.0, self.mesh.now - float(requested_ms)))
         message_hash = payload.get("hash")
         part = payload.get("part")
         index = int(payload.get("index", 0))
@@ -9359,6 +9500,95 @@ class Campaign:
             "asymmetric_links": bool(getattr(conf, "MODEL_ASYMMETRIC_LINKS", False)),
         }
 
+    @staticmethod
+    def _text_history_groups(heard_text, texts, node_xy, archive_xy,
+                             degrees=None, presence=None, archive_hops=None,
+                             ring=None):
+        """Per-node text-history completeness, with the bottom fifth and the far group.
+
+        `heard_text` is one set of held text hashes per node; `node_xy` and `archive_xy` are
+        positions. The far group is the fifth of nodes farthest from the nearest archive.
+        """
+        import math
+        import statistics as st
+
+        total = len(texts)
+        n = len(heard_text)
+        if not total or not n:
+            return {"nodes": n, "p50": None, "bottom_fifth_mean": None,
+                    "far_fifth_mean": None}
+        wanted = set(texts)
+        completeness = [len(set(row) & wanted) / total for row in heard_text]
+        k = max(1, n // 5)
+        bottom = sorted(range(n), key=lambda i: completeness[i])[:k]
+        def group(indices):
+            out = {"completeness": round(
+                st.mean(completeness[i] for i in indices), 4)}
+            if degrees is not None:
+                out["degree"] = round(st.mean(degrees[i] for i in indices), 2)
+            if presence is not None:
+                vals = [presence[i] for i in indices if presence[i] is not None]
+                out["presence"] = round(st.mean(vals), 3) if vals else None
+            if archive_hops is not None:
+                vals = sorted(archive_hops[i] for i in indices
+                              if archive_hops[i] is not None)
+                out["archive_hops_p50"] = (
+                    round(st.median(vals), 1) if vals else None)
+                out["archive_hops_p90"] = (
+                    round(vals[min(len(vals) - 1, int(round(0.9 * (len(vals) - 1))))], 1)
+                    if vals else None)
+            if ring is not None:
+                out["ring_share"] = round(st.mean(
+                    1.0 if ring[i] else 0.0 for i in indices), 3)
+            return out
+
+        out = {
+            "nodes": n,
+            "per_node": [round(x, 4) for x in completeness],
+            "p50": round(st.median(completeness), 4),
+            "bottom_fifth_mean": group(bottom)["completeness"],
+            "bottom_fifth": group(bottom),
+            "far_fifth_mean": None,
+        }
+        if archive_xy:
+            distance = [
+                min(math.hypot(xy[0] - a[0], xy[1] - a[1]) for a in archive_xy)
+                for xy in node_xy
+            ]
+            far = sorted(range(n), key=lambda i: -distance[i])[:k]
+            out["far_fifth_mean"] = group(far)["completeness"]
+            out["far_fifth"] = group(far)
+        return out
+
+    def _archive_hops(self, archives):
+        """BFS from the archives over the world's own >=0.1 link graph.
+
+        The mesh's `neighbours` drop links below the preset's sensitivity, which cuts some
+        directed paths the world itself has. The world file is strongly connected at
+        availability >=0.1, which is the graph the placement and targets use.
+        """
+        adjacency = {}
+        scenario = getattr(self, "scenario", None)
+        if scenario is not None and getattr(scenario, "links", None):
+            avail = getattr(scenario, "link_availability", {}) or {}
+            for (a, b), _snr in scenario.links.items():
+                value = avail.get((a, b))
+                if value is None or value >= 0.1:
+                    adjacency.setdefault(a, []).append(b)
+        else:
+            adjacency = {i: list(row) for i, row in enumerate(self.mesh.neighbours)}
+        depth = {a: 0 for a in archives if a in adjacency or a in range(self.opts.nodes)}
+        frontier = list(depth)
+        while frontier:
+            nxt = []
+            for node in frontier:
+                for peer in adjacency.get(node, ()):
+                    if peer not in depth:
+                        depth[peer] = depth[node] + 1
+                        nxt.append(peer)
+            frontier = nxt
+        return depth
+
     def _report(self, wall_seconds):
         total = len(self.generator.text_order)
         depth_all = {}
@@ -9381,6 +9611,39 @@ class Campaign:
         )
         on_air = [rates[i] - overheard[i] for i in range(len(rates))]
         reach = self._reach_ceiling()
+        archives = sorted(self.servers)
+        hops = self._archive_hops(archives) if archives else {}
+        ring = [False] * self.opts.nodes
+        topology_file = getattr(self.opts, "topology_file", None)
+        if topology_file:
+            try:
+                rows = json.loads(Path(topology_file).read_text())["nodes"]
+                for row in rows:
+                    i = int(row.get("index", -1))
+                    if 0 <= i < len(ring) and str(row.get("position_source", "")) in (
+                        "placed-ring", "placed-ambiguous"):
+                        ring[i] = True
+            except (OSError, ValueError, KeyError):
+                pass
+        presence = []
+        for i in range(self.opts.nodes):
+            values = [
+                value for (a, _b), value in self.mesh.link_availability.items()
+                if a == i and value is not None
+            ]
+            presence.append(
+                sorted(values)[len(values) // 2] if values else None)
+        history = self._text_history_groups(
+            [self.heard_text[i] for i in range(self.opts.nodes)],
+            self.generator.text_order,
+            [(node.x, node.y) for node in self.mesh.nodes],
+            [(self.mesh.nodes[server.index].x, self.mesh.nodes[server.index].y)
+             for server in self.servers.values()],
+            degrees=[len(self.mesh.neighbours[i]) for i in range(self.opts.nodes)],
+            presence=presence,
+            archive_hops=[hops.get(i, 99) for i in range(self.opts.nodes)],
+            ring=ring,
+        )
 
         report = {
             "seed": self.seed,
@@ -9390,6 +9653,38 @@ class Campaign:
             # Whether SF++ ran at all, and which world supplied the geometry and links. A report
             # that does not name its world cannot be compared with one measured over another.
             "sfpp_enabled": self.arm != "none" and not getattr(self.opts, "baseline", False),
+            "text_history": history,
+            "second_channel": (
+                {
+                    "node_channel_util_percent": self._dist([
+                        node.channel_b.channel_utilization_percent(self.mesh.now)
+                        for node in self.mesh.nodes
+                    ]),
+                    "tau90_s": (
+                        round(sorted(self.b_catchup_waits)[
+                            max(0, int(0.9 * len(self.b_catchup_waits)) - 1)] / 1000.0, 1)
+                        if self.b_catchup_waits else None),
+                    "frames": len(self.b_catchup_waits),
+                    "away_seconds_total": round(sum(self.mesh.away_ms) / 1000.0, 1),
+                    "away_seconds_per_single_radio_client": (
+                        round(sum(self.mesh.away_ms) / 1000.0
+                              / max(1, self.opts.nodes - len(self.mesh.archive_indexes)), 1)),
+                    "cache_audience": (lambda audience: {
+                        "nodes": len(audience),
+                        "indices": audience,
+                        "completeness": (
+                            round(sum(history["per_node"][i] for i in audience)
+                                  / max(1, len(audience)), 4)
+                            if audience else None),
+                    })(sorted({
+                        i for a in self.mesh.archive_indexes
+                        for i in (self.mesh.b_neighbours[a] if self.mesh.b_neighbours else [])
+                        if i not in self.mesh.archive_indexes
+                    })),
+                    "nodes": len(self.mesh.nodes),
+                }
+                if self.mesh.b_neighbours is not None else None
+            ),
             "world": self.world_identity(),
             "wall_seconds": round(wall_seconds, 1),
             "opts": {
@@ -9974,6 +10269,38 @@ class Campaign:
             "p90_s": at(0.9),
         }
 
+    @staticmethod
+    def _observer_direct_bins(observed, observers, links, sources=None, only_source=None):
+        """Direct success per observer link, binned by the world's link SNR.
+
+        An opportunity is a conditioned packet from the sender at an observer that has a decode
+        link; a success is any 0-hop copy at that observer, not only the first copy. `only_source`
+        keeps one presence source, so the table-sourced links can be checked against the table.
+        """
+        bins = {}
+        for entry in observed.values():
+            sender = entry.get("sender")
+            if sender is None:
+                continue
+            direct = entry.get("direct") or ()
+            for observer in observers:
+                snr = links.get((sender, observer))
+                if snr is None:
+                    continue
+                if only_source is not None and (sources or {}).get((sender, observer)) != only_source:
+                    continue
+                edge = int((float(snr) + 20) // 3) * 3 - 20
+                row = bins.setdefault(str(edge), {"opportunities": 0, "successes": 0})
+                row["opportunities"] += 1
+                if observer in direct:
+                    row["successes"] += 1
+        for row in bins.values():
+            row["rate"] = (
+                round(row["successes"] / row["opportunities"], 4)
+                if row["opportunities"] else None
+            )
+        return bins
+
     def _class_report(self):
         """Sent against heard, per class, with per-node distributions and airtime actually spent.
 
@@ -10041,21 +10368,13 @@ class Campaign:
                 receivers = [entry["nodes"] for entry in observed.values()]
                 hops = [hop for entry in observed.values() for hop in entry["hops"]]
                 snr = [value for entry in observed.values() for value in entry["snr"]]
-                bins = {}
-                for entry in observed.values():
-                    for hop, value in entry["hearings"]:
-                        if value is None:
-                            continue
-                        edge = int((value + 20) // 3) * 3 - 20
-                        row = bins.setdefault(str(edge), {"opportunities": 0, "successes": 0})
-                        row["opportunities"] += 1
-                        if hop == 0:
-                            row["successes"] += 1
-                for row in bins.values():
-                    row["rate"] = (
-                        round(row["successes"] / row["opportunities"], 4)
-                        if row["opportunities"] else None
-                    )
+                links = getattr(self.mesh, "fixed_links", None) or {}
+                sources = getattr(self.scenario, "link_availability_source", None) or {}
+                bins = self._observer_direct_bins(
+                    observed, self._target_observers, links, sources)
+                table_bins = self._observer_direct_bins(
+                    observed, self._target_observers, links, sources,
+                    only_source="table")
                 out[name].update(
                     {
                         "observer_conditioned_packets": conditioned,
@@ -10070,6 +10389,7 @@ class Campaign:
                         },
                         "observer_snr": self._dist(snr),
                         "observer_direct_success_by_snr": bins,
+                        "observer_direct_success_by_snr_table": table_bins,
                     }
                 )
             if name in self.archived_kinds and name != "text":
@@ -11628,6 +11948,40 @@ def build_parser():
         help="flat loss floor on every reception, on top of the modelled physics",
     )
     ap.add_argument(
+        "--background-busy-percent",
+        type=float,
+        default=0.0,
+        help="sensitivity arm: percent channel time with no packet, added to every node's utilisation",
+    )
+    ap.add_argument(
+        "--archive-selection",
+        choices=("recorded", "greedy-bottom-fifth"),
+        default="recorded",
+        help="recorded archives by uplink volume, or greedy placement for the bottom fifth",
+    )
+    ap.add_argument(
+        "--second-channel-preset",
+        default=None,
+        help="channel B: a separate slot for SF++ catch-up at this preset (SHORT_FAST)",
+    )
+    ap.add_argument(
+        "--second-channel-adverts",
+        action="store_true",
+        help="move SF++ adverts to channel B as well as the catch-up frames",
+    )
+    ap.add_argument(
+        "--dual-radio-share",
+        type=float,
+        default=0.0,
+        help="share of non-archive nodes with a second radio, so they hear channel A while on B",
+    )
+    ap.add_argument(
+        "--back-channel",
+        choices=("none", "evidence", "designed"),
+        default="none",
+        help="archive-to-archive links on channel B: evidence-only or designed within range",
+    )
+    ap.add_argument(
         "--availability-k",
         type=float,
         default=None,
@@ -11900,6 +12254,12 @@ def build_parser():
         default=0,
         choices=(0, 1, 4),
         help="Q2c: hybrid passive archives become active after H advert intervals",
+    )
+    ap.add_argument(
+        "--advert-window-max",
+        type=int,
+        default=48,
+        help="lever: the largest advert window the exchange may size itself to",
     )
     ap.add_argument(
         "--advert-window-capacity",

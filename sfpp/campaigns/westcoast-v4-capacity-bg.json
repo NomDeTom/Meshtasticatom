@@ -1,0 +1,104 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-capacity-bg",
+ "question": "On the calibrated 297-node v4 world at the NYC text rate, with current-firmware position behaviour on as the main arm, how far can the generator load rise (x1, x1.5, x2, x3) before text delivery or node utilisation breaks, and how much air does SF++ have? Background airtime is bracketed at 0 and at enough to reach the 8.5 % node-median target; position floor and relay dedup are ON in the main arm and OFF in the today's-fleet arm.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "nosfpp": [
+   "--baseline"
+  ],
+  "sfpp": [
+   "--mvp"
+  ]
+ },
+ "cells": {
+  "d1": [
+   "--density",
+   "2.51"
+  ],
+  "d1.5": [
+   "--density",
+   "3.77"
+  ],
+  "d2": [
+   "--density",
+   "5.02"
+  ],
+  "d3": [
+   "--density",
+   "7.53"
+  ],
+  "d2-bg4": [
+   "--density",
+   "5.02",
+   "--background-busy-percent",
+   "4"
+  ],
+  "d2-bg6": [
+   "--density",
+   "5.02",
+   "--background-busy-percent",
+   "6"
+  ],
+  "d1-flooroff": [
+   "--density",
+   "2.51",
+   "--no-position-floor",
+   "--no-position-relay-dedup"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-capacity-bg-{sha}"
+}

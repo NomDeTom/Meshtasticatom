@@ -1,0 +1,118 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-capacity-break",
+ "question": "Where does the calibrated 297-node world break at x4, x6 and x8, with background airtime 0 and at the per-arm matched level (+4.8 no-SF++, +3.3 SF++)? A/B SF++ off/on.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "nosfpp": [
+   "--baseline"
+  ],
+  "sfpp": [
+   "--mvp"
+  ]
+ },
+ "cells": {
+  "d4": [
+   "--density",
+   "10.04"
+  ],
+  "d6": [
+   "--density",
+   "15.06"
+  ],
+  "d8": [
+   "--density",
+   "20.08"
+  ],
+  "d4-bg48": [
+   "--density",
+   "10.04",
+   "--background-busy-percent",
+   "4.8"
+  ],
+  "d6-bg48": [
+   "--density",
+   "15.06",
+   "--background-busy-percent",
+   "4.8"
+  ],
+  "d8-bg48": [
+   "--density",
+   "20.08",
+   "--background-busy-percent",
+   "4.8"
+  ],
+  "d4-bg33": [
+   "--density",
+   "10.04",
+   "--background-busy-percent",
+   "3.3"
+  ],
+  "d6-bg33": [
+   "--density",
+   "15.06",
+   "--background-busy-percent",
+   "3.3"
+  ],
+  "d8-bg33": [
+   "--density",
+   "20.08",
+   "--background-busy-percent",
+   "3.3"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-capacity-break-{sha}"
+}

@@ -145,6 +145,37 @@ METRICS = {
     "observer_direct_success_by_snr": (
         "by_class", "position", "observer_direct_success_by_snr"
     ),
+    "observer_direct_success_by_snr_table": (
+        "by_class", "position", "observer_direct_success_by_snr_table"
+    ),
+    **{
+        f"observer_{name}_{field}": ("by_class", name, source)
+        for name in ("position", "telemetry", "nodeinfo", "text")
+        for field, source in (
+            ("heard_share_training", "observer_training_heard_share"),
+            ("heard_share_holdout", "observer_holdout_heard_share"),
+            ("conditioned_packets", "observer_conditioned_packets"),
+        )
+    },
+    **{
+        f"observer_{name}_receivers_mean": (
+            "by_class", name, "observer_receivers_per_packet", "mean")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
+    **{
+        f"observer_{name}_snr_median": ("by_class", name, "observer_snr", "median")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
+    **{
+        f"observer_{name}_direct_success_by_snr": (
+            "by_class", name, "observer_direct_success_by_snr")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
+    **{
+        f"observer_{name}_direct_success_by_snr_table": (
+            "by_class", name, "observer_direct_success_by_snr_table")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
     "hearing_position_sends": ("_derived", "hearing_position_sends"),
     "hearing_heard_share_on_air": ("_derived", "hearing_heard_share_on_air"),
     "hearing_receivers_mean_on_air": ("_derived", "hearing_receivers_mean_on_air"),
@@ -152,6 +183,25 @@ METRICS = {
         f"hearing_hops_{hop}_pct": ("_derived", f"hearing_hops_{hop}_pct")
         for hop in range(8)
     },
+    "channel_b_util_p50": ("second_channel", "node_channel_util_percent", "median"),
+    "channel_b_util_p90": ("second_channel", "node_channel_util_percent", "p90"),
+    "channel_b_tau90_s": ("second_channel", "tau90_s"),
+    "channel_b_frames": ("second_channel", "frames"),
+    "channel_b_away_seconds": ("second_channel", "away_seconds_total"),
+    "channel_b_cache_completeness": ("second_channel", "cache_audience", "completeness"),
+    "text_history_p50": ("text_history", "p50"),
+    "text_history_bottom_fifth": ("text_history", "bottom_fifth_mean"),
+    "text_history_far_fifth": ("text_history", "far_fifth_mean"),
+    "text_history_bottom_degree": ("text_history", "bottom_fifth", "degree"),
+    "text_history_bottom_presence": ("text_history", "bottom_fifth", "presence"),
+    "text_history_bottom_hops": ("text_history", "bottom_fifth", "archive_hops_p50"),
+    "text_history_bottom_hops_p90": ("text_history", "bottom_fifth", "archive_hops_p90"),
+    "text_history_far_degree": ("text_history", "far_fifth", "degree"),
+    "text_history_far_presence": ("text_history", "far_fifth", "presence"),
+    "text_history_far_hops": ("text_history", "far_fifth", "archive_hops_p50"),
+    "text_history_far_hops_p90": ("text_history", "far_fifth", "archive_hops_p90"),
+    "text_history_bottom_ring": ("text_history", "bottom_fifth", "ring_share"),
+    "text_history_far_ring": ("text_history", "far_fifth", "ring_share"),
     "chutil_p10": ("traffic", "node_channel_util_percent", "p10"),
     "chutil_median": ("traffic", "node_channel_util_percent", "median"),
     "chutil_p90": ("traffic", "node_channel_util_percent", "p90"),

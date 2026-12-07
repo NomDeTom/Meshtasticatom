@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from . import campaign
 from . import campaign_runner
 from . import collate
 from . import mesh as M
@@ -30,9 +31,9 @@ def _world():
         ],
         "links": [
             {"a": 0, "b": 1, "snr": 4.0, "avail": 0.75, "avail_kind": "success",
-             "snr_source": "measured", "samples": 4},
+             "avail_source": "table", "snr_source": "measured", "samples": 4},
             {"a": 1, "b": 0, "snr": 3.0, "avail": 0.5, "avail_kind": "listing",
-             "snr_source": "measured", "samples": 4},
+             "avail_source": "listing", "snr_source": "measured", "samples": 4},
         ],
         "sense": [[0, 1, -110.0]],
         "radio_model": {"deterministic": True, "default_noise_dbm": -109.5},
@@ -51,6 +52,8 @@ class Loader(unittest.TestCase):
         self.assertEqual(scenario.observers, [0, 1])
         self.assertEqual(scenario.holdout, [1])
         self.assertEqual(scenario.link_availability[(0, 1)], 0.75)
+        self.assertEqual(scenario.link_availability_source[(0, 1)], "table")
+        self.assertEqual(scenario.link_availability_source[(1, 0)], "listing")
         self.assertEqual(scenario.sense, [(0, 1, -110.0)])
 
 
@@ -79,6 +82,27 @@ class Availability(unittest.TestCase):
         self.assertEqual(self._deliver(mesh), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
 
+    def _rate(self, mesh, trials=400):
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        for packet_id in range(1, trials + 1):
+            tx = M.Transmission(
+                M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+            mesh._deliver(tx)
+        return len(received) / trials
+
+    def test_a_table_link_is_not_scaled_by_k(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5}, availability_k=2.0,
+            link_availability_source={(0, 1): "table"})
+        self.assertAlmostEqual(self._rate(mesh), 0.5, delta=0.08)
+
+    def test_a_measured_link_is_scaled_by_k(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5}, availability_k=2.0,
+            link_availability_source={(0, 1): "listing"})
+        self.assertAlmostEqual(self._rate(mesh), 0.25, delta=0.08)
+
     def test_off_by_default_and_on_a_v3_world(self):
         mesh = self._mesh(link_availability={}, availability_k=1.0)
         self.assertEqual(self._deliver(mesh), [1])
@@ -86,6 +110,138 @@ class Availability(unittest.TestCase):
         mesh = self._mesh(link_availability={(0, 1): 0.0})
         self.assertEqual(self._deliver(mesh), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+
+class TablePresenceMachinery(unittest.TestCase):
+    """k = 1 on a table-sourced link must reproduce the target's own per-opportunity rate."""
+
+    @staticmethod
+    def _default_decode(snr):
+        import math
+
+        from lib.phy import required_snr_db
+
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        p50 = required_snr_db(9) + conf.PHY_LOSS_P50_OFFSET_DB_BY_CR[5]
+        x = (snr - p50) / conf.PHY_LOSS_SNR_TRANSITION_DB
+        p = 1.0 / (1.0 + math.exp(-x))
+        return min(conf.PHY_LOSS_MAX_SUCCESS_PROB,
+                   max(conf.PHY_LOSS_MIN_SUCCESS_PROB, p))
+
+    def test_a_table_link_delivers_its_target_rate_at_k1(self):
+        # Bin centre, the target's own per-opportunity rate. The -14 bin is left out: its links
+        # sit below the SF9 sensitivity cliff (-12.5 dB SNR), which no presence draw can lift.
+        bins = ((-9.5, 0.0432), (-6.5, 0.1526), (-3.5, 0.2273),
+                (-0.5, 0.1882), (2.5, 0.1852), (5.5, 0.2899), (10.75, 0.8797))
+        for snr, target in bins:
+            conf = M.make_config(preset="MEDIUM_FAST", region="US")
+            avail = min(1.0, target / self._default_decode(snr))
+            mesh = M.build(
+                conf, 2, 2000.0, random.Random(3), min_dist=10.0,
+                fixed_links={(0, 1): snr, (1, 0): snr},
+                link_availability={(0, 1): avail}, availability_k=1.0,
+            )
+            mesh._receive = lambda rx, packet, rssi: "received"
+            trials = 500
+            for packet_id in range(1, trials + 1):
+                tx = M.Transmission(
+                    M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+                mesh._deliver(tx)
+            rate = mesh.stats["receptions"] / trials
+            self.assertAlmostEqual(rate, target, delta=0.045, msg=f"snr {snr}")
+
+
+class BackgroundBusy(unittest.TestCase):
+    def test_background_time_is_added_to_the_reported_utilisation(self):
+        node = M.Node(0, 0.0, 0.0)
+        node.log_airtime(0.0, 6000.0)  # 6 s of the 60 s ring is 10 %
+        self.assertAlmostEqual(node.channel_utilization_percent(0.0), 10.0, places=3)
+        node.background_busy_percent = 6.3
+        self.assertAlmostEqual(node.channel_utilization_percent(0.0), 16.3, places=3)
+
+    def test_zero_background_leaves_the_mesh_unchanged(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(conf, 2, 2000.0, random.Random(4), min_dist=10.0)
+        self.assertEqual(mesh.nodes[0].background_busy_percent, 0.0)
+
+
+class SecondChannel(unittest.TestCase):
+    def _mesh(self, snr=20.0):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(conf, 2, 2000.0, random.Random(5), min_dist=10.0,
+                       fixed_links={(0, 1): snr, (1, 0): snr})
+
+    def test_off_by_default(self):
+        mesh = self._mesh()
+        self.assertIsNone(mesh.b_neighbours)
+        self.assertIsNone(mesh.nodes[0].channel_b)
+
+    def test_a_b_frame_charges_b_busy_and_decodes(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0, 1])
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0,
+                            M.CLIENT, channel=1, preset=mesh.b_preset)
+        mesh._deliver(tx)
+        self.assertEqual(received, [1])
+        self.assertGreater(mesh.nodes[1].channel_b.channel_utilization_percent(100.0), 0.0)
+        self.assertEqual(mesh.nodes[1].channel_utilization_percent(100.0), 0.0)
+
+    def test_b_airtime_is_charged_to_b_and_uses_the_b_preset(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        packet = mesh.originate(0, 1, 40, channel=1, preset=mesh.b_preset)
+        self.assertEqual(packet.channel, 1)
+        self.assertEqual(mesh.tx_airtime_ms_by_node[0], 0.0)
+        mesh.run(mesh.now + 1000.0)
+        self.assertGreater(mesh.b_tx_airtime_ms_by_node[0], 0.0)
+        self.assertEqual(mesh.tx_airtime_ms_by_node[0], 0.0)
+        self.assertEqual(mesh.nodes[0].channel_utilization_percent(mesh.now), 0.0)
+
+    def test_short_turbo_airtime_is_less_than_short_fast(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        fast = mesh.airtime_ms_b(40)
+        mesh.enable_second_channel("SHORT_TURBO", [0])
+        turbo = mesh.airtime_ms_b(40)
+        self.assertLess(turbo, fast)
+
+    def test_a_queued_a_packet_is_not_sent_while_away(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        mesh.away_on_a(0, mesh.now + 500.0)
+        packet = mesh.originate(0, 1, 40)
+        mesh._service_queue(0)
+        self.assertEqual(mesh.transmissions, [])
+        self.assertTrue(mesh.nodes[0].queue)
+
+    def test_a_weak_link_does_not_exist_on_b(self):
+        mesh = self._mesh(snr=-20.0)
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        self.assertEqual(mesh.b_neighbours[0], [])
+
+    def test_a_designed_back_channel_builds_archive_links(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(conf, 4, 5000.0, random.Random(6), min_dist=10.0,
+                       fixed_links={(0, 1): 20.0, (1, 0): 20.0,
+                                    (2, 3): 20.0, (3, 2): 20.0})
+        mesh.enable_second_channel("SHORT_FAST", [0, 2], back_channel="designed")
+        self.assertIsInstance(mesh.b_neighbours[0], list)
+        self.assertIn(1, mesh.b_neighbours[0])
+
+    def test_away_client_misses_a_unless_it_has_a_second_radio(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        mesh.away_on_a(1, 200.0)
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+        mesh._deliver(tx)
+        self.assertEqual(received, [])
+        mesh.dual_radio.add(1)
+        mesh._deliver(tx)
+        self.assertEqual(received, [1])
 
 
 class SenseOnly(unittest.TestCase):
@@ -123,6 +279,8 @@ class ObserverMetrics(unittest.TestCase):
                     "observer_snr": {"median": 1.5},
                     "observer_direct_success_by_snr": {"-8": {"opportunities": 4,
                                                               "successes": 2}},
+                    "observer_direct_success_by_snr_table": {"-8": {"opportunities": 2,
+                                                                    "successes": 1}},
                 }
             }
         }
@@ -131,10 +289,139 @@ class ObserverMetrics(unittest.TestCase):
         self.assertEqual(out["observer_heard_share_holdout"], 0.4)
         self.assertEqual(out["observer_receivers_per_packet"], 13.5)
         self.assertIn("observer_direct_success_by_snr", out)
+        self.assertIn("observer_direct_success_by_snr_table", out)
+
+    def test_metrics_of_reports_every_class(self):
+        result = {"by_class": {
+            "position": {"observer_training_heard_share": 0.8,
+                         "observer_conditioned_packets": 10,
+                         "observer_receivers_per_packet": {"mean": 12.0},
+                         "observer_snr": {"median": 1.0}},
+            "telemetry": {"observer_training_heard_share": 0.9,
+                          "observer_conditioned_packets": 100,
+                          "observer_receivers_per_packet": {"mean": 11.0},
+                          "observer_snr": {"median": 0.5}},
+        }}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["observer_telemetry_heard_share_training"], 0.9)
+        self.assertEqual(out["observer_telemetry_receivers_per_packet"], 11.0)
+        self.assertEqual(out["observer_position_heard_share_training"], 0.8)
 
     def test_collate_knows_the_observer_fields(self):
         self.assertIn("observer_heard_share_training", collate.METRICS)
         self.assertIn("observer_direct_success_by_snr", collate.METRICS)
+        self.assertIn("observer_direct_success_by_snr_table", collate.METRICS)
+        self.assertIn("observer_telemetry_heard_share_training", collate.METRICS)
+        self.assertIn("observer_nodeinfo_direct_success_by_snr", collate.METRICS)
+        from . import results_view
+        self.assertIn("observer_direct_success_by_snr_table", results_view.ALWAYS_METRICS)
+
+
+class ObserverCensus(unittest.TestCase):
+    def _dummy(self):
+        return SimpleNamespace(
+            warmup_ms=0.0,
+            generator=SimpleNamespace(warmup_ids=set(), dm_sent={}),
+            heard_by_class={}, observer_by_class={},
+            _target_observers={1}, _holdout_observers=set(),
+            bin_ms=0.0, received_bins={}, hop_stats={},
+            mesh=SimpleNamespace(now=0.0, hop_limit_for=lambda index: 3,
+                                 fixed_links={(0, 1): 5.0}),
+            _archive_indexes=lambda: set(),
+        )
+
+    def test_a_direct_copy_after_a_relayed_first_is_counted(self):
+        dummy = self._dummy()
+        node = SimpleNamespace(index=1)
+        relayed = M.Packet(1, 0, M.BROADCAST, 40)
+        relayed.kind = "position"
+        relayed.hop_start, relayed.hop_limit = 1, 0
+        direct = M.Packet(1, 0, M.BROADCAST, 40)
+        direct.kind = "position"
+        direct.hop_start, direct.hop_limit = 0, 0
+        campaign.Campaign._note_class_reception(dummy, node, relayed, snr=5.0)
+        campaign.Campaign._note_class_reception(dummy, node, direct, snr=5.0)
+        entry = dummy.observer_by_class["position"][1]
+        self.assertEqual(entry["nodes"], 1)
+        self.assertEqual(entry["direct"], {1})
+
+    def test_direct_bins_use_the_link_snr_and_any_direct_copy(self):
+        observed = {1: {"sender": 0, "direct": {1}}}
+        bins = campaign.Campaign._observer_direct_bins(
+            observed, {1, 2}, {(0, 1): 5.0, (0, 2): 5.0})
+        self.assertEqual(bins["4"]["opportunities"], 2)
+        self.assertEqual(bins["4"]["successes"], 1)
+        self.assertEqual(bins["4"]["rate"], 0.5)
+
+    def test_direct_bins_can_keep_only_table_sourced_links(self):
+        observed = {1: {"sender": 0, "direct": {1}}}
+        sources = {(0, 1): "table", (0, 2): "listing"}
+        bins = campaign.Campaign._observer_direct_bins(
+            observed, {1, 2}, {(0, 1): 5.0, (0, 2): 5.0}, sources,
+            only_source="table")
+        self.assertEqual(bins["4"]["opportunities"], 1)
+        self.assertEqual(bins["4"]["successes"], 1)
+
+
+class TextHistory(unittest.TestCase):
+    def test_bottom_fifth_and_far_group_completeness(self):
+        texts = {"a", "b", "c", "d"}
+        heard = [
+            {"a", "b", "c", "d"},  # 1.0, nearest
+            {"a", "b", "c"},       # 0.75
+            {"a", "b"},            # 0.5
+            {"a"},                 # 0.25
+            set(),                 # 0.0, farthest
+        ]
+        xy = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (30.0, 0.0), (40.0, 0.0)]
+        out = campaign.Campaign._text_history_groups(
+            heard, texts, xy, [(0.0, 0.0)])
+        self.assertEqual(out["nodes"], 5)
+        self.assertAlmostEqual(out["p50"], 0.5, places=3)
+        self.assertAlmostEqual(out["bottom_fifth_mean"], 0.0, places=3)
+        self.assertAlmostEqual(out["far_fifth_mean"], 0.0, places=3)
+        out = campaign.Campaign._text_history_groups(
+            heard, texts, xy, [(0.0, 0.0)],
+            degrees=[4, 3, 2, 1, 0], presence=[0.5] * 5,
+            archive_hops=[1, 2, 3, 4, 5], ring=[False, False, False, False, True])
+        self.assertAlmostEqual(out["bottom_fifth"]["degree"], 0.0, places=3)
+        self.assertAlmostEqual(out["far_fifth"]["archive_hops_p50"], 5.0, places=3)
+        self.assertAlmostEqual(out["far_fifth"]["ring_share"], 1.0, places=3)
+
+    def test_metrics_of_carries_the_history_groups(self):
+        result = {"text_history": {"nodes": 5, "p50": 0.5,
+                                   "bottom_fifth_mean": 0.1,
+                                   "far_fifth_mean": 0.2}}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["text_history_bottom_fifth"], 0.1)
+        self.assertEqual(out["text_history_far_fifth"], 0.2)
+        result = {"second_channel": {"node_channel_util_percent": {"median": 1.5,
+                                                                   "p90": 2.5},
+                                      "tau90_s": 4.5}}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["channel_b_util_p50"], 1.5)
+        self.assertEqual(out["channel_b_util_p90"], 2.5)
+        self.assertEqual(out["channel_b_tau90_s"], 4.5)
+
+    def test_collate_and_results_view_know_the_history_groups(self):
+        self.assertIn("text_history_bottom_fifth", collate.METRICS)
+        from . import results_view
+        self.assertIn("text_history_bottom_fifth", results_view.ALWAYS_METRICS)
+
+
+class ArchivePlacement(unittest.TestCase):
+    def test_greedy_pick_shortens_the_bottom_fifth(self):
+        adjacency = {0: [1], 1: [2], 2: [3], 3: [4], 4: []}
+        chosen = campaign.Campaign._greedy_pick(
+            adjacency, [0, 4], bottom=[3, 4], count=1)
+        self.assertEqual(chosen, [4])
+
+
+class WindowLever(unittest.TestCase):
+    def test_the_advert_window_can_be_raised_above_the_firmware_48(self):
+        self.assertEqual(campaign.whole_window_capacity("192", 0, 0, 0, maximum=192), 192)
+        self.assertEqual(campaign.whole_window_capacity("192", 0, 0, 0), 48)
+        self.assertEqual(campaign.whole_window_capacity("96", 0, 0, 0, maximum=96), 96)
 
 
 class Warmup(unittest.TestCase):

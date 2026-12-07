@@ -1,0 +1,65 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-7xx-crosscheck",
+ "question": "Does the 534-node cross-check world, at its own density and targets and starting at the 3xx fitted k, agree? At most four cells, one seed.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/534_westcoast-v4/534_westcoast-v4-topology.json",
+  "--protocol",
+  "none",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.0267",
+  "--topology-inclusion",
+  "all",
+  "--no-position-floor",
+  "--no-position-relay-dedup"
+ ],
+ "arms": {
+  "availability": []
+ },
+ "cells": {
+  "k-3-d-1.52": [
+   "--availability-k",
+   "3",
+   "--density",
+   "1.52"
+  ],
+  "k-3-d-2.0": [
+   "--availability-k",
+   "3",
+   "--density",
+   "2.0"
+  ],
+  "k-4-d-1.52": [
+   "--availability-k",
+   "4",
+   "--density",
+   "1.52"
+  ],
+  "k-4-d-2.0": [
+   "--availability-k",
+   "4",
+   "--density",
+   "2.0"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-7xx-{sha}"
+}
