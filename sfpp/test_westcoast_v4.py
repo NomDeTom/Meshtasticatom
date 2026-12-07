@@ -406,6 +406,94 @@ class ChannelBClientSessions(unittest.TestCase):
             finally:
                 c.close()
 
+    def _gap_advert(self, c, node=1, archive=0):
+        from .sketchindex import BucketSummary
+
+        held = c.generator._make_object(0, c.mesh.new_packet_id(), 60)
+        held.rx_time = 1_000
+        missing = c.generator._make_object(0, c.mesh.new_packet_id(), 60)
+        missing.rx_time = 2_000
+        for obj in (held, missing):
+            c.generator.objects[obj.message_hash] = obj
+        c.heard_text[node].add(held.message_hash)
+        summary = BucketSummary(48)
+        for obj in (held, missing):
+            summary.add(c._sid(obj.message_hash), c._checksum(obj.message_hash))
+        c.b_gap_adverts[(node, archive)] = {
+            "whole_window": True, "t0": 0, "t1": 3600, "c": 48,
+            "count": 2, "sketch": summary,
+        }
+        return held, missing
+
+    def test_a_gap_pull_asks_only_for_the_missing_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-gap-pull",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                held, missing = self._gap_advert(c)
+                self.assertEqual(
+                    c._client_gap_ids(1, 0), [c._sid(missing.message_hash)]
+                )
+                captured = []
+                c._sr_send = lambda src, kind, payload, length, **kw: captured.append(
+                    (kind, payload)
+                )
+                self.assertTrue(c._begin_b_session(1))
+                self.assertEqual(captured[0][0], "sr:item_request")
+                self.assertEqual(
+                    captured[0][1]["ids"], [c._sid(missing.message_hash)]
+                )
+                self.assertEqual(c.b_gap_sessions, 1)
+            finally:
+                c.close()
+
+    def test_without_the_flag_the_session_asks_for_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                self._gap_advert(c)
+                self.assertIsNone(c._client_gap_ids(1, 0))
+                captured = []
+                c._sr_send = lambda src, kind, payload, length, **kw: captured.append(
+                    (kind, payload)
+                )
+                self.assertTrue(c._begin_b_session(1))
+                self.assertEqual(captured[0][0], "sr:client_request")
+                self.assertEqual(c.b_gap_sessions, 0)
+            finally:
+                c.close()
+
+    def test_a_not_held_reply_ends_a_gap_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-gap-pull",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                held, missing = self._gap_advert(c)
+                self.assertTrue(c._begin_b_session(1))
+                state = c.b_sessions[1]
+                self.assertEqual(state["expected"], 1)
+                c._recv_b_session_not_held(
+                    1, {"ids": [c._sid(missing.message_hash)]}
+                )
+                self.assertNotIn(1, c.b_sessions)
+            finally:
+                c.close()
+
     def test_off_by_default_leaves_the_a_path_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.json"
