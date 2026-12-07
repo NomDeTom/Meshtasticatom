@@ -129,22 +129,26 @@ class TablePresenceMachinery(unittest.TestCase):
                    max(conf.PHY_LOSS_MIN_SUCCESS_PROB, p))
 
     def test_a_table_link_delivers_its_target_rate_at_k1(self):
-        conf = M.make_config(preset="MEDIUM_FAST", region="US")
-        snr, target = -9.5, 0.0432
-        avail = min(1.0, target / self._default_decode(snr))
-        mesh = M.build(
-            conf, 2, 2000.0, random.Random(3), min_dist=10.0,
-            fixed_links={(0, 1): snr, (1, 0): snr},
-            link_availability={(0, 1): avail}, availability_k=1.0,
-        )
-        mesh._receive = lambda rx, packet, rssi: "received"
-        trials = 500
-        for packet_id in range(1, trials + 1):
-            tx = M.Transmission(
-                M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
-            mesh._deliver(tx)
-        rate = mesh.stats["receptions"] / trials
-        self.assertAlmostEqual(rate, target, delta=0.045)
+        # Bin centre, the target's own per-opportunity rate. The -14 bin is left out: its links
+        # sit below the SF9 sensitivity cliff (-12.5 dB SNR), which no presence draw can lift.
+        bins = ((-9.5, 0.0432), (-6.5, 0.1526), (-3.5, 0.2273),
+                (-0.5, 0.1882), (2.5, 0.1852), (5.5, 0.2899), (10.75, 0.8797))
+        for snr, target in bins:
+            conf = M.make_config(preset="MEDIUM_FAST", region="US")
+            avail = min(1.0, target / self._default_decode(snr))
+            mesh = M.build(
+                conf, 2, 2000.0, random.Random(3), min_dist=10.0,
+                fixed_links={(0, 1): snr, (1, 0): snr},
+                link_availability={(0, 1): avail}, availability_k=1.0,
+            )
+            mesh._receive = lambda rx, packet, rssi: "received"
+            trials = 500
+            for packet_id in range(1, trials + 1):
+                tx = M.Transmission(
+                    M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+                mesh._deliver(tx)
+            rate = mesh.stats["receptions"] / trials
+            self.assertAlmostEqual(rate, target, delta=0.045, msg=f"snr {snr}")
 
 
 class SenseOnly(unittest.TestCase):
