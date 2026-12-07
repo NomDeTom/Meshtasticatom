@@ -352,6 +352,12 @@ class TextHistory(unittest.TestCase):
         self.assertAlmostEqual(out["p50"], 0.5, places=3)
         self.assertAlmostEqual(out["bottom_fifth_mean"], 0.0, places=3)
         self.assertAlmostEqual(out["far_fifth_mean"], 0.0, places=3)
+        out = campaign.Campaign._text_history_groups(
+            heard, texts, xy, [(0.0, 0.0)],
+            degrees=[4, 3, 2, 1, 0], presence=[0.5] * 5,
+            archive_hops=[1, 2, 3, 4, 5])
+        self.assertAlmostEqual(out["bottom_fifth"]["degree"], 0.0, places=3)
+        self.assertAlmostEqual(out["far_fifth"]["archive_hops"], 5.0, places=3)
 
     def test_metrics_of_carries_the_history_groups(self):
         result = {"text_history": {"nodes": 5, "p50": 0.5,

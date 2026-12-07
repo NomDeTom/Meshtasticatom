@@ -9406,7 +9406,8 @@ class Campaign:
         }
 
     @staticmethod
-    def _text_history_groups(heard_text, texts, node_xy, archive_xy):
+    def _text_history_groups(heard_text, texts, node_xy, archive_xy,
+                             degrees=None, presence=None, archive_hops=None):
         """Per-node text-history completeness, with the bottom fifth and the far group.
 
         `heard_text` is one set of held text hashes per node; `node_xy` and `archive_xy` are
@@ -9424,11 +9425,24 @@ class Campaign:
         completeness = [len(set(row) & wanted) / total for row in heard_text]
         k = max(1, n // 5)
         bottom = sorted(range(n), key=lambda i: completeness[i])[:k]
+        def group(indices):
+            out = {"completeness": round(
+                st.mean(completeness[i] for i in indices), 4)}
+            if degrees is not None:
+                out["degree"] = round(st.mean(degrees[i] for i in indices), 2)
+            if presence is not None:
+                out["presence"] = round(st.mean(
+                    presence[i] for i in indices if presence[i] is not None), 3)
+            if archive_hops is not None:
+                out["archive_hops"] = round(st.mean(
+                    archive_hops[i] for i in indices), 2)
+            return out
+
         out = {
             "nodes": n,
             "p50": round(st.median(completeness), 4),
-            "bottom_fifth_mean": round(
-                st.mean(completeness[i] for i in bottom), 4),
+            "bottom_fifth_mean": group(bottom)["completeness"],
+            "bottom_fifth": group(bottom),
             "far_fifth_mean": None,
         }
         if archive_xy:
@@ -9437,8 +9451,8 @@ class Campaign:
                 for xy in node_xy
             ]
             far = sorted(range(n), key=lambda i: -distance[i])[:k]
-            out["far_fifth_mean"] = round(
-                st.mean(completeness[i] for i in far), 4)
+            out["far_fifth_mean"] = group(far)["completeness"]
+            out["far_fifth"] = group(far)
         return out
 
     def _report(self, wall_seconds):
@@ -9463,12 +9477,25 @@ class Campaign:
         )
         on_air = [rates[i] - overheard[i] for i in range(len(rates))]
         reach = self._reach_ceiling()
+        archives = sorted(self.servers)
+        hops = self.mesh.hops_from(archives) if archives else {}
+        presence = []
+        for i in range(self.opts.nodes):
+            values = [
+                value for (a, _b), value in self.mesh.link_availability.items()
+                if a == i and value is not None
+            ]
+            presence.append(
+                sorted(values)[len(values) // 2] if values else None)
         history = self._text_history_groups(
             [self.heard_text[i] for i in range(self.opts.nodes)],
             self.generator.text_order,
             [(node.x, node.y) for node in self.mesh.nodes],
             [(self.mesh.nodes[server.index].x, self.mesh.nodes[server.index].y)
              for server in self.servers.values()],
+            degrees=[len(self.mesh.neighbours[i]) for i in range(self.opts.nodes)],
+            presence=presence,
+            archive_hops=[hops.get(i, 99) for i in range(self.opts.nodes)],
         )
 
         report = {
