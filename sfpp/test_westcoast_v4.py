@@ -82,6 +82,27 @@ class Availability(unittest.TestCase):
         self.assertEqual(self._deliver(mesh), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
 
+    def _rate(self, mesh, trials=400):
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        for packet_id in range(1, trials + 1):
+            tx = M.Transmission(
+                M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+            mesh._deliver(tx)
+        return len(received) / trials
+
+    def test_a_table_link_is_not_scaled_by_k(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5}, availability_k=2.0,
+            link_availability_source={(0, 1): "table"})
+        self.assertAlmostEqual(self._rate(mesh), 0.5, delta=0.08)
+
+    def test_a_measured_link_is_scaled_by_k(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5}, availability_k=2.0,
+            link_availability_source={(0, 1): "listing"})
+        self.assertAlmostEqual(self._rate(mesh), 0.25, delta=0.08)
+
     def test_off_by_default_and_on_a_v3_world(self):
         mesh = self._mesh(link_availability={}, availability_k=1.0)
         self.assertEqual(self._deliver(mesh), [1])

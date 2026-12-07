@@ -2472,6 +2472,7 @@ class Mesh:
         fixed_links=None,
         link_reference_preset=None,
         link_availability=None,
+        link_availability_source=None,
         sense=None,
         availability_k=None,
         node_noise_dbm=None,
@@ -2519,6 +2520,9 @@ class Mesh:
         self.fixed_links = fixed_links
         # v4 presence: a listed link decodes only when this draw passes, then the PER draw.
         self.link_availability = dict(link_availability or {})
+        # Where each pair's presence came from. Table-sourced presence already encodes the
+        # capture's own per-opportunity rate, so k never scales it; k fits measured links only.
+        self.link_availability_source = dict(link_availability_source or {})
         self.availability_k = availability_k
         # Sense-only pairs (a, b, rssi_dbm): audible airtime, never a decode link.
         self.sense_pairs = list(sense or [])
@@ -3851,7 +3855,9 @@ class Mesh:
             if self.availability_k is not None:
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
-                    probability = avail ** self.availability_k
+                    source = self.link_availability_source.get((tx.tx_node, rx))
+                    exponent = 1.0 if source in ("table", "table-imputed") else self.availability_k
+                    probability = avail ** exponent
                     if probability <= 0.0 or _availability_uniform(
                         tx.tx_node, rx, packet.id
                     ) >= probability:
@@ -6469,6 +6475,7 @@ def build(
     terrain=None,
     fixed_links=None,
     link_availability=None,
+    link_availability_source=None,
     sense=None,
     availability_k=None,
     link_reference_preset=None,
@@ -6633,6 +6640,7 @@ def build(
         zero_hop_relay=zero_hop_relay,
         fixed_links=fixed_links,
         link_availability=link_availability,
+        link_availability_source=link_availability_source,
         sense=sense,
         availability_k=availability_k,
         link_reference_preset=link_reference_preset,

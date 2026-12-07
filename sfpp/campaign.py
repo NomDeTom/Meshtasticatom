@@ -1566,6 +1566,10 @@ class Campaign:
             link_availability=(
                 self.scenario.link_availability if self.scenario is not None else None
             ),
+            link_availability_source=(
+                getattr(self.scenario, "link_availability_source", None)
+                if self.scenario is not None else None
+            ),
             sense=(self.scenario.sense if self.scenario is not None else None),
             availability_k=getattr(opts, "availability_k", None),
             link_reference_preset=(
