@@ -1,20 +1,65 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "westcoast-v41-replay",
- "question": "Replay the capture's packets through the 314 v4.1 world and the 297 v4 world at three availability exponents. The replay fixes the unknown mask and the per-source rates, so a per-source miss is topology or presence, not traffic. Pass: the v4.1 arm reaches per-source reach correlation at least 0.5 and median |gap| at most 0.15 at its best k, and beats the v4 arm on both.",
+ "question": "Replay the capture's post-warmup packets through the 314 v4.1 world and the 297 v4 world at four availability exponents, with every originated packet counted as heard or missed and the two worlds' common 44 observers. Pass: the v4.1 arm reaches per-source reach correlation at least 0.5 and median |gap| at most 0.15 at its best k, and beats the v4 arm on both.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
- "base": ["--hours", "6", "--warmup-hours", "1", "--region", "US", "--preset", "MEDIUM_FAST", "--protocol", "none", "--topology-inclusion", "all", "--no-congestion-scaling", "--no-position-floor", "--no-position-relay-dedup", "--density", "1.0", "--text-per-hour", "0.0335"],
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335"
+ ],
  "arms": {
-  "v41": ["--topology-file", "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json", "--replay", "sfpp/replays/314_westcoast-v4-1-replay.json"],
-  "v4": ["--topology-file", "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json", "--replay", "sfpp/replays/297_westcoast-v4-replay.json"]
+  "v41": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "v4": [
+   "--topology-file",
+   "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+   "--replay",
+   "sfpp/replays/297_westcoast-v4-replay.json"
+  ]
  },
  "cells": {
-  "k0.5": ["--availability-k", "0.5"],
-  "k1": ["--availability-k", "1.0"],
-  "k2": ["--availability-k", "2.0"]
+  "k0.25": [
+   "--availability-k",
+   "0.25"
+  ],
+  "k0.5": [
+   "--availability-k",
+   "0.5"
+  ],
+  "k1": [
+   "--availability-k",
+   "1.0"
+  ],
+  "k2": [
+   "--availability-k",
+   "2.0"
+  ]
  },
- "seeds": [7],
+ "seeds": [
+  7
+ ],
  "parallel": 2
 }
