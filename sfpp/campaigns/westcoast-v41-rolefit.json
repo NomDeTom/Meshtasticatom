@@ -1,0 +1,75 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-rolefit",
+ "question": "Do three source-role presence multipliers improve the v4.1 replay's per-source reach ordering at the availability exponent that matches the capture mean?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335"
+ ],
+ "arms": {
+  "control": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "r12-cb10-c12": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit-a/314_westcoast-fit-a-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "r13-cb09-c13": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit-b/314_westcoast-fit-b-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "r10-cb09-c13": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit-c/314_westcoast-fit-c-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "r13-cb09-c10": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit-d/314_westcoast-fit-d-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ]
+ },
+ "cells": {
+  "k0.35": [
+   "--availability-k",
+   "0.35"
+  ],
+  "k0.5": [
+   "--availability-k",
+   "0.5"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2
+}
