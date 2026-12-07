@@ -356,6 +356,56 @@ class ChannelBClientSessions(unittest.TestCase):
             finally:
                 c.close()
 
+    def test_the_session_waits_for_the_items_not_the_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                self.assertTrue(c._begin_b_session(1, reason="timer"))
+                state = c.b_sessions[1]
+                c._recv_b_session_done(
+                    1, {"request_id": state["request_id"], "served": 3,
+                        "remaining": 0},
+                )
+                self.assertIn(1, c.b_sessions)
+                state["received"] = 2
+                c._b_session_maybe_end(1)
+                self.assertIn(1, c.b_sessions)
+                state["received"] = 3
+                c._b_session_maybe_end(1)
+                self.assertNotIn(1, c.b_sessions)
+            finally:
+                c.close()
+
+    def test_channel_b_is_not_throttled_by_the_a_pacer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                server = c.servers[0]
+                server.enum_tx_queues[1] = [{
+                    "kind": "sr:item_frame", "payload": {}, "length": 100,
+                    "dst": 1, "hop_limit": 1, "direct": False, "priority": 0,
+                    "lane": "client",
+                }]
+                server.enum_queue_order = [1]
+                server.pacer.reserve(c.mesh.now)
+                self.assertGreater(server.pacer.next_ready(c.mesh.now), c.mesh.now)
+                emitted = []
+                c._emit_sr = lambda *a, **k: emitted.append(a)
+                c._drain_serve_frame(server)
+                self.assertEqual([row[1] for row in emitted], ["sr:item_frame"])
+            finally:
+                c.close()
+
     def test_off_by_default_leaves_the_a_path_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.json"

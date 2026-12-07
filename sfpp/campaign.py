@@ -5154,6 +5154,19 @@ class Campaign:
         )
         self.mesh.at(self.mesh.now + delay, action)
 
+    def _uses_channel_b(self, kind):
+        """Does this frame belong on the separate catch-up channel?"""
+        if not self.mesh.second_channel_preset:
+            return False
+        b_kinds = ("sr:item_request", "sr:item_frame", "sr:provide", "sr:not_held",
+                   "sr:frame_request", "sr:enum_provide")
+        session_kinds = ("sr:client_request", "sr:request_done")
+        return (
+            str(kind) in b_kinds
+            or (self.second_channel_client_sessions and str(kind) in session_kinds)
+            or (self.second_channel_adverts and str(kind).startswith("sr:advert"))
+        )
+
     def _sr_send(
         self,
         src,
@@ -5182,13 +5195,7 @@ class Campaign:
             return False
         # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
         priority = M.PRIORITY_BACKGROUND if self.mvp else None
-        b_kinds = ("sr:item_request", "sr:item_frame", "sr:provide", "sr:not_held",
-                   "sr:frame_request", "sr:enum_provide")
-        session_kinds = ("sr:client_request", "sr:request_done")
-        use_b = bool(self.mesh.second_channel_preset) and (
-            str(kind) in b_kinds
-            or (self.second_channel_client_sessions and str(kind) in session_kinds)
-            or (self.second_channel_adverts and str(kind).startswith("sr:advert")))
+        use_b = self._uses_channel_b(kind)
         channel = 1 if use_b else 0
         preset = self.mesh.b_preset if use_b else None
         if use_b and src not in set(self.mesh.archive_indexes):
@@ -7081,6 +7088,39 @@ class Campaign:
         ]
         if not server.enum_queue_order:
             return
+        # Channel B is a separate radio: its own air paces the frames, not the A serve pacer.
+        for step in range(len(server.enum_queue_order)):
+            index = (server.enum_queue_cursor + step) % len(server.enum_queue_order)
+            requester = server.enum_queue_order[index]
+            queue = server.enum_tx_queues.get(requester)
+            if not queue:
+                continue
+            picked = next(
+                (i for i, queued in enumerate(queue)
+                 if self._uses_channel_b(queued["kind"])),
+                None,
+            )
+            if picked is None:
+                continue
+            frame = queue[picked]
+            self._emit_sr(
+                server.index,
+                frame["kind"],
+                frame["payload"],
+                frame["length"],
+                frame["dst"],
+                frame["hop_limit"],
+                check=False,
+                direct=bool(frame.get("direct")),
+            )
+            queue.pop(picked)
+            server.enum_queue_cursor = (index + 1) % len(server.enum_queue_order)
+            if any(server.enum_tx_queues.get(r) for r in server.enum_queue_order):
+                self._schedule_serve_drain(
+                    server,
+                    self.mesh.now + max(1.0, self.mesh.airtime_ms_b(frame["length"])),
+                )
+            return
         ready = server.pacer.next_ready(now)
         if ready > now:
             self._schedule_serve_drain(server, ready)
@@ -7206,6 +7246,10 @@ class Campaign:
                 lane=lane,
                 **({"direct": True} if direct else {}),
             )
+            return
+        if self._uses_channel_b(kind):
+            # B has its own air; the A serve pacer must not throttle it.
+            self._emit_sr(server.index, kind, payload, length, dst, hop_limit, check=False)
             return
         if not self.util_gate:
             when = server.pacer.reserve(self.mesh.now)
@@ -7777,6 +7821,10 @@ class Campaign:
                 archive=payload.get("src"),
                 origin_verified=verified,
             )
+            state = self.b_sessions.get(node_index)
+            if state is not None:
+                state["received"] = state.get("received", 0) + 1
+                self._b_session_maybe_end(node_index)
 
     def _request_missing_frames(self, node_index, key):
         slots = self.frame_slots.get(node_index, {})
@@ -8759,6 +8807,9 @@ class Campaign:
             "request_id": None,
             "cursor": cursor,
             "reason": reason,
+            "expected": 0,
+            "received": 0,
+            "done_pages": False,
         }
         self.mesh.away_on_a(node, until)
         self._b_request_ms[node] = self.mesh.now
@@ -8807,6 +8858,13 @@ class Campaign:
         self.mesh.return_to_a(node)
         state["end_ms"] = self.mesh.now
 
+    def _b_session_maybe_end(self, node):
+        state = self.b_sessions.get(node)
+        if state is None or not state.get("done_pages"):
+            return
+        if state.get("received", 0) >= state.get("expected", 0):
+            self._end_b_session(node)
+
     def _recv_b_session_done(self, node, payload):
         state = self.b_sessions.get(node)
         if state is None or payload is None:
@@ -8821,14 +8879,17 @@ class Campaign:
                 lambda: self._b_session_request(node, state),
             )
             return
-        if int(payload.get("remaining", 0) or 0) > 0:
+        state["expected"] += int(payload.get("served", 0) or 0)
+        remaining = int(payload.get("remaining", 0) or 0)
+        if remaining > 0:
             state["cursor"] = int(payload.get("cursor", 0) or 0)
             self.mesh.at(
                 self.mesh.now + CLIENT_REQUEST_PAGE_DELAY_MS,
                 lambda: self._b_session_request(node, state),
             )
             return
-        self._end_b_session(node)
+        state["done_pages"] = True
+        self._b_session_maybe_end(node)
 
     def _maybe_gap_session(self, node, payload):
         """An advert heard on A that shows items this client lacks starts a B session."""
