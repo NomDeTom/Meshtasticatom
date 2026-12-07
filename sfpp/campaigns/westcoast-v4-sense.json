@@ -25,7 +25,9 @@
     "--text-per-hour",
     "0.0335",
     "--availability-k",
-    "1.0"
+    "1.0",
+    "--topology-inclusion",
+    "all"
   ],
   "arms": {
     "availability": []

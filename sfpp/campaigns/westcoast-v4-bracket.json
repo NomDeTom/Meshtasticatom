@@ -21,7 +21,9 @@
     "--observed-per-role-rates",
     "--no-congestion-scaling",
     "--text-per-hour",
-    "0.0335"
+    "0.0335",
+    "--topology-inclusion",
+    "all"
   ],
   "arms": {
     "availability": []

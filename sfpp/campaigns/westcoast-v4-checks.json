@@ -23,7 +23,9 @@
     "--density",
     "2.51",
     "--availability-k",
-    "1.0"
+    "1.0",
+    "--topology-inclusion",
+    "all"
   ],
   "arms": {
     "availability": []

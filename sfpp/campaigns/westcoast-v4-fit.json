@@ -23,7 +23,9 @@
     "--density",
     "2.51",
     "--text-per-hour",
-    "0.0335"
+    "0.0335",
+    "--topology-inclusion",
+    "all"
   ],
   "arms": {
     "availability": []
