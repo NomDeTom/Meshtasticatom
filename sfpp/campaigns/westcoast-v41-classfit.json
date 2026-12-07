@@ -1,0 +1,115 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-classfit",
+ "question": "Bracket the class bases, scale and reverse factor around k=0.35 with the role multipliers fixed at 1/1/1, and add k=0.25 and 0.30 so k=0.35 is not at the edge.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335"
+ ],
+ "arms": {
+  "control": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "d08": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-d08/314_westcoast-fit2-d08-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "d10": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-d10/314_westcoast-fit2-d10-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "t04": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-t04/314_westcoast-fit2-t04-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "t06": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-t06/314_westcoast-fit2-t06-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "n03": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-n03/314_westcoast-fit2-n03-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "n05": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-n05/314_westcoast-fit2-n05-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "s045": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-s045/314_westcoast-fit2-s045-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "s055": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-s055/314_westcoast-fit2-s055-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "rv03": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-rv03/314_westcoast-fit2-rv03-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "rv05": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-fit2-rv05/314_westcoast-fit2-rv05-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ]
+ },
+ "cells": {
+  "k0.25": [
+   "--availability-k",
+   "0.25"
+  ],
+  "k0.30": [
+   "--availability-k",
+   "0.30"
+  ],
+  "k0.35": [
+   "--availability-k",
+   "0.35"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2
+}
