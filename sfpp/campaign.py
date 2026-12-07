@@ -7577,7 +7577,8 @@ class Campaign:
             payload.get("signature_overhead") or 0
         ) != 0:
             return  # advert-only fields; a frame carrying one is from another shape
-        requested_ms = self._b_request_ms.pop(node_index, None)
+        b_requests = getattr(self, "_b_request_ms", None)
+        requested_ms = b_requests.pop(node_index, None) if b_requests else None
         if requested_ms is not None:
             self.b_catchup_waits.append(max(0.0, self.mesh.now - float(requested_ms)))
         message_hash = payload.get("hash")
