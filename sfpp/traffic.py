@@ -850,7 +850,7 @@ class Generator:
     def _count(self, name, node):
         if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
             return
-        self.originated[name] += 1
+        self.originated[name] = self.originated.get(name, 0) + 1
         role = self.mesh.nodes[node].role
         counts = self.originated_by_role.setdefault(name, {})
         counts[role] = counts.get(role, 0) + 1
