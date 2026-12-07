@@ -2264,6 +2264,12 @@ THERMAL_NOISE_DBM_PER_HZ = -174.0
 RECEIVER_NOISE_FIGURE_DB = 6.0
 
 
+def _availability_uniform(tx, rx, packet_id):
+    """A deterministic per-(tx, rx, packet) draw; consumes no shared RNG."""
+    digest = hashlib.sha256(f"{int(tx)}|{int(rx)}|{int(packet_id)}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
 def _phy():
     """lib.phy, imported lazily as everything else in this module does."""
     import lib.phy as phy
@@ -2465,6 +2471,9 @@ class Mesh:
         zero_hop_relay="current",
         fixed_links=None,
         link_reference_preset=None,
+        link_availability=None,
+        sense=None,
+        availability_k=None,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2508,6 +2517,13 @@ class Mesh:
         self.terrain = terrain
         # Directed pair -> SNR in dB, when a topology file has already decided the link graph.
         self.fixed_links = fixed_links
+        # v4 presence: a listed link decodes only when this draw passes, then the PER draw.
+        self.link_availability = dict(link_availability or {})
+        self.availability_k = availability_k
+        # Sense-only pairs (a, b, rssi_dbm): audible airtime, never a decode link.
+        self.sense_pairs = list(sense or [])
+        self.sense_only = set()
+        self.sense_audience = {}
         # The topology's own preset: its link SNRs were observed at this bandwidth. None for
         # a synthetic world, which keeps the run preset's floor and the old behaviour.
         self.link_reference_preset = link_reference_preset
@@ -2652,6 +2668,7 @@ class Mesh:
             "ducted_transmissions": 0,
             "lost_to_half_duplex": 0,
             "lost_to_phy": 0,
+            "lost_to_availability": 0,
             "bytes_on_air": 0,
             # 2.8 paths, so a run can show whether any of them fired at all.
             "hop_upgrades": 0,
@@ -2839,6 +2856,7 @@ class Mesh:
             for (i, j), snr in self.fixed_links.items():
                 self.rssi[i][j] = float(snr) + reference_floor
             self._finish_link_graph(sensitivity)
+            self._install_sense()
             return
 
         # Drawn ONCE for the life of the mesh, so a rebuild moves nothing it was not asked to
@@ -2949,6 +2967,15 @@ class Mesh:
                     self.rssi[j][i] += reference_noise - receiver_noise[i]
 
         self._finish_link_graph(sensitivity)
+
+    def _install_sense(self):
+        """Fill rssi for sense-only pairs without adding them to the decode neighbours."""
+        for a, b, rssi in self.sense_pairs:
+            if (a, b) in self.fixed_links:
+                continue
+            self.rssi[a][b] = float(rssi)
+            self.sense_only.add((a, b))
+            self.sense_audience.setdefault(a, []).append(b)
 
     def _finish_link_graph(self, sensitivity):
         """Turn the directed RSSI matrix into neighbour and duct-reach lists."""
@@ -3821,6 +3848,18 @@ class Mesh:
                 if trace is not None:
                     trace["audience"][str(rx)] = "half_duplex"
                 continue
+            if self.availability_k is not None:
+                avail = self.link_availability.get((tx.tx_node, rx))
+                if avail is not None:
+                    probability = avail ** self.availability_k
+                    if probability <= 0.0 or _availability_uniform(
+                        tx.tx_node, rx, packet.id
+                    ) >= probability:
+                        self.stats["lost_to_availability"] += 1
+                        if trace is not None:
+                            trace["audience"][str(rx)] = "availability"
+                        self._note_sr_loss(tx.tx_node, rx, packet)
+                        continue
             if not self._survives_capture(
                 tx, rx, rssi, interferers, bands[rx][0], duct
             ):
@@ -3861,6 +3900,12 @@ class Mesh:
                 self.current_tx = previous_tx
             if trace is not None:
                 trace["audience"][str(rx)] = outcome or "received"
+
+        # Sense-only receivers charge the same busy time; they never decode.
+        for rx in self.sense_audience.get(tx.tx_node, ()):
+            floor = self._cad_floor_at(rx, tx.start, tx.end)
+            if tx_rssi[rx] + lift >= floor:
+                self.nodes[rx].sense_busy(tx.start, tx.end)
 
         if trace is not None:
             self.frame_trace.write(json.dumps(trace, separators=(",", ":")) + "\n")
@@ -6423,6 +6468,9 @@ def build(
     scenario=None,
     terrain=None,
     fixed_links=None,
+    link_availability=None,
+    sense=None,
+    availability_k=None,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
@@ -6584,6 +6632,9 @@ def build(
         opaque_hop_cost=opaque_hop_cost,
         zero_hop_relay=zero_hop_relay,
         fixed_links=fixed_links,
+        link_availability=link_availability,
+        sense=sense,
+        availability_k=availability_k,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(
