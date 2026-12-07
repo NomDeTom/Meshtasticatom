@@ -1,0 +1,47 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "westcoast-v4-checked-not-fitted",
+  "question": "At the best fitted k, do the held-out/all-observer hearing shapes and the by-role utilisation meet the bands on the 297 world? Capture text for the shape, NYC for the cost arm.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "1",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--topology-file",
+    "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+    "--protocol",
+    "none",
+    "--observed-per-role-rates",
+    "--no-congestion-scaling",
+    "--density",
+    "2.51",
+    "--availability-k",
+    "1.0"
+  ],
+  "arms": {
+    "availability": []
+  },
+  "cells": {
+    "capture-text": [
+      "--text-per-hour",
+      "0.0335"
+    ],
+    "nyc-text": [
+      "--text-per-hour",
+      "0.16"
+    ]
+  },
+  "seeds": [
+    7
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-checks-{sha}"
+}

@@ -1,0 +1,51 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "westcoast-v4-availability-fit",
+  "question": "On the 297-node v4 world at the capture text rate, which presence exponent k puts the simulated direct success inside the capture's 95 % interval in >= 80 % of the 3 dB bins with >= 30 opportunities at the training observers? One seed, 6 h with 1 h warm-up.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "1",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--topology-file",
+    "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+    "--protocol",
+    "none",
+    "--observed-per-role-rates",
+    "--no-congestion-scaling",
+    "--density",
+    "2.51",
+    "--text-per-hour",
+    "0.0335"
+  ],
+  "arms": {
+    "availability": []
+  },
+  "cells": {
+    "k-0.5": [
+      "--availability-k",
+      "0.5"
+    ],
+    "k-1.0": [
+      "--availability-k",
+      "1.0"
+    ],
+    "k-2.0": [
+      "--availability-k",
+      "2.0"
+    ]
+  },
+  "seeds": [
+    7
+  ],
+  "parallel": 2,
+  "memory_max": "1500M",
+  "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-fit-{sha}"
+}
