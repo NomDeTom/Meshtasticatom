@@ -1050,6 +1050,10 @@ def metrics_of(result):
         # The position-class archive hearing shape the loss fit reads, per job.
         "hearing_heard_share": hearing.get("archive_heard_share"),
         "observer_heard_share_training": position.get("observer_training_heard_share"),
+        "observer_share_p50": (
+            (position.get("observer_training_share_dist") or {}).get("median")),
+        "observer_share_min": (
+            (position.get("observer_training_share_dist") or {}).get("min")),
         "observer_heard_share_holdout": position.get("observer_holdout_heard_share"),
         "observer_conditioned_packets": position.get("observer_conditioned_packets"),
         "observer_receivers_per_packet": (

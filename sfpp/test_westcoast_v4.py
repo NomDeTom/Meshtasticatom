@@ -597,6 +597,7 @@ class ObserverMetrics(unittest.TestCase):
                     "observer_conditioned_packets": 10,
                     "observer_receivers_per_packet": {"mean": 13.5},
                     "observer_snr": {"median": 1.5},
+                    "observer_training_share_dist": {"median": 0.9, "min": 0.7},
                     "observer_direct_success_by_snr": {"-8": {"opportunities": 4,
                                                               "successes": 2}},
                     "observer_direct_success_by_snr_table": {"-8": {"opportunities": 2,
@@ -608,6 +609,8 @@ class ObserverMetrics(unittest.TestCase):
         self.assertEqual(out["observer_heard_share_training"], 0.7)
         self.assertEqual(out["observer_heard_share_holdout"], 0.4)
         self.assertEqual(out["observer_receivers_per_packet"], 13.5)
+        self.assertEqual(out["observer_share_p50"], 0.9)
+        self.assertEqual(out["observer_share_min"], 0.7)
         self.assertIn("observer_direct_success_by_snr", out)
         self.assertIn("observer_direct_success_by_snr_table", out)
 

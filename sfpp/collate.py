@@ -134,6 +134,8 @@ METRICS = {
     "hearing_snr_p90_db": ("by_class", "position", "archive_snr", "p90"),
     # Position-class observer hearing shape, conditioned on at least one observer.
     "observer_heard_share_training": ("by_class", "position", "observer_training_heard_share"),
+    "observer_share_p50": ("by_class", "position", "observer_training_share_dist", "median"),
+    "observer_share_min": ("by_class", "position", "observer_training_share_dist", "min"),
     "observer_heard_share_holdout": ("by_class", "position", "observer_holdout_heard_share"),
     "observer_conditioned_packets": ("by_class", "position", "observer_conditioned_packets"),
     "observer_receivers_mean": ("by_class", "position", "observer_receivers_per_packet", "mean"),

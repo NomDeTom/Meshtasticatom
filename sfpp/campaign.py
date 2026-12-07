@@ -10805,9 +10805,23 @@ class Campaign:
                 table_bins = self._observer_direct_bins(
                     observed, self._target_observers, links, sources,
                     only_source="table")
+                per_observer = {str(o): 0 for o in sorted(training)}
+                for entry in observed.values():
+                    for o in entry["observers"] & training:
+                        per_observer[str(o)] += 1
+                shares = (
+                    sorted(per_observer[str(o)] / conditioned for o in sorted(training))
+                    if conditioned else []
+                )
                 out[name].update(
                     {
                         "observer_conditioned_packets": conditioned,
+                        "observer_training_per_observer": {
+                            o: round(v / conditioned, 4) if conditioned else None
+                            for o, v in per_observer.items()
+                        },
+                        "observer_training_share_dist": (
+                            self._dist(shares) if shares else None),
                         "observer_training_heard_share": round(
                             training_heard / conditioned, 4) if conditioned else None,
                         "observer_holdout_heard_share": round(
