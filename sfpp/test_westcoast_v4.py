@@ -165,6 +165,48 @@ class BackgroundBusy(unittest.TestCase):
         self.assertEqual(mesh.nodes[0].background_busy_percent, 0.0)
 
 
+class SecondChannel(unittest.TestCase):
+    def _mesh(self, snr=20.0):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(conf, 2, 2000.0, random.Random(5), min_dist=10.0,
+                       fixed_links={(0, 1): snr, (1, 0): snr})
+
+    def test_off_by_default(self):
+        mesh = self._mesh()
+        self.assertIsNone(mesh.b_neighbours)
+        self.assertIsNone(mesh.nodes[0].channel_b)
+
+    def test_a_b_frame_charges_b_busy_and_decodes(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0,
+                            M.CLIENT, channel=1, preset=mesh.b_preset)
+        mesh._deliver(tx)
+        self.assertEqual(received, [1])
+        self.assertGreater(mesh.nodes[1].channel_b.channel_utilization_percent(100.0), 0.0)
+        self.assertEqual(mesh.nodes[1].channel_utilization_percent(100.0), 0.0)
+
+    def test_a_weak_link_does_not_exist_on_b(self):
+        mesh = self._mesh(snr=-20.0)
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        self.assertEqual(mesh.b_neighbours[0], [])
+
+    def test_away_client_misses_a_unless_it_has_a_second_radio(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        mesh.away_on_a(1, 200.0)
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+        mesh._deliver(tx)
+        self.assertEqual(received, [])
+        mesh.dual_radio.add(1)
+        mesh._deliver(tx)
+        self.assertEqual(received, [1])
+
+
 class SenseOnly(unittest.TestCase):
     def test_a_sense_pair_charges_busy_time_and_never_decodes(self):
         conf = M.make_config(preset="MEDIUM_FAST", region="US")

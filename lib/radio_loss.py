@@ -50,7 +50,7 @@ def apply_link_calibration(conf, rssi, features):
     return conf.NOISE_LEVEL + calibrated_snr
 
 
-def payload_success_probability(conf, rssi, cr, packet_len, noise_dbm=None):
+def payload_success_probability(conf, rssi, cr, packet_len, noise_dbm=None, sf=None):
     """Return the probability that a heard packet's payload decodes.
 
     Sensitivity gates hearing elsewhere; CR helps a weak link but cannot go below that.
@@ -62,7 +62,9 @@ def payload_success_probability(conf, rssi, cr, packet_len, noise_dbm=None):
     from lib.phy import required_snr_db
 
     offsets = conf.PHY_LOSS_P50_OFFSET_DB_BY_CR
-    p50 = required_snr_db(conf.current_preset["sf"]) + offsets.get(cr, offsets[5])
+    p50 = required_snr_db(
+        conf.current_preset["sf"] if sf is None else sf
+    ) + offsets.get(cr, offsets[5])
 
     # Longer packets expose more coded symbols to fading/interference. The
     # penalty is deliberately gentle because collisions are modeled separately.

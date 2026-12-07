@@ -1628,7 +1628,11 @@ class Campaign:
             getattr(opts, "sfpp_relay_dedupe", False)
         )
         self.mesh.on_sfpp_relay_dedupe = self._on_sfpp_relay_dedupe
-        self.mesh.length_loss_model = self.length_loss_model
+        self.second_channel_preset = getattr(opts, "second_channel_preset", None)
+        self.second_channel_adverts = bool(
+            getattr(opts, "second_channel_adverts", False))
+        self.dual_radio_share = float(getattr(opts, "dual_radio_share", 0.0) or 0.0)
+        self.back_channel = str(getattr(opts, "back_channel", "none") or "none")
         self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
         self.mesh.steep_loss_exponent = self.steep_loss_exponent
         self.root_hash = bytes(range(16))
@@ -2200,6 +2204,12 @@ class Campaign:
                 self.servers[i].liar = True
         if self.mvp:
             self._schedule_maintenance()
+        if self.second_channel_preset:
+            self.mesh.enable_second_channel(
+                self.second_channel_preset, list(self.servers.keys()),
+                back_channel=self.back_channel,
+                dual_radio_share=self.dual_radio_share,
+            )
 
     def _place_observers(self):
         """Pick ordinary nodes spread through the mesh, preferring the middle over the fringe."""
@@ -5060,6 +5070,17 @@ class Campaign:
             return False
         # SfppExchange.cpp:85 queues every SF++ frame at BACKGROUND at this firmware.
         priority = M.PRIORITY_BACKGROUND if self.mvp else None
+        b_kinds = ("sr:item_request", "sr:item_frame", "sr:provide", "sr:not_held",
+                   "sr:frame_request", "sr:enum_provide")
+        use_b = bool(self.mesh.second_channel_preset) and (
+            str(kind) in b_kinds
+            or (self.second_channel_adverts and str(kind).startswith("sr:advert")))
+        if use_b:
+            self.mesh.pending_channel = (1, self.mesh.b_preset)
+            if src not in set(self.mesh.archive_indexes):
+                self.mesh.away_on_a(src, self.mesh.now + 120000.0)
+        else:
+            self.mesh.pending_channel = None
         if dst is None or direct:
             self.mesh.originate(
                 src,
@@ -11726,6 +11747,28 @@ def build_parser():
         type=float,
         default=0.0,
         help="sensitivity arm: percent channel time with no packet, added to every node's utilisation",
+    )
+    ap.add_argument(
+        "--second-channel-preset",
+        default=None,
+        help="channel B: a separate slot for SF++ catch-up at this preset (SHORT_FAST)",
+    )
+    ap.add_argument(
+        "--second-channel-adverts",
+        action="store_true",
+        help="move SF++ adverts to channel B as well as the catch-up frames",
+    )
+    ap.add_argument(
+        "--dual-radio-share",
+        type=float,
+        default=0.0,
+        help="share of non-archive nodes with a second radio, so they hear channel A while on B",
+    )
+    ap.add_argument(
+        "--back-channel",
+        choices=("none", "evidence", "designed"),
+        default="none",
+        help="archive-to-archive links on channel B: evidence-only or designed within range",
     )
     ap.add_argument(
         "--availability-k",
