@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 
+from . import replay as replay_mod
 from .campaign import Campaign, build_parser, run_once
 
 
@@ -30,6 +31,8 @@ class ReplayObserverSet(unittest.TestCase):
             )
             campaign = Campaign(opts, 1)
             self.assertTrue(campaign._target_observers <= {0, 2})
+            # The replay schedule replaces the generator's own: no synthetic traffic rides along.
+            self.assertIs(campaign.generator.schedule.__func__, replay_mod.schedule)
             campaign.close()
         finally:
             os.unlink(path)

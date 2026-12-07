@@ -143,3 +143,47 @@ class BenchFlag(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnrPenalty(unittest.TestCase):
+    def test_the_formula_matches_the_quiet_channel_target(self):
+        # avail 1 is no penalty; avail 0.5 is snr - threshold because Phi^-1(0.5) = 0.
+        self.assertEqual(M.snr_penalty_db(-5.0, 1.0, -7.5, 1.5), 0.0)
+        self.assertAlmostEqual(M.snr_penalty_db(-5.0, 0.5, -7.5, 1.5), 2.5)
+        self.assertGreater(M.snr_penalty_db(-5.0, 0.02, -7.5, 1.5), 2.5)
+        # Never boost: a negative penalty clamps at zero.
+        self.assertEqual(M.snr_penalty_db(-5.0, 0.5, -7.5, 1.5, offset=-6.0), 0.0)
+        self.assertAlmostEqual(M.snr_penalty_db(-5.0, 0.5, -7.5, 1.5, offset=3.0), 5.5)
+
+    def test_only_inferred_links_get_the_penalty(self):
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        mesh = M.build(
+            conf, 2, 4000.0, random.Random(7), min_dist=10.0,
+            fixed_links={(0, 1): -5.0, (1, 0): -5.0},
+            link_availability={(0, 1): 0.5, (1, 0): 0.5},
+            link_availability_source={(0, 1): "listing", (1, 0): "table"},
+            availability_model="snr-penalty", availability_k=1.0,
+            snr_jitter=True, jitter_seed=7,
+        )
+        self.assertIn((0, 1), mesh.snr_penalty_links)
+        self.assertNotIn((1, 0), mesh.snr_penalty_links)
+        self.assertLess(mesh.rssi[0][1], mesh.rssi[1][0] + 1e-9)
+
+    def test_a_half_available_inferred_link_succeeds_about_half_the_time(self):
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        mesh = M.build(
+            conf, 2, 4000.0, random.Random(7), min_dist=10.0,
+            fixed_links={(0, 1): 8.0},
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "listing"},
+            availability_model="snr-penalty", availability_k=1.0,
+            snr_jitter=True, jitter_seed=7,
+        )
+        heard = []
+        mesh.on_receive = lambda *args: heard.append(args)
+        for _ in range(400):
+            mesh.originate(0, 1, 40)
+            mesh.run(mesh.now + 2000.0)
+        share = len(heard) / 400
+        self.assertGreater(share, 0.35)
+        self.assertLess(share, 0.65)
