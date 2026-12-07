@@ -1,0 +1,39 @@
+"""Replay captured packets through the mesh instead of the traffic generator.
+
+The packet time is the capture time (the window start maps to sim t=0), the class
+comes from the port number, and a proxy packet keeps the hop limit it had left when
+it entered the world. The schedule is installed on the generator by the campaign.
+"""
+
+import json
+
+REPLAY_KIND = {1: "text", 3: "position", 4: "nodeinfo", 67: "telemetry",
+               71: "neighbourinfo"}
+
+
+def load(path):
+    with open(path) as handle:
+        return json.load(handle)
+
+
+def schedule(generator, duration_ms):
+    """Lay the captured packets onto the mesh at their capture times."""
+    data = generator.replay
+    start = data["window"][0]
+    for packet in data["packets"]:
+        when = round((packet["t"] - start) * 1000.0, 6)
+        if when < 0.0 or when >= duration_ms:
+            continue
+        generator.mesh.at(when, lambda packet=packet: emit(generator, packet))
+
+
+def emit(generator, packet):
+    kind = REPLAY_KIND.get(packet["portnum"], "other")
+    out = generator.mesh.originate(
+        packet["src"], packet["portnum"], packet["length"], kind=kind,
+        hop_limit=packet.get("hop_limit"),
+    )
+    if out is not None and generator.warmup_until_ms and (
+            generator.mesh.now < generator.warmup_until_ms):
+        generator.warmup_ids.add(out.id)
+    generator._count(kind, packet["src"])
