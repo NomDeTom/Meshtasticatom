@@ -1,0 +1,1473 @@
+{
+ "label": "314_westcoast-v4-1",
+ "window": "2026-12-03T00:00Z-06:00Z",
+ "source": "scripts/build_reach_target.py over the local capture",
+ "observers": 49,
+ "sources": {
+  "0": {
+   "exposure": 365,
+   "heard": 12,
+   "reach": 0.0329,
+   "packets": 8
+  },
+  "2": {
+   "exposure": 139,
+   "heard": 43,
+   "reach": 0.3094,
+   "packets": 3
+  },
+  "6": {
+   "exposure": 46,
+   "heard": 37,
+   "reach": 0.8043,
+   "packets": 1
+  },
+  "7": {
+   "exposure": 1394,
+   "heard": 390,
+   "reach": 0.2798,
+   "packets": 31
+  },
+  "8": {
+   "exposure": 91,
+   "heard": 79,
+   "reach": 0.8681,
+   "packets": 2
+  },
+  "10": {
+   "exposure": 409,
+   "heard": 324,
+   "reach": 0.7922,
+   "packets": 9
+  },
+  "11": {
+   "exposure": 45,
+   "heard": 28,
+   "reach": 0.6222,
+   "packets": 1
+  },
+  "12": {
+   "exposure": 637,
+   "heard": 429,
+   "reach": 0.6735,
+   "packets": 14
+  },
+  "13": {
+   "exposure": 499,
+   "heard": 17,
+   "reach": 0.0341,
+   "packets": 11
+  },
+  "14": {
+   "exposure": 91,
+   "heard": 35,
+   "reach": 0.3846,
+   "packets": 2
+  },
+  "15": {
+   "exposure": 226,
+   "heard": 132,
+   "reach": 0.5841,
+   "packets": 5
+  },
+  "16": {
+   "exposure": 180,
+   "heard": 40,
+   "reach": 0.2222,
+   "packets": 4
+  },
+  "19": {
+   "exposure": 644,
+   "heard": 24,
+   "reach": 0.0373,
+   "packets": 14
+  },
+  "21": {
+   "exposure": 274,
+   "heard": 189,
+   "reach": 0.6898,
+   "packets": 6
+  },
+  "23": {
+   "exposure": 315,
+   "heard": 265,
+   "reach": 0.8413,
+   "packets": 7
+  },
+  "24": {
+   "exposure": 409,
+   "heard": 135,
+   "reach": 0.3301,
+   "packets": 9
+  },
+  "25": {
+   "exposure": 136,
+   "heard": 46,
+   "reach": 0.3382,
+   "packets": 3
+  },
+  "26": {
+   "exposure": 89,
+   "heard": 4,
+   "reach": 0.0449,
+   "packets": 2
+  },
+  "27": {
+   "exposure": 185,
+   "heard": 10,
+   "reach": 0.0541,
+   "packets": 4
+  },
+  "28": {
+   "exposure": 91,
+   "heard": 82,
+   "reach": 0.9011,
+   "packets": 2
+  },
+  "29": {
+   "exposure": 183,
+   "heard": 152,
+   "reach": 0.8306,
+   "packets": 4
+  },
+  "30": {
+   "exposure": 89,
+   "heard": 5,
+   "reach": 0.0562,
+   "packets": 2
+  },
+  "31": {
+   "exposure": 94,
+   "heard": 71,
+   "reach": 0.7553,
+   "packets": 2
+  },
+  "32": {
+   "exposure": 47,
+   "heard": 4,
+   "reach": 0.0851,
+   "packets": 1
+  },
+  "33": {
+   "exposure": 8785,
+   "heard": 263,
+   "reach": 0.0299,
+   "packets": 193
+  },
+  "34": {
+   "exposure": 178,
+   "heard": 119,
+   "reach": 0.6685,
+   "packets": 4
+  },
+  "35": {
+   "exposure": 92,
+   "heard": 39,
+   "reach": 0.4239,
+   "packets": 2
+  },
+  "36": {
+   "exposure": 1191,
+   "heard": 804,
+   "reach": 0.6751,
+   "packets": 26
+  },
+  "37": {
+   "exposure": 92,
+   "heard": 20,
+   "reach": 0.2174,
+   "packets": 2
+  },
+  "38": {
+   "exposure": 1413,
+   "heard": 109,
+   "reach": 0.0771,
+   "packets": 31
+  },
+  "40": {
+   "exposure": 46,
+   "heard": 36,
+   "reach": 0.7826,
+   "packets": 1
+  },
+  "42": {
+   "exposure": 500,
+   "heard": 11,
+   "reach": 0.022,
+   "packets": 11
+  },
+  "43": {
+   "exposure": 138,
+   "heard": 6,
+   "reach": 0.0435,
+   "packets": 3
+  },
+  "44": {
+   "exposure": 274,
+   "heard": 123,
+   "reach": 0.4489,
+   "packets": 6
+  },
+  "45": {
+   "exposure": 1092,
+   "heard": 44,
+   "reach": 0.0403,
+   "packets": 24
+  },
+  "46": {
+   "exposure": 459,
+   "heard": 265,
+   "reach": 0.5773,
+   "packets": 10
+  },
+  "47": {
+   "exposure": 45,
+   "heard": 1,
+   "reach": 0.0222,
+   "packets": 1
+  },
+  "48": {
+   "exposure": 226,
+   "heard": 172,
+   "reach": 0.7611,
+   "packets": 5
+  },
+  "49": {
+   "exposure": 45,
+   "heard": 30,
+   "reach": 0.6667,
+   "packets": 1
+  },
+  "50": {
+   "exposure": 637,
+   "heard": 14,
+   "reach": 0.022,
+   "packets": 14
+  },
+  "53": {
+   "exposure": 177,
+   "heard": 42,
+   "reach": 0.2373,
+   "packets": 4
+  },
+  "55": {
+   "exposure": 274,
+   "heard": 247,
+   "reach": 0.9015,
+   "packets": 6
+  },
+  "56": {
+   "exposure": 91,
+   "heard": 60,
+   "reach": 0.6593,
+   "packets": 2
+  },
+  "59": {
+   "exposure": 93,
+   "heard": 36,
+   "reach": 0.3871,
+   "packets": 2
+  },
+  "60": {
+   "exposure": 45,
+   "heard": 32,
+   "reach": 0.7111,
+   "packets": 1
+  },
+  "61": {
+   "exposure": 319,
+   "heard": 13,
+   "reach": 0.0408,
+   "packets": 7
+  },
+  "62": {
+   "exposure": 638,
+   "heard": 467,
+   "reach": 0.732,
+   "packets": 14
+  },
+  "63": {
+   "exposure": 89,
+   "heard": 3,
+   "reach": 0.0337,
+   "packets": 2
+  },
+  "64": {
+   "exposure": 3436,
+   "heard": 2451,
+   "reach": 0.7133,
+   "packets": 76
+  },
+  "66": {
+   "exposure": 318,
+   "heard": 215,
+   "reach": 0.6761,
+   "packets": 7
+  },
+  "67": {
+   "exposure": 48,
+   "heard": 2,
+   "reach": 0.0417,
+   "packets": 1
+  },
+  "68": {
+   "exposure": 279,
+   "heard": 231,
+   "reach": 0.828,
+   "packets": 6
+  },
+  "69": {
+   "exposure": 1137,
+   "heard": 875,
+   "reach": 0.7696,
+   "packets": 25
+  },
+  "70": {
+   "exposure": 8235,
+   "heard": 4858,
+   "reach": 0.5899,
+   "packets": 181
+  },
+  "71": {
+   "exposure": 229,
+   "heard": 139,
+   "reach": 0.607,
+   "packets": 5
+  },
+  "73": {
+   "exposure": 181,
+   "heard": 122,
+   "reach": 0.674,
+   "packets": 4
+  },
+  "74": {
+   "exposure": 3612,
+   "heard": 154,
+   "reach": 0.0426,
+   "packets": 79
+  },
+  "75": {
+   "exposure": 179,
+   "heard": 87,
+   "reach": 0.486,
+   "packets": 4
+  },
+  "76": {
+   "exposure": 223,
+   "heard": 5,
+   "reach": 0.0224,
+   "packets": 5
+  },
+  "77": {
+   "exposure": 91,
+   "heard": 0,
+   "reach": 0.0,
+   "packets": 2
+  },
+  "78": {
+   "exposure": 47,
+   "heard": 40,
+   "reach": 0.8511,
+   "packets": 1
+  },
+  "79": {
+   "exposure": 3596,
+   "heard": 3000,
+   "reach": 0.8343,
+   "packets": 79
+  },
+  "80": {
+   "exposure": 93,
+   "heard": 70,
+   "reach": 0.7527,
+   "packets": 2
+  },
+  "82": {
+   "exposure": 138,
+   "heard": 3,
+   "reach": 0.0217,
+   "packets": 3
+  },
+  "83": {
+   "exposure": 366,
+   "heard": 12,
+   "reach": 0.0328,
+   "packets": 8
+  },
+  "84": {
+   "exposure": 45,
+   "heard": 18,
+   "reach": 0.4,
+   "packets": 1
+  },
+  "85": {
+   "exposure": 45,
+   "heard": 41,
+   "reach": 0.9111,
+   "packets": 1
+  },
+  "86": {
+   "exposure": 138,
+   "heard": 65,
+   "reach": 0.471,
+   "packets": 3
+  },
+  "87": {
+   "exposure": 44,
+   "heard": 2,
+   "reach": 0.0455,
+   "packets": 1
+  },
+  "88": {
+   "exposure": 635,
+   "heard": 85,
+   "reach": 0.1339,
+   "packets": 14
+  },
+  "89": {
+   "exposure": 138,
+   "heard": 69,
+   "reach": 0.5,
+   "packets": 3
+  },
+  "90": {
+   "exposure": 547,
+   "heard": 65,
+   "reach": 0.1188,
+   "packets": 12
+  },
+  "91": {
+   "exposure": 180,
+   "heard": 156,
+   "reach": 0.8667,
+   "packets": 4
+  },
+  "92": {
+   "exposure": 310,
+   "heard": 234,
+   "reach": 0.7548,
+   "packets": 7
+  },
+  "93": {
+   "exposure": 1411,
+   "heard": 41,
+   "reach": 0.0291,
+   "packets": 31
+  },
+  "94": {
+   "exposure": 410,
+   "heard": 254,
+   "reach": 0.6195,
+   "packets": 9
+  },
+  "96": {
+   "exposure": 89,
+   "heard": 76,
+   "reach": 0.8539,
+   "packets": 2
+  },
+  "97": {
+   "exposure": 92,
+   "heard": 43,
+   "reach": 0.4674,
+   "packets": 2
+  },
+  "98": {
+   "exposure": 411,
+   "heard": 330,
+   "reach": 0.8029,
+   "packets": 9
+  },
+  "102": {
+   "exposure": 182,
+   "heard": 40,
+   "reach": 0.2198,
+   "packets": 4
+  },
+  "103": {
+   "exposure": 134,
+   "heard": 95,
+   "reach": 0.709,
+   "packets": 3
+  },
+  "105": {
+   "exposure": 269,
+   "heard": 86,
+   "reach": 0.3197,
+   "packets": 6
+  },
+  "106": {
+   "exposure": 186,
+   "heard": 134,
+   "reach": 0.7204,
+   "packets": 4
+  },
+  "107": {
+   "exposure": 92,
+   "heard": 2,
+   "reach": 0.0217,
+   "packets": 2
+  },
+  "109": {
+   "exposure": 47,
+   "heard": 1,
+   "reach": 0.0213,
+   "packets": 1
+  },
+  "110": {
+   "exposure": 180,
+   "heard": 5,
+   "reach": 0.0278,
+   "packets": 4
+  },
+  "111": {
+   "exposure": 93,
+   "heard": 3,
+   "reach": 0.0323,
+   "packets": 2
+  },
+  "112": {
+   "exposure": 1046,
+   "heard": 27,
+   "reach": 0.0258,
+   "packets": 23
+  },
+  "113": {
+   "exposure": 90,
+   "heard": 2,
+   "reach": 0.0222,
+   "packets": 2
+  },
+  "114": {
+   "exposure": 1195,
+   "heard": 42,
+   "reach": 0.0351,
+   "packets": 26
+  },
+  "117": {
+   "exposure": 133,
+   "heard": 5,
+   "reach": 0.0376,
+   "packets": 3
+  },
+  "118": {
+   "exposure": 92,
+   "heard": 81,
+   "reach": 0.8804,
+   "packets": 2
+  },
+  "119": {
+   "exposure": 137,
+   "heard": 6,
+   "reach": 0.0438,
+   "packets": 3
+  },
+  "120": {
+   "exposure": 45,
+   "heard": 7,
+   "reach": 0.1556,
+   "packets": 1
+  },
+  "121": {
+   "exposure": 231,
+   "heard": 146,
+   "reach": 0.632,
+   "packets": 5
+  },
+  "122": {
+   "exposure": 455,
+   "heard": 363,
+   "reach": 0.7978,
+   "packets": 10
+  },
+  "124": {
+   "exposure": 92,
+   "heard": 72,
+   "reach": 0.7826,
+   "packets": 2
+  },
+  "125": {
+   "exposure": 686,
+   "heard": 518,
+   "reach": 0.7551,
+   "packets": 15
+  },
+  "127": {
+   "exposure": 231,
+   "heard": 9,
+   "reach": 0.039,
+   "packets": 5
+  },
+  "128": {
+   "exposure": 182,
+   "heard": 156,
+   "reach": 0.8571,
+   "packets": 4
+  },
+  "129": {
+   "exposure": 88,
+   "heard": 62,
+   "reach": 0.7045,
+   "packets": 2
+  },
+  "130": {
+   "exposure": 772,
+   "heard": 537,
+   "reach": 0.6956,
+   "packets": 17
+  },
+  "131": {
+   "exposure": 47,
+   "heard": 3,
+   "reach": 0.0638,
+   "packets": 1
+  },
+  "133": {
+   "exposure": 271,
+   "heard": 63,
+   "reach": 0.2325,
+   "packets": 6
+  },
+  "134": {
+   "exposure": 138,
+   "heard": 122,
+   "reach": 0.8841,
+   "packets": 3
+  },
+  "135": {
+   "exposure": 47,
+   "heard": 41,
+   "reach": 0.8723,
+   "packets": 1
+  },
+  "136": {
+   "exposure": 183,
+   "heard": 52,
+   "reach": 0.2842,
+   "packets": 4
+  },
+  "137": {
+   "exposure": 185,
+   "heard": 4,
+   "reach": 0.0216,
+   "packets": 4
+  },
+  "138": {
+   "exposure": 269,
+   "heard": 57,
+   "reach": 0.2119,
+   "packets": 6
+  },
+  "140": {
+   "exposure": 90,
+   "heard": 73,
+   "reach": 0.8111,
+   "packets": 2
+  },
+  "141": {
+   "exposure": 45,
+   "heard": 6,
+   "reach": 0.1333,
+   "packets": 1
+  },
+  "142": {
+   "exposure": 268,
+   "heard": 8,
+   "reach": 0.0299,
+   "packets": 6
+  },
+  "143": {
+   "exposure": 137,
+   "heard": 31,
+   "reach": 0.2263,
+   "packets": 3
+  },
+  "144": {
+   "exposure": 46,
+   "heard": 1,
+   "reach": 0.0217,
+   "packets": 1
+  },
+  "146": {
+   "exposure": 46,
+   "heard": 38,
+   "reach": 0.8261,
+   "packets": 1
+  },
+  "150": {
+   "exposure": 178,
+   "heard": 8,
+   "reach": 0.0449,
+   "packets": 4
+  },
+  "151": {
+   "exposure": 45,
+   "heard": 1,
+   "reach": 0.0222,
+   "packets": 1
+  },
+  "152": {
+   "exposure": 90,
+   "heard": 2,
+   "reach": 0.0222,
+   "packets": 2
+  },
+  "153": {
+   "exposure": 46,
+   "heard": 2,
+   "reach": 0.0435,
+   "packets": 1
+  },
+  "154": {
+   "exposure": 592,
+   "heard": 153,
+   "reach": 0.2584,
+   "packets": 13
+  },
+  "155": {
+   "exposure": 272,
+   "heard": 106,
+   "reach": 0.3897,
+   "packets": 6
+  },
+  "156": {
+   "exposure": 228,
+   "heard": 45,
+   "reach": 0.1974,
+   "packets": 5
+  },
+  "157": {
+   "exposure": 1927,
+   "heard": 1111,
+   "reach": 0.5765,
+   "packets": 42
+  },
+  "158": {
+   "exposure": 680,
+   "heard": 25,
+   "reach": 0.0368,
+   "packets": 15
+  },
+  "159": {
+   "exposure": 272,
+   "heard": 181,
+   "reach": 0.6654,
+   "packets": 6
+  },
+  "162": {
+   "exposure": 226,
+   "heard": 6,
+   "reach": 0.0265,
+   "packets": 5
+  },
+  "164": {
+   "exposure": 226,
+   "heard": 116,
+   "reach": 0.5133,
+   "packets": 5
+  },
+  "166": {
+   "exposure": 134,
+   "heard": 3,
+   "reach": 0.0224,
+   "packets": 3
+  },
+  "168": {
+   "exposure": 90,
+   "heard": 39,
+   "reach": 0.4333,
+   "packets": 2
+  },
+  "169": {
+   "exposure": 819,
+   "heard": 42,
+   "reach": 0.0513,
+   "packets": 18
+  },
+  "170": {
+   "exposure": 1051,
+   "heard": 24,
+   "reach": 0.0228,
+   "packets": 23
+  },
+  "171": {
+   "exposure": 272,
+   "heard": 6,
+   "reach": 0.0221,
+   "packets": 6
+  },
+  "172": {
+   "exposure": 277,
+   "heard": 172,
+   "reach": 0.6209,
+   "packets": 6
+  },
+  "173": {
+   "exposure": 225,
+   "heard": 143,
+   "reach": 0.6356,
+   "packets": 5
+  },
+  "175": {
+   "exposure": 3040,
+   "heard": 580,
+   "reach": 0.1908,
+   "packets": 67
+  },
+  "176": {
+   "exposure": 229,
+   "heard": 10,
+   "reach": 0.0437,
+   "packets": 5
+  },
+  "177": {
+   "exposure": 367,
+   "heard": 238,
+   "reach": 0.6485,
+   "packets": 8
+  },
+  "178": {
+   "exposure": 45,
+   "heard": 34,
+   "reach": 0.7556,
+   "packets": 1
+  },
+  "179": {
+   "exposure": 138,
+   "heard": 6,
+   "reach": 0.0435,
+   "packets": 3
+  },
+  "180": {
+   "exposure": 682,
+   "heard": 24,
+   "reach": 0.0352,
+   "packets": 15
+  },
+  "181": {
+   "exposure": 133,
+   "heard": 4,
+   "reach": 0.0301,
+   "packets": 3
+  },
+  "183": {
+   "exposure": 91,
+   "heard": 35,
+   "reach": 0.3846,
+   "packets": 2
+  },
+  "184": {
+   "exposure": 94,
+   "heard": 3,
+   "reach": 0.0319,
+   "packets": 2
+  },
+  "185": {
+   "exposure": 91,
+   "heard": 3,
+   "reach": 0.033,
+   "packets": 2
+  },
+  "186": {
+   "exposure": 1012,
+   "heard": 87,
+   "reach": 0.086,
+   "packets": 22
+  },
+  "187": {
+   "exposure": 272,
+   "heard": 210,
+   "reach": 0.7721,
+   "packets": 6
+  },
+  "188": {
+   "exposure": 182,
+   "heard": 8,
+   "reach": 0.044,
+   "packets": 4
+  },
+  "189": {
+   "exposure": 227,
+   "heard": 67,
+   "reach": 0.2952,
+   "packets": 5
+  },
+  "190": {
+   "exposure": 1273,
+   "heard": 49,
+   "reach": 0.0385,
+   "packets": 28
+  },
+  "191": {
+   "exposure": 47,
+   "heard": 1,
+   "reach": 0.0213,
+   "packets": 1
+  },
+  "192": {
+   "exposure": 133,
+   "heard": 75,
+   "reach": 0.5639,
+   "packets": 3
+  },
+  "193": {
+   "exposure": 870,
+   "heard": 45,
+   "reach": 0.0517,
+   "packets": 19
+  },
+  "198": {
+   "exposure": 136,
+   "heard": 82,
+   "reach": 0.6029,
+   "packets": 3
+  },
+  "199": {
+   "exposure": 226,
+   "heard": 151,
+   "reach": 0.6681,
+   "packets": 5
+  },
+  "200": {
+   "exposure": 225,
+   "heard": 10,
+   "reach": 0.0444,
+   "packets": 5
+  },
+  "202": {
+   "exposure": 138,
+   "heard": 118,
+   "reach": 0.8551,
+   "packets": 3
+  },
+  "203": {
+   "exposure": 676,
+   "heard": 342,
+   "reach": 0.5059,
+   "packets": 15
+  },
+  "204": {
+   "exposure": 362,
+   "heard": 204,
+   "reach": 0.5635,
+   "packets": 8
+  },
+  "205": {
+   "exposure": 137,
+   "heard": 58,
+   "reach": 0.4234,
+   "packets": 3
+  },
+  "206": {
+   "exposure": 182,
+   "heard": 75,
+   "reach": 0.4121,
+   "packets": 4
+  },
+  "208": {
+   "exposure": 228,
+   "heard": 10,
+   "reach": 0.0439,
+   "packets": 5
+  },
+  "209": {
+   "exposure": 90,
+   "heard": 44,
+   "reach": 0.4889,
+   "packets": 2
+  },
+  "210": {
+   "exposure": 272,
+   "heard": 11,
+   "reach": 0.0404,
+   "packets": 6
+  },
+  "211": {
+   "exposure": 93,
+   "heard": 37,
+   "reach": 0.3978,
+   "packets": 2
+  },
+  "212": {
+   "exposure": 412,
+   "heard": 342,
+   "reach": 0.8301,
+   "packets": 9
+  },
+  "213": {
+   "exposure": 139,
+   "heard": 10,
+   "reach": 0.0719,
+   "packets": 3
+  },
+  "214": {
+   "exposure": 364,
+   "heard": 144,
+   "reach": 0.3956,
+   "packets": 8
+  },
+  "215": {
+   "exposure": 137,
+   "heard": 47,
+   "reach": 0.3431,
+   "packets": 3
+  },
+  "216": {
+   "exposure": 181,
+   "heard": 142,
+   "reach": 0.7845,
+   "packets": 4
+  },
+  "217": {
+   "exposure": 820,
+   "heard": 524,
+   "reach": 0.639,
+   "packets": 18
+  },
+  "218": {
+   "exposure": 231,
+   "heard": 5,
+   "reach": 0.0216,
+   "packets": 5
+  },
+  "219": {
+   "exposure": 88,
+   "heard": 79,
+   "reach": 0.8977,
+   "packets": 2
+  },
+  "220": {
+   "exposure": 274,
+   "heard": 69,
+   "reach": 0.2518,
+   "packets": 6
+  },
+  "221": {
+   "exposure": 137,
+   "heard": 115,
+   "reach": 0.8394,
+   "packets": 3
+  },
+  "223": {
+   "exposure": 274,
+   "heard": 173,
+   "reach": 0.6314,
+   "packets": 6
+  },
+  "225": {
+   "exposure": 225,
+   "heard": 180,
+   "reach": 0.8,
+   "packets": 5
+  },
+  "226": {
+   "exposure": 47,
+   "heard": 1,
+   "reach": 0.0213,
+   "packets": 1
+  },
+  "227": {
+   "exposure": 136,
+   "heard": 80,
+   "reach": 0.5882,
+   "packets": 3
+  },
+  "228": {
+   "exposure": 594,
+   "heard": 270,
+   "reach": 0.4545,
+   "packets": 13
+  },
+  "229": {
+   "exposure": 90,
+   "heard": 2,
+   "reach": 0.0222,
+   "packets": 2
+  },
+  "230": {
+   "exposure": 319,
+   "heard": 257,
+   "reach": 0.8056,
+   "packets": 7
+  },
+  "232": {
+   "exposure": 135,
+   "heard": 82,
+   "reach": 0.6074,
+   "packets": 3
+  },
+  "233": {
+   "exposure": 47,
+   "heard": 36,
+   "reach": 0.766,
+   "packets": 1
+  },
+  "236": {
+   "exposure": 91,
+   "heard": 28,
+   "reach": 0.3077,
+   "packets": 2
+  },
+  "238": {
+   "exposure": 267,
+   "heard": 226,
+   "reach": 0.8464,
+   "packets": 6
+  },
+  "241": {
+   "exposure": 45,
+   "heard": 4,
+   "reach": 0.0889,
+   "packets": 1
+  },
+  "243": {
+   "exposure": 233,
+   "heard": 161,
+   "reach": 0.691,
+   "packets": 5
+  },
+  "244": {
+   "exposure": 182,
+   "heard": 104,
+   "reach": 0.5714,
+   "packets": 4
+  },
+  "245": {
+   "exposure": 45,
+   "heard": 1,
+   "reach": 0.0222,
+   "packets": 1
+  },
+  "246": {
+   "exposure": 92,
+   "heard": 5,
+   "reach": 0.0543,
+   "packets": 2
+  },
+  "248": {
+   "exposure": 775,
+   "heard": 28,
+   "reach": 0.0361,
+   "packets": 17
+  },
+  "249": {
+   "exposure": 593,
+   "heard": 457,
+   "reach": 0.7707,
+   "packets": 13
+  },
+  "250": {
+   "exposure": 90,
+   "heard": 4,
+   "reach": 0.0444,
+   "packets": 2
+  },
+  "251": {
+   "exposure": 47,
+   "heard": 1,
+   "reach": 0.0213,
+   "packets": 1
+  },
+  "253": {
+   "exposure": 92,
+   "heard": 18,
+   "reach": 0.1957,
+   "packets": 2
+  },
+  "254": {
+   "exposure": 229,
+   "heard": 10,
+   "reach": 0.0437,
+   "packets": 5
+  },
+  "255": {
+   "exposure": 86,
+   "heard": 39,
+   "reach": 0.4535,
+   "packets": 2
+  },
+  "256": {
+   "exposure": 136,
+   "heard": 84,
+   "reach": 0.6176,
+   "packets": 3
+  },
+  "257": {
+   "exposure": 274,
+   "heard": 8,
+   "reach": 0.0292,
+   "packets": 6
+  },
+  "258": {
+   "exposure": 46,
+   "heard": 40,
+   "reach": 0.8696,
+   "packets": 1
+  },
+  "259": {
+   "exposure": 135,
+   "heard": 73,
+   "reach": 0.5407,
+   "packets": 3
+  },
+  "260": {
+   "exposure": 1408,
+   "heard": 514,
+   "reach": 0.3651,
+   "packets": 31
+  },
+  "261": {
+   "exposure": 89,
+   "heard": 77,
+   "reach": 0.8652,
+   "packets": 2
+  },
+  "262": {
+   "exposure": 361,
+   "heard": 253,
+   "reach": 0.7008,
+   "packets": 8
+  },
+  "263": {
+   "exposure": 45,
+   "heard": 41,
+   "reach": 0.9111,
+   "packets": 1
+  },
+  "264": {
+   "exposure": 46,
+   "heard": 1,
+   "reach": 0.0217,
+   "packets": 1
+  },
+  "265": {
+   "exposure": 89,
+   "heard": 38,
+   "reach": 0.427,
+   "packets": 2
+  },
+  "266": {
+   "exposure": 228,
+   "heard": 10,
+   "reach": 0.0439,
+   "packets": 5
+  },
+  "268": {
+   "exposure": 322,
+   "heard": 12,
+   "reach": 0.0373,
+   "packets": 7
+  },
+  "269": {
+   "exposure": 227,
+   "heard": 141,
+   "reach": 0.6211,
+   "packets": 5
+  },
+  "270": {
+   "exposure": 227,
+   "heard": 5,
+   "reach": 0.022,
+   "packets": 5
+  },
+  "271": {
+   "exposure": 271,
+   "heard": 182,
+   "reach": 0.6716,
+   "packets": 6
+  },
+  "272": {
+   "exposure": 90,
+   "heard": 2,
+   "reach": 0.0222,
+   "packets": 2
+  },
+  "274": {
+   "exposure": 186,
+   "heard": 137,
+   "reach": 0.7366,
+   "packets": 4
+  },
+  "275": {
+   "exposure": 186,
+   "heard": 122,
+   "reach": 0.6559,
+   "packets": 4
+  },
+  "277": {
+   "exposure": 135,
+   "heard": 3,
+   "reach": 0.0222,
+   "packets": 3
+  },
+  "278": {
+   "exposure": 138,
+   "heard": 3,
+   "reach": 0.0217,
+   "packets": 3
+  },
+  "279": {
+   "exposure": 593,
+   "heard": 253,
+   "reach": 0.4266,
+   "packets": 13
+  },
+  "280": {
+   "exposure": 91,
+   "heard": 3,
+   "reach": 0.033,
+   "packets": 2
+  },
+  "281": {
+   "exposure": 373,
+   "heard": 260,
+   "reach": 0.6971,
+   "packets": 8
+  },
+  "282": {
+   "exposure": 91,
+   "heard": 54,
+   "reach": 0.5934,
+   "packets": 2
+  },
+  "284": {
+   "exposure": 223,
+   "heard": 158,
+   "reach": 0.7085,
+   "packets": 5
+  },
+  "287": {
+   "exposure": 136,
+   "heard": 53,
+   "reach": 0.3897,
+   "packets": 3
+  },
+  "288": {
+   "exposure": 226,
+   "heard": 86,
+   "reach": 0.3805,
+   "packets": 5
+  },
+  "289": {
+   "exposure": 137,
+   "heard": 79,
+   "reach": 0.5766,
+   "packets": 3
+  },
+  "290": {
+   "exposure": 90,
+   "heard": 44,
+   "reach": 0.4889,
+   "packets": 2
+  },
+  "291": {
+   "exposure": 1227,
+   "heard": 33,
+   "reach": 0.0269,
+   "packets": 27
+  },
+  "293": {
+   "exposure": 273,
+   "heard": 225,
+   "reach": 0.8242,
+   "packets": 6
+  },
+  "294": {
+   "exposure": 637,
+   "heard": 21,
+   "reach": 0.033,
+   "packets": 14
+  },
+  "295": {
+   "exposure": 279,
+   "heard": 118,
+   "reach": 0.4229,
+   "packets": 6
+  },
+  "296": {
+   "exposure": 233,
+   "heard": 8,
+   "reach": 0.0343,
+   "packets": 5
+  },
+  "297": {
+   "exposure": 232,
+   "heard": 116,
+   "reach": 0.5,
+   "packets": 5
+  },
+  "298": {
+   "exposure": 45,
+   "heard": 36,
+   "reach": 0.8,
+   "packets": 1
+  },
+  "299": {
+   "exposure": 44,
+   "heard": 1,
+   "reach": 0.0227,
+   "packets": 1
+  },
+  "300": {
+   "exposure": 224,
+   "heard": 80,
+   "reach": 0.3571,
+   "packets": 5
+  },
+  "302": {
+   "exposure": 412,
+   "heard": 334,
+   "reach": 0.8107,
+   "packets": 9
+  },
+  "303": {
+   "exposure": 90,
+   "heard": 2,
+   "reach": 0.0222,
+   "packets": 2
+  },
+  "305": {
+   "exposure": 179,
+   "heard": 4,
+   "reach": 0.0223,
+   "packets": 4
+  },
+  "307": {
+   "exposure": 95,
+   "heard": 70,
+   "reach": 0.7368,
+   "packets": 2
+  },
+  "308": {
+   "exposure": 2134,
+   "heard": 1665,
+   "reach": 0.7802,
+   "packets": 47
+  },
+  "310": {
+   "exposure": 137,
+   "heard": 3,
+   "reach": 0.0219,
+   "packets": 3
+  },
+  "311": {
+   "exposure": 6139,
+   "heard": 10,
+   "reach": 0.0016,
+   "packets": 135
+  },
+  "312": {
+   "exposure": 2310,
+   "heard": 1465,
+   "reach": 0.6342,
+   "packets": 51
+  },
+  "313": {
+   "exposure": 89,
+   "heard": 5,
+   "reach": 0.0562,
+   "packets": 2
+  }
+ },
+ "skipped_sources": 360
+}
