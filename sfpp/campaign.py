@@ -8785,6 +8785,10 @@ class Campaign:
         ]
         if not peers:
             return None
+        if self.second_channel_gap_pull:
+            advertised = [a for a in peers if (node, a) in self.b_gap_adverts]
+            if advertised:
+                peers = advertised
         return min(peers, key=lambda a: (-self.mesh.rssi[a][node], a))
 
     def _schedule_b_client_sessions(self):
