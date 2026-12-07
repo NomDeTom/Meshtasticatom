@@ -243,6 +243,185 @@ class SecondChannel(unittest.TestCase):
         mesh._deliver(tx)
         self.assertEqual(received, [1])
 
+    def test_a_dual_radio_client_hears_b_without_a_session(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        mesh.dual_radio.add(1)
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0,
+                            M.CLIENT, channel=1, preset=mesh.b_preset)
+        mesh._deliver(tx)
+        self.assertEqual(received, [1])
+
+    def test_return_to_a_bills_only_the_time_spent_away(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        mesh.away_on_a(1, 10_000.0)
+        self.assertAlmostEqual(mesh.away_ms[1], 10_000.0)
+        mesh.now = 4_000.0
+        mesh.return_to_a(1)
+        self.assertAlmostEqual(mesh.away_ms[1], 4_000.0)
+        self.assertLessEqual(mesh.away_from_a[1], mesh.now)
+
+
+class ChannelBClientSessions(unittest.TestCase):
+    def _world(self, path):
+        nodes = [
+            {"index": i, "x": float(i * 1000), "y": 0.0,
+             "role": "ROUTER" if i == 0 else "CLIENT",
+             "archive": i == 0, "observer": True, "holdout": False,
+             "height_m": 10.0 if i == 0 else 1.5}
+            for i in range(3)
+        ]
+        links = [
+            {"a": a, "b": b, "snr": 18.0, "measured": False}
+            for a in range(3) for b in range(3) if a != b
+        ]
+        path.write_text(json.dumps(
+            {"schema": "sfpp-topology-v2", "nodes": nodes, "links": links}
+        ), encoding="utf-8")
+
+    def _campaign(self, path, *flags):
+        from . import bench
+
+        return bench._campaign(
+            "enum", "SHORT_FAST", 0.02, 1, 60,
+            topology_file=str(path),
+            extra=[
+                "--mvp",
+                "--second-channel-preset", "SHORT_FAST",
+                "--back-channel", "designed",
+                *flags,
+            ],
+        )
+
+    def test_a_gap_advert_starts_a_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                self.assertIn(0, c.mesh.archive_indexes)
+                self.assertEqual(c.b_sessions, {})
+                c._maybe_gap_session(1, {
+                    "whole_window": True, "t0": 0, "t1": 3600,
+                    "count": 5, "src": 0,
+                })
+                self.assertIn(1, c.b_sessions)
+                self.assertEqual(c.b_sessions[1]["reason"], "gap")
+                self.assertGreater(c.mesh.away_from_a.get(1, 0.0), c.mesh.now)
+            finally:
+                c.close()
+
+    def test_the_session_ends_on_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                self.assertTrue(c._begin_b_session(1, reason="timer"))
+                state = c.b_sessions[1]
+                self.assertGreater(c.mesh.away_from_a[1], c.mesh.now)
+                c._recv_b_session_done(
+                    1, {"request_id": state["request_id"], "remaining": 0}
+                )
+                self.assertNotIn(1, c.b_sessions)
+                self.assertLessEqual(c.mesh.away_from_a.get(1, 0.0), c.mesh.now)
+            finally:
+                c.close()
+
+    def test_the_session_ends_on_the_cap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+                "--second-channel-session-cap-s", "20",
+            )
+            try:
+                self.assertTrue(c._begin_b_session(1, reason="timer"))
+                state = c.b_sessions[1]
+                c.mesh.now = state["until_ms"]
+                c._b_session_cap(1, state)
+                self.assertNotIn(1, c.b_sessions)
+                self.assertLessEqual(c.mesh.away_from_a.get(1, 0.0), c.mesh.now)
+            finally:
+                c.close()
+
+    def test_the_session_waits_for_the_items_not_the_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                self.assertTrue(c._begin_b_session(1, reason="timer"))
+                state = c.b_sessions[1]
+                c._recv_b_session_done(
+                    1, {"request_id": state["request_id"], "served": 3,
+                        "remaining": 0},
+                )
+                self.assertIn(1, c.b_sessions)
+                state["received"] = 2
+                c._b_session_maybe_end(1)
+                self.assertIn(1, c.b_sessions)
+                state["received"] = 3
+                c._b_session_maybe_end(1)
+                self.assertNotIn(1, c.b_sessions)
+            finally:
+                c.close()
+
+    def test_channel_b_is_not_throttled_by_the_a_pacer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                server = c.servers[0]
+                server.enum_tx_queues[1] = [{
+                    "kind": "sr:item_frame", "payload": {}, "length": 100,
+                    "dst": 1, "hop_limit": 1, "direct": False, "priority": 0,
+                    "lane": "client",
+                }]
+                server.enum_queue_order = [1]
+                server.pacer.reserve(c.mesh.now)
+                self.assertGreater(server.pacer.next_ready(c.mesh.now), c.mesh.now)
+                emitted = []
+                c._emit_sr = lambda *a, **k: emitted.append(a)
+                c._drain_serve_frame(server)
+                self.assertEqual([row[1] for row in emitted], ["sr:item_frame"])
+            finally:
+                c.close()
+
+    def test_off_by_default_leaves_the_a_path_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(path)
+            try:
+                self.assertFalse(c.second_channel_client_sessions)
+                self.assertEqual(c.b_sessions, {})
+                self.assertIsNone(c.mesh.away_missed)
+                c._maybe_gap_session(1, {
+                    "whole_window": True, "t0": 0, "t1": 3600, "count": 5,
+                })
+                self.assertEqual(c.b_sessions, {})
+            finally:
+                c.close()
+
 
 class SenseOnly(unittest.TestCase):
     def test_a_sense_pair_charges_busy_time_and_never_decodes(self):
@@ -315,6 +494,33 @@ class ObserverMetrics(unittest.TestCase):
         self.assertIn("observer_nodeinfo_direct_success_by_snr", collate.METRICS)
         from . import results_view
         self.assertIn("observer_direct_success_by_snr_table", results_view.ALWAYS_METRICS)
+
+
+class ChannelBSessionMetrics(unittest.TestCase):
+    def test_metrics_of_carries_the_client_session_block(self):
+        result = {"second_channel": {
+            "client_sessions": {
+                "count": 12, "per_client_hour": 1.5, "away_missed_packets": 40,
+            },
+            "client_session_tau90_s": 12.5,
+        }}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["channel_b_client_sessions"], 12)
+        self.assertEqual(out["channel_b_client_sessions_per_client_hour"], 1.5)
+        self.assertEqual(out["channel_b_away_missed_packets"], 40)
+        self.assertEqual(out["channel_b_client_session_tau90_s"], 12.5)
+
+    def test_collate_and_results_view_know_the_client_session_fields(self):
+        from . import results_view
+
+        for name in (
+            "channel_b_client_sessions",
+            "channel_b_client_sessions_per_client_hour",
+            "channel_b_away_missed_packets",
+            "channel_b_client_session_tau90_s",
+        ):
+            self.assertIn(name, collate.METRICS)
+            self.assertIn(name, results_view.ALWAYS_METRICS)
 
 
 class ObserverCensus(unittest.TestCase):

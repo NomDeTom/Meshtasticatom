@@ -2602,6 +2602,8 @@ class Mesh:
         self.b_tx_airtime_ms_by_node = None
         self.away_from_a = {}
         self.away_ms = []
+        # A frames lost at a client while it was away on B. Counted only when client sessions ask.
+        self.away_missed = None
         self.second_channel_preset = None
         self.pending_channel = None
         for node in self.nodes:
@@ -3944,6 +3946,15 @@ class Mesh:
             self.away_ms[index] += until - max(previous, self.now)
         self.away_from_a[index] = max(previous, until)
 
+    def return_to_a(self, index):
+        """End a channel-B session early: bill only the time actually spent away from A."""
+        if index in getattr(self, "dual_radio", ()):
+            return
+        until = self.away_from_a.get(index, 0.0)
+        if until > self.now and self.away_ms:
+            self.away_ms[index] = max(0.0, self.away_ms[index] - (until - self.now))
+        self.away_from_a[index] = min(until, self.now)
+
     def airtime_ms_b(self, length, coding_rate=None):
         from lib import phy as _p
 
@@ -3977,6 +3988,7 @@ class Mesh:
                     self.stats["lost_to_half_duplex"] += 1
                 continue
             if (rx not in self.archive_indexes
+                    and rx not in self.dual_radio
                     and self.away_from_a.get(rx, 0.0) <= tx.start):
                 # A single-radio client is only on B during its catch-up session.
                 continue
@@ -4086,6 +4098,8 @@ class Mesh:
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             if self.away_from_a.get(rx, 0.0) > tx.start and rx not in self.dual_radio:
+                if self.away_missed is not None:
+                    self.away_missed += 1
                 if trace is not None:
                     trace["audience"][str(rx)] = "away_b"
                 continue

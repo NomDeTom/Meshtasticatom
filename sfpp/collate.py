@@ -189,6 +189,12 @@ METRICS = {
     "channel_b_frames": ("second_channel", "frames"),
     "channel_b_away_seconds": ("second_channel", "away_seconds_total"),
     "channel_b_cache_completeness": ("second_channel", "cache_audience", "completeness"),
+    "channel_b_client_sessions": ("second_channel", "client_sessions", "count"),
+    "channel_b_client_sessions_per_client_hour": (
+        "second_channel", "client_sessions", "per_client_hour"),
+    "channel_b_away_missed_packets": (
+        "second_channel", "client_sessions", "away_missed_packets"),
+    "channel_b_client_session_tau90_s": ("second_channel", "client_session_tau90_s"),
     "text_history_p50": ("text_history", "p50"),
     "text_history_bottom_fifth": ("text_history", "bottom_fifth_mean"),
     "text_history_far_fifth": ("text_history", "far_fifth_mean"),
