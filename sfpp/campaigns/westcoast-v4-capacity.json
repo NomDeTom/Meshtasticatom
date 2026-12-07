@@ -1,0 +1,86 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-capacity",
+ "question": "On the calibrated 297-node v4 world at the NYC text rate, with current-firmware position behaviour on, how far can the generator load rise before text delivery or node utilisation breaks, and how much air does SF++ have above today's load? A/B against the same world with SF++ off.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "nosfpp": [
+   "--baseline"
+  ],
+  "sfpp": [
+   "--mvp"
+  ]
+ },
+ "cells": {
+  "d-2.51": [
+   "--density",
+   "2.51"
+  ],
+  "d-4": [
+   "--density",
+   "4"
+  ],
+  "d-6": [
+   "--density",
+   "6"
+  ],
+  "d-8": [
+   "--density",
+   "8"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-capacity-{sha}"
+}
