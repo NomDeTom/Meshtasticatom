@@ -12,6 +12,15 @@ SPECS = ("westcoast-v4-fit.json", "westcoast-v4-bracket.json",
 
 
 class Specs(unittest.TestCase):
+    def test_the_fit_spec_has_the_position_and_cell_flags(self):
+        fit = json.loads((ROOT / "campaigns" / "westcoast-v4-fit.json").read_text())
+        base = fit["base"]
+        for flag in ("--no-position-floor", "--no-position-relay-dedup",
+                     "--topology-inclusion"):
+            self.assertIn(flag, base)
+        for cell in ("k-1", "k-2", "k-3", "k-4", "sense-off-k2", "sense-2x-k2"):
+            self.assertIn(cell, fit["cells"])
+
     def test_each_v4_spec_parses(self):
         parser = campaign.build_parser()
         for name in SPECS:

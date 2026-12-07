@@ -145,6 +145,29 @@ METRICS = {
     "observer_direct_success_by_snr": (
         "by_class", "position", "observer_direct_success_by_snr"
     ),
+    **{
+        f"observer_{name}_{field}": ("by_class", name, source)
+        for name in ("position", "telemetry", "nodeinfo", "text")
+        for field, source in (
+            ("heard_share_training", "observer_training_heard_share"),
+            ("heard_share_holdout", "observer_holdout_heard_share"),
+            ("conditioned_packets", "observer_conditioned_packets"),
+        )
+    },
+    **{
+        f"observer_{name}_receivers_mean": (
+            "by_class", name, "observer_receivers_per_packet", "mean")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
+    **{
+        f"observer_{name}_snr_median": ("by_class", name, "observer_snr", "median")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
+    **{
+        f"observer_{name}_direct_success_by_snr": (
+            "by_class", name, "observer_direct_success_by_snr")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
     "hearing_position_sends": ("_derived", "hearing_position_sends"),
     "hearing_heard_share_on_air": ("_derived", "hearing_heard_share_on_air"),
     "hearing_receivers_mean_on_air": ("_derived", "hearing_receivers_mean_on_air"),

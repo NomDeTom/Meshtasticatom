@@ -23,7 +23,9 @@
     "--text-per-hour",
     "0.0267",
     "--topology-inclusion",
-    "all"
+    "all",
+    "--no-position-floor",
+    "--no-position-relay-dedup"
   ],
   "arms": {
     "availability": []

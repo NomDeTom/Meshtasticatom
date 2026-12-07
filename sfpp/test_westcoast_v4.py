@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from . import campaign
 from . import campaign_runner
 from . import collate
 from . import mesh as M
@@ -132,9 +133,64 @@ class ObserverMetrics(unittest.TestCase):
         self.assertEqual(out["observer_receivers_per_packet"], 13.5)
         self.assertIn("observer_direct_success_by_snr", out)
 
+    def test_metrics_of_reports_every_class(self):
+        result = {"by_class": {
+            "position": {"observer_training_heard_share": 0.8,
+                         "observer_conditioned_packets": 10,
+                         "observer_receivers_per_packet": {"mean": 12.0},
+                         "observer_snr": {"median": 1.0}},
+            "telemetry": {"observer_training_heard_share": 0.9,
+                          "observer_conditioned_packets": 100,
+                          "observer_receivers_per_packet": {"mean": 11.0},
+                          "observer_snr": {"median": 0.5}},
+        }}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["observer_telemetry_heard_share_training"], 0.9)
+        self.assertEqual(out["observer_telemetry_receivers_per_packet"], 11.0)
+        self.assertEqual(out["observer_position_heard_share_training"], 0.8)
+
     def test_collate_knows_the_observer_fields(self):
         self.assertIn("observer_heard_share_training", collate.METRICS)
         self.assertIn("observer_direct_success_by_snr", collate.METRICS)
+        self.assertIn("observer_telemetry_heard_share_training", collate.METRICS)
+        self.assertIn("observer_nodeinfo_direct_success_by_snr", collate.METRICS)
+
+
+class ObserverCensus(unittest.TestCase):
+    def _dummy(self):
+        return SimpleNamespace(
+            warmup_ms=0.0,
+            generator=SimpleNamespace(warmup_ids=set(), dm_sent={}),
+            heard_by_class={}, observer_by_class={},
+            _target_observers={1}, _holdout_observers=set(),
+            bin_ms=0.0, received_bins={}, hop_stats={},
+            mesh=SimpleNamespace(now=0.0, hop_limit_for=lambda index: 3,
+                                 fixed_links={(0, 1): 5.0}),
+            _archive_indexes=lambda: set(),
+        )
+
+    def test_a_direct_copy_after_a_relayed_first_is_counted(self):
+        dummy = self._dummy()
+        node = SimpleNamespace(index=1)
+        relayed = M.Packet(1, 0, M.BROADCAST, 40)
+        relayed.kind = "position"
+        relayed.hop_start, relayed.hop_limit = 1, 0
+        direct = M.Packet(1, 0, M.BROADCAST, 40)
+        direct.kind = "position"
+        direct.hop_start, direct.hop_limit = 0, 0
+        campaign.Campaign._note_class_reception(dummy, node, relayed, snr=5.0)
+        campaign.Campaign._note_class_reception(dummy, node, direct, snr=5.0)
+        entry = dummy.observer_by_class["position"][1]
+        self.assertEqual(entry["nodes"], 1)
+        self.assertEqual(entry["direct"], {1})
+
+    def test_direct_bins_use_the_link_snr_and_any_direct_copy(self):
+        observed = {1: {"sender": 0, "direct": {1}}}
+        bins = campaign.Campaign._observer_direct_bins(
+            observed, {1, 2}, {(0, 1): 5.0, (0, 2): 5.0})
+        self.assertEqual(bins["4"]["opportunities"], 2)
+        self.assertEqual(bins["4"]["successes"], 1)
+        self.assertEqual(bins["4"]["rate"], 0.5)
 
 
 class Warmup(unittest.TestCase):

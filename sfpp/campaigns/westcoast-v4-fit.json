@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-campaign-spec-v1",
   "name": "westcoast-v4-availability-fit",
-  "question": "On the 297-node v4 world at the capture text rate, which presence exponent k puts the simulated direct success inside the capture's 95 % interval in >= 80 % of the 3 dB bins with >= 30 opportunities at the training observers? One seed, 6 h with 1 h warm-up.",
+  "question": "On the 297-node v4 world at the capture text rate, with the position floor and position relay dedup off, which presence exponent k in {1,2,3,4} puts the simulated direct success (any 0-hop copy at the observer, binned by the sender-observer link SNR) inside the capture's 95 % interval in >= 80 % of the 3 dB bins with >= 30 opportunities at the training observers, with every class reported against its own target? The same run carries the sense lever at k=2 (off, capped, twice the cap).",
   "tool": "campaign",
   "world": "none",
   "schedule": false,
@@ -25,23 +25,41 @@
     "--text-per-hour",
     "0.0335",
     "--topology-inclusion",
-    "all"
+    "all",
+    "--no-position-floor",
+    "--no-position-relay-dedup"
   ],
   "arms": {
     "availability": []
   },
   "cells": {
-    "k-0.5": [
+    "k-1": [
       "--availability-k",
-      "0.5"
+      "1"
     ],
-    "k-1.0": [
+    "k-2": [
       "--availability-k",
-      "1.0"
+      "2"
     ],
-    "k-2.0": [
+    "k-3": [
       "--availability-k",
-      "2.0"
+      "3"
+    ],
+    "k-4": [
+      "--availability-k",
+      "4"
+    ],
+    "sense-off-k2": [
+      "--availability-k",
+      "2",
+      "--topology-file",
+      "sfpp/worlds/297_westcoast-v4-sense-off/297_westcoast-v4-sense-off-topology.json"
+    ],
+    "sense-2x-k2": [
+      "--availability-k",
+      "2",
+      "--topology-file",
+      "sfpp/worlds/297_westcoast-v4-sense-2x/297_westcoast-v4-sense-2x-topology.json"
     ]
   },
   "seeds": [

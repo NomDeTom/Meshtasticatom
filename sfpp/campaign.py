@@ -2243,6 +2243,18 @@ class Campaign:
         if self.warmup_ms and packet.id in getattr(self.generator, "warmup_ids", ()):
             return
         kind = packet.kind or str(packet.portnum)
+        # A direct copy can arrive after a relayed first copy; the direct set is updated
+        # before the first-copy dedup so any 0-hop copy counts.
+        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+            heard = self.observer_by_class.setdefault(kind, {})
+            entry = heard.setdefault(
+                packet.id,
+                {"nodes": 0, "hops": [], "snr": [], "observers": set(),
+                 "hearings": [], "direct": set(), "sender": None},
+            )
+            entry["sender"] = packet.origin
+            if packet.hops_taken() == 0:
+                entry["direct"].add(node.index)
         seen = self.heard_by_class.setdefault(kind, {})
         key = (node.index, packet.id)
         if key in seen:
@@ -2261,7 +2273,8 @@ class Campaign:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
                 packet.id,
-                {"nodes": 0, "hops": [], "snr": [], "observers": set(), "hearings": []},
+                {"nodes": 0, "hops": [], "snr": [], "observers": set(),
+                 "hearings": [], "direct": set(), "sender": packet.origin},
             )
             entry["nodes"] += 1
             entry["observers"].add(node.index)
@@ -9974,6 +9987,35 @@ class Campaign:
             "p90_s": at(0.9),
         }
 
+    @staticmethod
+    def _observer_direct_bins(observed, observers, links):
+        """Direct success per observer link, binned by the world's link SNR.
+
+        An opportunity is a conditioned packet from the sender at an observer that has a decode
+        link; a success is any 0-hop copy at that observer, not only the first copy.
+        """
+        bins = {}
+        for entry in observed.values():
+            sender = entry.get("sender")
+            if sender is None:
+                continue
+            direct = entry.get("direct") or ()
+            for observer in observers:
+                snr = links.get((sender, observer))
+                if snr is None:
+                    continue
+                edge = int((float(snr) + 20) // 3) * 3 - 20
+                row = bins.setdefault(str(edge), {"opportunities": 0, "successes": 0})
+                row["opportunities"] += 1
+                if observer in direct:
+                    row["successes"] += 1
+        for row in bins.values():
+            row["rate"] = (
+                round(row["successes"] / row["opportunities"], 4)
+                if row["opportunities"] else None
+            )
+        return bins
+
     def _class_report(self):
         """Sent against heard, per class, with per-node distributions and airtime actually spent.
 
@@ -10041,21 +10083,9 @@ class Campaign:
                 receivers = [entry["nodes"] for entry in observed.values()]
                 hops = [hop for entry in observed.values() for hop in entry["hops"]]
                 snr = [value for entry in observed.values() for value in entry["snr"]]
-                bins = {}
-                for entry in observed.values():
-                    for hop, value in entry["hearings"]:
-                        if value is None:
-                            continue
-                        edge = int((value + 20) // 3) * 3 - 20
-                        row = bins.setdefault(str(edge), {"opportunities": 0, "successes": 0})
-                        row["opportunities"] += 1
-                        if hop == 0:
-                            row["successes"] += 1
-                for row in bins.values():
-                    row["rate"] = (
-                        round(row["successes"] / row["opportunities"], 4)
-                        if row["opportunities"] else None
-                    )
+                links = getattr(self.mesh, "fixed_links", None) or {}
+                bins = self._observer_direct_bins(
+                    observed, self._target_observers, links)
                 out[name].update(
                     {
                         "observer_conditioned_packets": conditioned,

@@ -1140,6 +1140,20 @@ def metrics_of(result):
         out[f"{kind}_m13_tau90_s"] = (
             round(sum(taus) / len(taus), 3) if taus else None
         )
+    for class_name in ("position", "telemetry", "nodeinfo", "text"):
+        cls = (result.get("by_class") or {}).get(class_name) or {}
+        out[f"observer_{class_name}_heard_share_training"] = cls.get(
+            "observer_training_heard_share")
+        out[f"observer_{class_name}_heard_share_holdout"] = cls.get(
+            "observer_holdout_heard_share")
+        out[f"observer_{class_name}_conditioned_packets"] = cls.get(
+            "observer_conditioned_packets")
+        out[f"observer_{class_name}_receivers_per_packet"] = (
+            cls.get("observer_receivers_per_packet") or {}).get("mean")
+        out[f"observer_{class_name}_snr_median"] = (
+            cls.get("observer_snr") or {}).get("median")
+        out[f"observer_{class_name}_direct_success_by_snr"] = cls.get(
+            "observer_direct_success_by_snr")
     client = result.get("client") or {}
     m23 = client.get("m23") or {}
     out["m23_tau90_s"] = m23.get("tau90_s")

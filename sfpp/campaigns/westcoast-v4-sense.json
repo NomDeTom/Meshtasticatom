@@ -27,7 +27,9 @@
     "--availability-k",
     "1.0",
     "--topology-inclusion",
-    "all"
+    "all",
+    "--no-position-floor",
+    "--no-position-relay-dedup"
   ],
   "arms": {
     "availability": []
