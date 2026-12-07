@@ -9439,7 +9439,8 @@ class Campaign:
             [self.heard_text[i] for i in range(self.opts.nodes)],
             self.generator.text_order,
             [(node.x, node.y) for node in self.mesh.nodes],
-            [(server.x, server.y) for server in self.servers.values()],
+            [(self.mesh.nodes[server.index].x, self.mesh.nodes[server.index].y)
+             for server in self.servers.values()],
         )
 
         report = {
