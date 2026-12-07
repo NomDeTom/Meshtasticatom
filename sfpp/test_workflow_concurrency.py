@@ -1,7 +1,10 @@
-"""The campaign workflows must not serialise per-preset runs of one spec.
+"""The campaign workflows must not serialise per-preset or repeated dispatches.
 
-Every capacity preset runs the same spec and commit; without the cells in the
-concurrency group GitHub keeps one running and one pending and cancels the rest.
+A shared group keyed on the cells let one startup-failed run hold the slot and stall every
+later dispatch of the same spec and commit. Each dispatch now gets its own `github.run_id`
+group, which is stronger than the cell split: per-preset runs and repeated dispatches never
+wait on each other, and a stuck run cannot block a new one. The manual sketch workflow still
+groups by its campaign cells.
 """
 
 import re
@@ -20,8 +23,8 @@ def _group(path):
 
 
 class WorkflowConcurrency(unittest.TestCase):
-    def test_the_campaign_matrix_groups_by_cells(self):
-        self.assertIn("inputs.cells", _group(".github/workflows/sim_campaigns.yml"))
+    def test_the_campaign_matrix_groups_each_dispatch_alone(self):
+        self.assertIn("github.run_id", _group(".github/workflows/sim_campaigns.yml"))
 
     def test_the_manual_workflow_groups_by_cells(self):
         self.assertIn(
