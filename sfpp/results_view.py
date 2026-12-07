@@ -316,6 +316,8 @@ ALWAYS_METRICS = (
     "observer_position_direct_success_by_snr_table",
     "text_history_bottom_fifth",
     "text_history_far_fifth",
+    "channel_b_util_p50",
+    "channel_b_util_p90",
     "delayed_sends",
     "retry_attempts",
     "delayed_then_close_sends",

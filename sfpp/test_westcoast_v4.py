@@ -366,6 +366,11 @@ class TextHistory(unittest.TestCase):
         out = campaign_runner.metrics_of(result)
         self.assertEqual(out["text_history_bottom_fifth"], 0.1)
         self.assertEqual(out["text_history_far_fifth"], 0.2)
+        result = {"second_channel": {"node_channel_util_percent": {"median": 1.5,
+                                                                   "p90": 2.5}}}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["channel_b_util_p50"], 1.5)
+        self.assertEqual(out["channel_b_util_p90"], 2.5)
 
     def test_collate_and_results_view_know_the_history_groups(self):
         self.assertIn("text_history_bottom_fifth", collate.METRICS)

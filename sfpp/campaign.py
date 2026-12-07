@@ -9507,6 +9507,16 @@ class Campaign:
             # that does not name its world cannot be compared with one measured over another.
             "sfpp_enabled": self.arm != "none" and not getattr(self.opts, "baseline", False),
             "text_history": history,
+            "second_channel": (
+                {
+                    "node_channel_util_percent": self._dist([
+                        node.channel_b.channel_utilization_percent(self.mesh.now)
+                        for node in self.mesh.nodes
+                    ]),
+                    "nodes": len(self.mesh.nodes),
+                }
+                if self.mesh.b_neighbours is not None else None
+            ),
             "world": self.world_identity(),
             "wall_seconds": round(wall_seconds, 1),
             "opts": {
