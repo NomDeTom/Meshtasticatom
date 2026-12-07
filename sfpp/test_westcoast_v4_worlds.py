@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent / "worlds"
 WORLDS = ("297_westcoast-v4", "534_westcoast-v4",
           "297_westcoast-v4-sense-off", "297_westcoast-v4-sense-2x",
           "297_westcoast-v4-listing-target",
-          "311_westcoast-v4-1", "555_westcoast-v4-1")
+          "314_westcoast-v4-1", "530_westcoast-v4-1")
 
 
 class Worlds(unittest.TestCase):
