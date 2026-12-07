@@ -1636,6 +1636,25 @@ class Campaign:
         self.dual_radio_share = float(getattr(opts, "dual_radio_share", 0.0) or 0.0)
         self.back_channel = str(getattr(opts, "back_channel", "none") or "none")
         self.mesh.length_loss_model = self.length_loss_model
+        # Client catch-up sessions on channel B: a single-radio client leaves A, pulls from one
+        # B-hop archive and returns on completion or the cap.
+        self.second_channel_client_sessions = bool(
+            getattr(opts, "second_channel_client_sessions", False))
+        self.second_channel_session_interval_ms = max(
+            1.0,
+            float(getattr(opts, "second_channel_session_interval_min", 30.0) or 30.0)
+            * 60_000.0,
+        )
+        self.second_channel_session_cap_ms = max(
+            1.0,
+            float(getattr(opts, "second_channel_session_cap_s", 20.0) or 20.0)
+            * 1000.0,
+        )
+        self.b_sessions = {}
+        self.b_session_count = 0
+        self.b_session_starts = []
+        self.b_last_session_start = -1.0e18
+        self.b_last_session_start_by_node = {}
         self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
         self.mesh.steep_loss_exponent = self.steep_loss_exponent
         self.root_hash = bytes(range(16))
@@ -2287,6 +2306,9 @@ class Campaign:
                 dual_radio_share=self.dual_radio_share,
                 path_model=path_model, world_noise=world_noise,
             )
+            if self.second_channel_client_sessions:
+                self.mesh.away_missed = 0
+                self._schedule_b_client_sessions()
 
     def _place_observers(self):
         """Pick ordinary nodes spread through the mesh, preferring the middle over the fringe."""
@@ -3580,6 +3602,19 @@ class Campaign:
                 # on the same terms. Without this the chain arm reported no bystander pickup at
                 # all - not because it cannot produce one, but because nothing was listening.
                 self._on_overheard_replay(node, packet)
+        elif (
+            self.second_channel_client_sessions
+            and node.index not in self.servers
+            and packet.kind == "sr:advert"
+        ):
+            # A client's advert is only news that its window has items the client lacks.
+            self._maybe_gap_session(node.index, packet.payload)
+        elif (
+            self.second_channel_client_sessions
+            and node.index not in self.servers
+            and packet.kind == "sr:request_done"
+        ):
+            self._recv_b_session_done(node.index, packet.payload)
         elif packet.kind and packet.kind.startswith("sr:"):
             self._on_sr(node, packet)
 
@@ -5149,13 +5184,20 @@ class Campaign:
         priority = M.PRIORITY_BACKGROUND if self.mvp else None
         b_kinds = ("sr:item_request", "sr:item_frame", "sr:provide", "sr:not_held",
                    "sr:frame_request", "sr:enum_provide")
+        session_kinds = ("sr:client_request", "sr:request_done")
         use_b = bool(self.mesh.second_channel_preset) and (
             str(kind) in b_kinds
+            or (self.second_channel_client_sessions and str(kind) in session_kinds)
             or (self.second_channel_adverts and str(kind).startswith("sr:advert")))
         channel = 1 if use_b else 0
         preset = self.mesh.b_preset if use_b else None
         if use_b and src not in set(self.mesh.archive_indexes):
-            self.mesh.away_on_a(src, self.mesh.now + 120000.0)
+            # A session's own cap times the away period; other B senders keep the 120 s guard.
+            in_session = (
+                self.second_channel_client_sessions and src in self.b_sessions
+            )
+            if not in_session:
+                self.mesh.away_on_a(src, self.mesh.now + 120000.0)
         if use_b and kind == "sr:item_request":
             self._b_request_ms[src] = self.mesh.now
         if dst is None or direct:
@@ -8662,6 +8704,162 @@ class Campaign:
             return None
         return min(peers, key=lambda i: (hops.get(i, 10**6), i))
 
+    # ---- channel-B client catch-up sessions -------------------------------------------
+
+    def _b_session_archive(self, node):
+        """The strongest archive one B hop away in both directions, or None."""
+        if node in self.servers or node not in range(len(self.mesh.nodes)):
+            return None
+        if not self.mesh.nodes[node].online or not self.mesh.b_neighbours:
+            return None
+        peers = [
+            a for a in self.mesh.archive_indexes
+            if node in self.mesh.b_neighbours[a]
+            and a in self.mesh.b_neighbours[node]
+        ]
+        if not peers:
+            return None
+        return min(peers, key=lambda a: (-self.mesh.rssi[a][node], a))
+
+    def _schedule_b_client_sessions(self):
+        """Stagger one periodic session per eligible client through the first interval."""
+        for node in range(len(self.mesh.nodes)):
+            if self._b_session_archive(node) is None:
+                continue
+            offset = (
+                ((node * 2654435761) % 1000) / 1000.0
+                * self.second_channel_session_interval_ms
+            )
+            self.mesh.at(offset, lambda n=node: self._b_session_tick(n))
+
+    def _b_session_tick(self, node):
+        if self.mesh.now > self.duration_ms:
+            return
+        if node not in self.b_sessions:
+            self._begin_b_session(node, reason="timer")
+        self.mesh.at(
+            self.mesh.now + self.second_channel_session_interval_ms,
+            lambda: self._b_session_tick(node),
+        )
+
+    def _begin_b_session(self, node, reason="timer", cursor=0):
+        """Leave A, pull the window from one B-hop archive, and return on completion or the cap."""
+        if not self.second_channel_client_sessions:
+            return False
+        if node in self.b_sessions or self.mesh.now > self.duration_ms:
+            return False
+        archive = self._b_session_archive(node)
+        if archive is None:
+            return False
+        until = self.mesh.now + self.second_channel_session_cap_ms
+        state = {
+            "start_ms": self.mesh.now,
+            "until_ms": until,
+            "archive": archive,
+            "request_id": None,
+            "cursor": cursor,
+            "reason": reason,
+        }
+        self.mesh.away_on_a(node, until)
+        self._b_request_ms[node] = self.mesh.now
+        self.b_sessions[node] = state
+        self.b_session_count += 1
+        self.b_session_starts.append(self.mesh.now)
+        self.b_last_session_start = self.mesh.now
+        self.b_last_session_start_by_node[node] = self.mesh.now
+        self.mesh.at(until, lambda n=node, s=state: self._b_session_cap(n, s))
+        self._b_session_request(node, state)
+        return True
+
+    def _b_session_request(self, node, state):
+        if self.b_sessions.get(node) is not state:
+            return
+        archive = state["archive"]
+        request_id = self.mesh.new_packet_id()
+        state["request_id"] = request_id
+        payload = {
+            "src": node,
+            "dst": archive,
+            "request_id": request_id,
+            "broadcast": False,
+            "since_s": 0,
+            "max_items": CLIENT_REQUEST_MAX_ITEMS,
+            "cursor": int(state.get("cursor", 0)),
+        }
+        self._sr_send(
+            node,
+            "sr:client_request",
+            payload,
+            CLIENT_REQUEST_BYTES,
+            dst=archive,
+            hop_limit=1,
+        )
+
+    def _b_session_cap(self, node, state):
+        if self.b_sessions.get(node) is not state:
+            return
+        self._end_b_session(node)
+
+    def _end_b_session(self, node):
+        state = self.b_sessions.pop(node, None)
+        if state is None:
+            return
+        self.mesh.return_to_a(node)
+        state["end_ms"] = self.mesh.now
+
+    def _recv_b_session_done(self, node, payload):
+        state = self.b_sessions.get(node)
+        if state is None or payload is None:
+            return
+        request_id = int(payload.get("request_id", 0) or 0)
+        if request_id and state.get("request_id") not in (None, request_id):
+            return
+        retry = float(payload.get("retry_after_s", 0) or 0)
+        if retry > 0:
+            self.mesh.at(
+                self.mesh.now + retry * 1000.0,
+                lambda: self._b_session_request(node, state),
+            )
+            return
+        if int(payload.get("remaining", 0) or 0) > 0:
+            state["cursor"] = int(payload.get("cursor", 0) or 0)
+            self.mesh.at(
+                self.mesh.now + CLIENT_REQUEST_PAGE_DELAY_MS,
+                lambda: self._b_session_request(node, state),
+            )
+            return
+        self._end_b_session(node)
+
+    def _maybe_gap_session(self, node, payload):
+        """An advert heard on A that shows items this client lacks starts a B session."""
+        if not self.second_channel_client_sessions:
+            return
+        if payload is None or node in self.b_sessions:
+            return
+        if self._b_session_archive(node) is None:
+            return
+        last = self.b_last_session_start_by_node.get(node, -1.0e18)
+        if self.mesh.now - last < self.second_channel_session_interval_ms:
+            return
+        gap = False
+        if payload.get("whole_window"):
+            t0 = float(payload.get("t0", 0) or 0) * 1000.0
+            t1 = float(payload.get("t1", 0) or 0) * 1000.0
+            count = int(payload.get("count", 0) or 0)
+            held = 0
+            for message_hash in self.heard_text[node]:
+                obj = self.generator.objects.get(message_hash)
+                if obj is not None and t0 <= obj.rx_time <= t1:
+                    held += 1
+            gap = held < count
+        elif payload.get("members"):
+            gap = any(
+                message_hash not in self.heard_text[node]
+                for message_hash in payload["members"]
+            )
+        if gap:
+            self._begin_b_session(node, reason="gap")
+
     def _client_request(self, node):
         state = self.client_requests.get(node)
         if state is None or not self.mesh.nodes[node].online:
@@ -9681,6 +9879,24 @@ class Campaign:
                         for i in (self.mesh.b_neighbours[a] if self.mesh.b_neighbours else [])
                         if i not in self.mesh.archive_indexes
                     })),
+                    **({"client_sessions": (lambda eligible: {
+                        "count": self.b_session_count,
+                        "eligible_clients": eligible,
+                        "per_client_hour": round(
+                            self.b_session_count
+                            / max(1, eligible)
+                            / max(1e-9, self.duration_ms / 3600_000.0),
+                            2,
+                        ),
+                        "away_missed_packets": self.mesh.away_missed,
+                        "interval_min": round(
+                            self.second_channel_session_interval_ms / 60_000.0, 1),
+                        "cap_s": round(
+                            self.second_channel_session_cap_ms / 1000.0, 1),
+                    })(sum(
+                        1 for i in range(len(self.mesh.nodes))
+                        if self._b_session_archive(i) is not None
+                    ))} if self.second_channel_client_sessions else {}),
                     "nodes": len(self.mesh.nodes),
                 }
                 if self.mesh.b_neighbours is not None else None
@@ -11980,6 +12196,23 @@ def build_parser():
         choices=("none", "evidence", "designed"),
         default="none",
         help="archive-to-archive links on channel B: evidence-only or designed within range",
+    )
+    ap.add_argument(
+        "--second-channel-client-sessions",
+        action="store_true",
+        help="single-radio clients leave channel A for a catch-up session on channel B",
+    )
+    ap.add_argument(
+        "--second-channel-session-interval-min",
+        type=float,
+        default=30.0,
+        help="periodic client catch-up session interval on channel B, minutes",
+    )
+    ap.add_argument(
+        "--second-channel-session-cap-s",
+        type=float,
+        default=20.0,
+        help="longest a single-radio client stays on channel B for one session, seconds",
     )
     ap.add_argument(
         "--availability-k",

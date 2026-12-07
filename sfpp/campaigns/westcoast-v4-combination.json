@@ -65,7 +65,10 @@
    "--back-channel",
    "designed",
    "--archive-selection",
-   "greedy-bottom-fifth"
+   "greedy-bottom-fifth",
+   "--second-channel-client-sessions",
+   "--second-channel-session-interval-min",
+   "30"
   ]
  },
  "cells": {

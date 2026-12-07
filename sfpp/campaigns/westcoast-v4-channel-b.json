@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "westcoast-v4-channel-b",
- "question": "At x1 and x2 NYC text rate, does moving SF++ catch-up to a separate SHORT_FAST channel (adverts on A; SHORT_TURBO bracket; adverts-on-B, designed back-channel and 0.2 dual-radio arms) save main-channel utilisation at acceptable tau90 and bottom-fifth/far-group completeness, against flooding only and SF++ on A? Pass lines: main-channel node p50/p90 saved vs SF++ on A; tau90; history completeness.",
+ "question": "At x1 and x2 NYC text rate, does moving SF++ catch-up to a separate SHORT_FAST channel with client catch-up sessions (10/30/60 min timers; evidence and designed back links; single-radio and 0.2 dual-radio) save main-channel utilisation at acceptable tau90 and bottom-fifth/far-group completeness, against flooding only and SF++ on A? Pass lines: main-channel node p50/p90 saved vs SF++ on A; tau90; history completeness.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -58,43 +58,57 @@
   "sfpp-a": [
    "--mvp"
   ],
-  "b-fast-evidence": [
-   "--mvp",
-   "--second-channel-preset",
-   "SHORT_FAST",
-   "--back-channel",
-   "evidence"
-  ],
-  "b-fast-adverts": [
+  "b-ev-s10": [
    "--mvp",
    "--second-channel-preset",
    "SHORT_FAST",
    "--back-channel",
    "evidence",
-   "--second-channel-adverts"
+   "--second-channel-client-sessions",
+   "--second-channel-session-interval-min",
+   "10"
   ],
-  "b-fast-designed": [
+  "b-ev-s30": [
    "--mvp",
    "--second-channel-preset",
    "SHORT_FAST",
    "--back-channel",
-   "designed"
+   "evidence",
+   "--second-channel-client-sessions",
+   "--second-channel-session-interval-min",
+   "30"
   ],
-  "b-turbo-evidence": [
+  "b-ev-s60": [
    "--mvp",
    "--second-channel-preset",
-   "SHORT_TURBO",
+   "SHORT_FAST",
    "--back-channel",
-   "evidence"
+   "evidence",
+   "--second-channel-client-sessions",
+   "--second-channel-session-interval-min",
+   "60"
   ],
-  "b-fast-dual": [
+  "b-des-s30": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "designed",
+   "--second-channel-client-sessions",
+   "--second-channel-session-interval-min",
+   "30"
+  ],
+  "b-dual-s30": [
    "--mvp",
    "--second-channel-preset",
    "SHORT_FAST",
    "--back-channel",
    "evidence",
    "--dual-radio-share",
-   "0.2"
+   "0.2",
+   "--second-channel-client-sessions",
+   "--second-channel-session-interval-min",
+   "30"
   ]
  },
  "cells": {

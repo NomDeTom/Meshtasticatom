@@ -987,6 +987,11 @@ def metrics_of(result):
         "channel_b_frames": second.get("frames"),
         "channel_b_away_seconds": second.get("away_seconds_total"),
         "channel_b_cache_completeness": (second.get("cache_audience") or {}).get("completeness"),
+        "channel_b_client_sessions": (second.get("client_sessions") or {}).get("count"),
+        "channel_b_client_sessions_per_client_hour": (
+            second.get("client_sessions") or {}).get("per_client_hour"),
+        "channel_b_away_missed_packets": (
+            second.get("client_sessions") or {}).get("away_missed_packets"),
         "text_history_p50": history.get("p50"),
         "text_history_bottom_fifth": history.get("bottom_fifth_mean"),
         "text_history_far_fifth": history.get("far_fifth_mean"),
