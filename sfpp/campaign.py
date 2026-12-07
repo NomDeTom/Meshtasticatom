@@ -1630,6 +1630,7 @@ class Campaign:
         self.mesh.on_sfpp_relay_dedupe = self._on_sfpp_relay_dedupe
         self.second_channel_preset = getattr(opts, "second_channel_preset", None)
         self.b_catchup_waits = []
+        self.b_session_waits = []
         self._b_request_ms = {}
         self.second_channel_adverts = bool(
             getattr(opts, "second_channel_adverts", False))
@@ -7667,7 +7668,10 @@ class Campaign:
         b_requests = getattr(self, "_b_request_ms", None)
         requested_ms = b_requests.pop(node_index, None) if b_requests else None
         if requested_ms is not None:
-            self.b_catchup_waits.append(max(0.0, self.mesh.now - float(requested_ms)))
+            wait = max(0.0, self.mesh.now - float(requested_ms))
+            self.b_catchup_waits.append(wait)
+            if node_index in self.b_sessions:
+                self.b_session_waits.append(wait)
         message_hash = payload.get("hash")
         part = payload.get("part")
         index = int(payload.get("index", 0))
@@ -9958,6 +9962,11 @@ class Campaign:
                         1 for i in range(len(self.mesh.nodes))
                         if self._b_session_archive(i) is not None
                     ))} if self.second_channel_client_sessions else {}),
+                    **({"client_session_tau90_s": (
+                        round(sorted(self.b_session_waits)[
+                            max(0, int(0.9 * len(self.b_session_waits)) - 1)] / 1000.0, 1)
+                        if self.b_session_waits else None
+                    )} if self.second_channel_client_sessions else {}),
                     "nodes": len(self.mesh.nodes),
                 }
                 if self.mesh.b_neighbours is not None else None

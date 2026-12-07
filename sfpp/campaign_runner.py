@@ -992,6 +992,7 @@ def metrics_of(result):
             second.get("client_sessions") or {}).get("per_client_hour"),
         "channel_b_away_missed_packets": (
             second.get("client_sessions") or {}).get("away_missed_packets"),
+        "channel_b_client_session_tau90_s": second.get("client_session_tau90_s"),
         "text_history_p50": history.get("p50"),
         "text_history_bottom_fifth": history.get("bottom_fifth_mean"),
         "text_history_far_fifth": history.get("far_fifth_mean"),

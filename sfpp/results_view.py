@@ -324,6 +324,7 @@ ALWAYS_METRICS = (
     "channel_b_client_sessions",
     "channel_b_client_sessions_per_client_hour",
     "channel_b_away_missed_packets",
+    "channel_b_client_session_tau90_s",
     "delayed_sends",
     "retry_attempts",
     "delayed_then_close_sends",

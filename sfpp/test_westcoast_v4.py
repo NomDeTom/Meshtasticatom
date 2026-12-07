@@ -498,13 +498,17 @@ class ObserverMetrics(unittest.TestCase):
 
 class ChannelBSessionMetrics(unittest.TestCase):
     def test_metrics_of_carries_the_client_session_block(self):
-        result = {"second_channel": {"client_sessions": {
-            "count": 12, "per_client_hour": 1.5, "away_missed_packets": 40,
-        }}}
+        result = {"second_channel": {
+            "client_sessions": {
+                "count": 12, "per_client_hour": 1.5, "away_missed_packets": 40,
+            },
+            "client_session_tau90_s": 12.5,
+        }}
         out = campaign_runner.metrics_of(result)
         self.assertEqual(out["channel_b_client_sessions"], 12)
         self.assertEqual(out["channel_b_client_sessions_per_client_hour"], 1.5)
         self.assertEqual(out["channel_b_away_missed_packets"], 40)
+        self.assertEqual(out["channel_b_client_session_tau90_s"], 12.5)
 
     def test_collate_and_results_view_know_the_client_session_fields(self):
         from . import results_view
@@ -513,6 +517,7 @@ class ChannelBSessionMetrics(unittest.TestCase):
             "channel_b_client_sessions",
             "channel_b_client_sessions_per_client_hour",
             "channel_b_away_missed_packets",
+            "channel_b_client_session_tau90_s",
         ):
             self.assertIn(name, collate.METRICS)
             self.assertIn(name, results_view.ALWAYS_METRICS)
