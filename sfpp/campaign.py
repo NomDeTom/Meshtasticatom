@@ -1563,6 +1563,11 @@ class Campaign:
                 if self.scenario is not None and self.scenario.links
                 else None
             ),
+            link_availability=(
+                self.scenario.link_availability if self.scenario is not None else None
+            ),
+            sense=(self.scenario.sense if self.scenario is not None else None),
+            availability_k=getattr(opts, "availability_k", None),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
                 if self.scenario is not None
@@ -1877,6 +1882,31 @@ class Campaign:
         # originated broadcast, the hops it had taken by then and the last-hop SNR there. The
         # calibration's hearing side reads this; an empty world with no archives reports None.
         self.archive_by_class = {}
+        self.observer_by_class = {}
+        self._target_observers = (
+            set(self.scenario.observers)
+            if self.scenario is not None and self.scenario.observers
+            else set()
+        )
+        self._holdout_observers = (
+            set(self.scenario.holdout)
+            if self.scenario is not None and self.scenario.holdout
+            else set()
+        )
+        self.warmup_ms = float(getattr(opts, "warmup_hours", 0.0) or 0.0) * 3600_000.0
+        if self.warmup_ms:
+            self.generator.warmup_until_ms = self.warmup_ms
+        if (
+            getattr(opts, "availability_k", None) is not None
+            and self.scenario is not None
+            and self.scenario.schema == "sfpp-topology-v4"
+            and float(getattr(opts, "extra_loss", 0.0) or 0.0) > 0.0
+            and not getattr(opts, "extra_loss_sensitivity", False)
+        ):
+            raise ValueError(
+                "--extra-loss is retired for a v4 world with availability; pass "
+                "--extra-loss-sensitivity for the sensitivity arm"
+            )
         self._archive_nodes = None
         # Reception over time, in fixed bins: a 72-hour run reported as one mean is still one
         # number. 0 is off and leaves a run byte-identical to before this existed. MODEL.md.
@@ -2210,6 +2240,8 @@ class Campaign:
         return self._archive_nodes
 
     def _note_class_reception(self, node, packet, snr=None):
+        if self.warmup_ms and packet.id in getattr(self.generator, "warmup_ids", ()):
+            return
         kind = packet.kind or str(packet.portnum)
         seen = self.heard_by_class.setdefault(kind, {})
         key = (node.index, packet.id)
@@ -2223,6 +2255,19 @@ class Campaign:
             )
             entry["nodes"] += 1
             entry["hops"].append(packet.hops_taken())
+            if snr is not None:
+                entry["snr"].append(float(snr))
+        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+            heard = self.observer_by_class.setdefault(kind, {})
+            entry = heard.setdefault(
+                packet.id,
+                {"nodes": 0, "hops": [], "snr": [], "observers": set(), "hearings": []},
+            )
+            entry["nodes"] += 1
+            entry["observers"].add(node.index)
+            hop = packet.hops_taken()
+            entry["hops"].append(hop)
+            entry["hearings"].append((hop, float(snr) if snr is not None else None))
             if snr is not None:
                 entry["snr"].append(float(snr))
         if self.bin_ms:
@@ -9984,6 +10029,49 @@ class Campaign:
                         "archive_snr": self._dist(snr),
                     }
                 )
+            observed = self.observer_by_class.get(name) or {}
+            if observed:
+                training = self._target_observers - self._holdout_observers
+                conditioned = len(observed)
+                training_heard = sum(
+                    1 for entry in observed.values() if entry["observers"] & training)
+                holdout_heard = sum(
+                    1 for entry in observed.values()
+                    if entry["observers"] & self._holdout_observers)
+                receivers = [entry["nodes"] for entry in observed.values()]
+                hops = [hop for entry in observed.values() for hop in entry["hops"]]
+                snr = [value for entry in observed.values() for value in entry["snr"]]
+                bins = {}
+                for entry in observed.values():
+                    for hop, value in entry["hearings"]:
+                        if value is None:
+                            continue
+                        edge = int((value + 20) // 3) * 3 - 20
+                        row = bins.setdefault(str(edge), {"opportunities": 0, "successes": 0})
+                        row["opportunities"] += 1
+                        if hop == 0:
+                            row["successes"] += 1
+                for row in bins.values():
+                    row["rate"] = (
+                        round(row["successes"] / row["opportunities"], 4)
+                        if row["opportunities"] else None
+                    )
+                out[name].update(
+                    {
+                        "observer_conditioned_packets": conditioned,
+                        "observer_training_heard_share": round(
+                            training_heard / conditioned, 4) if conditioned else None,
+                        "observer_holdout_heard_share": round(
+                            holdout_heard / conditioned, 4) if conditioned else None,
+                        "observer_receivers_per_packet": self._dist(receivers),
+                        "observer_hops": self._dist(hops),
+                        "observer_hop_counts": {
+                            str(hop): hops.count(hop) for hop in sorted(set(hops))
+                        },
+                        "observer_snr": self._dist(snr),
+                        "observer_direct_success_by_snr": bins,
+                    }
+                )
             if name in self.archived_kinds and name != "text":
                 out[name]["repair"] = self._class_repair(name)
             # The vector the distribution was taken from. Six statistics cannot show which node is
@@ -11538,6 +11626,24 @@ def build_parser():
         type=float,
         default=0.0,
         help="flat loss floor on every reception, on top of the modelled physics",
+    )
+    ap.add_argument(
+        "--availability-k",
+        type=float,
+        default=None,
+        help="v4 worlds only: decode only when the link's presence draw passes, p = avail**k; "
+        "off by default and for v3 worlds",
+    )
+    ap.add_argument(
+        "--extra-loss-sensitivity",
+        action="store_true",
+        help="allow --extra-loss alongside v4 availability as a sensitivity arm",
+    )
+    ap.add_argument(
+        "--warmup-hours",
+        type=float,
+        default=0.0,
+        help="leave packets originated in the first N hours out of every metric; they still use air",
     )
     ap.add_argument(
         "--snr-jitter",

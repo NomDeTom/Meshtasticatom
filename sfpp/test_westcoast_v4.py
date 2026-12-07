@@ -1,0 +1,171 @@
+"""The v4 world fields and the availability/sensing/observer behaviour."""
+
+import hashlib
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import campaign_runner
+from . import collate
+from . import mesh as M
+from . import topology_real as TR
+from . import traffic as T
+from . import world_guard as WG
+
+
+def _world():
+    return {
+        "schema": "sfpp-topology-v4",
+        "preset": "MEDIUM_FAST",
+        "node_count": 2,
+        "archive_count": 1,
+        "nodes": [
+            {"index": 0, "x": 0.0, "y": 0.0, "role": "ROUTER", "archive": True,
+             "observer": True, "holdout": False, "height_m": 10.0},
+            {"index": 1, "x": 1000.0, "y": 0.0, "role": "CLIENT", "archive": False,
+             "observer": True, "holdout": True, "height_m": 1.5},
+        ],
+        "links": [
+            {"a": 0, "b": 1, "snr": 4.0, "avail": 0.75, "avail_kind": "success",
+             "snr_source": "measured", "samples": 4},
+            {"a": 1, "b": 0, "snr": 3.0, "avail": 0.5, "avail_kind": "listing",
+             "snr_source": "measured", "samples": 4},
+        ],
+        "sense": [[0, 1, -110.0]],
+        "radio_model": {"deterministic": True, "default_noise_dbm": -109.5},
+        "observed": {"builder": "raw", "sources": {"anonymised": True},
+                     "components": [2]},
+    }
+
+
+class Loader(unittest.TestCase):
+    def test_v4_fields_reach_the_scenario(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            path.write_text(json.dumps(_world()), encoding="utf-8")
+            scenario = TR.load_topology(path)
+        self.assertEqual(scenario.schema, "sfpp-topology-v4")
+        self.assertEqual(scenario.observers, [0, 1])
+        self.assertEqual(scenario.holdout, [1])
+        self.assertEqual(scenario.link_availability[(0, 1)], 0.75)
+        self.assertEqual(scenario.sense, [(0, 1, -110.0)])
+
+
+class Availability(unittest.TestCase):
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    def _deliver(self, mesh):
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+        mesh._deliver(tx)
+        return received
+
+    def test_zero_presence_drops_the_link_before_the_per_draw(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0}, availability_k=1.0)
+        self.assertEqual(self._deliver(mesh), [])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+    def test_full_presence_is_unchanged(self):
+        mesh = self._mesh(link_availability={(0, 1): 1.0}, availability_k=1.0)
+        self.assertEqual(self._deliver(mesh), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+    def test_off_by_default_and_on_a_v3_world(self):
+        mesh = self._mesh(link_availability={}, availability_k=1.0)
+        self.assertEqual(self._deliver(mesh), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+        mesh = self._mesh(link_availability={(0, 1): 0.0})
+        self.assertEqual(self._deliver(mesh), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+
+class SenseOnly(unittest.TestCase):
+    def test_a_sense_pair_charges_busy_time_and_never_decodes(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(
+            conf, 3, 3000.0, random.Random(2), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0},
+            sense=[(0, 2, -115.0), (2, 0, -115.0)],
+        )
+        self.assertEqual(mesh.neighbours[0], [1])
+        self.assertEqual(mesh.sense_audience[0], [2])
+        mesh._cad_floor_at = lambda node, start, end: -120.0
+        mesh._sensitivity_at = lambda node, start, end: -120.0
+        mesh._survives_capture = lambda *args, **kwargs: True
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+        mesh._deliver(tx)
+        self.assertEqual(received, [1])
+        self.assertNotIn(2, received)
+        self.assertGreater(mesh.nodes[2].sense_until, 0.0)
+
+
+class ObserverMetrics(unittest.TestCase):
+    def test_metrics_of_carries_the_observer_block(self):
+        result = {
+            "by_class": {
+                "position": {
+                    "archive_heard_share": 0.5,
+                    "observer_training_heard_share": 0.7,
+                    "observer_holdout_heard_share": 0.4,
+                    "observer_conditioned_packets": 10,
+                    "observer_receivers_per_packet": {"mean": 13.5},
+                    "observer_snr": {"median": 1.5},
+                    "observer_direct_success_by_snr": {"-8": {"opportunities": 4,
+                                                              "successes": 2}},
+                }
+            }
+        }
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["observer_heard_share_training"], 0.7)
+        self.assertEqual(out["observer_heard_share_holdout"], 0.4)
+        self.assertEqual(out["observer_receivers_per_packet"], 13.5)
+        self.assertIn("observer_direct_success_by_snr", out)
+
+    def test_collate_knows_the_observer_fields(self):
+        self.assertIn("observer_heard_share_training", collate.METRICS)
+        self.assertIn("observer_direct_success_by_snr", collate.METRICS)
+
+
+class Warmup(unittest.TestCase):
+    def test_a_warmup_packet_is_not_counted(self):
+        dummy = SimpleNamespace(
+            originated={"position": 0},
+            originated_by_role={},
+            bin_ms=0.0,
+            warmup_until_ms=1000.0,
+            mesh=SimpleNamespace(now=10.0, nodes=[SimpleNamespace(role="CLIENT")]),
+            _note_origination=lambda name: None,
+        )
+        T.Generator._count(dummy, "position", 0)
+        self.assertEqual(dummy.originated["position"], 0)
+        dummy.mesh.now = 2000.0
+        T.Generator._count(dummy, "position", 0)
+        self.assertEqual(dummy.originated["position"], 1)
+
+
+class NameGuard(unittest.TestCase):
+    def test_a_hashed_place_token_is_reported(self):
+        token = "syntheticplace"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            path.write_text(json.dumps({"observed": {"builder": "raw"},
+                                        "nodes": [{"x": 0.0, "y": 0.0}],
+                                        "notes": token}), encoding="utf-8")
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            problems = WG.problems(tmp, name_digests={digest})
+        self.assertTrue(problems)
+
+
+if __name__ == "__main__":
+    unittest.main()

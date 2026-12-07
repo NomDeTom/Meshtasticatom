@@ -2085,6 +2085,17 @@ def load_topology(path):
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
     }
+    observers = [int(row["index"]) for row in rows if row.get("observer")]
+    holdout = [int(row["index"]) for row in rows if row.get("holdout")]
+    link_availability = {
+        (int(row["a"]), int(row["b"])): float(row["avail"])
+        for row in payload.get("links", [])
+        if row.get("avail") is not None
+    }
+    sense = [
+        (int(a), int(b), float(rssi))
+        for a, b, rssi in (payload.get("sense") or [])
+    ]
     # A measured snr_sd wins; the range rule is only the fallback for an older file. A normal's
     # range over a handful of samples is about four sd, and that overstates a single deep outlier.
     spread = {}
@@ -2153,6 +2164,11 @@ def load_topology(path):
         foreign=foreign,
         calibration=calibration,
         fixed_geometry=True,
+        observers=observers,
+        holdout=holdout,
+        link_availability=link_availability,
+        sense=sense,
+        schema=schema,
     )
 
 

@@ -350,6 +350,13 @@ class Scenario:
     # scenario or an older file: the run preset's own floor then applies, as before. At the end
     # of the dataclass so no existing positional construction shifts.
     link_reference_preset: str = None
+    # A v4 observed world: the capture's observers and hold-out split, per-directed-pair presence,
+    # and the sparse sense-only pairs (a, b, rssi_dbm). Empty on v3 and synthetic worlds.
+    observers: list = field(default_factory=list)
+    holdout: list = field(default_factory=list)
+    link_availability: dict = field(default_factory=dict)
+    sense: list = field(default_factory=list)
+    schema: str = None
 
     def __len__(self):
         return len(self.points)

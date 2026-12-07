@@ -1020,6 +1020,14 @@ def metrics_of(result):
         "airtime_telemetry_s": by_kind.get("telemetry"),
         # The position-class archive hearing shape the loss fit reads, per job.
         "hearing_heard_share": hearing.get("archive_heard_share"),
+        "observer_heard_share_training": position.get("observer_training_heard_share"),
+        "observer_heard_share_holdout": position.get("observer_holdout_heard_share"),
+        "observer_conditioned_packets": position.get("observer_conditioned_packets"),
+        "observer_receivers_per_packet": (
+            (position.get("observer_receivers_per_packet") or {}).get("mean")
+        ),
+        "observer_snr_median": (position.get("observer_snr") or {}).get("median"),
+        "observer_direct_success_by_snr": position.get("observer_direct_success_by_snr"),
         "hearing_receivers_mean": receivers.get("mean"),
         "hearing_receivers_p50": receivers.get("median"),
         "hearing_receivers_p90": receivers.get("p90"),

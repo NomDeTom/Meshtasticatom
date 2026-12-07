@@ -8,13 +8,18 @@ original location or file identity.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 WORLDS = Path(__file__).resolve().parent / "worlds"
 PRIVATE_MARKERS = ("/home/", "/Users/", "mesh-corpus", "D:\\", "C:\\")
 SOURCE_KEYS = ("path", "paths", "sha256", "bytes")
+# Empty in the repository. The real digest list is supplied by the local pre-push scan
+# (mesh-corpus only), so the repository carries the mechanism without the region.
+NAME_DIGESTS = frozenset()
 # Worlds built by these are synthetic or a bench bundle; the centroid rule is for observed worlds.
 SYNTHETIC_BUILDERS = {"reference", "bench2sim+t22"}
 
@@ -30,11 +35,17 @@ def _strings(value, trail):
         yield ".".join(trail), value
 
 
-def _problems_in_json(path, data):
+def _problems_in_json(path, data, name_digests=NAME_DIGESTS):
     problems = []
     for trail, text in _strings(data, []):
         if any(marker in text for marker in PRIVATE_MARKERS):
             problems.append(f"{path}: {trail} names a private path: {text!r}")
+        for token in re.findall(r"[a-z0-9]+", text.lower()):
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            if digest in name_digests:
+                problems.append(
+                    f"{path}: {trail} carries a hashed place token ({digest[:12]}…)")
+                break
     observed = data.get("observed") if isinstance(data, dict) else None
     if isinstance(observed, dict):
         sources = observed.get("sources")
@@ -60,7 +71,7 @@ def _problems_in_json(path, data):
     return problems
 
 
-def problems(root=WORLDS):
+def problems(root=WORLDS, name_digests=NAME_DIGESTS):
     """Every private marker under `root`, as one human-readable line each."""
     out = []
     for path in sorted(Path(root).rglob("*")):
@@ -71,5 +82,5 @@ def problems(root=WORLDS):
         except ValueError:
             out.append(f"{path}: not valid JSON")
             continue
-        out.extend(_problems_in_json(path, data))
+        out.extend(_problems_in_json(path, data, name_digests))
     return out

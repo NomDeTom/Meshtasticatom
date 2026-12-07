@@ -381,6 +381,8 @@ class Generator:
         # which stays the text-only denominator the coverage metrics were built on.
         self.class_order = {}
         self.originated = {c.name: 0 for c in mix}
+        self.warmup_until_ms = 0.0
+        self.warmup_ids = set()
         # The same count split by the emitting node's role, so the run can be compared with the
         # observed per-role send frequency instead of only the population mean.
         self.originated_by_role = {}
@@ -812,6 +814,8 @@ class Generator:
                 )
                 if packet is None:
                     return  # the node is offline; nothing was composed, so nothing is archived
+                if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
+                    self.warmup_ids.add(packet.id)
                 obj = self._make_object(
                     node, packet.id, size, packet=packet, kind=cls.name
                 )
@@ -832,12 +836,20 @@ class Generator:
                         else {}
                     )
                 )
-                self.mesh.originate(node, cls.portnum, size, kind=cls.name, **kwargs)
+                packet = self.mesh.originate(
+                    node, cls.portnum, size, kind=cls.name, **kwargs
+                )
+                if packet is not None and self.warmup_until_ms and (
+                    self.mesh.now < self.warmup_until_ms
+                ):
+                    self.warmup_ids.add(packet.id)
             self._count(cls.name, node)
 
         self.mesh.at(when, emit)
 
     def _count(self, name, node):
+        if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
+            return
         self.originated[name] += 1
         role = self.mesh.nodes[node].role
         counts = self.originated_by_role.setdefault(name, {})
