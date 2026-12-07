@@ -1572,6 +1572,7 @@ class Campaign:
             ),
             sense=(self.scenario.sense if self.scenario is not None else None),
             availability_k=getattr(opts, "availability_k", None),
+            background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
                 if self.scenario is not None
@@ -11668,6 +11669,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="flat loss floor on every reception, on top of the modelled physics",
+    )
+    ap.add_argument(
+        "--background-busy-percent",
+        type=float,
+        default=0.0,
+        help="sensitivity arm: percent channel time with no packet, added to every node's utilisation",
     )
     ap.add_argument(
         "--availability-k",

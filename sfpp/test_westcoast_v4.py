@@ -151,6 +151,20 @@ class TablePresenceMachinery(unittest.TestCase):
             self.assertAlmostEqual(rate, target, delta=0.045, msg=f"snr {snr}")
 
 
+class BackgroundBusy(unittest.TestCase):
+    def test_background_time_is_added_to_the_reported_utilisation(self):
+        node = M.Node(0, 0.0, 0.0)
+        node.log_airtime(0.0, 6000.0)  # 6 s of the 60 s ring is 10 %
+        self.assertAlmostEqual(node.channel_utilization_percent(0.0), 10.0, places=3)
+        node.background_busy_percent = 6.3
+        self.assertAlmostEqual(node.channel_utilization_percent(0.0), 16.3, places=3)
+
+    def test_zero_background_leaves_the_mesh_unchanged(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(conf, 2, 2000.0, random.Random(4), min_dist=10.0)
+        self.assertEqual(mesh.nodes[0].background_busy_percent, 0.0)
+
+
 class SenseOnly(unittest.TestCase):
     def test_a_sense_pair_charges_busy_time_and_never_decodes(self):
         conf = M.make_config(preset="MEDIUM_FAST", region="US")

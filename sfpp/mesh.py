@@ -1412,6 +1412,7 @@ class Node:
         "app",
         "busy_until",
         "sense_until",
+        "background_busy_percent",
         "originates_dm",
         "queue_depth",
         # 2.8 state
@@ -1492,6 +1493,9 @@ class Node:
         # What the energy detector saw, ours and everyone else's, where busy_until is only our
         # own transmission. It exists so overlapping signals are charged once - TRAPS 5.
         self.sense_until = 0.0
+        # A sensitivity arm: channel time occupied by traffic the capture cannot see. It is added
+        # to the utilisation the node reports and to the gate that reads it; zero is byte-identical.
+        self.background_busy_percent = 0.0
         self.queue_depth = 0
 
         # A real 32-bit node number, so two nodes can share a last byte as they do on a real mesh.
@@ -1774,7 +1778,8 @@ class Node:
 
     def channel_utilization_percent(self, now):
         self.log_airtime(now, 0.0)  # roll the ring forward before reading it
-        return (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
+        measured = (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
+        return min(100.0, measured + self.background_busy_percent)
 
     def log_tx_airtime(self, now, ms):
         """AirTime's second ring: our own transmissions only, per minute over the last hour.
@@ -2475,6 +2480,7 @@ class Mesh:
         link_availability_source=None,
         sense=None,
         availability_k=None,
+        background_busy_percent=0.0,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2524,6 +2530,9 @@ class Mesh:
         # capture's own per-opportunity rate, so k never scales it; k fits measured links only.
         self.link_availability_source = dict(link_availability_source or {})
         self.availability_k = availability_k
+        self.background_busy_percent = float(background_busy_percent or 0.0)
+        for node in self.nodes:
+            node.background_busy_percent = self.background_busy_percent
         # Sense-only pairs (a, b, rssi_dbm): audible airtime, never a decode link.
         self.sense_pairs = list(sense or [])
         self.sense_only = set()
@@ -6478,6 +6487,7 @@ def build(
     link_availability_source=None,
     sense=None,
     availability_k=None,
+    background_busy_percent=0.0,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
@@ -6643,6 +6653,7 @@ def build(
         link_availability_source=link_availability_source,
         sense=sense,
         availability_k=availability_k,
+        background_busy_percent=background_busy_percent,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(
