@@ -53,6 +53,14 @@ class ConfiguredHopBase(unittest.TestCase):
         )
         self.assertEqual(directed.hop_start, base)
 
+    def test_neighbourinfo_finds_its_matrix_row(self):
+        values, n, source, confidence = M._hop_distribution("CLIENT", "neighbourinfo")
+        self.assertEqual(source, "row")
+        self.assertEqual(n, 46)
+        self.assertIn(3, values)
+        self.assertAlmostEqual(values[3], 0.565, places=3)
+        self.assertAlmostEqual(values[4], 0.196, places=3)
+
     def test_the_matrix_is_the_validation_target(self):
         self.assertEqual(
             M.OBSERVED_HOP_START_MATRIX[("ROUTER", "position")][1],
