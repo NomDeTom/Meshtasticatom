@@ -8,7 +8,8 @@ from . import world_guard as WG
 
 ROOT = Path(__file__).resolve().parent / "worlds"
 WORLDS = ("297_westcoast-v4", "534_westcoast-v4",
-          "297_westcoast-v4-sense-off", "297_westcoast-v4-sense-2x")
+          "297_westcoast-v4-sense-off", "297_westcoast-v4-sense-2x",
+          "297_westcoast-v4-listing-target")
 
 
 class Worlds(unittest.TestCase):
