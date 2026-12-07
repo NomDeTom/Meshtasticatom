@@ -511,6 +511,59 @@ class ChannelBClientSessions(unittest.TestCase):
                 c.close()
 
 
+class ArchiveSelection(unittest.TestCase):
+    def _world(self, path):
+        nodes = [
+            {"index": 0, "x": 0.0, "y": 0.0, "role": "ROUTER", "archive": True,
+             "observer": True, "holdout": False, "height_m": 10.0},
+            {"index": 1, "x": 1000.0, "y": 0.0, "role": "CLIENT", "archive": False,
+             "observer": True, "holdout": False, "height_m": 1.5},
+        ] + [
+            {"index": i, "x": float(i * 1000), "y": 1000.0, "role": "CLIENT",
+             "archive": False, "observer": True, "holdout": False, "height_m": 1.5}
+            for i in range(2, 6)
+        ]
+        links = [{"a": 0, "b": i, "snr": 18.0, "measured": False} for i in range(1, 6)]
+        for a in range(2, 6):
+            for b in range(a + 1, 6):
+                links.append({"a": a, "b": b, "snr": 18.0, "measured": False})
+        path.write_text(json.dumps(
+            {"schema": "sfpp-topology-v2", "nodes": nodes, "links": links}
+        ), encoding="utf-8")
+
+    def _campaign(self, path, *flags):
+        from . import bench
+
+        return bench._campaign(
+            "enum", "MEDIUM_FAST", 0.02, 1, 3600,
+            topology_file=str(path),
+            extra=["--mvp", *flags],
+        )
+
+    def test_archive_order_takes_a_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(path, "--archive-order", "0,1", "--servers", "1")
+            try:
+                self.assertEqual(sorted(c.servers), [0])
+            finally:
+                c.close()
+
+    def test_fringe_selection_adds_one_per_cluster(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--archive-selection", "fringe-bottom-fifth"
+            )
+            try:
+                self.assertGreater(len(c.servers), 1)
+                self.assertIn(1, c.servers)
+            finally:
+                c.close()
+
+
 class SenseOnly(unittest.TestCase):
     def test_a_sense_pair_charges_busy_time_and_never_decodes(self):
         conf = M.make_config(preset="MEDIUM_FAST", region="US")

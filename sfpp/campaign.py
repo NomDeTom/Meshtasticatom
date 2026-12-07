@@ -2186,6 +2186,48 @@ class Campaign:
         candidates = [c for c in candidates if c < self.opts.nodes] or list(range(self.opts.nodes))
         return self._greedy_pick(adjacency, candidates, bottom, count)
 
+    def _fringe_archives(self, base):
+        """One archive per nearest-router cluster of the bottom fifth's low-degree nodes."""
+        import math
+
+        scenario = getattr(self, "scenario", None)
+        adjacency = {}
+        if scenario is not None and getattr(scenario, "links", None):
+            avail = getattr(scenario, "link_availability", {}) or {}
+            for (a, b) in scenario.links:
+                value = avail.get((a, b))
+                if value is None or value >= 0.1:
+                    adjacency.setdefault(a, []).append(b)
+        else:
+            adjacency = {i: list(row) for i, row in enumerate(self.mesh.neighbours)}
+        degree = {i: len(set(row)) for i, row in adjacency.items()}
+        ranked = sorted(range(self.opts.nodes), key=lambda i: (degree.get(i, 0), i))
+        bottom = ranked[: max(1, len(ranked) // 5)]
+        routers = [
+            i for i in range(self.opts.nodes)
+            if self.mesh.nodes[i].role in (M.ROUTER, M.ROUTER_LATE)
+        ]
+        if not routers:
+            return []
+        positions = {i: self.mesh.nodes[i].position() for i in range(self.opts.nodes)}
+        take = set(base)
+        clusters = {}
+        for node in bottom:
+            x, y = positions[node]
+            key = min(
+                routers,
+                key=lambda r: (math.hypot(x - positions[r][0], y - positions[r][1]), r),
+            )
+            clusters.setdefault(key, []).append(node)
+        picks = []
+        for key in sorted(clusters):
+            for node in sorted(clusters[key], key=lambda i: (-degree.get(i, 0), i)):
+                if node not in take:
+                    take.add(node)
+                    picks.append(node)
+                    break
+        return picks
+
     def _place_servers(self, archive=True):
         """Choose the archive positions, or with `archive=False` mark them without running one.
 
@@ -2197,7 +2239,16 @@ class Campaign:
             else []
         )
         selection = str(getattr(self.opts, "archive_selection", "recorded") or "recorded")
-        if archive and selection == "greedy-bottom-fifth":
+        order = getattr(self.opts, "archive_order", None)
+        if archive and order:
+            ordered = [int(i) for i in str(order).replace(" ", "").split(",") if i]
+            wanted = self.server_count()
+            indexes = ordered[:wanted]
+        elif archive and selection == "fringe-bottom-fifth":
+            base = recorded or self._greedy_archives(10)
+            indexes = sorted(set(base) | set(self._fringe_archives(base)))
+            wanted = len(indexes)
+        elif archive and selection == "greedy-bottom-fifth":
             indexes = self._greedy_archives(self.server_count())
             wanted = len(indexes)
         elif recorded:
@@ -12334,9 +12385,15 @@ def build_parser():
     )
     ap.add_argument(
         "--archive-selection",
-        choices=("recorded", "greedy-bottom-fifth"),
+        choices=("recorded", "greedy-bottom-fifth", "fringe-bottom-fifth"),
         default="recorded",
-        help="recorded archives by uplink volume, or greedy placement for the bottom fifth",
+        help="recorded archives by uplink volume, greedy placement for the bottom fifth, or "
+        "one archive per fringe cluster",
+    )
+    ap.add_argument(
+        "--archive-order",
+        default=None,
+        help="comma-separated world indices in uplink-volume order; --servers takes a prefix",
     )
     ap.add_argument(
         "--second-channel-preset",
