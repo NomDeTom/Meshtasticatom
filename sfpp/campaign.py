@@ -1118,7 +1118,7 @@ def apply_mvp(opts):
     return opts
 
 
-def whole_window_capacity(rule, writes, window_count, observed):
+def whole_window_capacity(rule, writes, window_count, observed, maximum=48):
     """The W-advert capacity under one rule, clamped to [4, 48].
 
     `writes` is what the archive wrote since its previous advert; `window_count` is the set it
@@ -1135,7 +1135,7 @@ def whole_window_capacity(rule, writes, window_count, observed):
         capacity = math.ceil(1.5 * writes)
     else:
         capacity = int(rule)
-    return max(4, min(48, capacity))
+    return max(4, min(int(maximum), capacity))
 
 
 def progress_line(
@@ -1271,12 +1271,13 @@ class Campaign:
         self.range_depth_max = 0
         self.advert_arm = getattr(opts, "advert_arm", "B")
         raw_capacity = str(getattr(opts, "advert_window_capacity", None) or "48")
+        self.advert_window_max = int(getattr(opts, "advert_window_max", 48) or 48)
         self.advert_window_capacity_adaptive = raw_capacity == "adaptive"
         self.advert_window_capacity_per_peer = raw_capacity == "per-peer"
         self.advert_window_capacity = (
-            48
+            self.advert_window_max
             if self.advert_window_capacity_adaptive or self.advert_window_capacity_per_peer
-            else max(4, min(48, int(raw_capacity)))
+            else max(4, min(self.advert_window_max, int(raw_capacity)))
         )
         # The firmware's sfpp_window_capacity: size the sketch from the window it covers.
         self.window_aware_capacity = bool(
@@ -5462,7 +5463,9 @@ class Campaign:
                     if bounds is None
                     else len(self._range_members(server, bounds[0], bounds[1]))
                 )
-            capacity = whole_window_capacity("window-aware", writes, window_count, writes)
+            capacity = whole_window_capacity(
+                "window-aware", writes, window_count, writes,
+                maximum=self.advert_window_max)
         elif self.advert_window_capacity_per_peer:
             observed = max(
                 (
@@ -5472,11 +5475,15 @@ class Campaign:
                 ),
                 default=writes,
             )
-            capacity = whole_window_capacity("per-peer", writes, 0, observed)
+            capacity = whole_window_capacity(
+                "per-peer", writes, 0, observed, maximum=self.advert_window_max)
         elif self.advert_window_capacity_adaptive:
-            capacity = whole_window_capacity("write-driven", writes, 0, writes)
+            capacity = whole_window_capacity(
+                "write-driven", writes, 0, writes, maximum=self.advert_window_max)
         else:
-            capacity = whole_window_capacity(str(self.advert_window_capacity), writes, 0, writes)
+            capacity = whole_window_capacity(
+                str(self.advert_window_capacity), writes, 0, writes,
+                maximum=self.advert_window_max)
         if self.shrink_on_loss:
             capacity = min(capacity, self._shrink_cap(server))
         return capacity
@@ -11993,6 +12000,12 @@ def build_parser():
         default=0,
         choices=(0, 1, 4),
         help="Q2c: hybrid passive archives become active after H advert intervals",
+    )
+    ap.add_argument(
+        "--advert-window-max",
+        type=int,
+        default=48,
+        help="lever: the largest advert window the exchange may size itself to",
     )
     ap.add_argument(
         "--advert-window-capacity",

@@ -316,6 +316,13 @@ class TextHistory(unittest.TestCase):
         self.assertIn("text_history_bottom_fifth", results_view.ALWAYS_METRICS)
 
 
+class WindowLever(unittest.TestCase):
+    def test_the_advert_window_can_be_raised_above_the_firmware_48(self):
+        self.assertEqual(campaign.whole_window_capacity("192", 0, 0, 0, maximum=192), 192)
+        self.assertEqual(campaign.whole_window_capacity("192", 0, 0, 0), 48)
+        self.assertEqual(campaign.whole_window_capacity("96", 0, 0, 0, maximum=96), 96)
+
+
 class Warmup(unittest.TestCase):
     def test_a_warmup_packet_is_not_counted(self):
         dummy = SimpleNamespace(
