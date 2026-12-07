@@ -948,6 +948,7 @@ def metrics_of(result):
     per_text = bonus.get("nodes_per_text") or {}
     sfpp = result.get("sfpp") or {}
     counters = result.get("counters") or {}
+    history = result.get("text_history") or {}
     position = ((result.get("by_class") or {}).get("position") or {})
     hearing = position if "archive_heard_share" in position else {}
     receivers = hearing.get("archive_receivers_per_packet") or {}
@@ -979,6 +980,9 @@ def metrics_of(result):
     by_kind = traffic.get("airtime_by_kind") or {}
     scorecard_kinds = (card.get("airtime") or {}).get("by_kind_s") or {}
     out = {
+        "text_history_p50": history.get("p50"),
+        "text_history_bottom_fifth": history.get("bottom_fifth_mean"),
+        "text_history_far_fifth": history.get("far_fifth_mean"),
         "sfpp_airtime_s": round(airtime, 3) if airtime is not None else None,
         "m18_airtime_share": None if sfpp_off else (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
         "m13_tau90_s": None if sfpp_off else (round(sum(taus) / len(taus), 3) if taus else None),

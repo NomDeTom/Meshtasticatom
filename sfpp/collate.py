@@ -183,6 +183,9 @@ METRICS = {
         f"hearing_hops_{hop}_pct": ("_derived", f"hearing_hops_{hop}_pct")
         for hop in range(8)
     },
+    "text_history_p50": ("text_history", "p50"),
+    "text_history_bottom_fifth": ("text_history", "bottom_fifth_mean"),
+    "text_history_far_fifth": ("text_history", "far_fifth_mean"),
     "chutil_p10": ("traffic", "node_channel_util_percent", "p10"),
     "chutil_median": ("traffic", "node_channel_util_percent", "median"),
     "chutil_p90": ("traffic", "node_channel_util_percent", "p90"),

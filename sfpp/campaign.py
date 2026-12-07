@@ -9377,6 +9377,42 @@ class Campaign:
             "asymmetric_links": bool(getattr(conf, "MODEL_ASYMMETRIC_LINKS", False)),
         }
 
+    @staticmethod
+    def _text_history_groups(heard_text, texts, node_xy, archive_xy):
+        """Per-node text-history completeness, with the bottom fifth and the far group.
+
+        `heard_text` is one set of held text hashes per node; `node_xy` and `archive_xy` are
+        positions. The far group is the fifth of nodes farthest from the nearest archive.
+        """
+        import math
+        import statistics as st
+
+        total = len(texts)
+        n = len(heard_text)
+        if not total or not n:
+            return {"nodes": n, "p50": None, "bottom_fifth_mean": None,
+                    "far_fifth_mean": None}
+        wanted = set(texts)
+        completeness = [len(set(row) & wanted) / total for row in heard_text]
+        k = max(1, n // 5)
+        bottom = sorted(range(n), key=lambda i: completeness[i])[:k]
+        out = {
+            "nodes": n,
+            "p50": round(st.median(completeness), 4),
+            "bottom_fifth_mean": round(
+                st.mean(completeness[i] for i in bottom), 4),
+            "far_fifth_mean": None,
+        }
+        if archive_xy:
+            distance = [
+                min(math.hypot(xy[0] - a[0], xy[1] - a[1]) for a in archive_xy)
+                for xy in node_xy
+            ]
+            far = sorted(range(n), key=lambda i: -distance[i])[:k]
+            out["far_fifth_mean"] = round(
+                st.mean(completeness[i] for i in far), 4)
+        return out
+
     def _report(self, wall_seconds):
         total = len(self.generator.text_order)
         depth_all = {}
@@ -9399,6 +9435,12 @@ class Campaign:
         )
         on_air = [rates[i] - overheard[i] for i in range(len(rates))]
         reach = self._reach_ceiling()
+        history = self._text_history_groups(
+            [self.heard_text[i] for i in range(self.opts.nodes)],
+            self.generator.text_order,
+            [(node.x, node.y) for node in self.mesh.nodes],
+            [(server.x, server.y) for server in self.servers.values()],
+        )
 
         report = {
             "seed": self.seed,
@@ -9408,6 +9450,7 @@ class Campaign:
             # Whether SF++ ran at all, and which world supplied the geometry and links. A report
             # that does not name its world cannot be compared with one measured over another.
             "sfpp_enabled": self.arm != "none" and not getattr(self.opts, "baseline", False),
+            "text_history": history,
             "world": self.world_identity(),
             "wall_seconds": round(wall_seconds, 1),
             "opts": {

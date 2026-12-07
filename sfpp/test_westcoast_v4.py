@@ -284,6 +284,38 @@ class ObserverCensus(unittest.TestCase):
         self.assertEqual(bins["4"]["successes"], 1)
 
 
+class TextHistory(unittest.TestCase):
+    def test_bottom_fifth_and_far_group_completeness(self):
+        texts = {"a", "b", "c", "d"}
+        heard = [
+            {"a", "b", "c", "d"},  # 1.0, nearest
+            {"a", "b", "c"},       # 0.75
+            {"a", "b"},            # 0.5
+            {"a"},                 # 0.25
+            set(),                 # 0.0, farthest
+        ]
+        xy = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (30.0, 0.0), (40.0, 0.0)]
+        out = campaign.Campaign._text_history_groups(
+            heard, texts, xy, [(0.0, 0.0)])
+        self.assertEqual(out["nodes"], 5)
+        self.assertAlmostEqual(out["p50"], 0.5, places=3)
+        self.assertAlmostEqual(out["bottom_fifth_mean"], 0.0, places=3)
+        self.assertAlmostEqual(out["far_fifth_mean"], 0.0, places=3)
+
+    def test_metrics_of_carries_the_history_groups(self):
+        result = {"text_history": {"nodes": 5, "p50": 0.5,
+                                   "bottom_fifth_mean": 0.1,
+                                   "far_fifth_mean": 0.2}}
+        out = campaign_runner.metrics_of(result)
+        self.assertEqual(out["text_history_bottom_fifth"], 0.1)
+        self.assertEqual(out["text_history_far_fifth"], 0.2)
+
+    def test_collate_and_results_view_know_the_history_groups(self):
+        self.assertIn("text_history_bottom_fifth", collate.METRICS)
+        from . import results_view
+        self.assertIn("text_history_bottom_fifth", results_view.ALWAYS_METRICS)
+
+
 class Warmup(unittest.TestCase):
     def test_a_warmup_packet_is_not_counted(self):
         dummy = SimpleNamespace(
