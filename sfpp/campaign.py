@@ -2100,6 +2100,64 @@ class Campaign:
             for server in self.servers.values():
                 server.sid_cache.clear()
 
+    @staticmethod
+    def _greedy_pick(adjacency, candidates, bottom, count):
+        """Greedily pick archives that shorten the bottom fifth's path to the nearest one."""
+        nodes = set(adjacency) | {b for row in adjacency.values() for b in row} | set(bottom)
+        reverse = {n: [] for n in nodes}
+        for a, row in adjacency.items():
+            for b in row:
+                reverse.setdefault(b, []).append(a)
+        dist = {}
+        for candidate in candidates:
+            seen = {candidate: 0}
+            frontier = [candidate]
+            while frontier:
+                nxt = []
+                for node in frontier:
+                    for peer in reverse.get(node, ()):
+                        if peer not in seen:
+                            seen[peer] = seen[node] + 1
+                            nxt.append(peer)
+                frontier = nxt
+            dist[candidate] = seen
+        chosen = []
+        for _ in range(count):
+            best = None
+            best_cost = None
+            for candidate in candidates:
+                if candidate in chosen:
+                    continue
+                reach = dist[candidate]
+                cost = sum(
+                    min([reach[b] for b in bottom if b in reach] or [99])
+                    for b in bottom
+                )
+                if best_cost is None or cost < best_cost:
+                    best, best_cost = candidate, cost
+            if best is None:
+                break
+            chosen.append(best)
+        return sorted(chosen)
+
+    def _greedy_archives(self, count):
+        scenario = getattr(self, "scenario", None)
+        adjacency = {}
+        if scenario is not None and getattr(scenario, "links", None):
+            avail = getattr(scenario, "link_availability", {}) or {}
+            for (a, b) in scenario.links:
+                value = avail.get((a, b))
+                if value is None or value >= 0.1:
+                    adjacency.setdefault(a, []).append(b)
+        else:
+            adjacency = {i: list(row) for i, row in enumerate(self.mesh.neighbours)}
+        degree = {i: len(row) for i, row in adjacency.items()}
+        ranked = sorted(range(self.opts.nodes), key=lambda i: (degree.get(i, 0), i))
+        bottom = ranked[: max(1, len(ranked) // 5)]
+        candidates = list(getattr(scenario, "observers", None) or [])
+        candidates = [c for c in candidates if c < self.opts.nodes] or list(range(self.opts.nodes))
+        return self._greedy_pick(adjacency, candidates, bottom, count)
+
     def _place_servers(self, archive=True):
         """Choose the archive positions, or with `archive=False` mark them without running one.
 
@@ -2110,7 +2168,11 @@ class Campaign:
             if self.scenario is not None and self.scenario.archives
             else []
         )
-        if recorded:
+        selection = str(getattr(self.opts, "archive_selection", "recorded") or "recorded")
+        if archive and selection == "greedy-bottom-fifth":
+            indexes = self._greedy_archives(self.server_count())
+            wanted = len(indexes)
+        elif recorded:
             indexes = recorded
             wanted = len(indexes)
         else:
@@ -9465,8 +9527,13 @@ class Campaign:
                 out["presence"] = round(st.mean(
                     presence[i] for i in indices if presence[i] is not None), 3)
             if archive_hops is not None:
-                out["archive_hops"] = round(st.mean(
-                    archive_hops[i] for i in indices), 2)
+                vals = sorted(archive_hops[i] for i in indices
+                              if archive_hops[i] is not None)
+                out["archive_hops_p50"] = (
+                    round(st.median(vals), 1) if vals else None)
+                out["archive_hops_p90"] = (
+                    round(vals[min(len(vals) - 1, int(round(0.9 * (len(vals) - 1))))], 1)
+                    if vals else None)
             if ring is not None:
                 out["ring_share"] = round(st.mean(
                     1.0 if ring[i] else 0.0 for i in indices), 3)
@@ -9488,6 +9555,35 @@ class Campaign:
             out["far_fifth_mean"] = group(far)["completeness"]
             out["far_fifth"] = group(far)
         return out
+
+    def _archive_hops(self, archives):
+        """BFS from the archives over the world's own >=0.1 link graph.
+
+        The mesh's `neighbours` drop links below the preset's sensitivity, which cuts some
+        directed paths the world itself has. The world file is strongly connected at
+        availability >=0.1, which is the graph the placement and targets use.
+        """
+        adjacency = {}
+        scenario = getattr(self, "scenario", None)
+        if scenario is not None and getattr(scenario, "links", None):
+            avail = getattr(scenario, "link_availability", {}) or {}
+            for (a, b), _snr in scenario.links.items():
+                value = avail.get((a, b))
+                if value is None or value >= 0.1:
+                    adjacency.setdefault(a, []).append(b)
+        else:
+            adjacency = {i: list(row) for i, row in enumerate(self.mesh.neighbours)}
+        depth = {a: 0 for a in archives if a in adjacency or a in range(self.opts.nodes)}
+        frontier = list(depth)
+        while frontier:
+            nxt = []
+            for node in frontier:
+                for peer in adjacency.get(node, ()):
+                    if peer not in depth:
+                        depth[peer] = depth[node] + 1
+                        nxt.append(peer)
+            frontier = nxt
+        return depth
 
     def _report(self, wall_seconds):
         total = len(self.generator.text_order)
@@ -9512,7 +9608,7 @@ class Campaign:
         on_air = [rates[i] - overheard[i] for i in range(len(rates))]
         reach = self._reach_ceiling()
         archives = sorted(self.servers)
-        hops = self.mesh.hops_from(archives) if archives else {}
+        hops = self._archive_hops(archives) if archives else {}
         ring = [False] * self.opts.nodes
         topology_file = getattr(self.opts, "topology_file", None)
         if topology_file:
@@ -11836,6 +11932,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="sensitivity arm: percent channel time with no packet, added to every node's utilisation",
+    )
+    ap.add_argument(
+        "--archive-selection",
+        choices=("recorded", "greedy-bottom-fifth"),
+        default="recorded",
+        help="recorded archives by uplink volume, or greedy placement for the bottom fifth",
     )
     ap.add_argument(
         "--second-channel-preset",

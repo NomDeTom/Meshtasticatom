@@ -385,7 +385,7 @@ class TextHistory(unittest.TestCase):
             degrees=[4, 3, 2, 1, 0], presence=[0.5] * 5,
             archive_hops=[1, 2, 3, 4, 5], ring=[False, False, False, False, True])
         self.assertAlmostEqual(out["bottom_fifth"]["degree"], 0.0, places=3)
-        self.assertAlmostEqual(out["far_fifth"]["archive_hops"], 5.0, places=3)
+        self.assertAlmostEqual(out["far_fifth"]["archive_hops_p50"], 5.0, places=3)
         self.assertAlmostEqual(out["far_fifth"]["ring_share"], 1.0, places=3)
 
     def test_metrics_of_carries_the_history_groups(self):
@@ -407,6 +407,14 @@ class TextHistory(unittest.TestCase):
         self.assertIn("text_history_bottom_fifth", collate.METRICS)
         from . import results_view
         self.assertIn("text_history_bottom_fifth", results_view.ALWAYS_METRICS)
+
+
+class ArchivePlacement(unittest.TestCase):
+    def test_greedy_pick_shortens_the_bottom_fifth(self):
+        adjacency = {0: [1], 1: [2], 2: [3], 3: [4], 4: []}
+        chosen = campaign.Campaign._greedy_pick(
+            adjacency, [0, 4], bottom=[3, 4], count=1)
+        self.assertEqual(chosen, [4])
 
 
 class WindowLever(unittest.TestCase):
