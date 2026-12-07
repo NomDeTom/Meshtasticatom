@@ -194,6 +194,8 @@ METRICS = {
     "text_history_far_degree": ("text_history", "far_fifth", "degree"),
     "text_history_far_presence": ("text_history", "far_fifth", "presence"),
     "text_history_far_hops": ("text_history", "far_fifth", "archive_hops"),
+    "text_history_bottom_ring": ("text_history", "bottom_fifth", "ring_share"),
+    "text_history_far_ring": ("text_history", "far_fifth", "ring_share"),
     "chutil_p10": ("traffic", "node_channel_util_percent", "p10"),
     "chutil_median": ("traffic", "node_channel_util_percent", "median"),
     "chutil_p90": ("traffic", "node_channel_util_percent", "p90"),

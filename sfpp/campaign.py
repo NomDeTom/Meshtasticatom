@@ -9407,7 +9407,8 @@ class Campaign:
 
     @staticmethod
     def _text_history_groups(heard_text, texts, node_xy, archive_xy,
-                             degrees=None, presence=None, archive_hops=None):
+                             degrees=None, presence=None, archive_hops=None,
+                             ring=None):
         """Per-node text-history completeness, with the bottom fifth and the far group.
 
         `heard_text` is one set of held text hashes per node; `node_xy` and `archive_xy` are
@@ -9436,6 +9437,9 @@ class Campaign:
             if archive_hops is not None:
                 out["archive_hops"] = round(st.mean(
                     archive_hops[i] for i in indices), 2)
+            if ring is not None:
+                out["ring_share"] = round(st.mean(
+                    1.0 if ring[i] else 0.0 for i in indices), 3)
             return out
 
         out = {
@@ -9479,6 +9483,18 @@ class Campaign:
         reach = self._reach_ceiling()
         archives = sorted(self.servers)
         hops = self.mesh.hops_from(archives) if archives else {}
+        ring = [False] * self.opts.nodes
+        topology_file = getattr(self.opts, "topology_file", None)
+        if topology_file:
+            try:
+                rows = json.loads(Path(topology_file).read_text())["nodes"]
+                for row in rows:
+                    i = int(row.get("index", -1))
+                    if 0 <= i < len(ring) and str(row.get("position_source", "")) in (
+                        "placed-ring", "placed-ambiguous"):
+                        ring[i] = True
+            except (OSError, ValueError, KeyError):
+                pass
         presence = []
         for i in range(self.opts.nodes):
             values = [
@@ -9496,6 +9512,7 @@ class Campaign:
             degrees=[len(self.mesh.neighbours[i]) for i in range(self.opts.nodes)],
             presence=presence,
             archive_hops=[hops.get(i, 99) for i in range(self.opts.nodes)],
+            ring=ring,
         )
 
         report = {

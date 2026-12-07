@@ -992,6 +992,8 @@ def metrics_of(result):
         "text_history_far_degree": (history.get("far_fifth") or {}).get("degree"),
         "text_history_far_presence": (history.get("far_fifth") or {}).get("presence"),
         "text_history_far_hops": (history.get("far_fifth") or {}).get("archive_hops"),
+        "text_history_bottom_ring": (history.get("bottom_fifth") or {}).get("ring_share"),
+        "text_history_far_ring": (history.get("far_fifth") or {}).get("ring_share"),
         "sfpp_airtime_s": round(airtime, 3) if airtime is not None else None,
         "m18_airtime_share": None if sfpp_off else (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
         "m13_tau90_s": None if sfpp_off else (round(sum(taus) / len(taus), 3) if taus else None),
