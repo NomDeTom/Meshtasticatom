@@ -1747,7 +1747,7 @@ class Campaign:
             self.observer_mask = self.generator.replay.get("mask") or {}
             # The pass line is on the observers present in the replay's mask (the two worlds'
             # intersection), not on every observer flag a world happens to carry.
-            self._target_observers &= replay_mod.mask_observers(self.observer_mask)
+            self._replay_observers = replay_mod.mask_observers(self.observer_mask)
             self.generator.schedule = types.MethodType(
                 replay_mod.schedule, self.generator)
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
@@ -1941,6 +1941,8 @@ class Campaign:
             if self.scenario is not None and self.scenario.observers
             else set()
         )
+        if self.observer_mask is not None:
+            self._target_observers &= self._replay_observers
         self._holdout_observers = (
             set(self.scenario.holdout)
             if self.scenario is not None and self.scenario.holdout
