@@ -1,0 +1,54 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-tomography-heldout",
+ "question": "Do the direct and determined tomography links, used as measured-style links with the availability draw off, beat the k=0.35 availability model on a held-out 6 h window (2026-12-04 00:00-06:00 UTC)?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.35"
+ ],
+ "arms": {
+  "control": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "estimated": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-tomography/314_westcoast-v4-1-tomography-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 2
+}
