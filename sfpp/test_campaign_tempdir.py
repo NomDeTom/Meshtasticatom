@@ -15,6 +15,26 @@ def _opts():
     )
 
 
+class ReplayObserverSet(unittest.TestCase):
+    def test_a_replay_intersects_the_observer_set_after_it_exists(self):
+        """The mask is applied after the scenario's observers are set, not before."""
+        import json
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"window": [0.0, 3600.0], "packets": [], "mask": {"0": [], "2": []}}, handle)
+            path = handle.name
+        try:
+            opts = build_parser().parse_args(
+                ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
+                 "--protocol", "none", "--allow-dirty", "--replay", path]
+            )
+            campaign = Campaign(opts, 1)
+            self.assertTrue(campaign._target_observers <= {0, 2})
+            campaign.close()
+        finally:
+            os.unlink(path)
+
+
 class CampaignScratchDir(unittest.TestCase):
     def test_close_removes_the_scratch_dir(self):
         campaign = Campaign(_opts(), 1)
