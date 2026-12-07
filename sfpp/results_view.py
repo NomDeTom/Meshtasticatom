@@ -308,6 +308,12 @@ ALWAYS_METRICS = (
     "router_node_util_over_25_p90",
     "router_node_util_over_25_max",
     "busiest_node_util_p90",
+    # The per-bin direct-success tables are dicts, so they have no mean; the per-seed block still
+    # carries them, which is where the availability fit reads them.
+    "observer_direct_success_by_snr",
+    "observer_direct_success_by_snr_table",
+    "observer_position_direct_success_by_snr",
+    "observer_position_direct_success_by_snr_table",
     "delayed_sends",
     "retry_attempts",
     "delayed_then_close_sends",

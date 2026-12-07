@@ -216,6 +216,8 @@ class ObserverMetrics(unittest.TestCase):
         self.assertIn("observer_direct_success_by_snr_table", collate.METRICS)
         self.assertIn("observer_telemetry_heard_share_training", collate.METRICS)
         self.assertIn("observer_nodeinfo_direct_success_by_snr", collate.METRICS)
+        from . import results_view
+        self.assertIn("observer_direct_success_by_snr_table", results_view.ALWAYS_METRICS)
 
 
 class ObserverCensus(unittest.TestCase):
