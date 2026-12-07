@@ -8,7 +8,13 @@
  "radio_model": {
   "selected": "",
   "deterministic": true,
-  "default_noise_dbm": -109.5
+  "default_noise_dbm": -109.5,
+  "path_loss": {
+   "n": 3.0,
+   "intercept": 34.5528,
+   "height_a": 3.3582,
+   "height_b": -0.2906
+  }
  },
  "observed": {
   "builder": "raw",

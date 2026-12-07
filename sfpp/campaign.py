@@ -1629,6 +1629,7 @@ class Campaign:
         )
         self.mesh.on_sfpp_relay_dedupe = self._on_sfpp_relay_dedupe
         self.second_channel_preset = getattr(opts, "second_channel_preset", None)
+        self.b_catchup_waits = []
         self.second_channel_adverts = bool(
             getattr(opts, "second_channel_adverts", False))
         self.dual_radio_share = float(getattr(opts, "dual_radio_share", 0.0) or 0.0)
@@ -2205,10 +2206,22 @@ class Campaign:
         if self.mvp:
             self._schedule_maintenance()
         if self.second_channel_preset:
+            path_model = None
+            world_noise = None
+            topology_file = getattr(self.opts, "topology_file", None)
+            if topology_file:
+                try:
+                    radio = (json.loads(Path(topology_file).read_text())
+                             .get("radio_model") or {})
+                    path_model = radio.get("path_loss")
+                    world_noise = radio.get("default_noise_dbm")
+                except (OSError, ValueError):
+                    path_model = None
             self.mesh.enable_second_channel(
                 self.second_channel_preset, list(self.servers.keys()),
                 back_channel=self.back_channel,
                 dual_radio_share=self.dual_radio_share,
+                path_model=path_model, world_noise=world_noise,
             )
 
     def _place_observers(self):
@@ -5075,12 +5088,12 @@ class Campaign:
         use_b = bool(self.mesh.second_channel_preset) and (
             str(kind) in b_kinds
             or (self.second_channel_adverts and str(kind).startswith("sr:advert")))
-        if use_b:
-            self.mesh.pending_channel = (1, self.mesh.b_preset)
-            if src not in set(self.mesh.archive_indexes):
-                self.mesh.away_on_a(src, self.mesh.now + 120000.0)
-        else:
-            self.mesh.pending_channel = None
+        channel = 1 if use_b else 0
+        preset = self.mesh.b_preset if use_b else None
+        if use_b and src not in set(self.mesh.archive_indexes):
+            self.mesh.away_on_a(src, self.mesh.now + 120000.0)
+        if use_b and kind in ("sr:item_frame", "sr:provide"):
+            payload["_b_sent_ms"] = self.mesh.now
         if dst is None or direct:
             self.mesh.originate(
                 src,
@@ -5098,15 +5111,19 @@ class Campaign:
                 ),
                 hop_limit=hop_limit,
                 priority=priority,
+                channel=channel,
+                preset=preset,
             )
         else:
             self._unicast(
-                src, dst, kind, payload, length, hop_limit=hop_limit, priority=priority
+                src, dst, kind, payload, length, hop_limit=hop_limit, priority=priority,
+                channel=channel, preset=preset,
             )
         return True
 
     def _unicast(
-        self, src, dst, kind, payload, length, attempt=0, hop_limit=None, priority=None
+        self, src, dst, kind, payload, length, attempt=0, hop_limit=None, priority=None,
+        channel=0, preset=None,
     ):
         """An addressed SR message, by one of three routes.
 
@@ -5126,6 +5143,8 @@ class Campaign:
                 want_ack=False,
                 hop_limit=hop_limit,
                 priority=priority,
+                channel=channel,
+                preset=preset,
             )
         if self.dm_transport == "transport":
             packet = self.mesh.originate(
@@ -5137,6 +5156,8 @@ class Campaign:
                 destination=dst,
                 want_ack=True,
                 priority=priority,
+                channel=channel,
+                preset=preset,
             )
             if packet is not None:
                 self.counters.dm_via_transport += 1
@@ -5144,14 +5165,16 @@ class Campaign:
         path = self._path(src, dst)
         if path is None or len(path) < 2:
             return
-        self._unicast_hop(path, 0, kind, payload, length, attempt)
+        self._unicast_hop(path, 0, kind, payload, length, attempt,
+                          channel=channel, preset=preset)
 
     @staticmethod
     def _addressed_hops(path):
         """Relays an addressed request took: the path's links minus the final delivery."""
         return max(0, len(path) - 2)
 
-    def _unicast_hop(self, path, i, kind, payload, length, attempt):
+    def _unicast_hop(self, path, i, kind, payload, length, attempt,
+                     channel=0, preset=None):
         if i >= len(path) - 1:
             # Addressed hop-by-hop carries no decrementing header; the path's links minus the
             # final one are the relays the request took, the same count as hops_taken.
@@ -5170,6 +5193,8 @@ class Campaign:
             payload=payload,
             destination=path[-1],
         )
+        packet.channel = channel
+        packet.preset = preset
         self.mesh.nodes[a].seen[packet.id] = self.mesh.now
         self.mesh.send(a, packet)
         # Reception on this hop is the transport's own draw, applied here because an addressed
@@ -5184,9 +5209,11 @@ class Campaign:
             if lost:
                 self._shrink_failure(self.servers.get(path[0]), decode=True)
                 if attempt < self.opts.sr_retries:
-                    self._unicast_hop(path, i, kind, payload, length, attempt + 1)
+                    self._unicast_hop(path, i, kind, payload, length, attempt + 1,
+                                      channel=channel, preset=preset)
                 return
-            self._unicast_hop(path, i + 1, kind, payload, length, attempt)
+            self._unicast_hop(path, i + 1, kind, payload, length, attempt,
+                              channel=channel, preset=preset)
 
         self.mesh.at(self.mesh.now + delay, onward)
 
@@ -7487,6 +7514,9 @@ class Campaign:
             payload.get("signature_overhead") or 0
         ) != 0:
             return  # advert-only fields; a frame carrying one is from another shape
+        sent_ms = payload.get("_b_sent_ms")
+        if sent_ms is not None:
+            self.b_catchup_waits.append(max(0.0, self.mesh.now - float(sent_ms)))
         message_hash = payload.get("hash")
         part = payload.get("part")
         index = int(payload.get("index", 0))
@@ -9530,6 +9560,11 @@ class Campaign:
                         node.channel_b.channel_utilization_percent(self.mesh.now)
                         for node in self.mesh.nodes
                     ]),
+                    "tau90_s": (
+                        round(sorted(self.b_catchup_waits)[
+                            max(0, int(0.9 * len(self.b_catchup_waits)) - 1)] / 1000.0, 1)
+                        if self.b_catchup_waits else None),
+                    "frames": len(self.b_catchup_waits),
                     "nodes": len(self.mesh.nodes),
                 }
                 if self.mesh.b_neighbours is not None else None

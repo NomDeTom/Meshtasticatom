@@ -983,6 +983,7 @@ def metrics_of(result):
     out = {
         "channel_b_util_p50": (second.get("node_channel_util_percent") or {}).get("median"),
         "channel_b_util_p90": (second.get("node_channel_util_percent") or {}).get("p90"),
+        "channel_b_tau90_s": second.get("tau90_s"),
         "text_history_p50": history.get("p50"),
         "text_history_bottom_fifth": history.get("bottom_fifth_mean"),
         "text_history_far_fifth": history.get("far_fifth_mean"),

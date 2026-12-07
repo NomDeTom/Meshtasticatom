@@ -178,7 +178,7 @@ class SecondChannel(unittest.TestCase):
 
     def test_a_b_frame_charges_b_busy_and_decodes(self):
         mesh = self._mesh()
-        mesh.enable_second_channel("SHORT_FAST", [0])
+        mesh.enable_second_channel("SHORT_FAST", [0, 1])
         received = []
         mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
         tx = M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0,
@@ -187,6 +187,34 @@ class SecondChannel(unittest.TestCase):
         self.assertEqual(received, [1])
         self.assertGreater(mesh.nodes[1].channel_b.channel_utilization_percent(100.0), 0.0)
         self.assertEqual(mesh.nodes[1].channel_utilization_percent(100.0), 0.0)
+
+    def test_b_airtime_is_charged_to_b_and_uses_the_b_preset(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        packet = mesh.originate(0, 1, 40, channel=1, preset=mesh.b_preset)
+        self.assertEqual(packet.channel, 1)
+        self.assertEqual(mesh.tx_airtime_ms_by_node[0], 0.0)
+        mesh.run(mesh.now + 1000.0)
+        self.assertGreater(mesh.b_tx_airtime_ms_by_node[0], 0.0)
+        self.assertEqual(mesh.tx_airtime_ms_by_node[0], 0.0)
+        self.assertEqual(mesh.nodes[0].channel_utilization_percent(mesh.now), 0.0)
+
+    def test_short_turbo_airtime_is_less_than_short_fast(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        fast = mesh.airtime_ms_b(40)
+        mesh.enable_second_channel("SHORT_TURBO", [0])
+        turbo = mesh.airtime_ms_b(40)
+        self.assertLess(turbo, fast)
+
+    def test_a_queued_a_packet_is_not_sent_while_away(self):
+        mesh = self._mesh()
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        mesh.away_on_a(0, mesh.now + 500.0)
+        packet = mesh.originate(0, 1, 40)
+        mesh._service_queue(0)
+        self.assertEqual(mesh.transmissions, [])
+        self.assertTrue(mesh.nodes[0].queue)
 
     def test_a_weak_link_does_not_exist_on_b(self):
         mesh = self._mesh(snr=-20.0)
@@ -368,10 +396,12 @@ class TextHistory(unittest.TestCase):
         self.assertEqual(out["text_history_bottom_fifth"], 0.1)
         self.assertEqual(out["text_history_far_fifth"], 0.2)
         result = {"second_channel": {"node_channel_util_percent": {"median": 1.5,
-                                                                   "p90": 2.5}}}
+                                                                   "p90": 2.5},
+                                      "tau90_s": 4.5}}
         out = campaign_runner.metrics_of(result)
         self.assertEqual(out["channel_b_util_p50"], 1.5)
         self.assertEqual(out["channel_b_util_p90"], 2.5)
+        self.assertEqual(out["channel_b_tau90_s"], 4.5)
 
     def test_collate_and_results_view_know_the_history_groups(self):
         self.assertIn("text_history_bottom_fifth", collate.METRICS)

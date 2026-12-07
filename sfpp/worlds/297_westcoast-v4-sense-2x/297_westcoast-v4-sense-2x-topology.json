@@ -8,7 +8,13 @@
  "radio_model": {
   "selected": "",
   "deterministic": true,
-  "default_noise_dbm": -109.5
+  "default_noise_dbm": -109.5,
+  "path_loss": {
+   "n": 3.0,
+   "intercept": 34.5528,
+   "height_a": 3.3582,
+   "height_b": -0.2906
+  }
  },
  "observed": {
   "builder": "raw",
@@ -50,6 +56,7 @@
   },
   "sense_pairs": 6221,
   "table_presence_from_target_bins": 963,
+  "listing_presence_from_target_bins": 0,
   "sense_snr_min": -15.5,
   "sense_scale": 2.0,
   "sense_checks": {
