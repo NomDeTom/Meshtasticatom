@@ -9525,8 +9525,8 @@ class Campaign:
             if degrees is not None:
                 out["degree"] = round(st.mean(degrees[i] for i in indices), 2)
             if presence is not None:
-                out["presence"] = round(st.mean(
-                    presence[i] for i in indices if presence[i] is not None), 3)
+                vals = [presence[i] for i in indices if presence[i] is not None]
+                out["presence"] = round(st.mean(vals), 3) if vals else None
             if archive_hops is not None:
                 vals = sorted(archive_hops[i] for i in indices
                               if archive_hops[i] is not None)
