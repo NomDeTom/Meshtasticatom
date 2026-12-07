@@ -23,6 +23,7 @@ import os
 import random
 import sys
 from collections import OrderedDict, deque
+from statistics import NormalDist
 
 from .vendor import ensure_on_path
 
@@ -2404,6 +2405,19 @@ DEMOD_SNR_LIMIT_DB = {
     12: -20.0,
 }
 
+def snr_penalty_db(snr, avail, threshold, sd, offset=0.0, floor=0.02):
+    """The quiet-channel SNR penalty that makes an inferred link succeed at `avail`.
+
+    D = snr - threshold - sd * Phi^-1(avail), from P(snr - D + jitter > threshold) = avail.
+    Clamped at 0 (never boost a link) and at the avail=floor value (the cap); the offset is the
+    global knob that undoes the double counting. A measured (table) link never calls this.
+    """
+    if avail is None or avail >= 1.0:
+        return 0.0
+    p = min(max(float(avail), float(floor)), 0.999)
+    d = float(snr) - float(threshold) - float(sd) * NormalDist().inv_cdf(p) + float(offset)
+    return max(0.0, d)
+
 
 def derived_sensitivity(bw_hz, sf):
     """Sensitivity as kTB + 6 dB NF + the demodulator limit for this spreading factor.
@@ -2547,6 +2561,8 @@ class Mesh:
         link_availability_source=None,
         sense=None,
         availability_k=None,
+        availability_model="exponent",
+        availability_penalty_offset=0.0,
         background_busy_percent=0.0,
         node_noise_dbm=None,
         link_spread=None,
@@ -2597,6 +2613,9 @@ class Mesh:
         # capture's own per-opportunity rate, so k never scales it; k fits measured links only.
         self.link_availability_source = dict(link_availability_source or {})
         self.availability_k = availability_k
+        self.availability_model = str(availability_model or "exponent")
+        self.availability_penalty_offset = float(availability_penalty_offset or 0.0)
+        self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.b_neighbours = None
         self.b_tx_airtime_ms_by_node = None
@@ -2910,6 +2929,20 @@ class Mesh:
             if node.antenna_height_m is None:
                 node.antenna_height_m = default_height
 
+    def _success_threshold_rssi(self, length=40):
+        """The RSSI where the quiet PER curve is 0.5, for the run preset and a reference packet."""
+        cr = self.conf.current_preset["cr"]
+        sf = self.conf.current_preset["sf"]
+        lo = float(self.conf.NOISE_LEVEL) - 40.0
+        hi = float(self.conf.NOISE_LEVEL) + 40.0
+        for _ in range(60):
+            mid = (lo + hi) / 2.0
+            if self._length_loss_success(mid, length, cr, sf=sf) < 0.5:
+                lo = mid
+            else:
+                hi = mid
+        return (lo + hi) / 2.0
+
     def _build_links(self):
         """RSSI for every ordered pair, once. 60 nodes is 3540 path-loss calls; it is not the cost."""
         import lib.phy as phy
@@ -2943,6 +2976,25 @@ class Mesh:
                     reference_floor = conf.NOISE_LEVEL - shift
             for (i, j), snr in self.fixed_links.items():
                 self.rssi[i][j] = float(snr) + reference_floor
+            if self.availability_model == "snr-penalty" and self.link_availability:
+                threshold = self._success_threshold_rssi() - reference_floor
+                for (i, j), avail in self.link_availability.items():
+                    source = self.link_availability_source.get((i, j))
+                    if source in ("table", "table-imputed"):
+                        continue
+                    snr = self.fixed_links.get((i, j))
+                    if snr is None:
+                        continue
+                    sd = (
+                        self.link_spread.get((i, j), self.snr_jitter_default_sd)
+                        if self.snr_jitter else 0.0
+                    )
+                    penalty = snr_penalty_db(
+                        snr, avail, threshold, sd, self.availability_penalty_offset
+                    )
+                    if penalty > 0.0:
+                        self.rssi[i][j] -= penalty
+                        self.snr_penalty_links.add((i, j))
             self._finish_link_graph(sensitivity)
             self._install_sense()
             return
@@ -3992,13 +4044,14 @@ class Mesh:
                     and self.away_from_a.get(rx, 0.0) <= tx.start):
                 # A single-radio client is only on B during its catch-up session.
                 continue
-            avail = self.link_availability.get((tx.tx_node, rx))
-            if avail is not None:
-                if avail <= 0.0 or _availability_uniform(
-                    tx.tx_node, rx, packet.id
-                ) >= avail:
-                    self.stats["lost_to_availability"] += 1
-                    continue
+            if (tx.tx_node, rx) not in self.snr_penalty_links:
+                avail = self.link_availability.get((tx.tx_node, rx))
+                if avail is not None:
+                    if avail <= 0.0 or _availability_uniform(
+                        tx.tx_node, rx, packet.id
+                    ) >= avail:
+                        self.stats["lost_to_availability"] += 1
+                        continue
             if not self._survives_capture_b(tx, rssi):
                 self.stats["lost_to_collision"] += 1
                 continue
@@ -4112,7 +4165,8 @@ class Mesh:
                 if trace is not None:
                     trace["audience"][str(rx)] = "half_duplex"
                 continue
-            if self.availability_k is not None:
+            if (self.availability_k is not None
+                    and (tx.tx_node, rx) not in self.snr_penalty_links):
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
                     source = self.link_availability_source.get((tx.tx_node, rx))
@@ -6748,6 +6802,8 @@ def build(
     link_availability_source=None,
     sense=None,
     availability_k=None,
+    availability_model="exponent",
+    availability_penalty_offset=0.0,
     background_busy_percent=0.0,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
@@ -6914,6 +6970,8 @@ def build(
         link_availability_source=link_availability_source,
         sense=sense,
         availability_k=availability_k,
+        availability_model=availability_model,
+        availability_penalty_offset=availability_penalty_offset,
         background_busy_percent=background_busy_percent,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,

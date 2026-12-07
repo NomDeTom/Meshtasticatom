@@ -1575,6 +1575,8 @@ class Campaign:
             ),
             sense=(self.scenario.sense if self.scenario is not None else None),
             availability_k=getattr(opts, "availability_k", None),
+            availability_model=getattr(opts, "availability_model", "exponent"),
+            availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
@@ -12545,6 +12547,20 @@ def build_parser():
         default=None,
         help="v4 worlds only: decode only when the link's presence draw passes, p = avail**k; "
         "off by default and for v3 worlds",
+    )
+    ap.add_argument(
+        "--availability-model",
+        choices=("exponent", "snr-penalty"),
+        default="exponent",
+        help="how an inferred link's presence is applied: the per-packet exponent draw, or a "
+        "quiet-channel SNR penalty that the jitter and the moving noise floor then judge",
+    )
+    ap.add_argument(
+        "--availability-penalty-offset",
+        type=float,
+        default=0.0,
+        help="snr-penalty model only: additive dB on every inferred-link penalty (negative is "
+        "stronger), the global knob replacing k",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
