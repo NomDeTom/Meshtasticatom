@@ -993,6 +993,8 @@ def metrics_of(result):
         "channel_b_away_missed_packets": (
             second.get("client_sessions") or {}).get("away_missed_packets"),
         "channel_b_client_session_tau90_s": second.get("client_session_tau90_s"),
+        "channel_b_gap_pull_sessions": (
+            second.get("client_sessions") or {}).get("gap_pull_sessions"),
         "text_history_p50": history.get("p50"),
         "text_history_bottom_fifth": history.get("bottom_fifth_mean"),
         "text_history_far_fifth": history.get("far_fifth_mean"),
@@ -1048,6 +1050,10 @@ def metrics_of(result):
         # The position-class archive hearing shape the loss fit reads, per job.
         "hearing_heard_share": hearing.get("archive_heard_share"),
         "observer_heard_share_training": position.get("observer_training_heard_share"),
+        "observer_share_p50": (
+            (position.get("observer_training_share_dist") or {}).get("median")),
+        "observer_share_min": (
+            (position.get("observer_training_share_dist") or {}).get("min")),
         "observer_heard_share_holdout": position.get("observer_holdout_heard_share"),
         "observer_conditioned_packets": position.get("observer_conditioned_packets"),
         "observer_receivers_per_packet": (

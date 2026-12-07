@@ -406,6 +406,94 @@ class ChannelBClientSessions(unittest.TestCase):
             finally:
                 c.close()
 
+    def _gap_advert(self, c, node=1, archive=0):
+        from .sketchindex import BucketSummary
+
+        held = c.generator._make_object(0, c.mesh.new_packet_id(), 60)
+        held.rx_time = 1_000
+        missing = c.generator._make_object(0, c.mesh.new_packet_id(), 60)
+        missing.rx_time = 2_000
+        for obj in (held, missing):
+            c.generator.objects[obj.message_hash] = obj
+        c.heard_text[node].add(held.message_hash)
+        summary = BucketSummary(48)
+        for obj in (held, missing):
+            summary.add(c._sid(obj.message_hash), c._checksum(obj.message_hash))
+        c.b_gap_adverts[(node, archive)] = {
+            "whole_window": True, "t0": 0, "t1": 3600, "c": 48,
+            "count": 2, "sketch": summary,
+        }
+        return held, missing
+
+    def test_a_gap_pull_asks_only_for_the_missing_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-gap-pull",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                held, missing = self._gap_advert(c)
+                self.assertEqual(
+                    c._client_gap_ids(1, 0), [c._sid(missing.message_hash)]
+                )
+                captured = []
+                c._sr_send = lambda src, kind, payload, length, **kw: captured.append(
+                    (kind, payload)
+                )
+                self.assertTrue(c._begin_b_session(1))
+                self.assertEqual(captured[0][0], "sr:item_request")
+                self.assertEqual(
+                    captured[0][1]["ids"], [c._sid(missing.message_hash)]
+                )
+                self.assertEqual(c.b_gap_sessions, 1)
+            finally:
+                c.close()
+
+    def test_without_the_flag_the_session_asks_for_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                self._gap_advert(c)
+                self.assertIsNone(c._client_gap_ids(1, 0))
+                captured = []
+                c._sr_send = lambda src, kind, payload, length, **kw: captured.append(
+                    (kind, payload)
+                )
+                self.assertTrue(c._begin_b_session(1))
+                self.assertEqual(captured[0][0], "sr:client_request")
+                self.assertEqual(c.b_gap_sessions, 0)
+            finally:
+                c.close()
+
+    def test_a_not_held_reply_ends_a_gap_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--second-channel-client-sessions",
+                "--second-channel-gap-pull",
+                "--second-channel-session-interval-min", "30",
+            )
+            try:
+                held, missing = self._gap_advert(c)
+                self.assertTrue(c._begin_b_session(1))
+                state = c.b_sessions[1]
+                self.assertEqual(state["expected"], 1)
+                c._recv_b_session_not_held(
+                    1, {"ids": [c._sid(missing.message_hash)]}
+                )
+                self.assertNotIn(1, c.b_sessions)
+            finally:
+                c.close()
+
     def test_off_by_default_leaves_the_a_path_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.json"
@@ -419,6 +507,59 @@ class ChannelBClientSessions(unittest.TestCase):
                     "whole_window": True, "t0": 0, "t1": 3600, "count": 5,
                 })
                 self.assertEqual(c.b_sessions, {})
+            finally:
+                c.close()
+
+
+class ArchiveSelection(unittest.TestCase):
+    def _world(self, path):
+        nodes = [
+            {"index": 0, "x": 0.0, "y": 0.0, "role": "ROUTER", "archive": True,
+             "observer": True, "holdout": False, "height_m": 10.0},
+            {"index": 1, "x": 1000.0, "y": 0.0, "role": "CLIENT", "archive": False,
+             "observer": True, "holdout": False, "height_m": 1.5},
+        ] + [
+            {"index": i, "x": float(i * 1000), "y": 1000.0, "role": "CLIENT",
+             "archive": False, "observer": True, "holdout": False, "height_m": 1.5}
+            for i in range(2, 6)
+        ]
+        links = [{"a": 0, "b": i, "snr": 18.0, "measured": False} for i in range(1, 6)]
+        for a in range(2, 6):
+            for b in range(a + 1, 6):
+                links.append({"a": a, "b": b, "snr": 18.0, "measured": False})
+        path.write_text(json.dumps(
+            {"schema": "sfpp-topology-v2", "nodes": nodes, "links": links}
+        ), encoding="utf-8")
+
+    def _campaign(self, path, *flags):
+        from . import bench
+
+        return bench._campaign(
+            "enum", "MEDIUM_FAST", 0.02, 1, 3600,
+            topology_file=str(path),
+            extra=["--mvp", *flags],
+        )
+
+    def test_archive_order_takes_a_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(path, "--archive-order", "0,1", "--servers", "1")
+            try:
+                self.assertEqual(sorted(c.servers), [0])
+            finally:
+                c.close()
+
+    def test_fringe_selection_adds_one_per_cluster(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            self._world(path)
+            c = self._campaign(
+                path, "--archive-selection", "fringe-bottom-fifth"
+            )
+            try:
+                self.assertGreater(len(c.servers), 1)
+                self.assertIn(1, c.servers)
             finally:
                 c.close()
 
@@ -456,6 +597,7 @@ class ObserverMetrics(unittest.TestCase):
                     "observer_conditioned_packets": 10,
                     "observer_receivers_per_packet": {"mean": 13.5},
                     "observer_snr": {"median": 1.5},
+                    "observer_training_share_dist": {"median": 0.9, "min": 0.7},
                     "observer_direct_success_by_snr": {"-8": {"opportunities": 4,
                                                               "successes": 2}},
                     "observer_direct_success_by_snr_table": {"-8": {"opportunities": 2,
@@ -467,6 +609,8 @@ class ObserverMetrics(unittest.TestCase):
         self.assertEqual(out["observer_heard_share_training"], 0.7)
         self.assertEqual(out["observer_heard_share_holdout"], 0.4)
         self.assertEqual(out["observer_receivers_per_packet"], 13.5)
+        self.assertEqual(out["observer_share_p50"], 0.9)
+        self.assertEqual(out["observer_share_min"], 0.7)
         self.assertIn("observer_direct_success_by_snr", out)
         self.assertIn("observer_direct_success_by_snr_table", out)
 

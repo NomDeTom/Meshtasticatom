@@ -1,0 +1,93 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v4-archive-count",
+ "question": "On the calibrated 297-node world at x1/x2, with SF++ on A, how do text-history completeness and the main-channel cost change as the deployed archive count rises 5 / 10 / 20 (the top by uplink volume)?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--protocol",
+  "enum",
+  "--change-adverts",
+  "--coordination",
+  "leaderless",
+  "--object-time",
+  "stamped",
+  "--window-margin-s",
+  "300",
+  "--retention-rows",
+  "0",
+  "--advert-arm",
+  "W",
+  "--advert-window-capacity",
+  "adaptive",
+  "--item-dedupe",
+  "--elapsed-windows",
+  "--retention-hours",
+  "48",
+  "--window-hours",
+  "24",
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/297_westcoast-v4/297_westcoast-v4-topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--availability-k",
+  "3",
+  "--topology-inclusion",
+  "all",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection"
+ ],
+ "arms": {
+  "a5": [
+   "--mvp",
+   "--archive-order",
+   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262",
+   "--servers",
+   "5"
+  ],
+  "a10": [
+   "--mvp",
+   "--archive-order",
+   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262",
+   "--servers",
+   "10"
+  ],
+  "a20": [
+   "--mvp",
+   "--archive-order",
+   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262",
+   "--servers",
+   "20"
+  ]
+ },
+ "cells": {
+  "x1": [
+   "--density",
+   "2.51"
+  ],
+  "x2": [
+   "--density",
+   "5.02"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2,
+ "memory_max": "1500M",
+ "output": "/home/user/Meshtasticatom-sim-results/westcoast-v4-archive-count-{sha}"
+}

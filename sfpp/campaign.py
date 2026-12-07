@@ -1656,6 +1656,12 @@ class Campaign:
         self.b_session_starts = []
         self.b_last_session_start = -1.0e18
         self.b_last_session_start_by_node = {}
+        # Ask only for the short IDs the last advert shows this client lacks, instead of pulling
+        # the whole window; the difference is computed over the advert's own window.
+        self.second_channel_gap_pull = bool(
+            getattr(opts, "second_channel_gap_pull", False))
+        self.b_gap_adverts = {}
+        self.b_gap_sessions = 0
         self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
         self.mesh.steep_loss_exponent = self.steep_loss_exponent
         self.root_hash = bytes(range(16))
@@ -2180,6 +2186,54 @@ class Campaign:
         candidates = [c for c in candidates if c < self.opts.nodes] or list(range(self.opts.nodes))
         return self._greedy_pick(adjacency, candidates, bottom, count)
 
+    def _fringe_archives(self, base):
+        """One archive per nearest-router cluster of the bottom fifth's low-degree nodes."""
+        import math
+
+        scenario = getattr(self, "scenario", None)
+        adjacency = {}
+        if scenario is not None and getattr(scenario, "links", None):
+            avail = getattr(scenario, "link_availability", {}) or {}
+            for (a, b) in scenario.links:
+                value = avail.get((a, b))
+                if value is None or value >= 0.1:
+                    adjacency.setdefault(a, []).append(b)
+        else:
+            adjacency = {i: list(row) for i, row in enumerate(self.mesh.neighbours)}
+        degree = {i: len(set(row)) for i, row in adjacency.items()}
+        ranked = sorted(range(self.opts.nodes), key=lambda i: (degree.get(i, 0), i))
+        bottom = ranked[: max(1, len(ranked) // 5)]
+        routers = [
+            i for i in range(self.opts.nodes)
+            if self.mesh.nodes[i].role in (M.ROUTER, M.ROUTER_LATE)
+        ]
+        if not routers:
+            return []
+        positions = {i: self.mesh.nodes[i].position() for i in range(self.opts.nodes)}
+        take = set(base)
+        clusters = {}
+        for node in bottom:
+            x, y = positions[node]
+            key = min(
+                routers,
+                key=lambda r: (math.hypot(x - positions[r][0], y - positions[r][1]), r),
+            )
+            clusters.setdefault(key, []).append(node)
+        picks = []
+        if getattr(self.opts, "archive_selection", "") == "fringe-routers":
+            for key in sorted(clusters):
+                if key not in take:
+                    take.add(key)
+                    picks.append(key)
+            return picks
+        for key in sorted(clusters):
+            for node in sorted(clusters[key], key=lambda i: (-degree.get(i, 0), i)):
+                if node not in take:
+                    take.add(node)
+                    picks.append(node)
+                    break
+        return picks
+
     def _place_servers(self, archive=True):
         """Choose the archive positions, or with `archive=False` mark them without running one.
 
@@ -2191,7 +2245,16 @@ class Campaign:
             else []
         )
         selection = str(getattr(self.opts, "archive_selection", "recorded") or "recorded")
-        if archive and selection == "greedy-bottom-fifth":
+        order = getattr(self.opts, "archive_order", None)
+        if archive and order:
+            ordered = [int(i) for i in str(order).replace(" ", "").split(",") if i]
+            wanted = self.server_count()
+            indexes = ordered[:wanted]
+        elif archive and selection in ("fringe-bottom-fifth", "fringe-routers"):
+            base = recorded or self._greedy_archives(10)
+            indexes = sorted(set(base) | set(self._fringe_archives(base)))
+            wanted = len(indexes)
+        elif archive and selection == "greedy-bottom-fifth":
             indexes = self._greedy_archives(self.server_count())
             wanted = len(indexes)
         elif recorded:
@@ -3609,6 +3672,8 @@ class Campaign:
             and packet.kind == "sr:advert"
         ):
             # A client's advert is only news that its window has items the client lacks.
+            if self.second_channel_gap_pull and packet.payload is not None:
+                self.b_gap_adverts[(node.index, packet.payload.get("src"))] = packet.payload
             self._maybe_gap_session(node.index, packet.payload)
         elif (
             self.second_channel_client_sessions
@@ -3616,6 +3681,12 @@ class Campaign:
             and packet.kind == "sr:request_done"
         ):
             self._recv_b_session_done(node.index, packet.payload)
+        elif (
+            self.second_channel_client_sessions
+            and node.index not in self.servers
+            and packet.kind == "sr:not_held"
+        ):
+            self._recv_b_session_not_held(node.index, packet.payload)
         elif packet.kind and packet.kind.startswith("sr:"):
             self._on_sr(node, packet)
 
@@ -8771,6 +8842,10 @@ class Campaign:
         ]
         if not peers:
             return None
+        if self.second_channel_gap_pull:
+            advertised = [a for a in peers if (node, a) in self.b_gap_adverts]
+            if advertised:
+                peers = advertised
         return min(peers, key=lambda a: (-self.mesh.rssi[a][node], a))
 
     def _schedule_b_client_sessions(self):
@@ -8803,6 +8878,7 @@ class Campaign:
         archive = self._b_session_archive(node)
         if archive is None:
             return False
+        gap_ids = self._client_gap_ids(node, archive)
         until = self.mesh.now + self.second_channel_session_cap_ms
         state = {
             "start_ms": self.mesh.now,
@@ -8813,8 +8889,11 @@ class Campaign:
             "reason": reason,
             "expected": 0,
             "received": 0,
-            "done_pages": False,
+            "done_pages": bool(gap_ids),
+            "gap_ids": gap_ids,
         }
+        if gap_ids:
+            self.b_gap_sessions += 1
         self.mesh.away_on_a(node, until)
         self._b_request_ms[node] = self.mesh.now
         self.b_sessions[node] = state
@@ -8832,6 +8911,31 @@ class Campaign:
         archive = state["archive"]
         request_id = self.mesh.new_packet_id()
         state["request_id"] = request_id
+        gap_ids = state.get("gap_ids")
+        if gap_ids:
+            # The gap-targeted pull: name only the short IDs this client lacks.
+            payload = {
+                "src": node,
+                "dst": archive,
+                "ids": list(gap_ids),
+                "bucket": None,
+                "window": True,
+                "salt": 0,
+                "request_id": request_id,
+                "content_class": self.content_class,
+            }
+            length = SR_ENVELOPE + 4 * len(gap_ids) + 2
+            state["expected"] = len(gap_ids)
+            state["done_pages"] = True
+            self._sr_send(
+                node,
+                "sr:item_request",
+                payload,
+                length,
+                dst=archive,
+                hop_limit=1,
+            )
+            return
         payload = {
             "src": node,
             "dst": archive,
@@ -8893,6 +8997,51 @@ class Campaign:
             )
             return
         state["done_pages"] = True
+        self._b_session_maybe_end(node)
+
+    def _client_gap_ids(self, node, archive):
+        """Short IDs the last advert from this archive shows the client lacks."""
+        if not self.second_channel_gap_pull:
+            return None
+        advert = self.b_gap_adverts.get((node, archive))
+        if not advert or not advert.get("whole_window"):
+            return None
+        sketch = advert.get("sketch")
+        if sketch is None or getattr(sketch, "collisions", 0):
+            return None
+        from .sketchindex import BucketSummary
+
+        capacity = int(advert.get("c", 48))
+        t0 = float(advert.get("t0", 0) or 0) * 1000.0
+        t1 = float(advert.get("t1", 0) or 0) * 1000.0
+        local = BucketSummary(capacity)
+        held = set()
+        for message_hash in self.heard_text[node]:
+            sid = self._sid(message_hash)
+            held.add(sid)
+            obj = self.generator.objects.get(message_hash)
+            if obj is None:
+                continue
+            stamp = (
+                obj.stamp_ms
+                if self.object_time == "stamped" and obj.stamp_ms is not None
+                else obj.rx_time
+            )
+            if t0 <= stamp <= t1:
+                local.add(sid, self._checksum(message_hash))
+        difference = local.difference(sketch.sketch())
+        if difference is None:
+            return None
+        wanted = sorted(sid for sid in difference if sid not in held)
+        return wanted or None
+
+    def _recv_b_session_not_held(self, node, payload):
+        state = self.b_sessions.get(node)
+        if state is None or not state.get("gap_ids"):
+            return
+        state["expected"] = max(
+            0, state.get("expected", 0) - len(payload.get("ids") or ())
+        )
         self._b_session_maybe_end(node)
 
     def _maybe_gap_session(self, node, payload):
@@ -9958,6 +10107,7 @@ class Campaign:
                             self.second_channel_session_interval_ms / 60_000.0, 1),
                         "cap_s": round(
                             self.second_channel_session_cap_ms / 1000.0, 1),
+                        "gap_pull_sessions": self.b_gap_sessions,
                     })(sum(
                         1 for i in range(len(self.mesh.nodes))
                         if self._b_session_archive(i) is not None
@@ -10661,9 +10811,23 @@ class Campaign:
                 table_bins = self._observer_direct_bins(
                     observed, self._target_observers, links, sources,
                     only_source="table")
+                per_observer = {str(o): 0 for o in sorted(training)}
+                for entry in observed.values():
+                    for o in entry["observers"] & training:
+                        per_observer[str(o)] += 1
+                shares = (
+                    sorted(per_observer[str(o)] / conditioned for o in sorted(training))
+                    if conditioned else []
+                )
                 out[name].update(
                     {
                         "observer_conditioned_packets": conditioned,
+                        "observer_training_per_observer": {
+                            o: round(v / conditioned, 4) if conditioned else None
+                            for o, v in per_observer.items()
+                        },
+                        "observer_training_share_dist": (
+                            self._dist(shares) if shares else None),
                         "observer_training_heard_share": round(
                             training_heard / conditioned, 4) if conditioned else None,
                         "observer_holdout_heard_share": round(
@@ -12241,9 +12405,15 @@ def build_parser():
     )
     ap.add_argument(
         "--archive-selection",
-        choices=("recorded", "greedy-bottom-fifth"),
+        choices=("recorded", "greedy-bottom-fifth", "fringe-bottom-fifth", "fringe-routers"),
         default="recorded",
-        help="recorded archives by uplink volume, or greedy placement for the bottom fifth",
+        help="recorded archives by uplink volume, greedy placement for the bottom fifth, or "
+        "one archive per fringe cluster",
+    )
+    ap.add_argument(
+        "--archive-order",
+        default=None,
+        help="comma-separated world indices in uplink-volume order; --servers takes a prefix",
     )
     ap.add_argument(
         "--second-channel-preset",
@@ -12271,6 +12441,11 @@ def build_parser():
         "--second-channel-client-sessions",
         action="store_true",
         help="single-radio clients leave channel A for a catch-up session on channel B",
+    )
+    ap.add_argument(
+        "--second-channel-gap-pull",
+        action="store_true",
+        help="a session asks only for the short IDs the last advert shows it lacks",
     )
     ap.add_argument(
         "--second-channel-session-interval-min",

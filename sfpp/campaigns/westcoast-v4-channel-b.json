@@ -88,6 +88,28 @@
    "--second-channel-session-interval-min",
    "60"
   ],
+  "b-ev-s10-gap": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "evidence",
+   "--second-channel-client-sessions",
+   "--second-channel-gap-pull",
+   "--second-channel-session-interval-min",
+   "10"
+  ],
+  "b-ev-s30-gap": [
+   "--mvp",
+   "--second-channel-preset",
+   "SHORT_FAST",
+   "--back-channel",
+   "evidence",
+   "--second-channel-client-sessions",
+   "--second-channel-gap-pull",
+   "--second-channel-session-interval-min",
+   "30"
+  ],
   "b-des-s30": [
    "--mvp",
    "--second-channel-preset",
