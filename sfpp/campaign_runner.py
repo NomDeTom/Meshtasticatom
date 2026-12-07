@@ -1028,6 +1028,8 @@ def metrics_of(result):
         ),
         "observer_snr_median": (position.get("observer_snr") or {}).get("median"),
         "observer_direct_success_by_snr": position.get("observer_direct_success_by_snr"),
+        "observer_direct_success_by_snr_table": position.get(
+            "observer_direct_success_by_snr_table"),
         "hearing_receivers_mean": receivers.get("mean"),
         "hearing_receivers_p50": receivers.get("median"),
         "hearing_receivers_p90": receivers.get("p90"),
@@ -1154,6 +1156,8 @@ def metrics_of(result):
             cls.get("observer_snr") or {}).get("median")
         out[f"observer_{class_name}_direct_success_by_snr"] = cls.get(
             "observer_direct_success_by_snr")
+        out[f"observer_{class_name}_direct_success_by_snr_table"] = cls.get(
+            "observer_direct_success_by_snr_table")
     client = result.get("client") or {}
     m23 = client.get("m23") or {}
     out["m23_tau90_s"] = m23.get("tau90_s")

@@ -31,9 +31,9 @@ def _world():
         ],
         "links": [
             {"a": 0, "b": 1, "snr": 4.0, "avail": 0.75, "avail_kind": "success",
-             "snr_source": "measured", "samples": 4},
+             "avail_source": "table", "snr_source": "measured", "samples": 4},
             {"a": 1, "b": 0, "snr": 3.0, "avail": 0.5, "avail_kind": "listing",
-             "snr_source": "measured", "samples": 4},
+             "avail_source": "listing", "snr_source": "measured", "samples": 4},
         ],
         "sense": [[0, 1, -110.0]],
         "radio_model": {"deterministic": True, "default_noise_dbm": -109.5},
@@ -52,6 +52,8 @@ class Loader(unittest.TestCase):
         self.assertEqual(scenario.observers, [0, 1])
         self.assertEqual(scenario.holdout, [1])
         self.assertEqual(scenario.link_availability[(0, 1)], 0.75)
+        self.assertEqual(scenario.link_availability_source[(0, 1)], "table")
+        self.assertEqual(scenario.link_availability_source[(1, 0)], "listing")
         self.assertEqual(scenario.sense, [(0, 1, -110.0)])
 
 
@@ -89,6 +91,41 @@ class Availability(unittest.TestCase):
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
 
 
+class TablePresenceMachinery(unittest.TestCase):
+    """k = 1 on a table-sourced link must reproduce the target's own per-opportunity rate."""
+
+    @staticmethod
+    def _default_decode(snr):
+        import math
+
+        from lib.phy import required_snr_db
+
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        p50 = required_snr_db(9) + conf.PHY_LOSS_P50_OFFSET_DB_BY_CR[5]
+        x = (snr - p50) / conf.PHY_LOSS_SNR_TRANSITION_DB
+        p = 1.0 / (1.0 + math.exp(-x))
+        return min(conf.PHY_LOSS_MAX_SUCCESS_PROB,
+                   max(conf.PHY_LOSS_MIN_SUCCESS_PROB, p))
+
+    def test_a_table_link_delivers_its_target_rate_at_k1(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        snr, target = -9.5, 0.0432
+        avail = min(1.0, target / self._default_decode(snr))
+        mesh = M.build(
+            conf, 2, 2000.0, random.Random(3), min_dist=10.0,
+            fixed_links={(0, 1): snr, (1, 0): snr},
+            link_availability={(0, 1): avail}, availability_k=1.0,
+        )
+        mesh._receive = lambda rx, packet, rssi: "received"
+        trials = 500
+        for packet_id in range(1, trials + 1):
+            tx = M.Transmission(
+                M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+            mesh._deliver(tx)
+        rate = mesh.stats["receptions"] / trials
+        self.assertAlmostEqual(rate, target, delta=0.045)
+
+
 class SenseOnly(unittest.TestCase):
     def test_a_sense_pair_charges_busy_time_and_never_decodes(self):
         conf = M.make_config(preset="MEDIUM_FAST", region="US")
@@ -124,6 +161,8 @@ class ObserverMetrics(unittest.TestCase):
                     "observer_snr": {"median": 1.5},
                     "observer_direct_success_by_snr": {"-8": {"opportunities": 4,
                                                               "successes": 2}},
+                    "observer_direct_success_by_snr_table": {"-8": {"opportunities": 2,
+                                                                    "successes": 1}},
                 }
             }
         }
@@ -132,6 +171,7 @@ class ObserverMetrics(unittest.TestCase):
         self.assertEqual(out["observer_heard_share_holdout"], 0.4)
         self.assertEqual(out["observer_receivers_per_packet"], 13.5)
         self.assertIn("observer_direct_success_by_snr", out)
+        self.assertIn("observer_direct_success_by_snr_table", out)
 
     def test_metrics_of_reports_every_class(self):
         result = {"by_class": {
@@ -152,6 +192,7 @@ class ObserverMetrics(unittest.TestCase):
     def test_collate_knows_the_observer_fields(self):
         self.assertIn("observer_heard_share_training", collate.METRICS)
         self.assertIn("observer_direct_success_by_snr", collate.METRICS)
+        self.assertIn("observer_direct_success_by_snr_table", collate.METRICS)
         self.assertIn("observer_telemetry_heard_share_training", collate.METRICS)
         self.assertIn("observer_nodeinfo_direct_success_by_snr", collate.METRICS)
 
@@ -191,6 +232,15 @@ class ObserverCensus(unittest.TestCase):
         self.assertEqual(bins["4"]["opportunities"], 2)
         self.assertEqual(bins["4"]["successes"], 1)
         self.assertEqual(bins["4"]["rate"], 0.5)
+
+    def test_direct_bins_can_keep_only_table_sourced_links(self):
+        observed = {1: {"sender": 0, "direct": {1}}}
+        sources = {(0, 1): "table", (0, 2): "listing"}
+        bins = campaign.Campaign._observer_direct_bins(
+            observed, {1, 2}, {(0, 1): 5.0, (0, 2): 5.0}, sources,
+            only_source="table")
+        self.assertEqual(bins["4"]["opportunities"], 1)
+        self.assertEqual(bins["4"]["successes"], 1)
 
 
 class Warmup(unittest.TestCase):

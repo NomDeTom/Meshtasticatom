@@ -9988,11 +9988,12 @@ class Campaign:
         }
 
     @staticmethod
-    def _observer_direct_bins(observed, observers, links):
+    def _observer_direct_bins(observed, observers, links, sources=None, only_source=None):
         """Direct success per observer link, binned by the world's link SNR.
 
         An opportunity is a conditioned packet from the sender at an observer that has a decode
-        link; a success is any 0-hop copy at that observer, not only the first copy.
+        link; a success is any 0-hop copy at that observer, not only the first copy. `only_source`
+        keeps one presence source, so the table-sourced links can be checked against the table.
         """
         bins = {}
         for entry in observed.values():
@@ -10003,6 +10004,8 @@ class Campaign:
             for observer in observers:
                 snr = links.get((sender, observer))
                 if snr is None:
+                    continue
+                if only_source is not None and (sources or {}).get((sender, observer)) != only_source:
                     continue
                 edge = int((float(snr) + 20) // 3) * 3 - 20
                 row = bins.setdefault(str(edge), {"opportunities": 0, "successes": 0})
@@ -10084,8 +10087,12 @@ class Campaign:
                 hops = [hop for entry in observed.values() for hop in entry["hops"]]
                 snr = [value for entry in observed.values() for value in entry["snr"]]
                 links = getattr(self.mesh, "fixed_links", None) or {}
+                sources = getattr(self.scenario, "link_availability_source", None) or {}
                 bins = self._observer_direct_bins(
-                    observed, self._target_observers, links)
+                    observed, self._target_observers, links, sources)
+                table_bins = self._observer_direct_bins(
+                    observed, self._target_observers, links, sources,
+                    only_source="table")
                 out[name].update(
                     {
                         "observer_conditioned_packets": conditioned,
@@ -10100,6 +10107,7 @@ class Campaign:
                         },
                         "observer_snr": self._dist(snr),
                         "observer_direct_success_by_snr": bins,
+                        "observer_direct_success_by_snr_table": table_bins,
                     }
                 )
             if name in self.archived_kinds and name != "text":

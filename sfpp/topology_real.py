@@ -2092,6 +2092,11 @@ def load_topology(path):
         for row in payload.get("links", [])
         if row.get("avail") is not None
     }
+    link_availability_source = {
+        (int(row["a"]), int(row["b"])): str(row.get("avail_source") or "")
+        for row in payload.get("links", [])
+        if row.get("avail") is not None
+    }
     sense = [
         (int(a), int(b), float(rssi))
         for a, b, rssi in (payload.get("sense") or [])
@@ -2167,6 +2172,7 @@ def load_topology(path):
         observers=observers,
         holdout=holdout,
         link_availability=link_availability,
+        link_availability_source=link_availability_source,
         sense=sense,
         schema=schema,
     )

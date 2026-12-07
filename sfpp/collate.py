@@ -145,6 +145,9 @@ METRICS = {
     "observer_direct_success_by_snr": (
         "by_class", "position", "observer_direct_success_by_snr"
     ),
+    "observer_direct_success_by_snr_table": (
+        "by_class", "position", "observer_direct_success_by_snr_table"
+    ),
     **{
         f"observer_{name}_{field}": ("by_class", name, source)
         for name in ("position", "telemetry", "nodeinfo", "text")
@@ -166,6 +169,11 @@ METRICS = {
     **{
         f"observer_{name}_direct_success_by_snr": (
             "by_class", name, "observer_direct_success_by_snr")
+        for name in ("position", "telemetry", "nodeinfo", "text")
+    },
+    **{
+        f"observer_{name}_direct_success_by_snr_table": (
+            "by_class", name, "observer_direct_success_by_snr_table")
         for name in ("position", "telemetry", "nodeinfo", "text")
     },
     "hearing_position_sends": ("_derived", "hearing_position_sends"),

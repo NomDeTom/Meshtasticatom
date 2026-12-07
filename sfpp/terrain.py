@@ -355,6 +355,9 @@ class Scenario:
     observers: list = field(default_factory=list)
     holdout: list = field(default_factory=list)
     link_availability: dict = field(default_factory=dict)
+    # Per directed pair, where its presence came from (success, listing, table): the fit check
+    # reads the table-sourced links on their own.
+    link_availability_source: dict = field(default_factory=dict)
     sense: list = field(default_factory=list)
     schema: str = None
 
