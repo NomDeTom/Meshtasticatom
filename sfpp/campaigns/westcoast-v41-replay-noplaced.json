@@ -1,0 +1,65 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-replay-noplaced",
+ "question": "Does zeroing the 14 re-added routers' link presence narrow the overpredicted narrow sources? A/B the 314 v4.1 world against the same world with every link touching a placed node made undecodable, at the best k from the replay bracket.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335"
+ ],
+ "arms": {
+  "v41": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ],
+  "v41-noplaced": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-noplaced-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay.json"
+  ]
+ },
+ "cells": {
+  "k0.25": [
+   "--availability-k",
+   "0.25"
+  ],
+  "k0.5": [
+   "--availability-k",
+   "0.5"
+  ],
+  "k1": [
+   "--availability-k",
+   "1.0"
+  ],
+  "k2": [
+   "--availability-k",
+   "2.0"
+  ]
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 2
+}
