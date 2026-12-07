@@ -1635,6 +1635,7 @@ class Campaign:
             getattr(opts, "second_channel_adverts", False))
         self.dual_radio_share = float(getattr(opts, "dual_radio_share", 0.0) or 0.0)
         self.back_channel = str(getattr(opts, "back_channel", "none") or "none")
+        self.mesh.length_loss_model = self.length_loss_model
         self.mesh.steep_loss_tau_s = self.steep_loss_tau_s
         self.mesh.steep_loss_exponent = self.steep_loss_exponent
         self.root_hash = bytes(range(16))
