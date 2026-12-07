@@ -2220,6 +2220,12 @@ class Campaign:
             )
             clusters.setdefault(key, []).append(node)
         picks = []
+        if getattr(self.opts, "archive_selection", "") == "fringe-routers":
+            for key in sorted(clusters):
+                if key not in take:
+                    take.add(key)
+                    picks.append(key)
+            return picks
         for key in sorted(clusters):
             for node in sorted(clusters[key], key=lambda i: (-degree.get(i, 0), i)):
                 if node not in take:
@@ -2244,7 +2250,7 @@ class Campaign:
             ordered = [int(i) for i in str(order).replace(" ", "").split(",") if i]
             wanted = self.server_count()
             indexes = ordered[:wanted]
-        elif archive and selection == "fringe-bottom-fifth":
+        elif archive and selection in ("fringe-bottom-fifth", "fringe-routers"):
             base = recorded or self._greedy_archives(10)
             indexes = sorted(set(base) | set(self._fringe_archives(base)))
             wanted = len(indexes)
@@ -12399,7 +12405,7 @@ def build_parser():
     )
     ap.add_argument(
         "--archive-selection",
-        choices=("recorded", "greedy-bottom-fifth", "fringe-bottom-fifth"),
+        choices=("recorded", "greedy-bottom-fifth", "fringe-bottom-fifth", "fringe-routers"),
         default="recorded",
         help="recorded archives by uplink volume, greedy placement for the bottom fifth, or "
         "one archive per fringe cluster",

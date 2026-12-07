@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "westcoast-v4-fringe-archives",
- "question": "On the calibrated 297-node world at x1/x2 with SF++ on A, does adding one archive per fringe cluster (the bottom fifth's best-connected node) lift the bottom fifth's text-history completeness more than the same number of archives placed by uplink volume? Both arms have 29 archives against the 10-archive baseline.",
+ "question": "On the calibrated 297-node world at x1/x2 with SF++ on A, does adding one archive per fringe cluster (its nearest router) lift the bottom fifth's text-history completeness more than the same number of archives placed by uplink volume? Both arms have 27 archives against the 10-archive baseline.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -55,21 +55,21 @@
   "base10": [
    "--mvp",
    "--archive-order",
-   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262,194,288,168,153,21,32,70,147,91,293,31,201",
+   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262,194,288,168,153,21,32,70",
    "--servers",
    "10"
   ],
-  "recorded29": [
+  "recorded27": [
    "--mvp",
    "--archive-order",
-   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262,194,288,168,153,21,32,70,147,91",
+   "79,69,15,104,24,30,131,52,126,187,189,204,66,149,130,49,205,281,41,262,194,288,168,153,21,32,70",
    "--servers",
-   "29"
+   "27"
   ],
-  "fringe29": [
+  "fringeR27": [
    "--mvp",
    "--archive-selection",
-   "fringe-bottom-fifth"
+   "fringe-routers"
   ]
  },
  "cells": {
