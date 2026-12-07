@@ -1,0 +1,33 @@
+"""Three-state reach at the gateways: heard, missed, unknown.
+
+A packet is heard at a gateway if that gateway decoded it. A gateway that was up
+around the packet time but did not decode it missed it; one that was not up is
+unknown and is left out of both numerator and denominator.
+"""
+
+
+def states(heard, up, observers):
+    """Per-packet counts over the gateway set (observers outside the set are ignored)."""
+    obs = set(observers)
+    h = set(heard) & obs
+    u = set(up) & obs
+    return {
+        "heard": len(h),
+        "missed": len(u - h),
+        "unknown": len(obs - u - h),
+    }
+
+
+def aggregate(rows):
+    """Sum the per-packet states and derive the heard and unknown shares."""
+    heard = sum(row["heard"] for row in rows)
+    missed = sum(row["missed"] for row in rows)
+    unknown = sum(row["unknown"] for row in rows)
+    return {
+        "heard": heard,
+        "missed": missed,
+        "unknown": unknown,
+        "heard_share": heard / (heard + missed) if heard + missed else None,
+        "unknown_share": (unknown / (heard + missed + unknown)
+                          if heard + missed + unknown else None),
+    }
