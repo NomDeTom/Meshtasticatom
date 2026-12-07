@@ -193,6 +193,15 @@ class SecondChannel(unittest.TestCase):
         mesh.enable_second_channel("SHORT_FAST", [0])
         self.assertEqual(mesh.b_neighbours[0], [])
 
+    def test_a_designed_back_channel_builds_archive_links(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(conf, 4, 5000.0, random.Random(6), min_dist=10.0,
+                       fixed_links={(0, 1): 20.0, (1, 0): 20.0,
+                                    (2, 3): 20.0, (3, 2): 20.0})
+        mesh.enable_second_channel("SHORT_FAST", [0, 2], back_channel="designed")
+        self.assertIsInstance(mesh.b_neighbours[0], list)
+        self.assertIn(1, mesh.b_neighbours[0])
+
     def test_away_client_misses_a_unless_it_has_a_second_radio(self):
         mesh = self._mesh()
         mesh.enable_second_channel("SHORT_FAST", [0])

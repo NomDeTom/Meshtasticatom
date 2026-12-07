@@ -3867,10 +3867,11 @@ class Mesh:
                     if not linked and back_channel == "designed":
                         pa = self.nodes[a].position()
                         pb = self.nodes[b].position()
-                        d = max(1.0, pa.euclidean_distance(pb))
+                        d = max(1.0, math.hypot(pa[0] - pb[0], pa[1] - pb[1]))
                         loss = _p.estimate_path_loss(
-                            conf, d, conf.FREQ, self.nodes[a].antenna_height_m,
-                            self.nodes[b].antenna_height_m)
+                            conf, d, conf.FREQ,
+                            self.nodes[a].antenna_height_m or 1.5,
+                            self.nodes[b].antenna_height_m or 1.5)
                         rssi = conf.PTX + 2 * conf.GL - loss
                         linked = rssi >= self.b_sens
                     if linked:
