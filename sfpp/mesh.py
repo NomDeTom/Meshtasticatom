@@ -6614,6 +6614,7 @@ def assign_amplifiers(node_count, amplifier_mix, rng):
 
 def _hop_distribution(role, cls):
     """One row's effective hop_start distribution, plus the sample size and its source."""
+    cls = HOP_START_CLASS.get(cls, cls)
     if (role, cls) in OBSERVED_HOP_START_MATRIX:
         n, values = OBSERVED_HOP_START_MATRIX[(role, cls)]
         source = "row"
