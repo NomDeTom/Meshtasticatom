@@ -11,6 +11,11 @@ REPLAY_KIND = {1: "text", 3: "position", 4: "nodeinfo", 67: "telemetry",
                71: "neighbourinfo"}
 
 
+def mask_observers(mask):
+    """The world indices the capture mask scores; the pass line's observer set."""
+    return {int(key) for key in (mask or {})}
+
+
 def load(path):
     with open(path) as handle:
         return json.load(handle)
@@ -31,9 +36,10 @@ def emit(generator, packet):
     kind = REPLAY_KIND.get(packet["portnum"], "other")
     out = generator.mesh.originate(
         packet["src"], packet["portnum"], packet["length"], kind=kind,
-        hop_limit=packet.get("hop_limit"),
+        hop_limit=packet.get("hop_limit"), skip_hop_policy=True,
     )
-    if out is not None and generator.warmup_until_ms and (
-            generator.mesh.now < generator.warmup_until_ms):
+    if out is None:
+        return
+    if generator.warmup_until_ms and generator.mesh.now < generator.warmup_until_ms:
         generator.warmup_ids.add(out.id)
     generator._count(kind, packet["src"])

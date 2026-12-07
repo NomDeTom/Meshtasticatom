@@ -1,1473 +1,1443 @@
 {
- "label": "314_westcoast-v4-1",
- "window": "2026-12-03T00:00Z-06:00Z",
+ "label": "v41",
+ "window": "2026-12-03T01:00Z-06:00Z",
  "source": "scripts/build_reach_target.py over the local capture",
- "observers": 49,
+ "observers": 44,
  "sources": {
   "0": {
-   "exposure": 365,
-   "heard": 12,
-   "reach": 0.0329,
-   "packets": 8
+   "exposure": 664,
+   "heard": 22,
+   "reach": 0.0331,
+   "packets": 16
   },
   "2": {
-   "exposure": 139,
-   "heard": 43,
-   "reach": 0.3094,
+   "exposure": 126,
+   "heard": 40,
+   "reach": 0.3175,
    "packets": 3
   },
   "6": {
-   "exposure": 46,
-   "heard": 37,
-   "reach": 0.8043,
+   "exposure": 42,
+   "heard": 36,
+   "reach": 0.8571,
    "packets": 1
   },
   "7": {
-   "exposure": 1394,
-   "heard": 390,
-   "reach": 0.2798,
-   "packets": 31
-  },
-  "8": {
-   "exposure": 91,
-   "heard": 79,
-   "reach": 0.8681,
-   "packets": 2
-  },
-  "10": {
-   "exposure": 409,
-   "heard": 324,
-   "reach": 0.7922,
-   "packets": 9
-  },
-  "11": {
-   "exposure": 45,
-   "heard": 28,
-   "reach": 0.6222,
-   "packets": 1
-  },
-  "12": {
-   "exposure": 637,
-   "heard": 429,
-   "reach": 0.6735,
-   "packets": 14
-  },
-  "13": {
-   "exposure": 499,
-   "heard": 17,
-   "reach": 0.0341,
+   "exposure": 449,
+   "heard": 236,
+   "reach": 0.5256,
    "packets": 11
   },
-  "14": {
-   "exposure": 91,
-   "heard": 35,
-   "reach": 0.3846,
-   "packets": 2
-  },
-  "15": {
-   "exposure": 226,
-   "heard": 132,
-   "reach": 0.5841,
-   "packets": 5
-  },
-  "16": {
-   "exposure": 180,
-   "heard": 40,
-   "reach": 0.2222,
-   "packets": 4
-  },
-  "19": {
-   "exposure": 644,
-   "heard": 24,
-   "reach": 0.0373,
-   "packets": 14
-  },
-  "21": {
-   "exposure": 274,
-   "heard": 189,
-   "reach": 0.6898,
-   "packets": 6
-  },
-  "23": {
-   "exposure": 315,
-   "heard": 265,
-   "reach": 0.8413,
-   "packets": 7
-  },
-  "24": {
-   "exposure": 409,
-   "heard": 135,
-   "reach": 0.3301,
+  "10": {
+   "exposure": 376,
+   "heard": 315,
+   "reach": 0.8378,
    "packets": 9
   },
+  "12": {
+   "exposure": 455,
+   "heard": 348,
+   "reach": 0.7648,
+   "packets": 11
+  },
+  "13": {
+   "exposure": 414,
+   "heard": 15,
+   "reach": 0.0362,
+   "packets": 10
+  },
+  "14": {
+   "exposure": 42,
+   "heard": 21,
+   "reach": 0.5,
+   "packets": 1
+  },
+  "15": {
+   "exposure": 166,
+   "heard": 94,
+   "reach": 0.5663,
+   "packets": 4
+  },
+  "16": {
+   "exposure": 124,
+   "heard": 38,
+   "reach": 0.3065,
+   "packets": 3
+  },
+  "19": {
+   "exposure": 503,
+   "heard": 21,
+   "reach": 0.0417,
+   "packets": 12
+  },
+  "21": {
+   "exposure": 168,
+   "heard": 117,
+   "reach": 0.6964,
+   "packets": 4
+  },
+  "23": {
+   "exposure": 205,
+   "heard": 191,
+   "reach": 0.9317,
+   "packets": 5
+  },
+  "24": {
+   "exposure": 333,
+   "heard": 112,
+   "reach": 0.3363,
+   "packets": 8
+  },
   "25": {
-   "exposure": 136,
-   "heard": 46,
-   "reach": 0.3382,
+   "exposure": 126,
+   "heard": 45,
+   "reach": 0.3571,
    "packets": 3
   },
   "26": {
-   "exposure": 89,
-   "heard": 4,
-   "reach": 0.0449,
-   "packets": 2
+   "exposure": 40,
+   "heard": 2,
+   "reach": 0.05,
+   "packets": 1
   },
   "27": {
-   "exposure": 185,
+   "exposure": 167,
    "heard": 10,
-   "reach": 0.0541,
+   "reach": 0.0599,
    "packets": 4
   },
   "28": {
-   "exposure": 91,
-   "heard": 82,
-   "reach": 0.9011,
-   "packets": 2
+   "exposure": 41,
+   "heard": 39,
+   "reach": 0.9512,
+   "packets": 1
   },
   "29": {
-   "exposure": 183,
-   "heard": 152,
-   "reach": 0.8306,
+   "exposure": 167,
+   "heard": 148,
+   "reach": 0.8862,
    "packets": 4
   },
   "30": {
-   "exposure": 89,
+   "exposure": 81,
    "heard": 5,
-   "reach": 0.0562,
+   "reach": 0.0617,
    "packets": 2
   },
   "31": {
-   "exposure": 94,
-   "heard": 71,
-   "reach": 0.7553,
+   "exposure": 85,
+   "heard": 68,
+   "reach": 0.8,
    "packets": 2
   },
   "32": {
-   "exposure": 47,
+   "exposure": 43,
    "heard": 4,
-   "reach": 0.0851,
+   "reach": 0.093,
    "packets": 1
   },
   "33": {
-   "exposure": 8785,
-   "heard": 263,
-   "reach": 0.0299,
-   "packets": 193
+   "exposure": 5872,
+   "heard": 187,
+   "reach": 0.0318,
+   "packets": 141
   },
   "34": {
-   "exposure": 178,
-   "heard": 119,
-   "reach": 0.6685,
+   "exposure": 163,
+   "heard": 114,
+   "reach": 0.6994,
    "packets": 4
   },
   "35": {
-   "exposure": 92,
-   "heard": 39,
-   "reach": 0.4239,
-   "packets": 2
+   "exposure": 41,
+   "heard": 19,
+   "reach": 0.4634,
+   "packets": 1
   },
   "36": {
-   "exposure": 1191,
-   "heard": 804,
-   "reach": 0.6751,
-   "packets": 26
+   "exposure": 877,
+   "heard": 641,
+   "reach": 0.7309,
+   "packets": 21
   },
   "37": {
-   "exposure": 92,
-   "heard": 20,
-   "reach": 0.2174,
+   "exposure": 84,
+   "heard": 19,
+   "reach": 0.2262,
    "packets": 2
   },
   "38": {
-   "exposure": 1413,
-   "heard": 109,
-   "reach": 0.0771,
-   "packets": 31
+   "exposure": 125,
+   "heard": 105,
+   "reach": 0.84,
+   "packets": 3
   },
   "40": {
-   "exposure": 46,
-   "heard": 36,
-   "reach": 0.7826,
+   "exposure": 42,
+   "heard": 35,
+   "reach": 0.8333,
    "packets": 1
   },
   "42": {
-   "exposure": 500,
-   "heard": 11,
-   "reach": 0.022,
-   "packets": 11
+   "exposure": 416,
+   "heard": 10,
+   "reach": 0.024,
+   "packets": 10
   },
   "43": {
-   "exposure": 138,
-   "heard": 6,
-   "reach": 0.0435,
+   "exposure": 125,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 3
   },
   "44": {
-   "exposure": 274,
-   "heard": 123,
-   "reach": 0.4489,
-   "packets": 6
+   "exposure": 209,
+   "heard": 81,
+   "reach": 0.3876,
+   "packets": 5
   },
   "45": {
-   "exposure": 1092,
-   "heard": 44,
-   "reach": 0.0403,
-   "packets": 24
+   "exposure": 207,
+   "heard": 8,
+   "reach": 0.0386,
+   "packets": 5
   },
   "46": {
-   "exposure": 459,
-   "heard": 265,
-   "reach": 0.5773,
-   "packets": 10
+   "exposure": 292,
+   "heard": 186,
+   "reach": 0.637,
+   "packets": 7
   },
   "47": {
-   "exposure": 45,
+   "exposure": 41,
    "heard": 1,
-   "reach": 0.0222,
+   "reach": 0.0244,
    "packets": 1
   },
   "48": {
-   "exposure": 226,
-   "heard": 172,
-   "reach": 0.7611,
+   "exposure": 209,
+   "heard": 167,
+   "reach": 0.799,
    "packets": 5
   },
   "49": {
-   "exposure": 45,
-   "heard": 30,
-   "reach": 0.6667,
+   "exposure": 41,
+   "heard": 29,
+   "reach": 0.7073,
    "packets": 1
   },
   "50": {
-   "exposure": 637,
+   "exposure": 584,
    "heard": 14,
-   "reach": 0.022,
+   "reach": 0.024,
    "packets": 14
   },
   "53": {
-   "exposure": 177,
-   "heard": 42,
-   "reach": 0.2373,
-   "packets": 4
+   "exposure": 122,
+   "heard": 40,
+   "reach": 0.3279,
+   "packets": 3
   },
   "55": {
-   "exposure": 274,
-   "heard": 247,
-   "reach": 0.9015,
+   "exposure": 252,
+   "heard": 237,
+   "reach": 0.9405,
    "packets": 6
   },
   "56": {
-   "exposure": 91,
-   "heard": 60,
-   "reach": 0.6593,
-   "packets": 2
+   "exposure": 42,
+   "heard": 27,
+   "reach": 0.6429,
+   "packets": 1
   },
   "59": {
-   "exposure": 93,
-   "heard": 36,
-   "reach": 0.3871,
+   "exposure": 84,
+   "heard": 34,
+   "reach": 0.4048,
    "packets": 2
   },
   "60": {
-   "exposure": 45,
-   "heard": 32,
-   "reach": 0.7111,
+   "exposure": 41,
+   "heard": 31,
+   "reach": 0.7561,
    "packets": 1
   },
   "61": {
-   "exposure": 319,
-   "heard": 13,
-   "reach": 0.0408,
-   "packets": 7
+   "exposure": 1457,
+   "heard": 64,
+   "reach": 0.0439,
+   "packets": 35
   },
   "62": {
-   "exposure": 638,
-   "heard": 467,
-   "reach": 0.732,
-   "packets": 14
-  },
-  "63": {
-   "exposure": 89,
-   "heard": 3,
-   "reach": 0.0337,
-   "packets": 2
+   "exposure": 376,
+   "heard": 312,
+   "reach": 0.8298,
+   "packets": 9
   },
   "64": {
-   "exposure": 3436,
-   "heard": 2451,
-   "reach": 0.7133,
-   "packets": 76
+   "exposure": 2894,
+   "heard": 2245,
+   "reach": 0.7757,
+   "packets": 70
   },
   "66": {
-   "exposure": 318,
-   "heard": 215,
-   "reach": 0.6761,
-   "packets": 7
+   "exposure": 248,
+   "heard": 173,
+   "reach": 0.6976,
+   "packets": 6
   },
   "67": {
-   "exposure": 48,
+   "exposure": 43,
    "heard": 2,
-   "reach": 0.0417,
+   "reach": 0.0465,
    "packets": 1
   },
   "68": {
-   "exposure": 279,
-   "heard": 231,
-   "reach": 0.828,
-   "packets": 6
+   "exposure": 170,
+   "heard": 147,
+   "reach": 0.8647,
+   "packets": 4
   },
   "69": {
-   "exposure": 1137,
-   "heard": 875,
-   "reach": 0.7696,
-   "packets": 25
+   "exposure": 875,
+   "heard": 695,
+   "reach": 0.7943,
+   "packets": 21
   },
   "70": {
-   "exposure": 8235,
-   "heard": 4858,
-   "reach": 0.5899,
-   "packets": 181
+   "exposure": 2665,
+   "heard": 2153,
+   "reach": 0.8079,
+   "packets": 64
   },
   "71": {
-   "exposure": 229,
-   "heard": 139,
-   "reach": 0.607,
+   "exposure": 209,
+   "heard": 128,
+   "reach": 0.6124,
    "packets": 5
   },
   "73": {
-   "exposure": 181,
-   "heard": 122,
-   "reach": 0.674,
+   "exposure": 165,
+   "heard": 116,
+   "reach": 0.703,
    "packets": 4
   },
   "74": {
-   "exposure": 3612,
-   "heard": 154,
-   "reach": 0.0426,
-   "packets": 79
+   "exposure": 1746,
+   "heard": 79,
+   "reach": 0.0452,
+   "packets": 42
   },
   "75": {
-   "exposure": 179,
-   "heard": 87,
-   "reach": 0.486,
+   "exposure": 167,
+   "heard": 84,
+   "reach": 0.503,
    "packets": 4
   },
   "76": {
-   "exposure": 223,
+   "exposure": 203,
    "heard": 5,
-   "reach": 0.0224,
+   "reach": 0.0246,
    "packets": 5
   },
   "77": {
-   "exposure": 91,
+   "exposure": 83,
    "heard": 0,
    "reach": 0.0,
    "packets": 2
   },
   "78": {
-   "exposure": 47,
-   "heard": 40,
-   "reach": 0.8511,
+   "exposure": 42,
+   "heard": 39,
+   "reach": 0.9286,
    "packets": 1
   },
   "79": {
-   "exposure": 3596,
-   "heard": 3000,
-   "reach": 0.8343,
-   "packets": 79
+   "exposure": 2746,
+   "heard": 2430,
+   "reach": 0.8849,
+   "packets": 66
   },
   "80": {
-   "exposure": 93,
-   "heard": 70,
-   "reach": 0.7527,
-   "packets": 2
+   "exposure": 42,
+   "heard": 40,
+   "reach": 0.9524,
+   "packets": 1
   },
   "82": {
-   "exposure": 138,
+   "exposure": 126,
    "heard": 3,
-   "reach": 0.0217,
+   "reach": 0.0238,
    "packets": 3
   },
   "83": {
-   "exposure": 366,
-   "heard": 12,
-   "reach": 0.0328,
-   "packets": 8
+   "exposure": 705,
+   "heard": 24,
+   "reach": 0.034,
+   "packets": 17
   },
   "84": {
-   "exposure": 45,
+   "exposure": 41,
    "heard": 18,
-   "reach": 0.4,
+   "reach": 0.439,
    "packets": 1
   },
   "85": {
-   "exposure": 45,
-   "heard": 41,
-   "reach": 0.9111,
+   "exposure": 41,
+   "heard": 39,
+   "reach": 0.9512,
    "packets": 1
   },
   "86": {
-   "exposure": 138,
-   "heard": 65,
-   "reach": 0.471,
+   "exposure": 125,
+   "heard": 63,
+   "reach": 0.504,
    "packets": 3
-  },
-  "87": {
-   "exposure": 44,
-   "heard": 2,
-   "reach": 0.0455,
-   "packets": 1
   },
   "88": {
-   "exposure": 635,
-   "heard": 85,
-   "reach": 0.1339,
-   "packets": 14
+   "exposure": 500,
+   "heard": 44,
+   "reach": 0.088,
+   "packets": 12
   },
   "89": {
-   "exposure": 138,
-   "heard": 69,
-   "reach": 0.5,
-   "packets": 3
+   "exposure": 83,
+   "heard": 38,
+   "reach": 0.4578,
+   "packets": 2
   },
   "90": {
-   "exposure": 547,
-   "heard": 65,
-   "reach": 0.1188,
+   "exposure": 501,
+   "heard": 63,
+   "reach": 0.1257,
    "packets": 12
   },
   "91": {
-   "exposure": 180,
-   "heard": 156,
-   "reach": 0.8667,
+   "exposure": 165,
+   "heard": 150,
+   "reach": 0.9091,
    "packets": 4
   },
   "92": {
-   "exposure": 310,
-   "heard": 234,
-   "reach": 0.7548,
-   "packets": 7
+   "exposure": 248,
+   "heard": 187,
+   "reach": 0.754,
+   "packets": 6
   },
   "93": {
-   "exposure": 1411,
-   "heard": 41,
-   "reach": 0.0291,
-   "packets": 31
+   "exposure": 664,
+   "heard": 20,
+   "reach": 0.0301,
+   "packets": 16
   },
   "94": {
-   "exposure": 410,
-   "heard": 254,
-   "reach": 0.6195,
-   "packets": 9
+   "exposure": 332,
+   "heard": 213,
+   "reach": 0.6416,
+   "packets": 8
   },
   "96": {
-   "exposure": 89,
-   "heard": 76,
-   "reach": 0.8539,
+   "exposure": 81,
+   "heard": 74,
+   "reach": 0.9136,
    "packets": 2
   },
   "97": {
-   "exposure": 92,
-   "heard": 43,
-   "reach": 0.4674,
+   "exposure": 82,
+   "heard": 42,
+   "reach": 0.5122,
    "packets": 2
   },
   "98": {
-   "exposure": 411,
-   "heard": 330,
-   "reach": 0.8029,
-   "packets": 9
+   "exposure": 333,
+   "heard": 278,
+   "reach": 0.8348,
+   "packets": 8
   },
   "102": {
-   "exposure": 182,
-   "heard": 40,
-   "reach": 0.2198,
-   "packets": 4
-  },
-  "103": {
-   "exposure": 134,
-   "heard": 95,
-   "reach": 0.709,
+   "exposure": 125,
+   "heard": 36,
+   "reach": 0.288,
    "packets": 3
   },
-  "105": {
-   "exposure": 269,
-   "heard": 86,
-   "reach": 0.3197,
-   "packets": 6
+  "103": {
+   "exposure": 82,
+   "heard": 55,
+   "reach": 0.6707,
+   "packets": 2
   },
-  "106": {
-   "exposure": 186,
-   "heard": 134,
-   "reach": 0.7204,
+  "105": {
+   "exposure": 164,
+   "heard": 43,
+   "reach": 0.2622,
    "packets": 4
   },
+  "106": {
+   "exposure": 129,
+   "heard": 87,
+   "reach": 0.6744,
+   "packets": 3
+  },
   "107": {
-   "exposure": 92,
-   "heard": 2,
-   "reach": 0.0217,
+   "exposure": 86,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 2
   },
   "109": {
-   "exposure": 47,
+   "exposure": 42,
    "heard": 1,
-   "reach": 0.0213,
+   "reach": 0.0238,
    "packets": 1
   },
   "110": {
-   "exposure": 180,
-   "heard": 5,
-   "reach": 0.0278,
-   "packets": 4
+   "exposure": 124,
+   "heard": 4,
+   "reach": 0.0323,
+   "packets": 3
   },
   "111": {
-   "exposure": 93,
-   "heard": 3,
-   "reach": 0.0323,
-   "packets": 2
+   "exposure": 42,
+   "heard": 1,
+   "reach": 0.0238,
+   "packets": 1
   },
   "112": {
-   "exposure": 1046,
-   "heard": 27,
-   "reach": 0.0258,
-   "packets": 23
+   "exposure": 830,
+   "heard": 23,
+   "reach": 0.0277,
+   "packets": 20
   },
   "113": {
-   "exposure": 90,
-   "heard": 2,
-   "reach": 0.0222,
-   "packets": 2
+   "exposure": 41,
+   "heard": 1,
+   "reach": 0.0244,
+   "packets": 1
   },
   "114": {
-   "exposure": 1195,
-   "heard": 42,
-   "reach": 0.0351,
-   "packets": 26
+   "exposure": 1005,
+   "heard": 39,
+   "reach": 0.0388,
+   "packets": 24
   },
   "117": {
-   "exposure": 133,
+   "exposure": 124,
    "heard": 5,
-   "reach": 0.0376,
+   "reach": 0.0403,
    "packets": 3
   },
   "118": {
-   "exposure": 92,
-   "heard": 81,
-   "reach": 0.8804,
+   "exposure": 83,
+   "heard": 79,
+   "reach": 0.9518,
    "packets": 2
   },
   "119": {
-   "exposure": 137,
+   "exposure": 125,
    "heard": 6,
-   "reach": 0.0438,
+   "reach": 0.048,
    "packets": 3
   },
   "120": {
-   "exposure": 45,
+   "exposure": 41,
    "heard": 7,
-   "reach": 0.1556,
+   "reach": 0.1707,
    "packets": 1
   },
   "121": {
-   "exposure": 231,
-   "heard": 146,
-   "reach": 0.632,
-   "packets": 5
+   "exposure": 168,
+   "heard": 111,
+   "reach": 0.6607,
+   "packets": 4
   },
   "122": {
-   "exposure": 455,
-   "heard": 363,
-   "reach": 0.7978,
-   "packets": 10
+   "exposure": 334,
+   "heard": 290,
+   "reach": 0.8683,
+   "packets": 8
   },
   "124": {
-   "exposure": 92,
-   "heard": 72,
-   "reach": 0.7826,
+   "exposure": 84,
+   "heard": 70,
+   "reach": 0.8333,
    "packets": 2
   },
   "125": {
-   "exposure": 686,
-   "heard": 518,
-   "reach": 0.7551,
-   "packets": 15
+   "exposure": 500,
+   "heard": 413,
+   "reach": 0.826,
+   "packets": 12
   },
   "127": {
-   "exposure": 231,
-   "heard": 9,
-   "reach": 0.039,
-   "packets": 5
-  },
-  "128": {
-   "exposure": 182,
-   "heard": 156,
-   "reach": 0.8571,
+   "exposure": 168,
+   "heard": 7,
+   "reach": 0.0417,
    "packets": 4
   },
+  "128": {
+   "exposure": 126,
+   "heard": 115,
+   "reach": 0.9127,
+   "packets": 3
+  },
   "129": {
-   "exposure": 88,
-   "heard": 62,
-   "reach": 0.7045,
+   "exposure": 83,
+   "heard": 60,
+   "reach": 0.7229,
    "packets": 2
   },
   "130": {
-   "exposure": 772,
-   "heard": 537,
-   "reach": 0.6956,
-   "packets": 17
+   "exposure": 582,
+   "heard": 453,
+   "reach": 0.7784,
+   "packets": 14
   },
   "131": {
-   "exposure": 47,
+   "exposure": 42,
    "heard": 3,
-   "reach": 0.0638,
+   "reach": 0.0714,
    "packets": 1
   },
   "133": {
-   "exposure": 271,
-   "heard": 63,
-   "reach": 0.2325,
-   "packets": 6
+   "exposure": 82,
+   "heard": 19,
+   "reach": 0.2317,
+   "packets": 2
   },
   "134": {
-   "exposure": 138,
-   "heard": 122,
-   "reach": 0.8841,
+   "exposure": 125,
+   "heard": 114,
+   "reach": 0.912,
    "packets": 3
   },
   "135": {
-   "exposure": 47,
-   "heard": 41,
-   "reach": 0.8723,
+   "exposure": 42,
+   "heard": 39,
+   "reach": 0.9286,
    "packets": 1
   },
   "136": {
-   "exposure": 183,
-   "heard": 52,
-   "reach": 0.2842,
-   "packets": 4
+   "exposure": 125,
+   "heard": 45,
+   "reach": 0.36,
+   "packets": 3
   },
   "137": {
-   "exposure": 185,
-   "heard": 4,
-   "reach": 0.0216,
-   "packets": 4
+   "exposure": 42,
+   "heard": 0,
+   "reach": 0.0,
+   "packets": 1
   },
   "138": {
-   "exposure": 269,
-   "heard": 57,
-   "reach": 0.2119,
-   "packets": 6
+   "exposure": 208,
+   "heard": 54,
+   "reach": 0.2596,
+   "packets": 5
   },
   "140": {
-   "exposure": 90,
-   "heard": 73,
-   "reach": 0.8111,
-   "packets": 2
+   "exposure": 580,
+   "heard": 462,
+   "reach": 0.7966,
+   "packets": 14
   },
   "141": {
-   "exposure": 45,
+   "exposure": 41,
    "heard": 6,
-   "reach": 0.1333,
+   "reach": 0.1463,
    "packets": 1
   },
   "142": {
-   "exposure": 268,
-   "heard": 8,
-   "reach": 0.0299,
-   "packets": 6
+   "exposure": 163,
+   "heard": 5,
+   "reach": 0.0307,
+   "packets": 4
   },
   "143": {
-   "exposure": 137,
-   "heard": 31,
-   "reach": 0.2263,
+   "exposure": 125,
+   "heard": 30,
+   "reach": 0.24,
    "packets": 3
   },
   "144": {
-   "exposure": 46,
+   "exposure": 42,
    "heard": 1,
-   "reach": 0.0217,
+   "reach": 0.0238,
    "packets": 1
   },
   "146": {
-   "exposure": 46,
-   "heard": 38,
-   "reach": 0.8261,
+   "exposure": 41,
+   "heard": 37,
+   "reach": 0.9024,
    "packets": 1
   },
   "150": {
-   "exposure": 178,
-   "heard": 8,
-   "reach": 0.0449,
-   "packets": 4
+   "exposure": 124,
+   "heard": 6,
+   "reach": 0.0484,
+   "packets": 3
   },
   "151": {
-   "exposure": 45,
+   "exposure": 41,
    "heard": 1,
-   "reach": 0.0222,
+   "reach": 0.0244,
    "packets": 1
   },
   "152": {
-   "exposure": 90,
-   "heard": 2,
-   "reach": 0.0222,
-   "packets": 2
+   "exposure": 41,
+   "heard": 1,
+   "reach": 0.0244,
+   "packets": 1
   },
   "153": {
-   "exposure": 46,
+   "exposure": 42,
    "heard": 2,
-   "reach": 0.0435,
+   "reach": 0.0476,
    "packets": 1
   },
   "154": {
-   "exposure": 592,
-   "heard": 153,
-   "reach": 0.2584,
-   "packets": 13
+   "exposure": 417,
+   "heard": 126,
+   "reach": 0.3022,
+   "packets": 10
   },
   "155": {
-   "exposure": 272,
-   "heard": 106,
-   "reach": 0.3897,
-   "packets": 6
+   "exposure": 208,
+   "heard": 79,
+   "reach": 0.3798,
+   "packets": 5
   },
   "156": {
-   "exposure": 228,
-   "heard": 45,
-   "reach": 0.1974,
+   "exposure": 207,
+   "heard": 43,
+   "reach": 0.2077,
    "packets": 5
   },
   "157": {
-   "exposure": 1927,
-   "heard": 1111,
-   "reach": 0.5765,
-   "packets": 42
+   "exposure": 1593,
+   "heard": 977,
+   "reach": 0.6133,
+   "packets": 38
   },
   "158": {
-   "exposure": 680,
-   "heard": 25,
-   "reach": 0.0368,
-   "packets": 15
+   "exposure": 541,
+   "heard": 22,
+   "reach": 0.0407,
+   "packets": 13
   },
   "159": {
-   "exposure": 272,
-   "heard": 181,
-   "reach": 0.6654,
+   "exposure": 248,
+   "heard": 174,
+   "reach": 0.7016,
    "packets": 6
   },
   "162": {
-   "exposure": 226,
+   "exposure": 207,
    "heard": 6,
-   "reach": 0.0265,
+   "reach": 0.029,
    "packets": 5
   },
   "164": {
-   "exposure": 226,
-   "heard": 116,
-   "reach": 0.5133,
-   "packets": 5
+   "exposure": 166,
+   "heard": 111,
+   "reach": 0.6687,
+   "packets": 4
   },
   "166": {
-   "exposure": 134,
-   "heard": 3,
-   "reach": 0.0224,
-   "packets": 3
+   "exposure": 81,
+   "heard": 2,
+   "reach": 0.0247,
+   "packets": 2
   },
   "168": {
-   "exposure": 90,
-   "heard": 39,
-   "reach": 0.4333,
+   "exposure": 83,
+   "heard": 37,
+   "reach": 0.4458,
    "packets": 2
   },
   "169": {
-   "exposure": 819,
-   "heard": 42,
-   "reach": 0.0513,
-   "packets": 18
+   "exposure": 875,
+   "heard": 43,
+   "reach": 0.0491,
+   "packets": 21
   },
   "170": {
-   "exposure": 1051,
-   "heard": 24,
-   "reach": 0.0228,
-   "packets": 23
+   "exposure": 503,
+   "heard": 13,
+   "reach": 0.0258,
+   "packets": 12
   },
   "171": {
-   "exposure": 272,
-   "heard": 6,
-   "reach": 0.0221,
-   "packets": 6
+   "exposure": 207,
+   "heard": 5,
+   "reach": 0.0242,
+   "packets": 5
   },
   "172": {
-   "exposure": 277,
-   "heard": 172,
-   "reach": 0.6209,
-   "packets": 6
+   "exposure": 210,
+   "heard": 158,
+   "reach": 0.7524,
+   "packets": 5
   },
   "173": {
-   "exposure": 225,
-   "heard": 143,
-   "reach": 0.6356,
+   "exposure": 205,
+   "heard": 137,
+   "reach": 0.6683,
    "packets": 5
   },
   "175": {
-   "exposure": 3040,
-   "heard": 580,
-   "reach": 0.1908,
-   "packets": 67
+   "exposure": 1909,
+   "heard": 302,
+   "reach": 0.1582,
+   "packets": 46
   },
   "176": {
-   "exposure": 229,
+   "exposure": 210,
    "heard": 10,
-   "reach": 0.0437,
+   "reach": 0.0476,
    "packets": 5
   },
   "177": {
-   "exposure": 367,
-   "heard": 238,
-   "reach": 0.6485,
-   "packets": 8
+   "exposure": 250,
+   "heard": 176,
+   "reach": 0.704,
+   "packets": 6
   },
   "178": {
-   "exposure": 45,
-   "heard": 34,
-   "reach": 0.7556,
+   "exposure": 41,
+   "heard": 33,
+   "reach": 0.8049,
    "packets": 1
   },
   "179": {
-   "exposure": 138,
-   "heard": 6,
-   "reach": 0.0435,
-   "packets": 3
+   "exposure": 43,
+   "heard": 0,
+   "reach": 0.0,
+   "packets": 1
   },
   "180": {
-   "exposure": 682,
-   "heard": 24,
-   "reach": 0.0352,
-   "packets": 15
+   "exposure": 165,
+   "heard": 7,
+   "reach": 0.0424,
+   "packets": 4
   },
   "181": {
-   "exposure": 133,
+   "exposure": 123,
    "heard": 4,
-   "reach": 0.0301,
+   "reach": 0.0325,
    "packets": 3
   },
   "183": {
-   "exposure": 91,
-   "heard": 35,
-   "reach": 0.3846,
+   "exposure": 83,
+   "heard": 34,
+   "reach": 0.4096,
    "packets": 2
   },
   "184": {
-   "exposure": 94,
+   "exposure": 85,
    "heard": 3,
-   "reach": 0.0319,
+   "reach": 0.0353,
    "packets": 2
   },
   "185": {
-   "exposure": 91,
-   "heard": 3,
-   "reach": 0.033,
-   "packets": 2
+   "exposure": 41,
+   "heard": 1,
+   "reach": 0.0244,
+   "packets": 1
   },
   "186": {
-   "exposure": 1012,
-   "heard": 87,
-   "reach": 0.086,
+   "exposure": 923,
+   "heard": 84,
+   "reach": 0.091,
    "packets": 22
   },
   "187": {
-   "exposure": 272,
-   "heard": 210,
-   "reach": 0.7721,
-   "packets": 6
-  },
-  "188": {
-   "exposure": 182,
-   "heard": 8,
-   "reach": 0.044,
+   "exposure": 166,
+   "heard": 139,
+   "reach": 0.8373,
    "packets": 4
   },
+  "188": {
+   "exposure": 83,
+   "heard": 4,
+   "reach": 0.0482,
+   "packets": 2
+  },
   "189": {
-   "exposure": 227,
-   "heard": 67,
-   "reach": 0.2952,
-   "packets": 5
+   "exposure": 166,
+   "heard": 53,
+   "reach": 0.3193,
+   "packets": 4
   },
   "190": {
-   "exposure": 1273,
-   "heard": 49,
-   "reach": 0.0385,
-   "packets": 28
+   "exposure": 580,
+   "heard": 22,
+   "reach": 0.0379,
+   "packets": 14
   },
   "191": {
-   "exposure": 47,
+   "exposure": 42,
    "heard": 1,
-   "reach": 0.0213,
+   "reach": 0.0238,
    "packets": 1
   },
   "192": {
-   "exposure": 133,
-   "heard": 75,
-   "reach": 0.5639,
-   "packets": 3
+   "exposure": 81,
+   "heard": 72,
+   "reach": 0.8889,
+   "packets": 2
   },
   "193": {
-   "exposure": 870,
-   "heard": 45,
-   "reach": 0.0517,
-   "packets": 19
+   "exposure": 667,
+   "heard": 41,
+   "reach": 0.0615,
+   "packets": 16
   },
   "198": {
-   "exposure": 136,
-   "heard": 82,
-   "reach": 0.6029,
+   "exposure": 123,
+   "heard": 77,
+   "reach": 0.626,
    "packets": 3
   },
   "199": {
-   "exposure": 226,
-   "heard": 151,
-   "reach": 0.6681,
-   "packets": 5
+   "exposure": 124,
+   "heard": 75,
+   "reach": 0.6048,
+   "packets": 3
   },
   "200": {
-   "exposure": 225,
-   "heard": 10,
-   "reach": 0.0444,
-   "packets": 5
+   "exposure": 167,
+   "heard": 9,
+   "reach": 0.0539,
+   "packets": 4
   },
   "202": {
-   "exposure": 138,
-   "heard": 118,
-   "reach": 0.8551,
+   "exposure": 126,
+   "heard": 115,
+   "reach": 0.9127,
    "packets": 3
   },
   "203": {
-   "exposure": 676,
-   "heard": 342,
-   "reach": 0.5059,
-   "packets": 15
+   "exposure": 249,
+   "heard": 183,
+   "reach": 0.7349,
+   "packets": 6
   },
   "204": {
-   "exposure": 362,
-   "heard": 204,
-   "reach": 0.5635,
-   "packets": 8
+   "exposure": 208,
+   "heard": 150,
+   "reach": 0.7212,
+   "packets": 5
   },
   "205": {
-   "exposure": 137,
-   "heard": 58,
-   "reach": 0.4234,
+   "exposure": 125,
+   "heard": 56,
+   "reach": 0.448,
    "packets": 3
   },
   "206": {
-   "exposure": 182,
-   "heard": 75,
-   "reach": 0.4121,
-   "packets": 4
+   "exposure": 82,
+   "heard": 35,
+   "reach": 0.4268,
+   "packets": 2
   },
   "208": {
-   "exposure": 228,
-   "heard": 10,
-   "reach": 0.0439,
-   "packets": 5
+   "exposure": 166,
+   "heard": 8,
+   "reach": 0.0482,
+   "packets": 4
   },
   "209": {
-   "exposure": 90,
-   "heard": 44,
-   "reach": 0.4889,
+   "exposure": 82,
+   "heard": 40,
+   "reach": 0.4878,
    "packets": 2
   },
   "210": {
-   "exposure": 272,
-   "heard": 11,
-   "reach": 0.0404,
-   "packets": 6
+   "exposure": 209,
+   "heard": 9,
+   "reach": 0.0431,
+   "packets": 5
   },
   "211": {
-   "exposure": 93,
-   "heard": 37,
-   "reach": 0.3978,
-   "packets": 2
+   "exposure": 42,
+   "heard": 4,
+   "reach": 0.0952,
+   "packets": 1
   },
   "212": {
-   "exposure": 412,
-   "heard": 342,
-   "reach": 0.8301,
-   "packets": 9
-  },
-  "213": {
-   "exposure": 139,
-   "heard": 10,
-   "reach": 0.0719,
-   "packets": 3
-  },
-  "214": {
-   "exposure": 364,
-   "heard": 144,
-   "reach": 0.3956,
+   "exposure": 333,
+   "heard": 298,
+   "reach": 0.8949,
    "packets": 8
   },
+  "213": {
+   "exposure": 43,
+   "heard": 1,
+   "reach": 0.0233,
+   "packets": 1
+  },
+  "214": {
+   "exposure": 292,
+   "heard": 130,
+   "reach": 0.4452,
+   "packets": 7
+  },
   "215": {
-   "exposure": 137,
-   "heard": 47,
-   "reach": 0.3431,
+   "exposure": 125,
+   "heard": 45,
+   "reach": 0.36,
    "packets": 3
   },
   "216": {
-   "exposure": 181,
-   "heard": 142,
-   "reach": 0.7845,
-   "packets": 4
+   "exposure": 123,
+   "heard": 98,
+   "reach": 0.7967,
+   "packets": 3
   },
   "217": {
-   "exposure": 820,
-   "heard": 524,
-   "reach": 0.639,
-   "packets": 18
+   "exposure": 708,
+   "heard": 503,
+   "reach": 0.7105,
+   "packets": 17
   },
   "218": {
-   "exposure": 231,
+   "exposure": 213,
    "heard": 5,
-   "reach": 0.0216,
+   "reach": 0.0235,
    "packets": 5
   },
   "219": {
-   "exposure": 88,
-   "heard": 79,
-   "reach": 0.8977,
+   "exposure": 83,
+   "heard": 76,
+   "reach": 0.9157,
    "packets": 2
   },
   "220": {
-   "exposure": 274,
-   "heard": 69,
-   "reach": 0.2518,
+   "exposure": 250,
+   "heard": 67,
+   "reach": 0.268,
    "packets": 6
   },
   "221": {
-   "exposure": 137,
-   "heard": 115,
-   "reach": 0.8394,
-   "packets": 3
+   "exposure": 84,
+   "heard": 75,
+   "reach": 0.8929,
+   "packets": 2
   },
   "223": {
-   "exposure": 274,
-   "heard": 173,
-   "reach": 0.6314,
+   "exposure": 252,
+   "heard": 168,
+   "reach": 0.6667,
    "packets": 6
   },
   "225": {
-   "exposure": 225,
-   "heard": 180,
-   "reach": 0.8,
+   "exposure": 206,
+   "heard": 174,
+   "reach": 0.8447,
    "packets": 5
   },
   "226": {
-   "exposure": 47,
+   "exposure": 42,
    "heard": 1,
-   "reach": 0.0213,
+   "reach": 0.0238,
    "packets": 1
   },
   "227": {
-   "exposure": 136,
-   "heard": 80,
-   "reach": 0.5882,
+   "exposure": 124,
+   "heard": 78,
+   "reach": 0.629,
    "packets": 3
   },
   "228": {
-   "exposure": 594,
-   "heard": 270,
-   "reach": 0.4545,
-   "packets": 13
+   "exposure": 500,
+   "heard": 258,
+   "reach": 0.516,
+   "packets": 12
   },
   "229": {
-   "exposure": 90,
-   "heard": 2,
-   "reach": 0.0222,
-   "packets": 2
+   "exposure": 41,
+   "heard": 1,
+   "reach": 0.0244,
+   "packets": 1
   },
   "230": {
-   "exposure": 319,
-   "heard": 257,
-   "reach": 0.8056,
-   "packets": 7
+   "exposure": 249,
+   "heard": 208,
+   "reach": 0.8353,
+   "packets": 6
   },
   "232": {
-   "exposure": 135,
-   "heard": 82,
-   "reach": 0.6074,
+   "exposure": 123,
+   "heard": 79,
+   "reach": 0.6423,
    "packets": 3
   },
   "233": {
-   "exposure": 47,
-   "heard": 36,
-   "reach": 0.766,
+   "exposure": 42,
+   "heard": 35,
+   "reach": 0.8333,
    "packets": 1
   },
   "236": {
-   "exposure": 91,
-   "heard": 28,
-   "reach": 0.3077,
+   "exposure": 84,
+   "heard": 26,
+   "reach": 0.3095,
    "packets": 2
   },
   "238": {
-   "exposure": 267,
-   "heard": 226,
-   "reach": 0.8464,
-   "packets": 6
+   "exposure": 205,
+   "heard": 180,
+   "reach": 0.878,
+   "packets": 5
   },
   "241": {
-   "exposure": 45,
+   "exposure": 41,
    "heard": 4,
-   "reach": 0.0889,
+   "reach": 0.0976,
    "packets": 1
   },
   "243": {
-   "exposure": 233,
-   "heard": 161,
-   "reach": 0.691,
+   "exposure": 212,
+   "heard": 156,
+   "reach": 0.7358,
    "packets": 5
   },
-  "244": {
-   "exposure": 182,
-   "heard": 104,
-   "reach": 0.5714,
-   "packets": 4
-  },
   "245": {
-   "exposure": 45,
-   "heard": 1,
-   "reach": 0.0222,
+   "exposure": 41,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 1
   },
   "246": {
-   "exposure": 92,
+   "exposure": 83,
    "heard": 5,
-   "reach": 0.0543,
+   "reach": 0.0602,
    "packets": 2
   },
   "248": {
-   "exposure": 775,
-   "heard": 28,
-   "reach": 0.0361,
-   "packets": 17
+   "exposure": 626,
+   "heard": 24,
+   "reach": 0.0383,
+   "packets": 15
   },
   "249": {
-   "exposure": 593,
-   "heard": 457,
-   "reach": 0.7707,
-   "packets": 13
+   "exposure": 1040,
+   "heard": 875,
+   "reach": 0.8413,
+   "packets": 25
   },
   "250": {
-   "exposure": 90,
-   "heard": 4,
-   "reach": 0.0444,
+   "exposure": 82,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 2
   },
   "251": {
-   "exposure": 47,
+   "exposure": 43,
    "heard": 1,
-   "reach": 0.0213,
+   "reach": 0.0233,
    "packets": 1
   },
   "253": {
-   "exposure": 92,
+   "exposure": 84,
    "heard": 18,
-   "reach": 0.1957,
+   "reach": 0.2143,
    "packets": 2
   },
   "254": {
-   "exposure": 229,
-   "heard": 10,
-   "reach": 0.0437,
+   "exposure": 207,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 5
   },
   "255": {
-   "exposure": 86,
-   "heard": 39,
-   "reach": 0.4535,
-   "packets": 2
+   "exposure": 39,
+   "heard": 2,
+   "reach": 0.0513,
+   "packets": 1
   },
   "256": {
-   "exposure": 136,
-   "heard": 84,
-   "reach": 0.6176,
-   "packets": 3
+   "exposure": 83,
+   "heard": 40,
+   "reach": 0.4819,
+   "packets": 2
   },
   "257": {
-   "exposure": 274,
-   "heard": 8,
-   "reach": 0.0292,
-   "packets": 6
+   "exposure": 209,
+   "heard": 6,
+   "reach": 0.0287,
+   "packets": 5
   },
   "258": {
-   "exposure": 46,
-   "heard": 40,
-   "reach": 0.8696,
+   "exposure": 42,
+   "heard": 39,
+   "reach": 0.9286,
    "packets": 1
   },
   "259": {
-   "exposure": 135,
-   "heard": 73,
-   "reach": 0.5407,
+   "exposure": 123,
+   "heard": 69,
+   "reach": 0.561,
    "packets": 3
   },
   "260": {
-   "exposure": 1408,
-   "heard": 514,
-   "reach": 0.3651,
-   "packets": 31
+   "exposure": 1202,
+   "heard": 438,
+   "reach": 0.3644,
+   "packets": 29
   },
   "261": {
-   "exposure": 89,
-   "heard": 77,
-   "reach": 0.8652,
-   "packets": 2
+   "exposure": 42,
+   "heard": 36,
+   "reach": 0.8571,
+   "packets": 1
   },
   "262": {
-   "exposure": 361,
-   "heard": 253,
-   "reach": 0.7008,
-   "packets": 8
+   "exposure": 248,
+   "heard": 201,
+   "reach": 0.8105,
+   "packets": 6
   },
   "263": {
-   "exposure": 45,
-   "heard": 41,
-   "reach": 0.9111,
+   "exposure": 41,
+   "heard": 39,
+   "reach": 0.9512,
    "packets": 1
   },
   "264": {
-   "exposure": 46,
+   "exposure": 42,
    "heard": 1,
-   "reach": 0.0217,
+   "reach": 0.0238,
    "packets": 1
   },
   "265": {
-   "exposure": 89,
-   "heard": 38,
-   "reach": 0.427,
+   "exposure": 82,
+   "heard": 37,
+   "reach": 0.4512,
    "packets": 2
   },
   "266": {
-   "exposure": 228,
+   "exposure": 208,
    "heard": 10,
-   "reach": 0.0439,
+   "reach": 0.0481,
    "packets": 5
   },
   "268": {
-   "exposure": 322,
-   "heard": 12,
-   "reach": 0.0373,
-   "packets": 7
-  },
-  "269": {
-   "exposure": 227,
-   "heard": 141,
-   "reach": 0.6211,
-   "packets": 5
-  },
-  "270": {
-   "exposure": 227,
-   "heard": 5,
-   "reach": 0.022,
-   "packets": 5
-  },
-  "271": {
-   "exposure": 271,
-   "heard": 182,
-   "reach": 0.6716,
+   "exposure": 249,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 6
   },
+  "269": {
+   "exposure": 166,
+   "heard": 110,
+   "reach": 0.6627,
+   "packets": 4
+  },
+  "270": {
+   "exposure": 165,
+   "heard": 4,
+   "reach": 0.0242,
+   "packets": 4
+  },
+  "271": {
+   "exposure": 164,
+   "heard": 124,
+   "reach": 0.7561,
+   "packets": 4
+  },
   "272": {
-   "exposure": 90,
-   "heard": 2,
-   "reach": 0.0222,
+   "exposure": 84,
+   "heard": 0,
+   "reach": 0.0,
    "packets": 2
   },
   "274": {
-   "exposure": 186,
-   "heard": 137,
-   "reach": 0.7366,
-   "packets": 4
+   "exposure": 127,
+   "heard": 98,
+   "reach": 0.7717,
+   "packets": 3
   },
   "275": {
-   "exposure": 186,
-   "heard": 122,
-   "reach": 0.6559,
+   "exposure": 169,
+   "heard": 118,
+   "reach": 0.6982,
    "packets": 4
   },
   "277": {
-   "exposure": 135,
+   "exposure": 123,
    "heard": 3,
-   "reach": 0.0222,
+   "reach": 0.0244,
    "packets": 3
   },
   "278": {
-   "exposure": 138,
-   "heard": 3,
-   "reach": 0.0217,
-   "packets": 3
+   "exposure": 85,
+   "heard": 2,
+   "reach": 0.0235,
+   "packets": 2
   },
   "279": {
-   "exposure": 593,
-   "heard": 253,
-   "reach": 0.4266,
-   "packets": 13
+   "exposure": 459,
+   "heard": 195,
+   "reach": 0.4248,
+   "packets": 11
   },
   "280": {
-   "exposure": 91,
+   "exposure": 84,
    "heard": 3,
-   "reach": 0.033,
+   "reach": 0.0357,
    "packets": 2
   },
   "281": {
-   "exposure": 373,
-   "heard": 260,
-   "reach": 0.6971,
+   "exposure": 340,
+   "heard": 253,
+   "reach": 0.7441,
    "packets": 8
   },
   "282": {
-   "exposure": 91,
-   "heard": 54,
-   "reach": 0.5934,
-   "packets": 2
+   "exposure": 43,
+   "heard": 25,
+   "reach": 0.5814,
+   "packets": 1
   },
   "284": {
-   "exposure": 223,
-   "heard": 158,
-   "reach": 0.7085,
-   "packets": 5
-  },
-  "287": {
-   "exposure": 136,
-   "heard": 53,
-   "reach": 0.3897,
+   "exposure": 122,
+   "heard": 113,
+   "reach": 0.9262,
    "packets": 3
   },
+  "287": {
+   "exposure": 83,
+   "heard": 20,
+   "reach": 0.241,
+   "packets": 2
+  },
   "288": {
-   "exposure": 226,
-   "heard": 86,
-   "reach": 0.3805,
+   "exposure": 207,
+   "heard": 83,
+   "reach": 0.401,
    "packets": 5
   },
   "289": {
-   "exposure": 137,
-   "heard": 79,
-   "reach": 0.5766,
+   "exposure": 125,
+   "heard": 76,
+   "reach": 0.608,
    "packets": 3
   },
   "290": {
-   "exposure": 90,
-   "heard": 44,
-   "reach": 0.4889,
+   "exposure": 83,
+   "heard": 41,
+   "reach": 0.494,
    "packets": 2
   },
   "291": {
-   "exposure": 1227,
-   "heard": 33,
-   "reach": 0.0269,
-   "packets": 27
+   "exposure": 955,
+   "heard": 28,
+   "reach": 0.0293,
+   "packets": 23
   },
   "293": {
-   "exposure": 273,
-   "heard": 225,
-   "reach": 0.8242,
-   "packets": 6
+   "exposure": 166,
+   "heard": 149,
+   "reach": 0.8976,
+   "packets": 4
   },
   "294": {
-   "exposure": 637,
-   "heard": 21,
-   "reach": 0.033,
-   "packets": 14
+   "exposure": 82,
+   "heard": 3,
+   "reach": 0.0366,
+   "packets": 2
   },
   "295": {
-   "exposure": 279,
-   "heard": 118,
-   "reach": 0.4229,
+   "exposure": 253,
+   "heard": 113,
+   "reach": 0.4466,
    "packets": 6
   },
   "296": {
-   "exposure": 233,
+   "exposure": 210,
    "heard": 8,
-   "reach": 0.0343,
+   "reach": 0.0381,
    "packets": 5
   },
   "297": {
-   "exposure": 232,
-   "heard": 116,
-   "reach": 0.5,
+   "exposure": 212,
+   "heard": 113,
+   "reach": 0.533,
    "packets": 5
   },
   "298": {
-   "exposure": 45,
-   "heard": 36,
-   "reach": 0.8,
+   "exposure": 41,
+   "heard": 35,
+   "reach": 0.8537,
    "packets": 1
   },
   "299": {
-   "exposure": 44,
+   "exposure": 40,
    "heard": 1,
-   "reach": 0.0227,
+   "reach": 0.025,
    "packets": 1
   },
   "300": {
-   "exposure": 224,
-   "heard": 80,
-   "reach": 0.3571,
+   "exposure": 206,
+   "heard": 75,
+   "reach": 0.3641,
    "packets": 5
   },
   "302": {
-   "exposure": 412,
-   "heard": 334,
-   "reach": 0.8107,
-   "packets": 9
+   "exposure": 333,
+   "heard": 287,
+   "reach": 0.8619,
+   "packets": 8
   },
   "303": {
-   "exposure": 90,
+   "exposure": 82,
    "heard": 2,
-   "reach": 0.0222,
+   "reach": 0.0244,
    "packets": 2
   },
   "305": {
-   "exposure": 179,
+   "exposure": 165,
    "heard": 4,
-   "reach": 0.0223,
+   "reach": 0.0242,
    "packets": 4
   },
   "307": {
-   "exposure": 95,
-   "heard": 70,
-   "reach": 0.7368,
+   "exposure": 85,
+   "heard": 67,
+   "reach": 0.7882,
    "packets": 2
   },
   "308": {
-   "exposure": 2134,
-   "heard": 1665,
-   "reach": 0.7802,
-   "packets": 47
+   "exposure": 1328,
+   "heard": 1063,
+   "reach": 0.8005,
+   "packets": 32
   },
   "310": {
-   "exposure": 137,
-   "heard": 3,
-   "reach": 0.0219,
-   "packets": 3
+   "exposure": 84,
+   "heard": 2,
+   "reach": 0.0238,
+   "packets": 2
   },
   "311": {
-   "exposure": 6139,
-   "heard": 10,
-   "reach": 0.0016,
-   "packets": 135
+   "exposure": 166,
+   "heard": 9,
+   "reach": 0.0542,
+   "packets": 4
   },
   "312": {
-   "exposure": 2310,
-   "heard": 1465,
-   "reach": 0.6342,
-   "packets": 51
+   "exposure": 1373,
+   "heard": 909,
+   "reach": 0.6621,
+   "packets": 33
   },
   "313": {
-   "exposure": 89,
-   "heard": 5,
-   "reach": 0.0562,
-   "packets": 2
+   "exposure": 41,
+   "heard": 2,
+   "reach": 0.0488,
+   "packets": 1
   }
  },
- "skipped_sources": 360
+ "skipped_sources": 350
 }

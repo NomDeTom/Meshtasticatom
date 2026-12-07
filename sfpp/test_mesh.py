@@ -1387,6 +1387,14 @@ class AdoptingTheRecommendation(unittest.TestCase):
         packet = mesh.originate(0, 3, 40, destination=4)
         self.assertEqual(packet.hop_limit, configured)
 
+    def test_a_replay_packet_keeps_its_real_hop_limit(self):
+        """A replay carries the hop limit the capture saw; the node already applied its policy."""
+        mesh = self.prepared(required=2)
+        packet = mesh.originate(0, 3, 40, hop_limit=5, skip_hop_policy=True)
+        self.assertEqual(packet.hop_limit, 5)
+        self.assertEqual(packet.hop_start, 5)
+        self.assertEqual(mesh.stats["hop_limit_lowered"], 0)
+
     def test_hop_start_comes_down_with_the_limit(self):
         """Otherwise every downstream hops_away is wrong, including the histogram's own input."""
         mesh = self.prepared(required=1)

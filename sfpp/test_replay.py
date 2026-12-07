@@ -21,8 +21,9 @@ class FakeMesh:
         self.times.append(when)
         self.scheduled.append(fn)
 
-    def originate(self, node, portnum, length, kind=None, hop_limit=None):
-        self.emitted.append((node, portnum, length, kind, hop_limit))
+    def originate(self, node, portnum, length, kind=None, hop_limit=None,
+                  skip_hop_policy=False):
+        self.emitted.append((node, portnum, length, kind, hop_limit, skip_hop_policy))
         return FakePacket()
 
 
@@ -71,9 +72,9 @@ class Replay(unittest.TestCase):
         self.assertEqual(mesh.times, [500.0, 2700.0, 3500.0])
         for fn in mesh.scheduled:
             fn()
-        self.assertEqual(mesh.emitted, [(3, 4, 50, "nodeinfo", None),
-                                        (5, 67, 60, "telemetry", 4),
-                                        (7, 3, 40, "position", None)])
+        self.assertEqual(mesh.emitted, [(3, 4, 50, "nodeinfo", None, True),
+                                        (5, 67, 60, "telemetry", 4, True),
+                                        (7, 3, 40, "position", None, True)])
         self.assertEqual(gen.counted, [("nodeinfo", 3), ("telemetry", 5),
                                        ("position", 7)])
 
@@ -87,14 +88,65 @@ class Replay(unittest.TestCase):
         replay.schedule(gen, 2 * 3600 * 1000)
         for fn in mesh.scheduled:
             fn()
-        self.assertEqual(mesh.emitted, [(3, 1, 60, "text", None),
-                                        (4, 71, 42, "neighbourinfo", None)])
+        self.assertEqual(mesh.emitted, [(3, 1, 60, "text", None, True),
+                                        (4, 71, 42, "neighbourinfo", None, True)])
+
+    def test_a_refused_packet_is_not_counted_as_originated(self):
+        class Refusing(FakeMesh):
+            def originate(self, node, portnum, length, kind=None, hop_limit=None,
+                          skip_hop_policy=False):
+                return None
+        mesh = Refusing()
+        gen = FakeGenerator(mesh, {"window": [1000.0, 1001.0], "packets": [
+            {"t": 1000.5, "src": 3, "portnum": 4, "length": 50},
+        ]})
+        replay.schedule(gen, 2 * 3600 * 1000)
+        for fn in mesh.scheduled:
+            fn()
+        self.assertEqual(gen.counted, [])
+
+    def test_mask_observers_are_integer_world_indices(self):
+        self.assertEqual(replay.mask_observers({"3": [], "9": []}), {3, 9})
+        self.assertEqual(replay.mask_observers(None), set())
 
     def test_packets_outside_the_run_are_dropped(self):
         mesh = FakeMesh()
         gen = FakeGenerator(mesh, data())
         replay.schedule(gen, 1000)
         self.assertEqual(mesh.times, [500.0])
+
+
+class ReplayOrigination(unittest.TestCase):
+    def test_an_unheard_packet_is_seeded_with_no_observers(self):
+        from . import campaign
+        from types import SimpleNamespace
+        fake = SimpleNamespace(
+            observer_mask={}, observer_by_class={},
+            mesh=SimpleNamespace(now=123.0),
+        )
+        packet = SimpleNamespace(
+            destination=campaign.M.BROADCAST, kind="position", portnum=3,
+            id=9, origin=4,
+        )
+        campaign.Campaign._note_replay_origination(fake, 4, packet)
+        entry = fake.observer_by_class["position"][9]
+        self.assertEqual(entry["observers"], set())
+        self.assertEqual(entry["sender"], 4)
+        self.assertEqual(entry["sim_t"], 123.0)
+
+    def test_no_seed_without_a_mask(self):
+        from . import campaign
+        from types import SimpleNamespace
+        fake = SimpleNamespace(
+            observer_mask=None, observer_by_class={},
+            mesh=SimpleNamespace(now=123.0),
+        )
+        packet = SimpleNamespace(
+            destination=campaign.M.BROADCAST, kind="position", portnum=3,
+            id=9, origin=4,
+        )
+        campaign.Campaign._note_replay_origination(fake, 4, packet)
+        self.assertEqual(fake.observer_by_class, {})
 
 
 if __name__ == "__main__":

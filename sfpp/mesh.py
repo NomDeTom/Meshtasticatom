@@ -6296,6 +6296,7 @@ class Mesh:
         gate_retry=False,
         channel=0,
         preset=None,
+        skip_hop_policy=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -6390,6 +6391,7 @@ class Mesh:
                             position_interval_s=position_interval_s,
                             spoof_origin=spoof_origin,
                             gate_retry=True,
+                            skip_hop_policy=skip_hop_policy,
                         ),
                     )
                 return None
@@ -6474,7 +6476,8 @@ class Mesh:
         packet.preset = preset
         if spoof_origin is not None:
             packet.origin = spoof_origin
-        self._apply_hop_policy(radio, packet)
+        if not skip_hop_policy:
+            self._apply_hop_policy(radio, packet)
         chosen_cr = self._dynamic_coding_rate(radio, packet)
         if chosen_cr is not None:
             packet.coding_rate = chosen_cr

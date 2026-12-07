@@ -1745,6 +1745,9 @@ class Campaign:
             self.generator.replay = replay_mod.load(opts.replay)
             self.replay_window_start = self.generator.replay["window"][0]
             self.observer_mask = self.generator.replay.get("mask") or {}
+            # The pass line is on the observers present in the replay's mask (the two worlds'
+            # intersection), not on every observer flag a world happens to carry.
+            self._target_observers &= replay_mod.mask_observers(self.observer_mask)
             self.generator.schedule = types.MethodType(
                 replay_mod.schedule, self.generator)
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
@@ -4724,11 +4727,37 @@ class Campaign:
                 if record is not None:
                     record["new"].append((node_index, message_hash, path))
 
+    def _note_replay_origination(self, node, packet):
+        """Seed the three-state for a packet before any reception, so an unheard packet is a miss.
+
+        Only replay runs have a mask; the generator's own traffic keeps the old hearing-only
+        report. The send time, not the first reception time, is the time the capture mask is
+        evaluated at.
+        """
+        if self.observer_mask is None or packet.destination != M.BROADCAST:
+            return
+        kind = packet.kind or str(packet.portnum)
+        heard = self.observer_by_class.setdefault(kind, {})
+        heard.setdefault(
+            packet.id,
+            {
+                "nodes": 0,
+                "hops": [],
+                "snr": [],
+                "observers": set(),
+                "hearings": [],
+                "direct": set(),
+                "sender": packet.origin,
+                "sim_t": self.mesh.now,
+            },
+        )
+
     def _on_originate(self, node, packet):
         """A server's own text is archived at the origin, which no reception can reach.
 
         It is not a reception: the delivery and bystander counters are untouched.
         """
+        self._note_replay_origination(node, packet)
         self.originated_hop_start[packet.hop_start] = (
             self.originated_hop_start.get(packet.hop_start, 0) + 1
         )
