@@ -28,10 +28,12 @@ from dataclasses import replace
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 from . import autochart as AC
 from . import report as R
+from . import reach as reach_mod
 from . import chain as CH
 from . import hole_ledger as HL
 from . import mesh as M
@@ -1736,6 +1738,15 @@ class Campaign:
                 getattr(opts, "no_time_reference_fraction", 0.0) or 0.0
             ),
         )
+        self.observer_mask = None
+        self.replay_window_start = None
+        if getattr(opts, "replay", None):
+            from . import replay as replay_mod
+            self.generator.replay = replay_mod.load(opts.replay)
+            self.replay_window_start = self.generator.replay["window"][0]
+            self.observer_mask = self.generator.replay.get("mask") or {}
+            self.generator.schedule = types.MethodType(
+                replay_mod.schedule, self.generator)
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
         self.placement_rng = random.Random(int(seed) ^ 0x504C4143)
@@ -2418,6 +2429,20 @@ class Campaign:
                 self._archive_nodes = set(self.servers)
         return self._archive_nodes
 
+    def _up_at(self, sim_t):
+        """The target observers that were up around this packet in the capture mask."""
+        mask = self.observer_mask
+        if not mask or sim_t is None:
+            return set()
+        t = self.replay_window_start + sim_t / 1000.0
+        up = set()
+        for node in self._target_observers:
+            for start, end in mask.get(str(node), ()):
+                if start <= t <= end:
+                    up.add(node)
+                    break
+        return up
+
     def _note_class_reception(self, node, packet, snr=None):
         if self.warmup_ms and packet.id in getattr(self.generator, "warmup_ids", ()):
             return
@@ -2429,7 +2454,8 @@ class Campaign:
             entry = heard.setdefault(
                 packet.id,
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
-                 "hearings": [], "direct": set(), "sender": None},
+                 "hearings": [], "direct": set(), "sender": None,
+                 "sim_t": self.mesh.now},
             )
             entry["sender"] = packet.origin
             if packet.hops_taken() == 0:
@@ -10842,6 +10868,23 @@ class Campaign:
                         "observer_direct_success_by_snr_table": table_bins,
                     }
                 )
+                if self.observer_mask is not None:
+                    states = [
+                        reach_mod.states(entry["observers"], self._up_at(entry.get("sim_t")),
+                                         self._target_observers)
+                        for entry in observed.values()
+                    ]
+                    out[name]["observer_three_state"] = reach_mod.aggregate(states)
+                    by_source = {}
+                    for entry in observed.values():
+                        by_source.setdefault(entry["sender"], []).append(
+                            reach_mod.states(entry["observers"],
+                                             self._up_at(entry.get("sim_t")),
+                                             self._target_observers))
+                    out[name]["observer_three_state_by_source"] = {
+                        str(src): reach_mod.aggregate(rows)
+                        for src, rows in sorted(by_source.items())
+                    }
             if name in self.archived_kinds and name != "text":
                 out[name]["repair"] = self._class_repair(name)
             # The vector the distribution was taken from. Six statistics cannot show which node is
@@ -12111,6 +12154,12 @@ def build_parser():
         choices=("all", "central"),
         default="central",
         help="central (default) keeps only the largest two-way live component at the run preset, before jitter, and reports included/excluded counts; archives outside it are refused. all keeps every topology-file node (legacy; add this to reproduce an old result)",
+    )
+    ap.add_argument(
+        "--replay",
+        default=None,
+        help="replay a captured packet schedule from this JSON instead of the traffic generator: "
+        "times, classes and proxy entry hop limits, with the observer uptime mask; off by default",
     )
     ap.add_argument(
         "--scenario",
