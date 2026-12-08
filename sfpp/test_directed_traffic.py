@@ -170,6 +170,16 @@ class TriggerWiring(unittest.TestCase):
         self.assertTrue(packet.no_lora)
         self.assertFalse(mesh.is_rebroadcaster(0, packet))
 
+    def test_a_hop_limit_zero_broadcast_is_not_relayed(self):
+        mesh = _mesh()
+        for peer in range(1, len(mesh.nodes)):
+            mesh.note_heard(peer, 0)
+        packet = mesh.originate(0, M.NEIGHBORINFO_PORTNUM, 42,
+                                kind="neighbourinfo", hop_limit=0, skip_hop_policy=True)
+        self.assertEqual(packet.hop_limit, 0)
+        mesh.run(1000)
+        self.assertEqual(mesh.stats.get("rebroadcasts", 0), 0)
+
     def test_a_no_lora_packet_reaches_one_observer_and_no_relay(self):
         mesh = _mesh()
         for peer in range(1, len(mesh.nodes)):

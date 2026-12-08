@@ -66,6 +66,11 @@ class Class:
     # NODENUM_BROADCAST_NO_LORA: the firmware does not put this class on LoRa. It is an uplink-only
     # broadcast, so one observer receives it and no relay carries it.
     nolora: bool = False
+    # A per-node rate, keyed by world index. It wins over the role table: the capture's senders
+    # are a subset of the nodes and each has its own apparent interval.
+    node_rates: tuple = ()
+    # An on-air broadcast that carries hop_limit 0: its direct neighbours hear it, no relay does.
+    hop_limit_zero: bool = False
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
@@ -634,6 +639,13 @@ class Generator:
             if name in ("position", "telemetry"):
                 return rate * self.density / self.throttle.get(name, 1)
             return rate * self.density
+        if cls.node_rates:
+            rate = dict(cls.node_rates).get(node_index)
+            if rate is not None:
+                if name in ("position", "telemetry"):
+                    return rate * self.density / self.throttle.get(name, 1)
+                return rate * self.density
+            return 0.0
         if cls.role_rates and not (cls.directed and cls.name == "dm"):
             rate = dict(cls.role_rates).get(self.mesh.nodes[node_index].role)
             if rate is not None:
@@ -843,7 +855,9 @@ class Generator:
                     )
                 )
                 packet = self.mesh.originate(
-                    node, cls.portnum, size, kind=cls.name, no_lora=cls.nolora, **kwargs
+                    node, cls.portnum, size, kind=cls.name, no_lora=cls.nolora,
+                    hop_limit=0 if cls.hop_limit_zero else None,
+                    skip_hop_policy=cls.hop_limit_zero, **kwargs
                 )
                 if packet is not None and self.warmup_until_ms and (
                     self.mesh.now < self.warmup_until_ms
@@ -1029,6 +1043,8 @@ def _class_from_json(row):
         reply_to=row.get("reply_to"),
         role_rates=tuple((k, float(v)) for k, v in (row.get("role_rates") or {}).items()),
         nolora=bool(row.get("nolora", False)),
+        node_rates=tuple((int(k), float(v)) for k, v in (row.get("node_rates") or {}).items()),
+        hop_limit_zero=bool(row.get("hop_limit_zero", False)),
     )
 
 

@@ -456,6 +456,7 @@ def _traffic_class(opts, cls):
                 per_hour=3600.0 / float(seconds),
                 role_rates=(),
                 role_spread=(),
+                node_rates=(),
             )
             # A router's position cannot go below 12 h on the default channel; telemetry may.
             if cls.name == "position":
@@ -466,6 +467,8 @@ def _traffic_class(opts, cls):
             cls = replace(
                 cls, role_spread=tuple(T.OBSERVED_ROLE_SPREAD[cls.name].items())
             )
+    if not getattr(opts, "observed_per_role_rates", True):
+        cls = replace(cls, node_rates=())
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls

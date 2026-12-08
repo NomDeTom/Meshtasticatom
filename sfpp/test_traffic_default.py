@@ -56,6 +56,22 @@ class NeutralDefault(unittest.TestCase):
         self.assertEqual(opts.drop_class,
                          [["nodeinfo_directed", "traceroute", "neighbourinfo_nolora"]])
 
+    def test_position_nodeinfo_and_telemetry_use_per_node_rates(self):
+        mix = {c.name: c for c in traffic.mix_for_profile("default")}
+        for name in ("position", "nodeinfo", "telemetry"):
+            cls = mix[name]
+            self.assertTrue(cls.node_rates, name)
+            self.assertAlmostEqual(
+                sum(r for _n, r in cls.node_rates) / 314, cls.per_hour, places=4)
+            # A node that never sends the class has no rate and contributes nothing.
+            self.assertFalse(any(n < 0 for n, _r in cls.node_rates))
+
+    def test_neighbourinfo_is_no_lora_or_zero_hop(self):
+        mix = {c.name: c for c in traffic.mix_for_profile("default")}
+        self.assertTrue(mix["neighbourinfo"].hop_limit_zero)
+        self.assertTrue(mix["neighbourinfo_nolora"].nolora)
+        self.assertFalse(mix["neighbourinfo"].nolora)
+
     def test_the_profile_hop_start_share_is_the_measured_one(self):
         doc = traffic.profile_document("westcoast-capture")
         share = {int(k): v for k, v in doc["hop_start_share"].items()}
