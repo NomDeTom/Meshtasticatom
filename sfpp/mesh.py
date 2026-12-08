@@ -2563,6 +2563,7 @@ class Mesh:
         availability_k=None,
         availability_model="exponent",
         availability_penalty_offset=0.0,
+        availability_first_hop_only=False,
         background_busy_percent=0.0,
         node_noise_dbm=None,
         link_spread=None,
@@ -2615,6 +2616,7 @@ class Mesh:
         self.availability_k = availability_k
         self.availability_model = str(availability_model or "exponent")
         self.availability_penalty_offset = float(availability_penalty_offset or 0.0)
+        self.availability_first_hop_only = bool(availability_first_hop_only)
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.b_neighbours = None
@@ -4044,7 +4046,9 @@ class Mesh:
                     and self.away_from_a.get(rx, 0.0) <= tx.start):
                 # A single-radio client is only on B during its catch-up session.
                 continue
-            if (tx.tx_node, rx) not in self.snr_penalty_links:
+            if ((tx.tx_node, rx) not in self.snr_penalty_links
+                    and (not self.availability_first_hop_only
+                         or packet.hops_taken() == 0)):
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
                     if avail <= 0.0 or _availability_uniform(
@@ -4166,7 +4170,9 @@ class Mesh:
                     trace["audience"][str(rx)] = "half_duplex"
                 continue
             if (self.availability_k is not None
-                    and (tx.tx_node, rx) not in self.snr_penalty_links):
+                    and (tx.tx_node, rx) not in self.snr_penalty_links
+                    and (not self.availability_first_hop_only
+                         or packet.hops_taken() == 0)):
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
                     source = self.link_availability_source.get((tx.tx_node, rx))
@@ -6804,6 +6810,7 @@ def build(
     availability_k=None,
     availability_model="exponent",
     availability_penalty_offset=0.0,
+    availability_first_hop_only=False,
     background_busy_percent=0.0,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
@@ -6972,6 +6979,7 @@ def build(
         availability_k=availability_k,
         availability_model=availability_model,
         availability_penalty_offset=availability_penalty_offset,
+        availability_first_hop_only=availability_first_hop_only,
         background_busy_percent=background_busy_percent,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,

@@ -1577,6 +1577,7 @@ class Campaign:
             availability_k=getattr(opts, "availability_k", None),
             availability_model=getattr(opts, "availability_model", "exponent"),
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
+            availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
@@ -12596,6 +12597,12 @@ def build_parser():
         default=0.0,
         help="snr-penalty model only: additive dB on every inferred-link penalty (negative is "
         "stronger), the global knob replacing k",
+    )
+    ap.add_argument(
+        "--availability-first-hop-only",
+        action="store_true",
+        help="v4 worlds only: apply the presence draw to the origin's own transmission only, "
+        "letting a relayed copy propagate on the physical PER alone",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
