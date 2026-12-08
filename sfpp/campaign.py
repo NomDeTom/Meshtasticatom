@@ -2459,7 +2459,7 @@ class Campaign:
         kind = packet.kind or str(packet.portnum)
         # A direct copy can arrive after a relayed first copy; the direct set is updated
         # before the first-copy dedup so any 0-hop copy counts.
-        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+        if node.index in self._target_observers:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
                 packet.id,
@@ -2484,7 +2484,7 @@ class Campaign:
             entry["hops"].append(packet.hops_taken())
             if snr is not None:
                 entry["snr"].append(float(snr))
-        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+        if node.index in self._target_observers:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
                 packet.id,
