@@ -1,0 +1,48 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-heldout-k04",
+ "question": "The relayed mean is too deaf at k0.5 (0.385 vs 0.436) and too wide at k0.35 (0.466); does k=0.4 on the relay-role world match the mean and lift the held-out relayed/all correlation?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.4"
+ ],
+ "arms": {
+  "relayrole-k04": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-relayrole/314_westcoast-relayrole-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 2
+}
