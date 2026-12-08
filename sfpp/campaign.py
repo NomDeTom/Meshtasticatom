@@ -1958,6 +1958,10 @@ class Campaign:
             if self.scenario is not None and self.scenario.holdout
             else set()
         )
+        # A generator run has no replay mask; the no-LoRa uplink is seen by one of the world's
+        # observers, so the observer set is the target set.
+        if not self.mesh.nolora_observers:
+            self.mesh.nolora_observers = set(self._target_observers)
         self.warmup_ms = float(getattr(opts, "warmup_hours", 0.0) or 0.0) * 3600_000.0
         if self.warmup_ms:
             self.generator.warmup_until_ms = self.warmup_ms
