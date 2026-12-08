@@ -1,0 +1,102 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sfpp-ab-frozen-costcurve-v5",
+  "question": "On the frozen v5 world at the NYC text rate and a quarter advert cadence, which knob bounds the item-frame cost, and how does text-history completeness trade against SF++ airtime at shipped, half and a quarter of it? Flood plus seven SF++ arms, seeds 7, 11 and 13.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "1",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--topology-file",
+    "sfpp/worlds/314_westcoast-v5/314_westcoast-v5-topology.json",
+    "--observed-per-role-rates",
+    "--no-congestion-scaling",
+    "--text-per-hour",
+    "0.16",
+    "--availability-k",
+    "0.5",
+    "--topology-inclusion",
+    "all",
+    "--density",
+    "1.0",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection"
+  ],
+  "arms": {
+    "flood": [
+      "--baseline"
+    ],
+    "q-base": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400"
+    ],
+    "q-window12": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400",
+      "--advert-window-max",
+      "12"
+    ],
+    "q-scaled": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400",
+      "--advert-cadence",
+      "scaled"
+    ],
+    "q-dedupe": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400",
+      "--sfpp-relay-dedupe"
+    ],
+    "q-reach": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400",
+      "--sfpp-hop-by-reach"
+    ],
+    "q-both": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400",
+      "--sfpp-relay-dedupe",
+      "--sfpp-hop-by-reach"
+    ],
+    "q-both-scaled": [
+      "--mvp",
+      "--advert-interval-s",
+      "14400",
+      "--sfpp-relay-dedupe",
+      "--sfpp-hop-by-reach",
+      "--advert-cadence",
+      "scaled"
+    ]
+  },
+  "cells": {
+    "main": []
+  },
+  "seeds": [
+    7,
+    11,
+    13
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sfpp-ab-frozen-costcurve-v5-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true
+}
