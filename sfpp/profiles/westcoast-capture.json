@@ -1,0 +1,284 @@
+{
+ "schema": "sfpp-traffic-profile-v1",
+ "name": "westcoast-capture",
+ "source": "Bay mesh capture, 2026-12-03/07/08 6 h windows (MediumFast, in-world sources, 44 observers); per-role means; held-out 2026-12-04 used only to validate",
+ "congestion_scaling": false,
+ "hop_start_share": {
+  "0": 0.0006,
+  "1": 0.016,
+  "2": 0.0059,
+  "3": 0.1794,
+  "4": 0.0876,
+  "5": 0.1942,
+  "6": 0.0873,
+  "7": 0.429
+ },
+ "classes": [
+  {
+   "name": "position",
+   "portnum": 3,
+   "per_hour": 0.27775,
+   "mean_bytes": 20,
+   "sigma_bytes": 4,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.3254,
+    "CLIENT_BASE": 0.2912,
+    "CLIENT_MUTE": 0.2531,
+    "ROUTER": 0.067,
+    "ROUTER_LATE": 0.1966,
+    "TRACKER": 2.6667,
+    "TAK": 0.2222
+   },
+   "router_per_hour": 0.0833
+  },
+  {
+   "name": "telemetry",
+   "portnum": 67,
+   "per_hour": 0.15552,
+   "mean_bytes": 24,
+   "sigma_bytes": 6,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.1277,
+    "CLIENT_BASE": 0.1557,
+    "CLIENT_MUTE": 0.1358,
+    "ROUTER": 0.2761,
+    "ROUTER_LATE": 0.1517,
+    "TRACKER": 0.0,
+    "TAK": 0.5556
+   },
+   "router_per_hour": 0.0833
+  },
+  {
+   "name": "nodeinfo",
+   "portnum": 4,
+   "per_hour": 0.18791,
+   "mean_bytes": 40,
+   "sigma_bytes": 8,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.1646,
+    "CLIENT_BASE": 0.1838,
+    "CLIENT_MUTE": 0.1708,
+    "ROUTER": 0.3137,
+    "ROUTER_LATE": 0.1795,
+    "TRACKER": 0.0556,
+    "TAK": 0.2222
+   },
+   "congestion_scaled": false
+  },
+  {
+   "name": "text",
+   "portnum": 1,
+   "per_hour": 0.00231,
+   "mean_bytes": 53,
+   "sigma_bytes": 20,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0021,
+    "CLIENT_BASE": 0.0012,
+    "CLIENT_MUTE": 0.0021,
+    "ROUTER": 0.0,
+    "ROUTER_LATE": 0.0107,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "archived": true
+  },
+  {
+   "name": "store_forward",
+   "portnum": 65,
+   "per_hour": 0.01258,
+   "mean_bytes": 24,
+   "sigma_bytes": 6,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0,
+    "CLIENT_BASE": 0.0434,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0,
+    "ROUTER_LATE": 0.0,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   }
+  },
+  {
+   "name": "node_status",
+   "portnum": 36,
+   "per_hour": 0.00053,
+   "mean_bytes": 20,
+   "sigma_bytes": 4,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0,
+    "CLIENT_BASE": 0.0,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0016,
+    "ROUTER_LATE": 0.0043,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   }
+  },
+  {
+   "name": "mesh_beacon",
+   "portnum": 37,
+   "per_hour": 0.00036,
+   "mean_bytes": 14,
+   "sigma_bytes": 2,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0,
+    "CLIENT_BASE": 0.0,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0,
+    "ROUTER_LATE": 0.0043,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   }
+  },
+  {
+   "name": "neighbourinfo",
+   "portnum": 71,
+   "per_hour": 0.00159,
+   "mean_bytes": 42,
+   "sigma_bytes": 20,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0,
+    "CLIENT_BASE": 0.0,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0049,
+    "ROUTER_LATE": 0.0128,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   }
+  },
+  {
+   "name": "nodeinfo_directed",
+   "portnum": 4,
+   "per_hour": 0.02126,
+   "mean_bytes": 105.5,
+   "sigma_bytes": 15,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0266,
+    "CLIENT_BASE": 0.0177,
+    "CLIENT_MUTE": 0.0309,
+    "ROUTER": 0.0098,
+    "ROUTER_LATE": 0.0128,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "directed": true
+  },
+  {
+   "name": "position_directed",
+   "portnum": 3,
+   "per_hour": 0.00302,
+   "mean_bytes": 45.1,
+   "sigma_bytes": 12,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0021,
+    "CLIENT_BASE": 0.0049,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0049,
+    "ROUTER_LATE": 0.0021,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "directed": true
+  },
+  {
+   "name": "routing",
+   "portnum": 5,
+   "per_hour": 0.00478,
+   "mean_bytes": 29,
+   "sigma_bytes": 0,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0083,
+    "CLIENT_BASE": 0.0024,
+    "CLIENT_MUTE": 0.0021,
+    "ROUTER": 0.0033,
+    "ROUTER_LATE": 0.0,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "directed": true
+  },
+  {
+   "name": "traceroute",
+   "portnum": 70,
+   "per_hour": 0.03482,
+   "mean_bytes": 78.5,
+   "sigma_bytes": 35,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.058,
+    "CLIENT_BASE": 0.0262,
+    "CLIENT_MUTE": 0.0082,
+    "ROUTER": 0.0098,
+    "ROUTER_LATE": 0.0,
+    "TRACKER": 0.0,
+    "TAK": 0.2222
+   },
+   "directed": true
+  },
+  {
+   "name": "dm",
+   "portnum": 1,
+   "per_hour": 0.0,
+   "mean_bytes": 53,
+   "sigma_bytes": 20,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0,
+    "CLIENT_BASE": 0.0,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0,
+    "ROUTER_LATE": 0.0,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "directed": true
+  },
+  {
+   "name": "neighbourinfo_nolora",
+   "portnum": 71,
+   "per_hour": 0.02194,
+   "mean_bytes": 42,
+   "sigma_bytes": 20,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0137,
+    "CLIENT_BASE": 0.0201,
+    "CLIENT_MUTE": 0.0268,
+    "ROUTER": 0.0523,
+    "ROUTER_LATE": 0.0278,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "nolora": true
+  },
+  {
+   "name": "map_report",
+   "portnum": 73,
+   "per_hour": 0.01112,
+   "mean_bytes": 325,
+   "sigma_bytes": 30,
+   "node_fraction": 1.0,
+   "role_rates": {
+    "CLIENT": 0.0012,
+    "CLIENT_BASE": 0.0299,
+    "CLIENT_MUTE": 0.0,
+    "ROUTER": 0.0033,
+    "ROUTER_LATE": 0.0192,
+    "TRACKER": 0.0,
+    "TAK": 0.0
+   },
+   "nolora": true
+  }
+ ]
+}

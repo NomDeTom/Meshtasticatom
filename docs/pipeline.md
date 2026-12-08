@@ -147,7 +147,7 @@ nodes closer than that are one site.
 
 Steps: draw positions for the chosen topology → assign roles by `--router-fraction`,
 `--router-late-fraction`, `--client-base-fraction`, placed by `--role-placement
-{degree,inverse,random}` → assign hop limits by `--hop-assign {centrality,random}` with
+{degree,inverse,random}` → assign hop limits by `--hop-assign {observed,centrality,random}` with
 `--hop-spread` → apply the census mixes: `--role-mix`, `--platform-mix`, `--siting-mix`,
 `--amplifier-mix` → optionally `--stretch` to scale distance as its own variable.
 
@@ -335,7 +335,7 @@ figure to 184% of wall-clock (TRAPS 5).
 `--diurnal {flat,sinusoid,commuter}` with `--start-hour`, per-class rates
 (`--dm-per-hour`, `--traceroute-per-hour`, `--admin-probes-per-hour`, `--broadcast-interval-s`),
 `--position-throttle` / `--telemetry-throttle`, and the firmware's own congestion throttle
-(`--congestion-mode`, `--congestion-input`, `--congestion-pivot`, `--no-congestion-scaling`).
+(`--congestion-mode`, `--congestion-input`, `--congestion-pivot`, `--congestion-scaling`; the coefficient is off by default for the measured profile).
 
 ### 7b. The application under test
 

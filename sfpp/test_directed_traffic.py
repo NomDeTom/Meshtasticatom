@@ -5,9 +5,14 @@ from sfpp import traffic
 
 
 class DirectedProfiles(unittest.TestCase):
-    def test_default_profile_is_directed_off(self):
-        mix = traffic.mix_for_profile("default")
+    def test_broadcast_only_profile_is_directed_off(self):
+        mix = traffic.mix_for_profile("broadcast-only")
         self.assertEqual([c.name for c in mix if c.directed and c.per_hour], [])
+
+    def test_the_default_profile_is_the_capture_mix(self):
+        mix = traffic.mix_for_profile("default")
+        self.assertIn("traceroute", {c.name for c in mix if c.directed})
+        self.assertIn("neighbourinfo_nolora", {c.name for c in mix if c.nolora})
 
     def test_westcoast_profile_has_the_six_classes(self):
         mix = traffic.mix_for_profile("westcoast")

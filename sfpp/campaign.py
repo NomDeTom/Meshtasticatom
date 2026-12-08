@@ -445,7 +445,8 @@ def _traffic_class(opts, cls):
     if cls.name == "text":
         rate = getattr(opts, "text_per_hour", None)
         if rate is not None:
-            cls = replace(cls, per_hour=float(rate))
+            # An explicit rate is one population rate; it wins over the profile's per-role table.
+            cls = replace(cls, per_hour=float(rate), role_rates=())
     elif interval_option:
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
@@ -11914,9 +11915,10 @@ def build_parser():
         "--traffic-profile",
         default="default",
         choices=tuple(T.PROFILES),
-        help="a named directed-traffic mix on top of the broadcast classes. `default` is off, so "
-        "every run made before the directed classes existed reproduces; the named profiles add "
-        "their request/reply triggers and routing ACKs",
+        help="the traffic mix. `default` is the checked-in capture profile (broadcast, directed "
+        "and NO_LORA at their measured per-role rates); `broadcast-only` is the old mix with no "
+        "directed traffic, for reproducing pre-profile runs; `westcoast` and `eastcoast` are the "
+        "21.7-day named mixes",
     )
     ap.add_argument(
         "--dm-originator-fraction",
@@ -11969,7 +11971,16 @@ def build_parser():
     ap.add_argument(
         "--no-congestion-scaling",
         action="store_true",
-        help="disable the firmware's node-count broadcast scaling (Default.h congestionScalingCoefficient)",
+        default=True,
+        help="disable the firmware's node-count broadcast scaling. On by default: the measured "
+        "profiles are already post-scaling, so scaling them again would double-count it",
+    )
+    ap.add_argument(
+        "--congestion-scaling",
+        dest="no_congestion_scaling",
+        action="store_false",
+        help="apply the firmware's node-count coefficient; the non-neutral arm for a configured "
+        "interval or a synthetic load",
     )
     ap.add_argument(
         "--hop-target-nodes",
@@ -12411,9 +12422,10 @@ def build_parser():
     )
     ap.add_argument(
         "--hop-assign",
-        default="centrality",
+        default="observed",
         choices=("observed", "centrality", "random"),
-        help="centrality is the operator-style spread (confounded with position); random isolates "
+        help="observed is the measured per-role configured hop base; centrality is the "
+        "operator-style spread (confounded with position); random isolates "
         "it; observed assigns the hearing-hop experiment's deterministic configured base",
     )
     ap.add_argument(
