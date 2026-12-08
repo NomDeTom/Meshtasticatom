@@ -22,6 +22,8 @@ class ClientRecovery(unittest.TestCase):
                 "--advert-interval-s", "30",
                 "--pacer-interval-s", "1",
                 "--pacer-max-frames", "100",
+                "--traffic-profile", "broadcast-only",
+                "--congestion-scaling", "--hop-assign", "centrality",
                 "--no-charts",
             ]
         )
@@ -48,6 +50,8 @@ class ClientRecovery(unittest.TestCase):
                 "--advert-interval-s", "30",
                 "--pacer-interval-s", "1",
                 "--pacer-max-frames", "100",
+                "--traffic-profile", "broadcast-only",
+                "--congestion-scaling", "--hop-assign", "centrality",
                 "--no-charts",
             ]
         )
@@ -72,6 +76,8 @@ class ClientRecovery(unittest.TestCase):
                 "--advert-interval-s", "30",
                 "--pacer-interval-s", "1",
                 "--pacer-max-frames", "100",
+                "--traffic-profile", "broadcast-only",
+                "--congestion-scaling", "--hop-assign", "centrality",
                 "--no-charts",
             ]
         )

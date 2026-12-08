@@ -192,6 +192,8 @@ class RealTopologyReplay(unittest.TestCase):
                 hours=0.02,
                 topology_file=str(topology),
                 replay_texts=str(schedule),
+                extra=["--traffic-profile", "broadcast-only", "--congestion-scaling",
+                       "--hop-assign", "centrality"],
                 away_archive=0,
                 away_h="0.005,0.012",
                 region="EU_N_868",
@@ -236,7 +238,8 @@ class RealTopologyReplay(unittest.TestCase):
                 away_archive=0,
                 away_h="0.005,0.012",
                 region="EU_N_868",
-                extra=["--baseline", "--servers", "2"],
+                extra=["--traffic-profile", "broadcast-only", "--congestion-scaling",
+                       "--hop-assign", "centrality", "--baseline", "--servers", "2"],
             )
         self.assertEqual(result["servers"], 0)
         self.assertEqual(result["replay"]["away_archive"], 0)

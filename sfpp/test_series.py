@@ -46,7 +46,9 @@ def fingerprint(report):
 
 
 def run(hours_override=3, **flags):
-    argv = ["--hours", str(hours_override or 30), "--nodes", "20", "--seed", "77", "--no-charts"]
+    argv = ["--hours", str(hours_override or 30), "--nodes", "20", "--seed", "77",
+            "--traffic-profile", "broadcast-only", "--congestion-scaling",
+            "--hop-assign", "centrality", "--no-charts"]
     for key, value in flags.items():
         argv += [f"--{key.replace('_', '-')}"] + ([] if value is True else [str(value)])
     return run_once(build_parser().parse_args(argv), 77)
