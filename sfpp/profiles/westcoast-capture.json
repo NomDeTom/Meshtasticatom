@@ -678,7 +678,8 @@
     "TRACKER": 0.0,
     "TAK": 0.0
    },
-   "hop_limit_zero": true
+   "hop_limit_zero": true,
+   "nolora": true
   },
   {
    "name": "nodeinfo_directed",

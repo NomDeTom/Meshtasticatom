@@ -69,8 +69,8 @@ class NeutralDefault(unittest.TestCase):
     def test_neighbourinfo_is_no_lora_or_zero_hop(self):
         mix = {c.name: c for c in traffic.mix_for_profile("default")}
         self.assertTrue(mix["neighbourinfo"].hop_limit_zero)
+        self.assertTrue(mix["neighbourinfo"].nolora)
         self.assertTrue(mix["neighbourinfo_nolora"].nolora)
-        self.assertFalse(mix["neighbourinfo"].nolora)
 
     def test_the_profile_hop_start_share_is_the_measured_one(self):
         doc = traffic.profile_document("westcoast-capture")
