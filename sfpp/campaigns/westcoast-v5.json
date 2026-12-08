@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "westcoast-v5",
- "question": "The frozen v5 world: the relay-role presence world at availability k 0.5, scored on the held-out 2026-12-04 00:00-06:00 window.",
+ "question": "The frozen v5 world: the per-node hop-1-reach gain-offset world (fitted on 12-03/12-07, never 12-04) at availability k 0.5, scored on the held-out 2026-12-04 00:00-06:00 window.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
