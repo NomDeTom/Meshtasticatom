@@ -1522,6 +1522,7 @@ class Node:
         "hop_scaling",
         "observed_hops",
         "required_hop",
+        "relay_only",
     )
 
     def __init__(
@@ -1530,6 +1531,7 @@ class Node:
         x,
         y,
         role=CLIENT,
+        relay_only=False,
         node_num=None,
         max_num_nodes=MAX_NUM_NODES,
         warm_num_nodes=0,
@@ -1547,6 +1549,8 @@ class Node:
         self.ground_m = 0.0
         self.antenna_height_m = None
         self.role = role
+        # A population added to relay only: it originates nothing, so its offered rates are zero.
+        self.relay_only = relay_only
         self.is_server = False
         self.seen = {}  # packet id -> time first heard, for duplicate suppression
         self.pending = (
@@ -7153,6 +7157,11 @@ def build(
     for node, role in zip(nodes, recorded_roles):
         if role:
             node.role = role
+    # A record may mark a node relay-only: it hears, rebroadcasts and is a destination, but the
+    # traffic generator never makes it a source.
+    if scenario is not None:
+        for node, flag in zip(nodes, getattr(scenario, "relay_only", []) or []):
+            node.relay_only = bool(flag)
     # Per-node hop limits from the snapshot outrank --hop-spread for the same reason.
     recorded_limits = scenario.applied("hop-limits") if scenario is not None else []
     if recorded_limits:

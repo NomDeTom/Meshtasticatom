@@ -408,6 +408,7 @@ def _central_body(scenario, mesh, mode):
         antenna_height=pick(scenario.antenna_height),
         absolute_altitude=pick(scenario.absolute_altitude),
         roles=pick(scenario.roles),
+        relay_only=pick(scenario.relay_only),
         hop_limits=pick(scenario.hop_limits),
         antenna_gain=pick(scenario.antenna_gain),
         noise_level=pick(scenario.noise_level),

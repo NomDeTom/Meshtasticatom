@@ -634,6 +634,9 @@ class Generator:
         or device traffic; text is the archived user traffic. Density multiplies every rate by n.
         """
         cls = next(c for c in self.mix if c.name == name)
+        # A relay-only node hears, rebroadcasts and is a destination, but never starts traffic.
+        if getattr(self.mesh.nodes[node_index], "relay_only", False):
+            return 0.0
         if name in self.rate_by_node and node_index in self.rate_by_node[name]:
             rate = self.rate_by_node[name][node_index]
             if name in ("position", "telemetry"):
