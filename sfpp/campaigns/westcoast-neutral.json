@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "westcoast-neutral",
- "question": "What gateways-per-packet histogram does a run with the new neutral defaults produce on the v5 world, for comparison with the held-out capture and the old broadcast replay?",
+ "question": "What gateways-per-packet histogram does the neutral default produce, and does the measured channel-utilisation gap (7.73 pp fit-window mean) as background load create the capture's single-gateway mode?",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -28,7 +28,19 @@
   "sfpp/worlds/314_westcoast-v5/314_westcoast-v5-topology.json"
  ],
  "arms": {
-  "neutral": []
+  "neutral": [],
+  "neutral-collision": [
+   "--capture-collision"
+  ],
+  "neutral-bg": [
+   "--background-busy-percent",
+   "7.73"
+  ],
+  "neutral-bg-collision": [
+   "--background-busy-percent",
+   "7.73",
+   "--capture-collision"
+  ]
  },
  "cells": {
   "main": []
