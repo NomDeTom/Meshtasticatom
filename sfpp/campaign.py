@@ -1542,6 +1542,7 @@ class Campaign:
             rebroadcast_mode=getattr(opts, "rebroadcast_mode", None),
             client_base_mode=getattr(opts, "client_base_mode", "develop"),
             rebroadcast_timing=getattr(opts, "rebroadcast_timing", "current"),
+            relay_order=getattr(opts, "relay_order", "snr"),
             opaque_hop_cost=getattr(opts, "opaque_hop_cost", "current"),
             zero_hop_relay=getattr(opts, "zero_hop_relay", "current"),
             max_num_nodes=_hot_store_size(opts),
@@ -11604,6 +11605,13 @@ def build_parser():
         default="current",
         choices=("current", "pr12544"),
         help="current SNR slots give high-SNR receivers the larger window; pr12544 reverses the rings",
+    )
+    ap.add_argument(
+        "--relay-order",
+        default="snr",
+        choices=("snr", "flat"),
+        help="contention ordering: snr ranks relays by the received SNR (firmware), flat drops "
+        "the SNR term so only the random slot draw decides - an A/B on the first relayer",
     )
     ap.add_argument(
         "--opaque-hop-cost",

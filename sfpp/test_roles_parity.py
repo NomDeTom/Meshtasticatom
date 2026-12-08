@@ -248,3 +248,11 @@ class ZeroHopRelayPr12289(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RelayOrder(unittest.TestCase):
+    def test_flat_ignores_the_link_snr(self):
+        snr = small_mesh()
+        flat = small_mesh(relay_order="flat")
+        self.assertNotEqual(snr.cw_size(0, -15.0), snr.cw_size(0, 5.0))
+        self.assertEqual(flat.cw_size(0, -15.0), flat.cw_size(0, 5.0))

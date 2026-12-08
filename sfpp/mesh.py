@@ -2553,6 +2553,7 @@ class Mesh:
         region_name="US",
         client_base_mode="develop",
         rebroadcast_timing="current",
+        relay_order="snr",
         opaque_hop_cost="current",
         zero_hop_relay="current",
         fixed_links=None,
@@ -2683,6 +2684,7 @@ class Mesh:
         # in-flight PR selectable so one run can compare them.
         self.client_base_mode = client_base_mode
         self.rebroadcast_timing = rebroadcast_timing
+        self.relay_order = relay_order
         self.opaque_hop_cost = opaque_hop_cost
         self.zero_hop_relay = zero_hop_relay
         for node in nodes:
@@ -3446,6 +3448,9 @@ class Mesh:
     def cw_size(self, node, snr):
         """RadioInterface::getCWsize. Integer map, and no clamp - see arduino_map()."""
         profile = self.nodes[node].profile
+        if self.relay_order == "flat":
+            # A/B arm: drop the SNR ordering so only the random slot draw ranks the relays.
+            snr = (profile.snr_min + profile.snr_max) / 2.0
         if self.rebroadcast_timing == "pr12544":
             # Reversed rings and a clamped SNR, as getCWsize does in the PR.
             clamped = min(profile.snr_max, max(profile.snr_min, snr))
@@ -6821,6 +6826,7 @@ def build(
     region_name="US",
     client_base_mode="develop",
     rebroadcast_timing="current",
+    relay_order="snr",
     opaque_hop_cost="current",
     zero_hop_relay="current",
     link_spread=None,
@@ -6963,6 +6969,7 @@ def build(
         region_name=region_name,
         client_base_mode=client_base_mode,
         rebroadcast_timing=rebroadcast_timing,
+        relay_order=relay_order,
         opaque_hop_cost=opaque_hop_cost,
         zero_hop_relay=zero_hop_relay,
         fixed_links=fixed_links,
