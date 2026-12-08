@@ -10295,6 +10295,16 @@ class Campaign:
                         if samples
                     ]
                 ),
+                # Per-node means, for a like-for-like comparison with the capture's device_metrics.
+                "node_channel_util_values": [
+                    round(sum(samples) / len(samples), 4) if samples else None
+                    for samples in self._util_samples
+                ],
+                "node_air_util_tx_values": [
+                    round(sum(samples) / len(samples), 4) if samples else None
+                    for samples in self._tx_util_samples
+                ],
+                "node_roles": [node.role for node in self.mesh.nodes],
                 # The calibration reads the tail per report, not only the per-node means: the
                 # share of every utilisation sample above the 25 % polite gate. westcoast-mesh: 11.1 %
                 # of router reports, worst router 64.5 %.
