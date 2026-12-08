@@ -1048,20 +1048,24 @@ def _class_from_json(row):
     )
 
 
+def _profile_file(name):
+    return "westcoast-capture" if name == "default" else name
+
+
 def load_profile(name):
     """The checked-in capture profile. The file is the source of truth for the neutral default."""
-    path = _PROFILE_DIR / f"{name}.json"
+    path = _PROFILE_DIR / f"{_profile_file(name)}.json"
     data = json.loads(path.read_text())
     return tuple(_class_from_json(row) for row in data["classes"])
 
 
 def profile_document(name):
-    return json.loads((_PROFILE_DIR / f"{name}.json").read_text())
+    return json.loads((_PROFILE_DIR / f"{_profile_file(name)}.json").read_text())
 
 
 def profile_external_busy(name):
     """Per-world-node external busy remainder (points of channel time) from the profile."""
-    path = _PROFILE_DIR / f"{name}.json"
+    path = _PROFILE_DIR / f"{_profile_file(name)}.json"
     if not path.exists():
         return {}
     try:

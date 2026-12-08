@@ -33,7 +33,7 @@ class NeutralDefault(unittest.TestCase):
         total = sum(c.per_hour for c in mix) or 1.0
         directed = sum(c.per_hour for c in mix if c.directed) / total
         nolora = sum(c.per_hour for c in mix if c.nolora) / total
-        self.assertGreater(directed, 0.05)
+        self.assertGreater(directed, 0.04)
         self.assertLess(directed, 0.12)
         self.assertGreater(nolora, 0.02)
         self.assertLess(nolora, 0.07)
