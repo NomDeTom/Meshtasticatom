@@ -469,6 +469,10 @@ def _traffic_class(opts, cls):
             )
     if not getattr(opts, "observed_per_role_rates", True):
         cls = replace(cls, node_rates=())
+    if getattr(opts, "broadcast_interval_s", None):
+        # One interval for every device class is an explicit scenario; it wins over the
+        # capture's per-node schedule.
+        cls = replace(cls, node_rates=())
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
