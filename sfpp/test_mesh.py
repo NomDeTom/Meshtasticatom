@@ -3547,7 +3547,8 @@ print(",".join(failed))
         from .campaign import build_parser, run_once
 
         opts = build_parser().parse_args(
-            ["--hours", "2", "--nodes", "18", "--no-charts", "--protocol", "none"]
+            ["--hours", "2", "--nodes", "18", "--text-per-hour", "0.16",
+             "--no-charts", "--protocol", "none"]
         )
         report = run_once(opts, seed=5)
         for name in ("text", "all"):
@@ -3575,7 +3576,9 @@ print(",".join(failed))
 
         base = ["--nodes", "12", "--hours", "1", "--no-charts", "--protocol", "none"]
         parser = build_parser()
-        scaled = report_one(run_once(parser.parse_args(base), seed=3))
+        scaled = report_one(
+            run_once(parser.parse_args(base + ["--congestion-scaling"]), seed=3)
+        )
         self.assertIn("on every broadcast interval", scaled)
         self.assertIn("pivot 40", scaled)
 
@@ -3825,7 +3828,7 @@ class TextDeliveryPaths(unittest.TestCase):
             [
                 "--nodes", "20", "--topology", "line", "--no-link-shadowing",
                 "--no-hop-spread", "--hop-limit", "3", "--servers", "7",
-                "--place", "every-nth", "--place-stride", "3",
+                "--place", "every-nth", "--place-stride", "3", "--text-per-hour", "0.16",
                 "--protocol", protocol, "--hours", str(hours), "--no-charts",
             ]
         )
@@ -3915,6 +3918,40 @@ class TextDeliveryPaths(unittest.TestCase):
         self.assertEqual(sorted(vectors["text"]), ["on_air", "overheard"])
         # Every other class has one delivery path, so it stays the bare vector older pages read.
         self.assertIsInstance(vectors["position"], list)
+
+
+class BackgroundCollision(unittest.TestCase):
+    def test_a_background_frame_loses_the_weak_links(self):
+        conf = M.make_config()
+        conf.CHANNEL_UTIL_TX_GATE_ENABLED = False
+        mesh = M.build(
+            conf, 12, 1500.0, random.Random(5), hop_limit=3, profile="2.8",
+            min_dist=50.0, background_busy_percent=100.0, background_collision=True,
+        )
+        self.assertIsNotNone(mesh.background_interferer_rssi)
+        for peer in range(1, len(mesh.nodes)):
+            mesh.note_heard(peer, 0)
+        before = mesh.stats["lost_to_background"]
+        mesh.originate(0, 3, 20, kind="position")
+        mesh.run(10000)
+        self.assertGreater(mesh.stats["lost_to_background"] - before, 0)
+
+    def test_the_per_node_external_busy_sets_only_those_nodes(self):
+        mesh = M.build(
+            M.make_config(), 10, 2000.0, random.Random(5), hop_limit=3, profile="2.8",
+            min_dist=100.0, background_busy_by_node={0: 12.5, 3: 7.0},
+            background_collision=True,
+        )
+        self.assertEqual([n.background_busy_percent for n in mesh.nodes][:5],
+                         [12.5, 0.0, 0.0, 7.0, 0.0])
+
+    def test_the_same_run_without_the_flag_is_unchanged(self):
+        conf = M.make_config()
+        mesh = M.build(
+            conf, 12, 1500.0, random.Random(5), hop_limit=3, profile="2.8",
+            min_dist=50.0, background_busy_percent=100.0, background_collision=False,
+        )
+        self.assertIsNone(mesh.background_interferer_rssi)
 
 
 class SeedSpread(unittest.TestCase):

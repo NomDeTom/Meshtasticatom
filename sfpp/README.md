@@ -288,7 +288,7 @@ block sweep for mechanism and the cross for deployment advice.
 | ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--hop-limit`                      | 3            | one limit for every node                                                                                                                                |
 | `--hop-spread` / `--no-hop-spread` | **on**       | per-node limits 3-7                                                                                                                                     |
-| `--hop-assign`                     | `centrality` | `centrality` is the operator-style edge-node spread (confounded with position); `random` isolates the limit's own effect; `observed` is the hearing-hop experiment (not accepted as the default yet) |
+| `--hop-assign`                     | `observed`   | `observed` is the measured per-role configured hop base; `centrality` is the operator-style edge-node spread (confounded with position); `random` isolates the limit's own effect |
 | `--hop-target-nodes`               | 40           | how many nodes the hop recommendation aims to reach - `HopScalingModule`'s `TARGET_AFFECTED_NODES`. Scales the **hop limit**; `--congestion-pivot` is the other, unrelated scaling and stretches the **interval**. The one-hop ceiling follows this, keeping the firmware's 40:80 ratio |
 
 ### 4.3 Radio and firmware behaviour
@@ -472,7 +472,7 @@ doing nothing.
 | Flag                                          | Default       | Meaning                                                                                                                                      |
 | --------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--broadcast-interval-s`                      | per-class mix | one interval for every device class. **This is the denominator every airtime share is quoted against**                                       |
-| `--text-per-hour`                            | unset         | texts per eligible node per hour; unset keeps the mix's 1.2. The default campaign's load axis moves this with the device intervals |
+| `--text-per-hour`                            | unset         | texts per eligible node per hour; unset keeps the measured profile's per-role rate. An explicit value is the scenario flag (0.16 is the NYC rate). The default campaign's load axis moves this with the device intervals |
 | `--position-interval-s`                      | unset         | a device's position broadcast interval; unset keeps 900 s (4 per hour)                                                           |
 | `--telemetry-interval-s`                     | unset         | a device's telemetry broadcast interval; unset keeps 1800 s (2 per hour)                                                          |
 | `--nodeinfo-interval-s`                      | unset         | a device's NodeInfo interval; unset keeps 10800 s (3 hours), the firmware default                                                |
@@ -531,7 +531,8 @@ doing nothing.
 | `--advertise-class`                           | off           | send routine adverts for the archived extra class as well as text; default is request-only |
 | `--start-hour`                                | 8.0           | so a run does not always begin in the quietest part of the day                                                                               |
 | `--congestion-input`                          | `hotstore`    | what drives the throttle: `hotstore` (what the firmware does, and saturates), `truesize` (the unbounded ideal), `utilisation`                |
-| `--no-congestion-scaling`                     | off           | disable the firmware's node-count interval scaling entirely                                                                                  |
+| `--no-congestion-scaling`                     | **on**        | the measured profiles are already post-scaling, so the coefficient is off by default; `--congestion-scaling` is the non-neutral arm that applies it again |
+| `--congestion-scaling`                        | off           | apply the firmware's node-count interval scaling; for a configured interval or a synthetic load, not the measured profile |
 | `--position-throttle`, `--telemetry-throttle` | 1             | region-profile integer multipliers                                                                                                           |
 | `--catch-up-hours`                            | -             | defer reconciliation to the quiet hours, e.g. `02-06`. Empty reconciles any time                                                            |
 

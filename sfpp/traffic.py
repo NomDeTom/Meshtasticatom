@@ -11,9 +11,11 @@ and to be missed - which is what the baseline measures.
 """
 
 import hashlib
+import json
 import math
 import statistics
 from dataclasses import dataclass
+from pathlib import Path
 
 # Portnums, from mesh.proto.
 TEXT_MESSAGE_APP = 1
@@ -61,6 +63,14 @@ class Class:
     # Per-role (share, p50, p90, max, mean) for a class whose senders have a measured spread. The
     # Generator turns this into a deterministic per-node rate list; no RNG is drawn.
     role_spread: tuple = ()
+    # NODENUM_BROADCAST_NO_LORA: the firmware does not put this class on LoRa. It is an uplink-only
+    # broadcast, so one observer receives it and no relay carries it.
+    nolora: bool = False
+    # A per-node rate, keyed by world index. It wins over the role table: the capture's senders
+    # are a subset of the nodes and each has its own apparent interval.
+    node_rates: tuple = ()
+    # An on-air broadcast that carries hop_limit 0: its direct neighbours hear it, no relay does.
+    hop_limit_zero: bool = False
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
@@ -624,11 +634,21 @@ class Generator:
         or device traffic; text is the archived user traffic. Density multiplies every rate by n.
         """
         cls = next(c for c in self.mix if c.name == name)
+        # A relay-only node hears, rebroadcasts and is a destination, but never starts traffic.
+        if getattr(self.mesh.nodes[node_index], "relay_only", False):
+            return 0.0
         if name in self.rate_by_node and node_index in self.rate_by_node[name]:
             rate = self.rate_by_node[name][node_index]
             if name in ("position", "telemetry"):
                 return rate * self.density / self.throttle.get(name, 1)
             return rate * self.density
+        if cls.node_rates:
+            rate = dict(cls.node_rates).get(node_index)
+            if rate is not None:
+                if name in ("position", "telemetry"):
+                    return rate * self.density / self.throttle.get(name, 1)
+                return rate * self.density
+            return 0.0
         if cls.role_rates and not (cls.directed and cls.name == "dm"):
             rate = dict(cls.role_rates).get(self.mesh.nodes[node_index].role)
             if rate is not None:
@@ -785,7 +805,8 @@ class Generator:
             )
         else:
             packet = self.mesh.originate(
-                node, cls.portnum, size, kind=cls.name, destination=target
+                node, cls.portnum, size, kind=cls.name, destination=target,
+                no_lora=cls.nolora,
             )
         if packet is None:
             return
@@ -837,7 +858,9 @@ class Generator:
                     )
                 )
                 packet = self.mesh.originate(
-                    node, cls.portnum, size, kind=cls.name, **kwargs
+                    node, cls.portnum, size, kind=cls.name, no_lora=cls.nolora,
+                    hop_limit=0 if cls.hop_limit_zero else None,
+                    skip_hop_policy=cls.hop_limit_zero, **kwargs
                 )
                 if packet is not None and self.warmup_until_ms and (
                     self.mesh.now < self.warmup_until_ms
@@ -1005,8 +1028,60 @@ _OBSERVED = {
                   Class("nodeinfo", NODEINFO_APP, 0.338, 40, 8, 1.0, congestion_scaled=False),
                   Class("text", TEXT_MESSAGE_APP, 0.2975, 53, 20, 0.4, archived=True)),
 }
+_PROFILE_DIR = Path(__file__).with_name("profiles")
+
+
+def _class_from_json(row):
+    return Class(
+        name=row["name"],
+        portnum=int(row["portnum"]),
+        per_hour=float(row["per_hour"]),
+        mean_bytes=float(row["mean_bytes"]),
+        sigma_bytes=float(row["sigma_bytes"]),
+        node_fraction=float(row.get("node_fraction", 1.0)),
+        archived=bool(row.get("archived", False)),
+        directed=bool(row.get("directed", False)),
+        congestion_scaled=bool(row.get("congestion_scaled", True)),
+        router_per_hour=row.get("router_per_hour"),
+        reply_to=row.get("reply_to"),
+        role_rates=tuple((k, float(v)) for k, v in (row.get("role_rates") or {}).items()),
+        nolora=bool(row.get("nolora", False)),
+        node_rates=tuple((int(k), float(v)) for k, v in (row.get("node_rates") or {}).items()),
+        hop_limit_zero=bool(row.get("hop_limit_zero", False)),
+    )
+
+
+def _profile_file(name):
+    return "westcoast-capture" if name == "default" else name
+
+
+def load_profile(name):
+    """The checked-in capture profile. The file is the source of truth for the neutral default."""
+    path = _PROFILE_DIR / f"{_profile_file(name)}.json"
+    data = json.loads(path.read_text())
+    return tuple(_class_from_json(row) for row in data["classes"])
+
+
+def profile_document(name):
+    return json.loads((_PROFILE_DIR / f"{_profile_file(name)}.json").read_text())
+
+
+def profile_external_busy(name):
+    """Per-world-node external busy remainder (points of channel time) from the profile."""
+    path = _PROFILE_DIR / f"{_profile_file(name)}.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return {}
+    return {int(k): float(v) for k, v in (data.get("external_busy") or {}).items()}
+
+
+_CAPTURE = load_profile("westcoast-capture")
 _PROFILES = {
-    "default": (),
+    "default": _CAPTURE,
+    "broadcast-only": tuple(DEFAULT_MIX),
     "westcoast": tuple(_OBSERVED["westcoast"]) + _WESTCOAST,
     "eastcoast": tuple(_OBSERVED["eastcoast"]) + _EASTCOAST,
 }
@@ -1019,11 +1094,10 @@ def observed_mix(name):
 
 
 def mix_for_profile(name):
-    """The named profile's broadcast and directed classes. `default` is the old broadcast mix."""
+    """The named profile's classes. `default` is the checked-in capture profile; `broadcast-only`
+    is the old position/telemetry/NodeInfo/text mix with no directed or NO_LORA traffic."""
     if name not in _PROFILES:
         raise ValueError(f"unknown traffic profile {name!r}; choose {sorted(_PROFILES)}")
-    if name == "default":
-        return tuple(DEFAULT_MIX)
     return tuple(_PROFILES[name])
 
 

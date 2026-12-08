@@ -921,6 +921,9 @@ class Packet:
         "aead_channel",
         "channel",
         "preset",
+        # NODENUM_BROADCAST_NO_LORA: the firmware does not put this packet on LoRa. It is an
+        # uplink-only broadcast, so no relay and only the uplinking observer receives it.
+        "no_lora",
     )
 
     def __init__(
@@ -987,6 +990,7 @@ class Packet:
         self.aead_channel = aead_channel
         self.channel = 0
         self.preset = None
+        self.no_lora = False
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
@@ -1015,6 +1019,7 @@ class Packet:
         )
         clone.channel = self.channel
         clone.preset = self.preset
+        clone.no_lora = self.no_lora
         clone.hop_start = self.hop_start
         clone.relay_node = self.relay_node
         clone.next_hop = self.next_hop
@@ -1517,6 +1522,7 @@ class Node:
         "hop_scaling",
         "observed_hops",
         "required_hop",
+        "relay_only",
     )
 
     def __init__(
@@ -1525,6 +1531,7 @@ class Node:
         x,
         y,
         role=CLIENT,
+        relay_only=False,
         node_num=None,
         max_num_nodes=MAX_NUM_NODES,
         warm_num_nodes=0,
@@ -1542,6 +1549,8 @@ class Node:
         self.ground_m = 0.0
         self.antenna_height_m = None
         self.role = role
+        # A population added to relay only: it originates nothing, so its offered rates are zero.
+        self.relay_only = relay_only
         self.is_server = False
         self.seen = {}  # packet id -> time first heard, for duplicate suppression
         self.pending = (
@@ -2566,6 +2575,8 @@ class Mesh:
         availability_penalty_offset=0.0,
         availability_first_hop_only=False,
         background_busy_percent=0.0,
+        background_collision=False,
+        background_busy_by_node=None,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2620,6 +2631,9 @@ class Mesh:
         self.availability_first_hop_only = bool(availability_first_hop_only)
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
+        self.background_collision = bool(background_collision)
+        self.background_busy_by_node = dict(background_busy_by_node or {})
+        self.background_interferer_rssi = None
         self.b_neighbours = None
         self.b_tx_airtime_ms_by_node = None
         self.away_from_a = {}
@@ -2629,7 +2643,8 @@ class Mesh:
         self.second_channel_preset = None
         self.pending_channel = None
         for node in self.nodes:
-            node.background_busy_percent = self.background_busy_percent
+            node.background_busy_percent = float(
+                self.background_busy_by_node.get(node.index, self.background_busy_percent))
         # Sense-only pairs (a, b, rssi_dbm): audible airtime, never a decode link.
         self.sense_pairs = list(sense or [])
         self.sense_only = set()
@@ -2762,6 +2777,7 @@ class Mesh:
             "cancelled_reach_lost": 0,
             "receptions": 0,
             "lost_to_collision": 0,
+            "lost_to_background": 0,
             # Both sides of one draw: lost where a static floor would have delivered, and
             # delivered where it would have dropped. Neither costs an extra random number.
             "lost_to_noise_excursion": 0,
@@ -2960,6 +2976,9 @@ class Mesh:
         n = len(self.nodes)
         self.rssi = [[-999.0] * n for _ in range(n)]
         self.neighbours = [[] for _ in range(n)]
+        # Observers that receive a NODENUM_BROADCAST_NO_LORA packet over the uplink. The
+        # firmware does not put it on LoRa; one gateway sees it, so this set names the observers.
+        self.nolora_observers = set()
         sensitivity = _phy().effective_sensitivity(conf)
         if self.fixed_links is not None:
             self.loss_terms = {
@@ -4106,6 +4125,12 @@ class Mesh:
         power = packet.tx_power_delta
         lift = duct + power
         audience = self.neighbours[tx.tx_node]
+        if getattr(packet, "no_lora", False):
+            # NODENUM_BROADCAST_NO_LORA is not sent over LoRa. Model the one uplinking gateway
+            # as the best-connected observer, and let nobody else hear the frame.
+            candidates = [rx for rx in audience if rx in self.nolora_observers]
+            audience = ([max(candidates, key=lambda rx: self.rssi[tx.tx_node][rx])]
+                        if candidates else [])
         trace = None
         if self.frame_trace is not None:
             trace = {
@@ -4198,6 +4223,22 @@ class Mesh:
                 if trace is not None:
                     trace["audience"][str(rx)] = "collision"
                 continue
+            if self.background_collision and self.background_interferer_rssi is not None:
+                # The capture's channel carries traffic this run never composes. Its busy
+                # fraction is the node's background_busy_percent; when an external frame is
+                # in flight, a packet weaker than the interferer by the capture threshold is
+                # lost. The interferer sits at the world's median link RSSI (data-derived),
+                # so the loss falls on the weak/far links.
+                duty = self.nodes[rx].background_busy_percent / 100.0
+                if duty > 0 and self.rng.random() < duty and (
+                    rssi
+                    < self.background_interferer_rssi
+                    + self.conf.COLLISION_CAPTURE_THRESHOLD_DB
+                ):
+                    self.stats["lost_to_background"] += 1
+                    if trace is not None:
+                        trace["audience"][str(rx)] = "background"
+                    continue
             if self.noise is not None and self.noise.wiped(tx.start, tx.end):
                 # Periodic interference does not care what the link budget is.
                 self.stats["wiped_by_periodic"] += 1
@@ -4687,6 +4728,8 @@ class Mesh:
     def is_rebroadcaster(self, rx, packet=None):
         """FloodingRouter::isRebroadcaster, plus the portnum gates the modes imply."""
         node = self.nodes[rx]
+        if packet is not None and getattr(packet, "no_lora", False):
+            return False
         if node.role == CLIENT_MUTE or node.rebroadcast_mode == REBROADCAST_NONE:
             return False
         if packet is not None and not self.core_portnum_allowed(node, packet):
@@ -6361,6 +6404,7 @@ class Mesh:
         gate_retry=False,
         channel=0,
         preset=None,
+        no_lora=False,
         skip_hop_policy=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
@@ -6537,6 +6581,7 @@ class Mesh:
             opaque=opaque,
             aead_channel=aead_channel,
         )
+        packet.no_lora = bool(no_lora)
         packet.channel = int(channel or 0)
         packet.preset = preset
         if spoof_origin is not None:
@@ -6817,6 +6862,8 @@ def build(
     availability_penalty_offset=0.0,
     availability_first_hop_only=False,
     background_busy_percent=0.0,
+    background_collision=False,
+    background_busy_by_node=None,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
@@ -6988,6 +7035,8 @@ def build(
         availability_penalty_offset=availability_penalty_offset,
         availability_first_hop_only=availability_first_hop_only,
         background_busy_percent=background_busy_percent,
+        background_collision=background_collision,
+        background_busy_by_node=background_busy_by_node,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(
@@ -7050,6 +7099,17 @@ def build(
             mesh.rx_gain[i] += AMPLIFIERS["high"][1]
         mesh._build_links()
 
+    if background_collision:
+        values = [
+            mesh.rssi[i][j]
+            for i in range(node_count)
+            for j in mesh.neighbours[i]
+            if i != j and mesh.rssi[i][j] > -900
+        ]
+        mesh.background_interferer_rssi = (
+            sorted(values)[len(values) // 2] if values else None
+        )
+
     by_degree = sorted(range(node_count), key=lambda i: -len(mesh.neighbours[i]))
     if role_placement == "inverse":
         by_degree = list(reversed(by_degree))
@@ -7097,6 +7157,11 @@ def build(
     for node, role in zip(nodes, recorded_roles):
         if role:
             node.role = role
+    # A record may mark a node relay-only: it hears, rebroadcasts and is a destination, but the
+    # traffic generator never makes it a source.
+    if scenario is not None:
+        for node, flag in zip(nodes, getattr(scenario, "relay_only", []) or []):
+            node.relay_only = bool(flag)
     # Per-node hop limits from the snapshot outrank --hop-spread for the same reason.
     recorded_limits = scenario.applied("hop-limits") if scenario is not None else []
     if recorded_limits:

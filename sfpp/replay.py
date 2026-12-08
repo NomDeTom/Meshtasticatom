@@ -7,6 +7,8 @@ it entered the world. The schedule is installed on the generator by the campaign
 
 import json
 
+BROADCAST = 0xFFFFFFFF
+
 REPLAY_KIND = {1: "text", 3: "position", 4: "nodeinfo", 67: "telemetry",
                71: "neighbourinfo"}
 
@@ -33,10 +35,16 @@ def schedule(generator, duration_ms):
 
 
 def emit(generator, packet):
-    kind = REPLAY_KIND.get(packet["portnum"], "other")
+    kind = packet.get("kind") or REPLAY_KIND.get(packet["portnum"], "other")
     out = generator.mesh.originate(
         packet["src"], packet["portnum"], packet["length"], kind=kind,
-        hop_limit=packet.get("hop_limit"), skip_hop_policy=True,
+        hop_limit=packet.get("hop_limit"),
+        destination=packet.get("dst", BROADCAST),
+        want_ack=packet.get("want_ack", False),
+        want_response=packet.get("want_response", False),
+        no_lora=packet.get("nolora", False),
+        reply_id=packet.get("reply_id", 0),
+        skip_hop_policy=True,
     )
     if out is None:
         return

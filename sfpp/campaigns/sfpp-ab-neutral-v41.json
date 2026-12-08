@@ -1,0 +1,54 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "sfpp-ab-neutral-v41",
+ "question": "Does SF++ beat flood on the v41 world with the neutral capture traffic default (measured text rate, directed and NO_LORA traffic, observed hop base), and does the quarter-cadence plus relay-dedupe point keep its gain?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-inclusion",
+  "all",
+  "--density",
+  "1.0",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+  "--availability-k",
+  "0.5"
+ ],
+ "arms": {
+  "flood": [
+   "--baseline"
+  ],
+  "sfpp": [
+   "--mvp"
+  ],
+  "q-dedupe": [
+   "--mvp",
+   "--advert-interval-s",
+   "14400",
+   "--sfpp-relay-dedupe"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 3
+}

@@ -408,6 +408,7 @@ def _central_body(scenario, mesh, mode):
         antenna_height=pick(scenario.antenna_height),
         absolute_altitude=pick(scenario.absolute_altitude),
         roles=pick(scenario.roles),
+        relay_only=pick(scenario.relay_only),
         hop_limits=pick(scenario.hop_limits),
         antenna_gain=pick(scenario.antenna_gain),
         noise_level=pick(scenario.noise_level),
@@ -445,7 +446,8 @@ def _traffic_class(opts, cls):
     if cls.name == "text":
         rate = getattr(opts, "text_per_hour", None)
         if rate is not None:
-            cls = replace(cls, per_hour=float(rate))
+            # An explicit rate is one population rate; it wins over the profile's per-role table.
+            cls = replace(cls, per_hour=float(rate), role_rates=())
     elif interval_option:
         seconds = getattr(opts, interval_option, None)
         if seconds is not None and float(seconds) > 0:
@@ -455,6 +457,7 @@ def _traffic_class(opts, cls):
                 per_hour=3600.0 / float(seconds),
                 role_rates=(),
                 role_spread=(),
+                node_rates=(),
             )
             # A router's position cannot go below 12 h on the default channel; telemetry may.
             if cls.name == "position":
@@ -465,6 +468,12 @@ def _traffic_class(opts, cls):
             cls = replace(
                 cls, role_spread=tuple(T.OBSERVED_ROLE_SPREAD[cls.name].items())
             )
+    if not getattr(opts, "observed_per_role_rates", True):
+        cls = replace(cls, node_rates=())
+    if getattr(opts, "broadcast_interval_s", None):
+        # One interval for every device class is an explicit scenario; it wins over the
+        # capture's per-node schedule.
+        cls = replace(cls, node_rates=())
     if cls.name in (getattr(opts, "archive_class", []) or []):
         cls = replace(cls, archived=True)
     return cls
@@ -1580,6 +1589,12 @@ class Campaign:
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
+            background_busy_by_node=T.profile_external_busy(
+                getattr(opts, "traffic_profile", "default")),
+            background_collision=(
+                bool(T.profile_external_busy(getattr(opts, "traffic_profile", "default")))
+                or getattr(opts, "background_collision", False)
+            ),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
                 if self.scenario is not None
@@ -1752,6 +1767,7 @@ class Campaign:
             # The pass line is on the observers present in the replay's mask (the two worlds'
             # intersection), not on every observer flag a world happens to carry.
             self._replay_observers = replay_mod.mask_observers(self.observer_mask)
+            self.mesh.nolora_observers = set(self._replay_observers)
             self.generator.schedule = types.MethodType(
                 replay_mod.schedule, self.generator)
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
@@ -1952,6 +1968,10 @@ class Campaign:
             if self.scenario is not None and self.scenario.holdout
             else set()
         )
+        # A generator run has no replay mask; the no-LoRa uplink is seen by one of the world's
+        # observers, so the observer set is the target set.
+        if not self.mesh.nolora_observers:
+            self.mesh.nolora_observers = set(self._target_observers)
         self.warmup_ms = float(getattr(opts, "warmup_hours", 0.0) or 0.0) * 3600_000.0
         if self.warmup_ms:
             self.generator.warmup_until_ms = self.warmup_ms
@@ -2458,7 +2478,7 @@ class Campaign:
         kind = packet.kind or str(packet.portnum)
         # A direct copy can arrive after a relayed first copy; the direct set is updated
         # before the first-copy dedup so any 0-hop copy counts.
-        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+        if node.index in self._target_observers:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
                 packet.id,
@@ -2483,7 +2503,7 @@ class Campaign:
             entry["hops"].append(packet.hops_taken())
             if snr is not None:
                 entry["snr"].append(float(snr))
-        if packet.destination == M.BROADCAST and node.index in self._target_observers:
+        if node.index in self._target_observers:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
                 packet.id,
@@ -10250,6 +10270,18 @@ class Campaign:
             ),
             "admin": self._admin_report(),
             "by_class": self._class_report(),
+            # One row per observer-heard packet: kind, observers, the shallowest hop it was
+            # heard at, and the sender index. The composition-by-gateway-count view reads this.
+            "observer_packets": [
+                {
+                    "kind": kind,
+                    "nodes": entry.get("nodes", 0),
+                    "hop": min(entry["hops"]) if entry.get("hops") else None,
+                    "sender": entry.get("sender"),
+                }
+                for kind, packets in self.observer_by_class.items()
+                for entry in packets.values()
+            ],
             "by_hop_limit": self._hop_report(),
             "series": self._series_report(),
             "hops_away": self._hops_away_report(),
@@ -10293,6 +10325,16 @@ class Campaign:
                         if samples
                     ]
                 ),
+                # Per-node means, for a like-for-like comparison with the capture's device_metrics.
+                "node_channel_util_values": [
+                    round(sum(samples) / len(samples), 4) if samples else None
+                    for samples in self._util_samples
+                ],
+                "node_air_util_tx_values": [
+                    round(sum(samples) / len(samples), 4) if samples else None
+                    for samples in self._tx_util_samples
+                ],
+                "node_roles": [node.role for node in self.mesh.nodes],
                 # The calibration reads the tail per report, not only the per-node means: the
                 # share of every utilisation sample above the 25 % polite gate. westcoast-mesh: 11.1 %
                 # of router reports, worst router 64.5 %.
@@ -11550,7 +11592,14 @@ def _index_bytes(text):
     return int(index), int(value)
 
 
-DROP_CLASSES = ("position", "telemetry", "nodeinfo", "text", "dm")
+DROP_CLASSES = (
+    "position", "telemetry", "nodeinfo", "text", "dm",
+    "store_forward", "node_status", "mesh_beacon", "neighbourinfo",
+    "nodeinfo_directed", "position_directed", "routing", "traceroute",
+    "neighbourinfo_nolora", "map_report",
+    # the 21.7-day named profile's classes
+    "nodeinfo_reply", "pki_dm", "routing_ack", "position_request",
+)
 
 
 def _drop_classes(text):
@@ -11913,9 +11962,10 @@ def build_parser():
         "--traffic-profile",
         default="default",
         choices=tuple(T.PROFILES),
-        help="a named directed-traffic mix on top of the broadcast classes. `default` is off, so "
-        "every run made before the directed classes existed reproduces; the named profiles add "
-        "their request/reply triggers and routing ACKs",
+        help="the traffic mix. `default` is the checked-in capture profile (broadcast, directed "
+        "and NO_LORA at their measured per-role rates); `broadcast-only` is the old mix with no "
+        "directed traffic, for reproducing pre-profile runs; `westcoast` and `eastcoast` are the "
+        "21.7-day named mixes",
     )
     ap.add_argument(
         "--dm-originator-fraction",
@@ -11968,7 +12018,16 @@ def build_parser():
     ap.add_argument(
         "--no-congestion-scaling",
         action="store_true",
-        help="disable the firmware's node-count broadcast scaling (Default.h congestionScalingCoefficient)",
+        default=True,
+        help="disable the firmware's node-count broadcast scaling. On by default: the measured "
+        "profiles are already post-scaling, so scaling them again would double-count it",
+    )
+    ap.add_argument(
+        "--congestion-scaling",
+        dest="no_congestion_scaling",
+        action="store_false",
+        help="apply the firmware's node-count coefficient; the non-neutral arm for a configured "
+        "interval or a synthetic load",
     )
     ap.add_argument(
         "--hop-target-nodes",
@@ -12410,9 +12469,10 @@ def build_parser():
     )
     ap.add_argument(
         "--hop-assign",
-        default="centrality",
+        default="observed",
         choices=("observed", "centrality", "random"),
-        help="centrality is the operator-style spread (confounded with position); random isolates "
+        help="observed is the measured per-role configured hop base; centrality is the "
+        "operator-style spread (confounded with position); random isolates "
         "it; observed assigns the hearing-hop experiment's deterministic configured base",
     )
     ap.add_argument(
@@ -12538,6 +12598,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="sensitivity arm: percent channel time with no packet, added to every node's utilisation",
+    )
+    ap.add_argument(
+        "--background-collision",
+        action="store_true",
+        help="the background busy time also collides with mesh receptions: an external frame "
+        "at the world's median link RSSI, lost by links below the capture threshold",
     )
     ap.add_argument(
         "--archive-selection",

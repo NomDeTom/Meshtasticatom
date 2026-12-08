@@ -89,14 +89,18 @@ class Metrics(unittest.TestCase):
             **{
                 **common,
                 "extra": ["--bucket-mode", "local", "--reorder-ms", "5000",
-                          "--position-interval-s", "900", "--telemetry-interval-s", "1800"],
+                          "--position-interval-s", "900", "--telemetry-interval-s", "1800",
+                          "--traffic-profile", "broadcast-only", "--congestion-scaling",
+                          "--hop-assign", "centrality"],
             }
         )
         content = bench.scenario_t7(
             **{
                 **common,
                 "extra": ["--bucket-mode", "content", "--reorder-ms", "5000",
-                          "--position-interval-s", "900", "--telemetry-interval-s", "1800"],
+                          "--position-interval-s", "900", "--telemetry-interval-s", "1800",
+                          "--traffic-profile", "broadcast-only", "--congestion-scaling",
+                          "--hop-assign", "centrality"],
             }
         )
         # The observed per-role spread is the default now. It moves content-mode convergence

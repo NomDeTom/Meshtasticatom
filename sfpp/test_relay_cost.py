@@ -26,7 +26,9 @@ def _campaign(*flags):
         6.0,
         1,
         60,
-        extra=["--advert-arm", "W", "--window-hours", "24", "--object-time", "stamped", *flags],
+        extra=["--advert-arm", "W", "--window-hours", "24", "--object-time", "stamped",
+               "--traffic-profile", "broadcast-only", "--congestion-scaling",
+               "--hop-assign", "centrality", *flags],
     )
 
 
@@ -53,6 +55,8 @@ def _small_cell(*flags):
             "--elapsed-windows",
             "--provide-transport",
             "broadcast",
+            "--traffic-profile", "broadcast-only", "--congestion-scaling",
+            "--hop-assign", "centrality",
             *flags,
         ],
         away_archive=0,

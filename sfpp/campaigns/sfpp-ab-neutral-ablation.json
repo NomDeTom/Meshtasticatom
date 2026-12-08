@@ -1,0 +1,106 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "sfpp-ab-neutral-ablation",
+ "question": "Which neutral-default change drives the SF++ gain from ~+2 to +6.7 points on v4.1: the capture text rate, the directed/NO_LORA traffic, the observed hop base, or the profile itself?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-inclusion",
+  "all",
+  "--density",
+  "1.0",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+  "--availability-k",
+  "0.5"
+ ],
+ "arms": {
+  "neutral-flood": [
+   "--baseline"
+  ],
+  "neutral-sfpp": [
+   "--mvp"
+  ],
+  "text016-flood": [
+   "--baseline",
+   "--text-per-hour",
+   "0.16"
+  ],
+  "text016-sfpp": [
+   "--mvp",
+   "--text-per-hour",
+   "0.16"
+  ],
+  "nodirected-flood": [
+   "--baseline",
+   "--drop-class",
+   "nodeinfo_directed,position_directed,routing,traceroute,dm,neighbourinfo_nolora,map_report"
+  ],
+  "nodirected-sfpp": [
+   "--mvp",
+   "--drop-class",
+   "nodeinfo_directed,position_directed,routing,traceroute,dm,neighbourinfo_nolora,map_report"
+  ],
+  "hopcentral-flood": [
+   "--baseline",
+   "--hop-assign",
+   "centrality"
+  ],
+  "hopcentral-sfpp": [
+   "--mvp",
+   "--hop-assign",
+   "centrality"
+  ],
+  "broadcast016-flood": [
+   "--baseline",
+   "--traffic-profile",
+   "broadcast-only",
+   "--text-per-hour",
+   "0.16",
+   "--hop-assign",
+   "centrality"
+  ],
+  "broadcast016-sfpp": [
+   "--mvp",
+   "--traffic-profile",
+   "broadcast-only",
+   "--text-per-hour",
+   "0.16",
+   "--hop-assign",
+   "centrality"
+  ],
+  "broadcastcapture-flood": [
+   "--baseline",
+   "--traffic-profile",
+   "broadcast-only"
+  ],
+  "broadcastcapture-sfpp": [
+   "--mvp",
+   "--traffic-profile",
+   "broadcast-only"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 3
+}

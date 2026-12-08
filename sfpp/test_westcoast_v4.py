@@ -721,6 +721,15 @@ class ObserverCensus(unittest.TestCase):
         self.assertEqual(entry["nodes"], 1)
         self.assertEqual(entry["direct"], {1})
 
+    def test_a_directed_copy_is_counted_for_the_observer_histogram(self):
+        dummy = self._dummy()
+        node = SimpleNamespace(index=1)
+        directed = M.Packet(2, 0, 4, 50, destination=7)
+        directed.kind = "nodeinfo_reply"
+        campaign.Campaign._note_class_reception(dummy, node, directed, snr=5.0)
+        self.assertIn("nodeinfo_reply", dummy.observer_by_class)
+        self.assertEqual(dummy.observer_by_class["nodeinfo_reply"][2]["nodes"], 1)
+
     def test_class_report_histograms_observer_receivers_including_none(self):
         dummy = SimpleNamespace(
             generator=SimpleNamespace(originated={"position": 4}),

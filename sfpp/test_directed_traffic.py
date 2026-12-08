@@ -5,9 +5,14 @@ from sfpp import traffic
 
 
 class DirectedProfiles(unittest.TestCase):
-    def test_default_profile_is_directed_off(self):
-        mix = traffic.mix_for_profile("default")
+    def test_broadcast_only_profile_is_directed_off(self):
+        mix = traffic.mix_for_profile("broadcast-only")
         self.assertEqual([c.name for c in mix if c.directed and c.per_hour], [])
+
+    def test_the_default_profile_is_the_capture_mix(self):
+        mix = traffic.mix_for_profile("default")
+        self.assertIn("traceroute", {c.name for c in mix if c.directed})
+        self.assertIn("neighbourinfo_nolora", {c.name for c in mix if c.nolora})
 
     def test_westcoast_profile_has_the_six_classes(self):
         mix = traffic.mix_for_profile("westcoast")
@@ -156,6 +161,36 @@ class TriggerWiring(unittest.TestCase):
         mesh.run(1000 * HOUR_MS)
         self.assertFalse([p for p in sent if p.kind in
                           ("nodeinfo_request", "nodeinfo_reply", "position_request", "traceroute")])
+
+    def test_a_no_lora_packet_is_marked_and_never_rebroadcast(self):
+        mesh = _mesh()
+        packet = mesh.originate(
+            0, M.NEIGHBORINFO_PORTNUM, 42, kind="neighbourinfo_nolora", no_lora=True)
+        self.assertIsNotNone(packet)
+        self.assertTrue(packet.no_lora)
+        self.assertFalse(mesh.is_rebroadcaster(0, packet))
+
+    def test_a_hop_limit_zero_broadcast_is_not_relayed(self):
+        mesh = _mesh()
+        for peer in range(1, len(mesh.nodes)):
+            mesh.note_heard(peer, 0)
+        packet = mesh.originate(0, M.NEIGHBORINFO_PORTNUM, 42,
+                                kind="neighbourinfo", hop_limit=0, skip_hop_policy=True)
+        self.assertEqual(packet.hop_limit, 0)
+        mesh.run(1000)
+        self.assertEqual(mesh.stats.get("rebroadcasts", 0), 0)
+
+    def test_a_no_lora_packet_reaches_one_observer_and_no_relay(self):
+        mesh = _mesh()
+        for peer in range(1, len(mesh.nodes)):
+            mesh.note_heard(peer, 0)
+        mesh.nolora_observers = {1, 2, 3}
+        before = mesh.stats["receptions"]
+        mesh.originate(0, M.NEIGHBORINFO_PORTNUM, 42,
+                       kind="neighbourinfo_nolora", no_lora=True)
+        mesh.run(1000)
+        self.assertEqual(mesh.stats["receptions"] - before, 1)
+        self.assertEqual(mesh.stats.get("rebroadcasts", 0), 0)
 
     def test_a_nodeinfo_request_causes_a_reply_at_the_addressee(self):
         mesh = _mesh()

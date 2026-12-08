@@ -315,6 +315,8 @@ class Scenario:
     origin: tuple = None
     absolute_altitude: list = field(default_factory=list)
     roles: list = field(default_factory=list)
+    # Per node, true when the node exists only to relay: it originates no traffic.
+    relay_only: list = field(default_factory=list)
     hop_limits: list = field(default_factory=list)
     antenna_gain: list = field(default_factory=list)
     # Per-site noise floors in dBm, in node order. Empty is the run's single configured floor,
