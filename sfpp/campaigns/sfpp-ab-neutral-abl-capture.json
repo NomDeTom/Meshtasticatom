@@ -1,0 +1,56 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "sfpp-ab-neutral-abl-capture",
+ "question": "Does the old broadcast-only mix at the capture text rate show the small or the large SF++ gain?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-inclusion",
+  "all",
+  "--density",
+  "1.0",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+  "--availability-k",
+  "0.5"
+ ],
+ "arms": {
+  "broadcastcapture-flood": [
+   "--baseline",
+   "--traffic-profile",
+   "broadcast-only",
+   "--text-per-hour",
+   "0.0023"
+  ],
+  "broadcastcapture-sfpp": [
+   "--mvp",
+   "--traffic-profile",
+   "broadcast-only",
+   "--text-per-hour",
+   "0.0023"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 3
+}
