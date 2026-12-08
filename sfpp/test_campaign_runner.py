@@ -350,6 +350,17 @@ class Metrics(unittest.TestCase):
         self.assertEqual(metrics["busiest_node_degree"], 9)
         self.assertEqual(metrics["busiest_node_role"], "ROUTER")
 
+    def test_campaign_sfpp_airtime_is_read_from_the_sfpp_block(self):
+        """A campaign run has no scorecard; the airtime is under `sfpp`, not top level."""
+        row = _row(
+            scorecard={},
+            sfpp_enabled=True,
+            sfpp={"sr_airtime_ms": 2017243.1, "sr_airtime_share": 0.2952},
+        )
+        metrics = CR.metrics_of(row)
+        self.assertAlmostEqual(metrics["sfpp_airtime_s"], 2017.243, places=3)
+        self.assertAlmostEqual(metrics["m18_airtime_share"], 0.2952)
+
     def test_an_untracked_run_has_no_detection_metric(self):
         metrics = CR.metrics_of(_row())
         self.assertIsNone(metrics["detection_p50_s"])

@@ -933,20 +933,28 @@ def metrics_of(result):
     if not isinstance(baseline, dict):
         baseline = result.get("baseline") if isinstance(result.get("baseline"), dict) else {}
     d19 = result.get("d19") or {}
+    sfpp = result.get("sfpp") or {}
     air = (card.get("airtime") or {}).get("per_node") or {}
     sfpp_s = air.get("sfpp_s")
     sfpp_off = result.get("sfpp_enabled") is False
-    airtime = (
-        None
-        if sfpp_off
-        else (sum(sfpp_s) if sfpp_s else (result.get("sr_airtime_ms") or 0) / 1000.0)
-    )
+    # A campaign run carries the SF++ airtime under `sfpp`, not the scorecard's per-node list.
+    if sfpp_off:
+        airtime = None
+    elif sfpp_s:
+        airtime = sum(sfpp_s)
+    else:
+        airtime_ms = sfpp.get("sr_airtime_ms")
+        if airtime_ms is None:
+            airtime_ms = result.get("sr_airtime_ms")
+        airtime = (airtime_ms or 0) / 1000.0
+    share = ((card.get("sfpp_share") or {}).get("run") or {}).get("airtime_share")
+    if share is None and not sfpp_off:
+        share = sfpp.get("sr_airtime_share")
     session = card.get("session_catchup") or []
     taus = [row.get("tau_90_s") for row in session if _number(row.get("tau_90_s")) is not None]
     lag = ((card.get("repair_lag") or {}).get("packet") or {}).get("p90_s")
     bonus = card.get("overhearing_bonus") or {}
     per_text = bonus.get("nodes_per_text") or {}
-    sfpp = result.get("sfpp") or {}
     counters = result.get("counters") or {}
     history = result.get("text_history") or {}
     second = result.get("second_channel") or {}
@@ -1009,7 +1017,7 @@ def metrics_of(result):
         "text_history_bottom_ring": (history.get("bottom_fifth") or {}).get("ring_share"),
         "text_history_far_ring": (history.get("far_fifth") or {}).get("ring_share"),
         "sfpp_airtime_s": round(airtime, 3) if airtime is not None else None,
-        "m18_airtime_share": None if sfpp_off else (card.get("sfpp_share") or {}).get("run", {}).get("airtime_share"),
+        "m18_airtime_share": None if sfpp_off else share,
         "m13_tau90_s": None if sfpp_off else (round(sum(taus) / len(taus), 3) if taus else None),
         "m16_p90_s": None if sfpp_off else lag,
         "m22_p50_nodes_per_text": None if sfpp_off else per_text.get("median"),
