@@ -10616,6 +10616,15 @@ class Campaign:
             "max": round(v[-1], 4),
         }
 
+    @staticmethod
+    def _receiver_histogram(receivers):
+        """Counts per number of observing gateways, including packets no observer heard."""
+        counts = {}
+        for value in receivers:
+            key = str(int(value))
+            counts[key] = counts.get(key, 0) + 1
+        return dict(sorted(counts.items(), key=lambda item: int(item[0])))
+
     def _stretch_report(self, total):
         """On a mesh wider than any hop limit, what could only ever arrive via an archive?
 
@@ -10897,6 +10906,7 @@ class Campaign:
                         "observer_holdout_heard_share": round(
                             holdout_heard / conditioned, 4) if conditioned else None,
                         "observer_receivers_per_packet": self._dist(receivers),
+                        "observer_receivers_per_packet_histogram": Campaign._receiver_histogram(receivers),
                         "observer_hops": self._dist(hops),
                         "observer_hop_counts": {
                             str(hop): hops.count(hop) for hop in sorted(set(hops))
