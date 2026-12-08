@@ -72,6 +72,12 @@ class NeutralDefault(unittest.TestCase):
         self.assertTrue(mix["neighbourinfo"].nolora)
         self.assertTrue(mix["neighbourinfo_nolora"].nolora)
 
+    def test_the_default_profile_carries_the_per_router_external_busy(self):
+        busy = traffic.profile_external_busy("default")
+        self.assertEqual(len(busy), 6)
+        self.assertTrue(all(v >= 0 for v in busy.values()))
+        self.assertTrue(traffic.profile_document("default").get("background_collision"))
+
     def test_the_profile_hop_start_share_is_the_measured_one(self):
         doc = traffic.profile_document("westcoast-capture")
         share = {int(k): v for k, v in doc["hop_start_share"].items()}

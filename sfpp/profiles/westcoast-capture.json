@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-traffic-profile-v1",
  "name": "westcoast-capture",
- "source": "Bay mesh fit windows 2026-12-03/12-07/12-08, MediumFast, in-world sources. Position, NodeInfo and each telemetry variant use the per-node apparent rate (count over the three fit windows, 18 h, and the gap mode for the interval); the held-out 12-04 is not read. Directed and text classes keep the per-role means.; proxied and pooled-tail traffic from the v4.1 fit replay (314_westcoast-v4-1-replay.json) added to the twin/edge nodes; broadcast sizes from the v4.1 replay's captured Data lengths",
+ "source": "Bay mesh fit windows 2026-12-03/12-07/12-08, MediumFast, in-world sources. Position, NodeInfo and each telemetry variant use the per-node apparent rate (count over the three fit windows, 18 h, and the gap mode for the interval); the held-out 12-04 is not read. Directed and text classes keep the per-role means.; proxied and pooled-tail traffic from the v4.1 fit replay (314_westcoast-v4-1-replay.json) added to the twin/edge nodes; broadcast sizes from the v4.1 replay's captured Data lengths; per-router external busy from the fit-window decoded-vs-reported remainder (Poisson busy/collisions at that router only)",
  "congestion_scaling": false,
  "hop_start_share": {
   "0": 0.0006,
@@ -811,5 +811,14 @@
    "nolora": true
   }
  ],
- "node_schedule_note": "position/nodeinfo/telemetry are per-node rates; NeighborInfo is no-LoRa by default and the rare on-air class carries hop_limit 0"
+ "node_schedule_note": "position/nodeinfo/telemetry are per-node rates; NeighborInfo is no-LoRa by default and the rare on-air class carries hop_limit 0",
+ "external_busy": {
+  "21": 2.57,
+  "25": 19.52,
+  "94": 0.34,
+  "97": 8.93,
+  "183": 16.9,
+  "199": 7.25
+ },
+ "background_collision": true
 }

@@ -1059,6 +1059,18 @@ def profile_document(name):
     return json.loads((_PROFILE_DIR / f"{name}.json").read_text())
 
 
+def profile_external_busy(name):
+    """Per-world-node external busy remainder (points of channel time) from the profile."""
+    path = _PROFILE_DIR / f"{name}.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return {}
+    return {int(k): float(v) for k, v in (data.get("external_busy") or {}).items()}
+
+
 _CAPTURE = load_profile("westcoast-capture")
 _PROFILES = {
     "default": _CAPTURE,

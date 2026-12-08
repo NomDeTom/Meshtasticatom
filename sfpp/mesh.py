@@ -2572,6 +2572,7 @@ class Mesh:
         availability_first_hop_only=False,
         background_busy_percent=0.0,
         background_collision=False,
+        background_busy_by_node=None,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2627,6 +2628,7 @@ class Mesh:
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.background_collision = bool(background_collision)
+        self.background_busy_by_node = dict(background_busy_by_node or {})
         self.background_interferer_rssi = None
         self.b_neighbours = None
         self.b_tx_airtime_ms_by_node = None
@@ -2637,7 +2639,8 @@ class Mesh:
         self.second_channel_preset = None
         self.pending_channel = None
         for node in self.nodes:
-            node.background_busy_percent = self.background_busy_percent
+            node.background_busy_percent = float(
+                self.background_busy_by_node.get(node.index, self.background_busy_percent))
         # Sense-only pairs (a, b, rssi_dbm): audible airtime, never a decode link.
         self.sense_pairs = list(sense or [])
         self.sense_only = set()
@@ -6856,6 +6859,7 @@ def build(
     availability_first_hop_only=False,
     background_busy_percent=0.0,
     background_collision=False,
+    background_busy_by_node=None,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
@@ -7028,6 +7032,7 @@ def build(
         availability_first_hop_only=availability_first_hop_only,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
+        background_busy_by_node=background_busy_by_node,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(

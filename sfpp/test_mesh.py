@@ -3936,6 +3936,15 @@ class BackgroundCollision(unittest.TestCase):
         mesh.run(10000)
         self.assertGreater(mesh.stats["lost_to_background"] - before, 0)
 
+    def test_the_per_node_external_busy_sets_only_those_nodes(self):
+        mesh = M.build(
+            M.make_config(), 10, 2000.0, random.Random(5), hop_limit=3, profile="2.8",
+            min_dist=100.0, background_busy_by_node={0: 12.5, 3: 7.0},
+            background_collision=True,
+        )
+        self.assertEqual([n.background_busy_percent for n in mesh.nodes][:5],
+                         [12.5, 0.0, 0.0, 7.0, 0.0])
+
     def test_the_same_run_without_the_flag_is_unchanged(self):
         conf = M.make_config()
         mesh = M.build(

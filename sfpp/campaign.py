@@ -1588,7 +1588,12 @@ class Campaign:
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
-            background_collision=getattr(opts, "background_collision", False),
+            background_busy_by_node=T.profile_external_busy(
+                getattr(opts, "traffic_profile", "default")),
+            background_collision=(
+                bool(T.profile_external_busy(getattr(opts, "traffic_profile", "default")))
+                or getattr(opts, "background_collision", False)
+            ),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
                 if self.scenario is not None
