@@ -2462,7 +2462,7 @@ class Campaign:
                 packet.id,
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
                  "hearings": [], "direct": set(), "sender": None,
-                 "sim_t": self.mesh.now},
+                 "sim_t": self.mesh.now, "at_hop": {}},
             )
             entry["sender"] = packet.origin
             if packet.hops_taken() == 0:
