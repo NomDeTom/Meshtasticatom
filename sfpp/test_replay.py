@@ -16,14 +16,20 @@ class FakeMesh:
         self.times = []
         self.scheduled = []
         self.emitted = []
+        self.details = []
 
     def at(self, when, fn):
         self.times.append(when)
         self.scheduled.append(fn)
 
     def originate(self, node, portnum, length, kind=None, hop_limit=None,
-                  skip_hop_policy=False):
+                  skip_hop_policy=False, destination=None, want_ack=False,
+                  want_response=False, no_lora=False, reply_id=0):
         self.emitted.append((node, portnum, length, kind, hop_limit, skip_hop_policy))
+        self.details.append({
+            "destination": destination, "want_ack": want_ack,
+            "want_response": want_response, "no_lora": no_lora, "reply_id": reply_id,
+        })
         return FakePacket()
 
 
@@ -91,10 +97,37 @@ class Replay(unittest.TestCase):
         self.assertEqual(mesh.emitted, [(3, 1, 60, "text", None, True),
                                         (4, 71, 42, "neighbourinfo", None, True)])
 
+    def test_a_directed_replay_keeps_its_destination_and_kind(self):
+        mesh = FakeMesh()
+        replay_data = {"window": [1000.0, 1001.0], "packets": [
+            {"t": 1000.5, "src": 3, "portnum": 4, "length": 50, "dst": 9,
+             "kind": "nodeinfo_reply"},
+        ]}
+        gen = FakeGenerator(mesh, replay_data)
+        replay.schedule(gen, 2 * 3600 * 1000)
+        for fn in mesh.scheduled:
+            fn()
+        self.assertEqual(mesh.details[0]["destination"], 9)
+        self.assertFalse(mesh.details[0]["no_lora"])
+        self.assertEqual(gen.counted, [("nodeinfo_reply", 3)])
+
+    def test_a_nolora_replay_is_marked_as_not_flooded(self):
+        mesh = FakeMesh()
+        replay_data = {"window": [1000.0, 1001.0], "packets": [
+            {"t": 1000.5, "src": 3, "portnum": 71, "length": 42,
+             "kind": "neighbourinfo_nolora", "nolora": True},
+        ]}
+        gen = FakeGenerator(mesh, replay_data)
+        replay.schedule(gen, 2 * 3600 * 1000)
+        for fn in mesh.scheduled:
+            fn()
+        self.assertTrue(mesh.details[0]["no_lora"])
+        self.assertEqual(gen.counted, [("neighbourinfo_nolora", 3)])
+
     def test_a_refused_packet_is_not_counted_as_originated(self):
         class Refusing(FakeMesh):
             def originate(self, node, portnum, length, kind=None, hop_limit=None,
-                          skip_hop_policy=False):
+                          skip_hop_policy=False, **kwargs):
                 return None
         mesh = Refusing()
         gen = FakeGenerator(mesh, {"window": [1000.0, 1001.0], "packets": [

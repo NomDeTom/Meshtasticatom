@@ -921,6 +921,9 @@ class Packet:
         "aead_channel",
         "channel",
         "preset",
+        # NODENUM_BROADCAST_NO_LORA: the firmware does not put this packet on LoRa. It is an
+        # uplink-only broadcast, so no relay and only the uplinking observer receives it.
+        "no_lora",
     )
 
     def __init__(
@@ -987,6 +990,7 @@ class Packet:
         self.aead_channel = aead_channel
         self.channel = 0
         self.preset = None
+        self.no_lora = False
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
@@ -1015,6 +1019,7 @@ class Packet:
         )
         clone.channel = self.channel
         clone.preset = self.preset
+        clone.no_lora = self.no_lora
         clone.hop_start = self.hop_start
         clone.relay_node = self.relay_node
         clone.next_hop = self.next_hop
@@ -2960,6 +2965,9 @@ class Mesh:
         n = len(self.nodes)
         self.rssi = [[-999.0] * n for _ in range(n)]
         self.neighbours = [[] for _ in range(n)]
+        # Observers that receive a NODENUM_BROADCAST_NO_LORA packet over the uplink. The
+        # firmware does not put it on LoRa; one gateway sees it, so this set names the observers.
+        self.nolora_observers = set()
         sensitivity = _phy().effective_sensitivity(conf)
         if self.fixed_links is not None:
             self.loss_terms = {
@@ -4106,6 +4114,12 @@ class Mesh:
         power = packet.tx_power_delta
         lift = duct + power
         audience = self.neighbours[tx.tx_node]
+        if getattr(packet, "no_lora", False):
+            # NODENUM_BROADCAST_NO_LORA is not sent over LoRa. Model the one uplinking gateway
+            # as the best-connected observer, and let nobody else hear the frame.
+            candidates = [rx for rx in audience if rx in self.nolora_observers]
+            audience = ([max(candidates, key=lambda rx: self.rssi[tx.tx_node][rx])]
+                        if candidates else [])
         trace = None
         if self.frame_trace is not None:
             trace = {
@@ -4687,6 +4701,8 @@ class Mesh:
     def is_rebroadcaster(self, rx, packet=None):
         """FloodingRouter::isRebroadcaster, plus the portnum gates the modes imply."""
         node = self.nodes[rx]
+        if packet is not None and getattr(packet, "no_lora", False):
+            return False
         if node.role == CLIENT_MUTE or node.rebroadcast_mode == REBROADCAST_NONE:
             return False
         if packet is not None and not self.core_portnum_allowed(node, packet):
@@ -6361,6 +6377,7 @@ class Mesh:
         gate_retry=False,
         channel=0,
         preset=None,
+        no_lora=False,
         skip_hop_policy=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
@@ -6537,6 +6554,7 @@ class Mesh:
             opaque=opaque,
             aead_channel=aead_channel,
         )
+        packet.no_lora = bool(no_lora)
         packet.channel = int(channel or 0)
         packet.preset = preset
         if spoof_origin is not None:

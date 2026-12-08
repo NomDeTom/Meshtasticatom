@@ -157,6 +157,26 @@ class TriggerWiring(unittest.TestCase):
         self.assertFalse([p for p in sent if p.kind in
                           ("nodeinfo_request", "nodeinfo_reply", "position_request", "traceroute")])
 
+    def test_a_no_lora_packet_is_marked_and_never_rebroadcast(self):
+        mesh = _mesh()
+        packet = mesh.originate(
+            0, M.NEIGHBORINFO_PORTNUM, 42, kind="neighbourinfo_nolora", no_lora=True)
+        self.assertIsNotNone(packet)
+        self.assertTrue(packet.no_lora)
+        self.assertFalse(mesh.is_rebroadcaster(0, packet))
+
+    def test_a_no_lora_packet_reaches_one_observer_and_no_relay(self):
+        mesh = _mesh()
+        for peer in range(1, len(mesh.nodes)):
+            mesh.note_heard(peer, 0)
+        mesh.nolora_observers = {1, 2, 3}
+        before = mesh.stats["receptions"]
+        mesh.originate(0, M.NEIGHBORINFO_PORTNUM, 42,
+                       kind="neighbourinfo_nolora", no_lora=True)
+        mesh.run(1000)
+        self.assertEqual(mesh.stats["receptions"] - before, 1)
+        self.assertEqual(mesh.stats.get("rebroadcasts", 0), 0)
+
     def test_a_nodeinfo_request_causes_a_reply_at_the_addressee(self):
         mesh = _mesh()
         mesh.note_heard(1, 0)

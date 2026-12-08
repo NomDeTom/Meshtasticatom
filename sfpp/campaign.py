@@ -1752,6 +1752,7 @@ class Campaign:
             # The pass line is on the observers present in the replay's mask (the two worlds'
             # intersection), not on every observer flag a world happens to carry.
             self._replay_observers = replay_mod.mask_observers(self.observer_mask)
+            self.mesh.nolora_observers = set(self._replay_observers)
             self.generator.schedule = types.MethodType(
                 replay_mod.schedule, self.generator)
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
