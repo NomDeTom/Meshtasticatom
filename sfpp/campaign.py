@@ -10253,6 +10253,18 @@ class Campaign:
             ),
             "admin": self._admin_report(),
             "by_class": self._class_report(),
+            # One row per observer-heard packet: kind, observers, the shallowest hop it was
+            # heard at, and the sender index. The composition-by-gateway-count view reads this.
+            "observer_packets": [
+                {
+                    "kind": kind,
+                    "nodes": entry.get("nodes", 0),
+                    "hop": min(entry["hops"]) if entry.get("hops") else None,
+                    "sender": entry.get("sender"),
+                }
+                for kind, packets in self.observer_by_class.items()
+                for entry in packets.values()
+            ],
             "by_hop_limit": self._hop_report(),
             "series": self._series_report(),
             "hops_away": self._hops_away_report(),
