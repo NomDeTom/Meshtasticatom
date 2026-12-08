@@ -190,7 +190,9 @@ def load_campaign(directory):
     decisions = summary.get("decision") or metrics_file.get("decisions") or []
 
     entries = []
-    for path in sorted(directory.glob("*/*.json")):
+    # A per-job out dir is `<out>/<job>/<arm>/<cell>__sNN.json`; a whole-run out dir
+    # is `<out>/<job>/<cell>__sNN.json` for a cell-first layout. Read both depths.
+    for path in sorted(list(directory.glob("*/*.json")) + list(directory.glob("*/*/*.json"))):
         if path.name in ("paired.json", "manifest.json", "summary.json", "spec.json"):
             continue
         result = _json(path)

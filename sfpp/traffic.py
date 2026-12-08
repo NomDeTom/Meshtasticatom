@@ -1079,8 +1079,10 @@ def profile_external_busy(name):
 
 
 _CAPTURE = load_profile("westcoast-capture")
+_NOEXTERNAL = load_profile("westcoast-capture-noexternal")
 _PROFILES = {
     "default": _CAPTURE,
+    "westcoast-capture-noexternal": _NOEXTERNAL,
     "broadcast-only": tuple(DEFAULT_MIX),
     "westcoast": tuple(_OBSERVED["westcoast"]) + _WESTCOAST,
     "eastcoast": tuple(_OBSERVED["eastcoast"]) + _EASTCOAST,

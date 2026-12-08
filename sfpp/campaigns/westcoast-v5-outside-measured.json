@@ -46,5 +46,12 @@
   11,
   13
  ],
- "parallel": 2
+ "parallel": 2,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "neutral"
+  ],
+  "test": []
+ }
 }
