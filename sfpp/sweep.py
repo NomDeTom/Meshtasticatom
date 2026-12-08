@@ -547,6 +547,9 @@ DESCRIPTIONS = {
 }
 
 
+POSITIVE_OF = {"no-congestion-scaling": "congestion-scaling"}
+
+
 def cell_argv(arm, value, extra):
     """The command line for one cell of a block.
 
@@ -558,12 +561,16 @@ def cell_argv(arm, value, extra):
             argv.append(f"--{arm}")
         elif _flag_default(arm) is True:
             negation = f"--no-{arm}"
-            if negation not in _known_flags():
+            positive = POSITIVE_OF.get(arm)
+            if negation in _known_flags():
+                argv.append(negation)
+            elif positive and f"--{positive}" in _known_flags():
+                argv.append(f"--{positive}")
+            else:
                 raise ValueError(
                     f"--{arm} defaults to true and has no {negation}; "
                     f"a false arm cannot be expressed and would repeat the true one"
                 )
-            argv.append(negation)
     else:
         argv += [f"--{arm}", str(value)]
     return argv

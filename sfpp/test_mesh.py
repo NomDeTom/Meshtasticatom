@@ -3547,7 +3547,8 @@ print(",".join(failed))
         from .campaign import build_parser, run_once
 
         opts = build_parser().parse_args(
-            ["--hours", "2", "--nodes", "18", "--no-charts", "--protocol", "none"]
+            ["--hours", "2", "--nodes", "18", "--text-per-hour", "0.16",
+             "--no-charts", "--protocol", "none"]
         )
         report = run_once(opts, seed=5)
         for name in ("text", "all"):
@@ -3575,7 +3576,9 @@ print(",".join(failed))
 
         base = ["--nodes", "12", "--hours", "1", "--no-charts", "--protocol", "none"]
         parser = build_parser()
-        scaled = report_one(run_once(parser.parse_args(base), seed=3))
+        scaled = report_one(
+            run_once(parser.parse_args(base + ["--congestion-scaling"]), seed=3)
+        )
         self.assertIn("on every broadcast interval", scaled)
         self.assertIn("pivot 40", scaled)
 
@@ -3825,7 +3828,7 @@ class TextDeliveryPaths(unittest.TestCase):
             [
                 "--nodes", "20", "--topology", "line", "--no-link-shadowing",
                 "--no-hop-spread", "--hop-limit", "3", "--servers", "7",
-                "--place", "every-nth", "--place-stride", "3",
+                "--place", "every-nth", "--place-stride", "3", "--text-per-hour", "0.16",
                 "--protocol", protocol, "--hours", str(hours), "--no-charts",
             ]
         )
