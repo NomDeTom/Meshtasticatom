@@ -31,3 +31,8 @@ def aggregate(rows):
         "unknown_share": (unknown / (heard + missed + unknown)
                           if heard + missed + unknown else None),
     }
+
+
+def parts(direct, heard, up, observers):
+    """Split a packet's heard set into the direct (hop 0) and relayed parts, same up mask."""
+    return states(direct, up, observers), states(heard - direct, up, observers)

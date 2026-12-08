@@ -10918,6 +10918,24 @@ class Campaign:
                         str(src): reach_mod.aggregate(rows)
                         for src, rows in sorted(by_source.items())
                     }
+                    direct_by_source = {}
+                    relayed_by_source = {}
+                    for entry in observed.values():
+                        up = self._up_at(entry.get("sim_t"))
+                        src = entry["sender"]
+                        direct_row, relay_row = reach_mod.parts(
+                            entry["direct"], entry["observers"], up,
+                            self._target_observers)
+                        direct_by_source.setdefault(src, []).append(direct_row)
+                        relayed_by_source.setdefault(src, []).append(relay_row)
+                    out[name]["observer_three_state_direct_by_source"] = {
+                        str(src): reach_mod.aggregate(rows)
+                        for src, rows in sorted(direct_by_source.items())
+                    }
+                    out[name]["observer_three_state_relayed_by_source"] = {
+                        str(src): reach_mod.aggregate(rows)
+                        for src, rows in sorted(relayed_by_source.items())
+                    }
             if name in self.archived_kinds and name != "text":
                 out[name]["repair"] = self._class_repair(name)
             # The vector the distribution was taken from. Six statistics cannot show which node is
