@@ -26,6 +26,15 @@ class States(unittest.TestCase):
         self.assertAlmostEqual(total["heard_share"], 0.5)
         self.assertEqual(total["unknown_share"], 7 / 15)
 
+    def test_direct_and_relayed_parts_sum_to_the_heard_set(self):
+        direct = {0}
+        heard = {0, 1}
+        d, r = reach.parts(direct, heard, {0, 1, 2}, [0, 1, 2])
+        self.assertEqual(d, {"heard": 1, "missed": 2, "unknown": 0})
+        self.assertEqual(r, {"heard": 1, "missed": 2, "unknown": 0})
+        allrow = reach.states(heard, {0, 1, 2}, [0, 1, 2])
+        self.assertEqual(d["heard"] + r["heard"], allrow["heard"])
+
     def test_no_up_gateways_leaves_reach_undefined(self):
         total = reach.aggregate([{"heard": 0, "missed": 0, "unknown": 4}])
         self.assertIsNone(total["heard_share"])
