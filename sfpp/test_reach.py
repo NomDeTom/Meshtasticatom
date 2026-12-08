@@ -35,6 +35,13 @@ class States(unittest.TestCase):
         allrow = reach.states(heard, {0, 1, 2}, [0, 1, 2])
         self.assertEqual(d["heard"] + r["heard"], allrow["heard"])
 
+    def test_hop_states_split_one_two_and_three_plus(self):
+        at_hop = {1: {0}, 2: {1, 2}, 3: {1}, 5: {2}}
+        rows = reach.hop_states(at_hop, {0, 1, 2}, [0, 1, 2])
+        self.assertEqual(rows["1"], {"heard": 1, "missed": 2, "unknown": 0})
+        self.assertEqual(rows["2"], {"heard": 2, "missed": 1, "unknown": 0})
+        self.assertEqual(rows["3+"], {"heard": 2, "missed": 1, "unknown": 0})
+
     def test_no_up_gateways_leaves_reach_undefined(self):
         total = reach.aggregate([{"heard": 0, "missed": 0, "unknown": 4}])
         self.assertIsNone(total["heard_share"])

@@ -11,6 +11,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 8
   },
   "7": {
@@ -21,6 +24,9 @@
    "heard_relayed": 334,
    "reach_direct": 0.0415,
    "reach_relayed": 0.4778,
+   "reach_hop1": 0.0801,
+   "reach_hop2": 0.0758,
+   "reach_hop3plus": 0.3219,
    "packets": 18
   },
   "221": {
@@ -31,6 +37,9 @@
    "heard_relayed": 179,
    "reach_direct": 0.0,
    "reach_relayed": 0.9227,
+   "reach_hop1": 0.0412,
+   "reach_hop2": 0.0773,
+   "reach_hop3plus": 0.8041,
    "packets": 5
   },
   "55": {
@@ -41,6 +50,9 @@
    "heard_relayed": 200,
    "reach_direct": 0.1481,
    "reach_relayed": 0.7407,
+   "reach_hop1": 0.3111,
+   "reach_hop2": 0.2481,
+   "reach_hop3plus": 0.1815,
    "packets": 7
   },
   "66": {
@@ -51,6 +63,9 @@
    "heard_relayed": 209,
    "reach_direct": 0.0,
    "reach_relayed": 0.7684,
+   "reach_hop1": 0.2353,
+   "reach_hop2": 0.3199,
+   "reach_hop3plus": 0.2132,
    "packets": 7
   },
   "64": {
@@ -61,6 +76,9 @@
    "heard_relayed": 1760,
    "reach_direct": 0.0431,
    "reach_relayed": 0.7512,
+   "reach_hop1": 0.0021,
+   "reach_hop2": 0.0602,
+   "reach_hop3plus": 0.6889,
    "packets": 60
   },
   "24": {
@@ -71,6 +89,9 @@
    "heard_relayed": 181,
    "reach_direct": 0.0,
    "reach_relayed": 0.4665,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0232,
+   "reach_hop3plus": 0.4433,
    "packets": 10
   },
   "157": {
@@ -81,6 +102,9 @@
    "heard_relayed": 346,
    "reach_direct": 0.0181,
    "reach_relayed": 0.5227,
+   "reach_hop1": 0.0287,
+   "reach_hop2": 0.1148,
+   "reach_hop3plus": 0.3792,
    "packets": 17
   },
   "0": {
@@ -91,6 +115,9 @@
    "heard_relayed": 2,
    "reach_direct": 0.022,
    "reach_relayed": 0.0073,
+   "reach_hop1": 0.0037,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0037,
    "packets": 7
   },
   "193": {
@@ -101,6 +128,9 @@
    "heard_relayed": 36,
    "reach_direct": 0.0,
    "reach_relayed": 0.0487,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0081,
+   "reach_hop3plus": 0.0406,
    "packets": 19
   },
   "251": {
@@ -111,6 +141,9 @@
    "heard_relayed": 3,
    "reach_direct": 0.0,
    "reach_relayed": 0.0259,
+   "reach_hop1": 0.0086,
+   "reach_hop2": 0.0086,
+   "reach_hop3plus": 0.0086,
    "packets": 3
   },
   "130": {
@@ -121,6 +154,9 @@
    "heard_relayed": 605,
    "reach_direct": 0.014,
    "reach_relayed": 0.7051,
+   "reach_hop1": 0.0524,
+   "reach_hop2": 0.1235,
+   "reach_hop3plus": 0.5291,
    "packets": 22
   },
   "93": {
@@ -131,6 +167,9 @@
    "heard_relayed": 20,
    "reach_direct": 0.0,
    "reach_relayed": 0.027,
+   "reach_hop1": 0.0189,
+   "reach_hop2": 0.0054,
+   "reach_hop3plus": 0.0027,
    "packets": 19
   },
   "79": {
@@ -141,6 +180,9 @@
    "heard_relayed": 670,
    "reach_direct": 0.031,
    "reach_relayed": 0.903,
+   "reach_hop1": 0.248,
+   "reach_hop2": 0.3477,
+   "reach_hop3plus": 0.3073,
    "packets": 19
   },
   "94": {
@@ -151,6 +193,9 @@
    "heard_relayed": 179,
    "reach_direct": 0.0486,
    "reach_relayed": 0.4578,
+   "reach_hop1": 0.0358,
+   "reach_hop2": 0.0563,
+   "reach_hop3plus": 0.3657,
    "packets": 10
   },
   "158": {
@@ -161,6 +206,9 @@
    "heard_relayed": 14,
    "reach_direct": 0.0,
    "reach_relayed": 0.0255,
+   "reach_hop1": 0.0055,
+   "reach_hop2": 0.0073,
+   "reach_hop3plus": 0.0128,
    "packets": 14
   },
   "243": {
@@ -171,6 +219,9 @@
    "heard_relayed": 191,
    "reach_direct": 0.0213,
    "reach_relayed": 0.8128,
+   "reach_hop1": 0.366,
+   "reach_hop2": 0.3149,
+   "reach_hop3plus": 0.1319,
    "packets": 6
   },
   "291": {
@@ -181,6 +232,9 @@
    "heard_relayed": 19,
    "reach_direct": 0.0,
    "reach_relayed": 0.0286,
+   "reach_hop1": 0.012,
+   "reach_hop2": 0.0075,
+   "reach_hop3plus": 0.009,
    "packets": 17
   },
   "136": {
@@ -191,6 +245,9 @@
    "heard_relayed": 32,
    "reach_direct": 0.0,
    "reach_relayed": 0.1633,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0459,
+   "reach_hop3plus": 0.1173,
    "packets": 5
   },
   "23": {
@@ -201,6 +258,9 @@
    "heard_relayed": 214,
    "reach_direct": 0.0043,
    "reach_relayed": 0.9185,
+   "reach_hop1": 0.0815,
+   "reach_hop2": 0.2575,
+   "reach_hop3plus": 0.5794,
    "packets": 6
   },
   "150": {
@@ -211,6 +271,9 @@
    "heard_relayed": 6,
    "reach_direct": 0.0,
    "reach_relayed": 0.0385,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0385,
    "packets": 4
   },
   "156": {
@@ -221,6 +284,9 @@
    "heard_relayed": 68,
    "reach_direct": 0.0256,
    "reach_relayed": 0.2906,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0299,
+   "reach_hop3plus": 0.2607,
    "packets": 6
   },
   "190": {
@@ -231,6 +297,9 @@
    "heard_relayed": 12,
    "reach_direct": 0.0,
    "reach_relayed": 0.0308,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0308,
    "packets": 10
   },
   "98": {
@@ -241,6 +310,9 @@
    "heard_relayed": 195,
    "reach_direct": 0.0,
    "reach_relayed": 0.8333,
+   "reach_hop1": 0.0256,
+   "reach_hop2": 0.2607,
+   "reach_hop3plus": 0.547,
    "packets": 6
   },
   "295": {
@@ -251,6 +323,9 @@
    "heard_relayed": 117,
    "reach_direct": 0.0,
    "reach_relayed": 0.5969,
+   "reach_hop1": 0.0153,
+   "reach_hop2": 0.0204,
+   "reach_hop3plus": 0.5612,
    "packets": 5
   },
   "125": {
@@ -261,6 +336,9 @@
    "heard_relayed": 482,
    "reach_direct": 0.0816,
    "reach_relayed": 0.7712,
+   "reach_hop1": 0.0688,
+   "reach_hop2": 0.1328,
+   "reach_hop3plus": 0.5696,
    "packets": 16
   },
   "248": {
@@ -271,6 +349,9 @@
    "heard_relayed": 23,
    "reach_direct": 0.0,
    "reach_relayed": 0.0294,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.023,
+   "reach_hop3plus": 0.0064,
    "packets": 20
   },
   "192": {
@@ -281,6 +362,9 @@
    "heard_relayed": 66,
    "reach_direct": 0.0192,
    "reach_relayed": 0.4231,
+   "reach_hop1": 0.0192,
+   "reach_hop2": 0.0449,
+   "reach_hop3plus": 0.359,
    "packets": 4
   },
   "142": {
@@ -291,6 +375,9 @@
    "heard_relayed": 3,
    "reach_direct": 0.0,
    "reach_relayed": 0.0256,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0256,
    "packets": 3
   },
   "48": {
@@ -301,6 +388,9 @@
    "heard_relayed": 128,
    "reach_direct": 0.0701,
    "reach_relayed": 0.8153,
+   "reach_hop1": 0.0955,
+   "reach_hop2": 0.1338,
+   "reach_hop3plus": 0.586,
    "packets": 4
   },
   "208": {
@@ -311,6 +401,9 @@
    "heard_relayed": 1,
    "reach_direct": 0.0255,
    "reach_relayed": 0.0036,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0036,
    "packets": 7
   },
   "36": {
@@ -321,6 +414,9 @@
    "heard_relayed": 613,
    "reach_direct": 0.0189,
    "reach_relayed": 0.8273,
+   "reach_hop1": 0.224,
+   "reach_hop2": 0.2254,
+   "reach_hop3plus": 0.3779,
    "packets": 19
   },
   "155": {
@@ -331,6 +427,9 @@
    "heard_relayed": 100,
    "reach_direct": 0.0636,
    "reach_relayed": 0.4237,
+   "reach_hop1": 0.1695,
+   "reach_hop2": 0.2542,
+   "reach_hop3plus": 0.0,
    "packets": 6
   },
   "302": {
@@ -341,6 +440,9 @@
    "heard_relayed": 301,
    "reach_direct": 0.02,
    "reach_relayed": 0.86,
+   "reach_hop1": 0.2257,
+   "reach_hop2": 0.3229,
+   "reach_hop3plus": 0.3114,
    "packets": 9
   },
   "228": {
@@ -351,6 +453,9 @@
    "heard_relayed": 340,
    "reach_direct": 0.0201,
    "reach_relayed": 0.6227,
+   "reach_hop1": 0.0366,
+   "reach_hop2": 0.0275,
+   "reach_hop3plus": 0.5586,
    "packets": 14
   },
   "279": {
@@ -361,6 +466,9 @@
    "heard_relayed": 219,
    "reach_direct": 0.0197,
    "reach_relayed": 0.432,
+   "reach_hop1": 0.0493,
+   "reach_hop2": 0.1321,
+   "reach_hop3plus": 0.2505,
    "packets": 13
   },
   "44": {
@@ -371,6 +479,9 @@
    "heard_relayed": 171,
    "reach_direct": 0.0036,
    "reach_relayed": 0.6241,
+   "reach_hop1": 0.1752,
+   "reach_hop2": 0.2372,
+   "reach_hop3plus": 0.2117,
    "packets": 7
   },
   "187": {
@@ -381,6 +492,9 @@
    "heard_relayed": 197,
    "reach_direct": 0.0037,
    "reach_relayed": 0.7216,
+   "reach_hop1": 0.2271,
+   "reach_hop2": 0.2564,
+   "reach_hop3plus": 0.2381,
    "packets": 7
   },
   "225": {
@@ -391,6 +505,9 @@
    "heard_relayed": 166,
    "reach_direct": 0.0,
    "reach_relayed": 0.8469,
+   "reach_hop1": 0.0102,
+   "reach_hop2": 0.0663,
+   "reach_hop3plus": 0.7704,
    "packets": 5
   },
   "69": {
@@ -401,6 +518,9 @@
    "heard_relayed": 972,
    "reach_direct": 0.0019,
    "reach_relayed": 0.9205,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0549,
+   "reach_hop3plus": 0.8655,
    "packets": 27
   },
   "260": {
@@ -411,6 +531,9 @@
    "heard_relayed": 217,
    "reach_direct": 0.0256,
    "reach_relayed": 0.2925,
+   "reach_hop1": 0.0216,
+   "reach_hop2": 0.0943,
+   "reach_hop3plus": 0.1765,
    "packets": 19
   },
   "175": {
@@ -421,6 +544,9 @@
    "heard_relayed": 86,
    "reach_direct": 0.0427,
    "reach_relayed": 0.245,
+   "reach_hop1": 0.245,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 9
   },
   "47": {
@@ -431,6 +557,9 @@
    "heard_relayed": 4,
    "reach_direct": 0.0,
    "reach_relayed": 0.0339,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0085,
+   "reach_hop3plus": 0.0254,
    "packets": 3
   },
   "90": {
@@ -441,6 +570,9 @@
    "heard_relayed": 35,
    "reach_direct": 0.0,
    "reach_relayed": 0.064,
+   "reach_hop1": 0.0037,
+   "reach_hop2": 0.0347,
+   "reach_hop3plus": 0.0256,
    "packets": 14
   },
   "114": {
@@ -451,6 +583,9 @@
    "heard_relayed": 38,
    "reach_direct": 0.0015,
    "reach_relayed": 0.0287,
+   "reach_hop1": 0.006,
+   "reach_hop2": 0.0068,
+   "reach_hop3plus": 0.0158,
    "packets": 34
   },
   "34": {
@@ -461,6 +596,9 @@
    "heard_relayed": 71,
    "reach_direct": 0.0252,
    "reach_relayed": 0.5966,
+   "reach_hop1": 0.0252,
+   "reach_hop2": 0.0336,
+   "reach_hop3plus": 0.5378,
    "packets": 3
   },
   "88": {
@@ -471,6 +609,9 @@
    "heard_relayed": 24,
    "reach_direct": 0.0256,
    "reach_relayed": 0.0473,
+   "reach_hop1": 0.0079,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0394,
    "packets": 13
   },
   "312": {
@@ -481,6 +622,9 @@
    "heard_relayed": 1097,
    "reach_direct": 0.0011,
    "reach_relayed": 0.5851,
+   "reach_hop1": 0.0091,
+   "reach_hop2": 0.0485,
+   "reach_hop3plus": 0.5275,
    "packets": 48
   },
   "288": {
@@ -491,6 +635,9 @@
    "heard_relayed": 10,
    "reach_direct": 0.0,
    "reach_relayed": 0.0641,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0256,
+   "reach_hop3plus": 0.0385,
    "packets": 4
   },
   "293": {
@@ -501,6 +648,9 @@
    "heard_relayed": 319,
    "reach_direct": 0.0508,
    "reach_relayed": 0.7367,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0508,
+   "reach_hop3plus": 0.6859,
    "packets": 11
   },
   "61": {
@@ -511,6 +661,9 @@
    "heard_relayed": 7,
    "reach_direct": 0.0171,
    "reach_relayed": 0.02,
+   "reach_hop1": 0.0086,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0114,
    "packets": 9
   },
   "271": {
@@ -521,6 +674,9 @@
    "heard_relayed": 118,
    "reach_direct": 0.0255,
    "reach_relayed": 0.602,
+   "reach_hop1": 0.0408,
+   "reach_hop2": 0.0816,
+   "reach_hop3plus": 0.4796,
    "packets": 5
   },
   "166": {
@@ -531,6 +687,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0256,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 3
   },
   "170": {
@@ -541,6 +700,9 @@
    "heard_relayed": 10,
    "reach_direct": 0.0,
    "reach_relayed": 0.0322,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0322,
    "packets": 8
   },
   "70": {
@@ -551,6 +713,9 @@
    "heard_relayed": 837,
    "reach_direct": 0.2603,
    "reach_relayed": 0.4863,
+   "reach_hop1": 0.2894,
+   "reach_hop2": 0.1412,
+   "reach_hop3plus": 0.0558,
    "packets": 44
   },
   "19": {
@@ -561,6 +726,9 @@
    "heard_relayed": 6,
    "reach_direct": 0.0256,
    "reach_relayed": 0.0192,
+   "reach_hop1": 0.0192,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 8
   },
   "198": {
@@ -571,6 +739,9 @@
    "heard_relayed": 142,
    "reach_direct": 0.0256,
    "reach_relayed": 0.6068,
+   "reach_hop1": 0.0214,
+   "reach_hop2": 0.1197,
+   "reach_hop3plus": 0.4658,
    "packets": 6
   },
   "33": {
@@ -581,6 +752,9 @@
    "heard_relayed": 36,
    "reach_direct": 0.0256,
    "reach_relayed": 0.3077,
+   "reach_hop1": 0.0171,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.2906,
    "packets": 3
   },
   "169": {
@@ -591,6 +765,9 @@
    "heard_relayed": 13,
    "reach_direct": 0.0,
    "reach_relayed": 0.0367,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0367,
    "packets": 9
   },
   "173": {
@@ -601,6 +778,9 @@
    "heard_relayed": 175,
    "reach_direct": 0.017,
    "reach_relayed": 0.7447,
+   "reach_hop1": 0.0809,
+   "reach_hop2": 0.1362,
+   "reach_hop3plus": 0.5277,
    "packets": 6
   },
   "83": {
@@ -611,6 +791,9 @@
    "heard_relayed": 8,
    "reach_direct": 0.0,
    "reach_relayed": 0.0256,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0064,
+   "reach_hop3plus": 0.0192,
    "packets": 8
   },
   "112": {
@@ -621,6 +804,9 @@
    "heard_relayed": 7,
    "reach_direct": 0.0,
    "reach_relayed": 0.0255,
+   "reach_hop1": 0.0219,
+   "reach_hop2": 0.0036,
+   "reach_hop3plus": 0.0,
    "packets": 7
   },
   "164": {
@@ -631,6 +817,9 @@
    "heard_relayed": 99,
    "reach_direct": 0.1026,
    "reach_relayed": 0.8462,
+   "reach_hop1": 0.0256,
+   "reach_hop2": 0.1026,
+   "reach_hop3plus": 0.7179,
    "packets": 3
   },
   "92": {
@@ -641,6 +830,9 @@
    "heard_relayed": 249,
    "reach_direct": 0.0085,
    "reach_relayed": 0.7094,
+   "reach_hop1": 0.0513,
+   "reach_hop2": 0.1254,
+   "reach_hop3plus": 0.5328,
    "packets": 9
   },
   "119": {
@@ -651,6 +843,9 @@
    "heard_relayed": 5,
    "reach_direct": 0.0,
    "reach_relayed": 0.0321,
+   "reach_hop1": 0.0192,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0128,
    "packets": 4
   },
   "249": {
@@ -661,6 +856,9 @@
    "heard_relayed": 439,
    "reach_direct": 0.0091,
    "reach_relayed": 0.7996,
+   "reach_hop1": 0.0583,
+   "reach_hop2": 0.082,
+   "reach_hop3plus": 0.6594,
    "packets": 14
   },
   "122": {
@@ -671,6 +869,9 @@
    "heard_relayed": 391,
    "reach_direct": 0.0213,
    "reach_relayed": 0.8337,
+   "reach_hop1": 0.1748,
+   "reach_hop2": 0.2836,
+   "reach_hop3plus": 0.3753,
    "packets": 12
   },
   "12": {
@@ -681,6 +882,9 @@
    "heard_relayed": 282,
    "reach_direct": 0.0183,
    "reach_relayed": 0.5155,
+   "reach_hop1": 0.011,
+   "reach_hop2": 0.1261,
+   "reach_hop3plus": 0.3784,
    "packets": 14
   },
   "154": {
@@ -691,6 +895,9 @@
    "heard_relayed": 133,
    "reach_direct": 0.0023,
    "reach_relayed": 0.3086,
+   "reach_hop1": 0.0209,
+   "reach_hop2": 0.0325,
+   "reach_hop3plus": 0.2552,
    "packets": 11
   },
   "46": {
@@ -701,6 +908,9 @@
    "heard_relayed": 179,
    "reach_direct": 0.0032,
    "reach_relayed": 0.5719,
+   "reach_hop1": 0.2236,
+   "reach_hop2": 0.2396,
+   "reach_hop3plus": 0.1086,
    "packets": 8
   },
   "27": {
@@ -711,6 +921,9 @@
    "heard_relayed": 9,
    "reach_direct": 0.0,
    "reach_relayed": 0.0462,
+   "reach_hop1": 0.0051,
+   "reach_hop2": 0.0205,
+   "reach_hop3plus": 0.0205,
    "packets": 5
   },
   "45": {
@@ -721,6 +934,9 @@
    "heard_relayed": 7,
    "reach_direct": 0.0,
    "reach_relayed": 0.0359,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0051,
+   "reach_hop3plus": 0.0308,
    "packets": 5
   },
   "13": {
@@ -731,6 +947,9 @@
    "heard_relayed": 18,
    "reach_direct": 0.0,
    "reach_relayed": 0.0308,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0308,
    "packets": 15
   },
   "230": {
@@ -741,6 +960,9 @@
    "heard_relayed": 202,
    "reach_direct": 0.0129,
    "reach_relayed": 0.8707,
+   "reach_hop1": 0.0905,
+   "reach_hop2": 0.2371,
+   "reach_hop3plus": 0.5431,
    "packets": 6
   },
   "204": {
@@ -751,6 +973,9 @@
    "heard_relayed": 224,
    "reach_direct": 0.0032,
    "reach_relayed": 0.7111,
+   "reach_hop1": 0.2635,
+   "reach_hop2": 0.2952,
+   "reach_hop3plus": 0.1524,
    "packets": 8
   },
   "281": {
@@ -761,6 +986,9 @@
    "heard_relayed": 199,
    "reach_direct": 0.0037,
    "reach_relayed": 0.7289,
+   "reach_hop1": 0.2784,
+   "reach_hop2": 0.293,
+   "reach_hop3plus": 0.1575,
    "packets": 7
   },
   "261": {
@@ -771,6 +999,9 @@
    "heard_relayed": 89,
    "reach_direct": 0.1034,
    "reach_relayed": 0.7672,
+   "reach_hop1": 0.0603,
+   "reach_hop2": 0.1466,
+   "reach_hop3plus": 0.5603,
    "packets": 3
   },
   "289": {
@@ -781,6 +1012,9 @@
    "heard_relayed": 73,
    "reach_direct": 0.0,
    "reach_relayed": 0.6348,
+   "reach_hop1": 0.0261,
+   "reach_hop2": 0.1304,
+   "reach_hop3plus": 0.4783,
    "packets": 3
   },
   "10": {
@@ -791,6 +1025,9 @@
    "heard_relayed": 293,
    "reach_direct": 0.0256,
    "reach_relayed": 0.8324,
+   "reach_hop1": 0.0284,
+   "reach_hop2": 0.1108,
+   "reach_hop3plus": 0.6932,
    "packets": 9
   },
   "18": {
@@ -801,6 +1038,9 @@
    "heard_relayed": 5,
    "reach_direct": 0.0,
    "reach_relayed": 0.0321,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0321,
    "packets": 4
   },
   "43": {
@@ -811,6 +1051,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 3
   },
   "134": {
@@ -821,6 +1064,9 @@
    "heard_relayed": 102,
    "reach_direct": 0.0171,
    "reach_relayed": 0.8718,
+   "reach_hop1": 0.0427,
+   "reach_hop2": 0.2479,
+   "reach_hop3plus": 0.5812,
    "packets": 3
   },
   "120": {
@@ -831,6 +1077,9 @@
    "heard_relayed": 7,
    "reach_direct": 0.0,
    "reach_relayed": 0.0598,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0171,
+   "reach_hop3plus": 0.0427,
    "packets": 3
   },
   "257": {
@@ -841,6 +1090,9 @@
    "heard_relayed": 4,
    "reach_direct": 0.0,
    "reach_relayed": 0.0342,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0085,
+   "reach_hop3plus": 0.0256,
    "packets": 3
   },
   "127": {
@@ -851,6 +1103,9 @@
    "heard_relayed": 10,
    "reach_direct": 0.0,
    "reach_relayed": 0.0424,
+   "reach_hop1": 0.0169,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0254,
    "packets": 6
   },
   "14": {
@@ -861,6 +1116,9 @@
    "heard_relayed": 34,
    "reach_direct": 0.0,
    "reach_relayed": 0.2906,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0256,
+   "reach_hop3plus": 0.265,
    "packets": 3
   },
   "262": {
@@ -871,6 +1129,9 @@
    "heard_relayed": 185,
    "reach_direct": 0.0,
    "reach_relayed": 0.6801,
+   "reach_hop1": 0.2132,
+   "reach_hop2": 0.2757,
+   "reach_hop3plus": 0.1912,
    "packets": 7
   },
   "2": {
@@ -881,6 +1142,9 @@
    "heard_relayed": 105,
    "reach_direct": 0.0,
    "reach_relayed": 0.6646,
+   "reach_hop1": 0.0063,
+   "reach_hop2": 0.0316,
+   "reach_hop3plus": 0.6266,
    "packets": 4
   },
   "297": {
@@ -891,6 +1155,9 @@
    "heard_relayed": 101,
    "reach_direct": 0.0443,
    "reach_relayed": 0.6392,
+   "reach_hop1": 0.2089,
+   "reach_hop2": 0.2468,
+   "reach_hop3plus": 0.1835,
    "packets": 4
   },
   "238": {
@@ -901,6 +1168,9 @@
    "heard_relayed": 174,
    "reach_direct": 0.0,
    "reach_relayed": 0.8923,
+   "reach_hop1": 0.0205,
+   "reach_hop2": 0.0462,
+   "reach_hop3plus": 0.8256,
    "packets": 5
   },
   "214": {
@@ -911,6 +1181,9 @@
    "heard_relayed": 160,
    "reach_direct": 0.0584,
    "reach_relayed": 0.5839,
+   "reach_hop1": 0.0876,
+   "reach_hop2": 0.1423,
+   "reach_hop3plus": 0.354,
    "packets": 7
   },
   "311": {
@@ -921,6 +1194,9 @@
    "heard_relayed": 8,
    "reach_direct": 0.0,
    "reach_relayed": 0.034,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.034,
    "packets": 6
   },
   "210": {
@@ -931,6 +1207,9 @@
    "heard_relayed": 8,
    "reach_direct": 0.0,
    "reach_relayed": 0.034,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.034,
    "packets": 6
   },
   "227": {
@@ -941,6 +1220,9 @@
    "heard_relayed": 42,
    "reach_direct": 0.0,
    "reach_relayed": 0.3529,
+   "reach_hop1": 0.0252,
+   "reach_hop2": 0.0504,
+   "reach_hop3plus": 0.2773,
    "packets": 3
   },
   "62": {
@@ -951,6 +1233,9 @@
    "heard_relayed": 296,
    "reach_direct": 0.0,
    "reach_relayed": 0.8385,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.2238,
+   "reach_hop3plus": 0.6147,
    "packets": 9
   },
   "259": {
@@ -961,6 +1246,9 @@
    "heard_relayed": 109,
    "reach_direct": 0.0126,
    "reach_relayed": 0.6855,
+   "reach_hop1": 0.2075,
+   "reach_hop2": 0.2013,
+   "reach_hop3plus": 0.2767,
    "packets": 4
   },
   "84": {
@@ -971,6 +1259,9 @@
    "heard_relayed": 65,
    "reach_direct": 0.0085,
    "reach_relayed": 0.5508,
+   "reach_hop1": 0.0508,
+   "reach_hop2": 0.1441,
+   "reach_hop3plus": 0.3559,
    "packets": 3
   },
   "171": {
@@ -981,6 +1272,9 @@
    "heard_relayed": 3,
    "reach_direct": 0.0,
    "reach_relayed": 0.0252,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0168,
+   "reach_hop3plus": 0.0084,
    "packets": 3
   },
   "58": {
@@ -991,6 +1285,9 @@
    "heard_relayed": 26,
    "reach_direct": 0.0256,
    "reach_relayed": 0.2222,
+   "reach_hop1": 0.0427,
+   "reach_hop2": 0.0769,
+   "reach_hop3plus": 0.1026,
    "packets": 3
   },
   "103": {
@@ -1001,6 +1298,9 @@
    "heard_relayed": 138,
    "reach_direct": 0.0256,
    "reach_relayed": 0.8846,
+   "reach_hop1": 0.141,
+   "reach_hop2": 0.3269,
+   "reach_hop3plus": 0.4167,
    "packets": 4
   },
   "274": {
@@ -1011,6 +1311,9 @@
    "heard_relayed": 114,
    "reach_direct": 0.0,
    "reach_relayed": 0.5816,
+   "reach_hop1": 0.0102,
+   "reach_hop2": 0.1276,
+   "reach_hop3plus": 0.4439,
    "packets": 5
   },
   "263": {
@@ -1021,6 +1324,9 @@
    "heard_relayed": 102,
    "reach_direct": 0.0342,
    "reach_relayed": 0.8718,
+   "reach_hop1": 0.4701,
+   "reach_hop2": 0.1795,
+   "reach_hop3plus": 0.2222,
    "packets": 3
   },
   "143": {
@@ -1031,6 +1337,9 @@
    "heard_relayed": 11,
    "reach_direct": 0.0256,
    "reach_relayed": 0.094,
+   "reach_hop1": 0.0427,
+   "reach_hop2": 0.0342,
+   "reach_hop3plus": 0.0171,
    "packets": 3
   },
   "212": {
@@ -1041,6 +1350,9 @@
    "heard_relayed": 219,
    "reach_direct": 0.0182,
    "reach_relayed": 0.7993,
+   "reach_hop1": 0.0109,
+   "reach_hop2": 0.1241,
+   "reach_hop3plus": 0.6642,
    "packets": 7
   },
   "110": {
@@ -1051,6 +1363,9 @@
    "heard_relayed": 6,
    "reach_direct": 0.0,
    "reach_relayed": 0.0305,
+   "reach_hop1": 0.0203,
+   "reach_hop2": 0.0051,
+   "reach_hop3plus": 0.0051,
    "packets": 5
   },
   "26": {
@@ -1061,6 +1376,9 @@
    "heard_relayed": 10,
    "reach_direct": 0.0,
    "reach_relayed": 0.0258,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0258,
    "packets": 10
   },
   "128": {
@@ -1071,6 +1389,9 @@
    "heard_relayed": 109,
    "reach_direct": 0.2222,
    "reach_relayed": 0.7124,
+   "reach_hop1": 0.3856,
+   "reach_hop2": 0.2157,
+   "reach_hop3plus": 0.1111,
    "packets": 4
   },
   "91": {
@@ -1081,6 +1402,9 @@
    "heard_relayed": 77,
    "reach_direct": 0.0649,
    "reach_relayed": 0.5,
+   "reach_hop1": 0.1558,
+   "reach_hop2": 0.1753,
+   "reach_hop3plus": 0.1688,
    "packets": 4
   },
   "179": {
@@ -1091,6 +1415,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 3
   },
   "300": {
@@ -1101,6 +1428,9 @@
    "heard_relayed": 103,
    "reach_direct": 0.0211,
    "reach_relayed": 0.5421,
+   "reach_hop1": 0.1105,
+   "reach_hop2": 0.1895,
+   "reach_hop3plus": 0.2421,
    "packets": 5
   },
   "38": {
@@ -1111,6 +1441,9 @@
    "heard_relayed": 67,
    "reach_direct": 0.0261,
    "reach_relayed": 0.5826,
+   "reach_hop1": 0.0609,
+   "reach_hop2": 0.0609,
+   "reach_hop3plus": 0.4609,
    "packets": 3
   },
   "215": {
@@ -1121,6 +1454,9 @@
    "heard_relayed": 35,
    "reach_direct": 0.0174,
    "reach_relayed": 0.3043,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0348,
+   "reach_hop3plus": 0.2696,
    "packets": 3
   },
   "176": {
@@ -1131,6 +1467,9 @@
    "heard_relayed": 5,
    "reach_direct": 0.0,
    "reach_relayed": 0.0259,
+   "reach_hop1": 0.0155,
+   "reach_hop2": 0.0052,
+   "reach_hop3plus": 0.0052,
    "packets": 5
   },
   "203": {
@@ -1141,6 +1480,9 @@
    "heard_relayed": 157,
    "reach_direct": 0.0464,
    "reach_relayed": 0.8093,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.067,
+   "reach_hop3plus": 0.7423,
    "packets": 5
   },
   "220": {
@@ -1151,6 +1493,9 @@
    "heard_relayed": 34,
    "reach_direct": 0.0,
    "reach_relayed": 0.2881,
+   "reach_hop1": 0.0254,
+   "reach_hop2": 0.0169,
+   "reach_hop3plus": 0.2458,
    "packets": 3
   },
   "284": {
@@ -1161,6 +1506,9 @@
    "heard_relayed": 109,
    "reach_direct": 0.0064,
    "reach_relayed": 0.6943,
+   "reach_hop1": 0.0127,
+   "reach_hop2": 0.0064,
+   "reach_hop3plus": 0.6752,
    "packets": 4
   },
   "180": {
@@ -1171,6 +1519,9 @@
    "heard_relayed": 6,
    "reach_direct": 0.0,
    "reach_relayed": 0.0385,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0385,
    "packets": 4
   },
   "287": {
@@ -1181,6 +1532,9 @@
    "heard_relayed": 54,
    "reach_direct": 0.0254,
    "reach_relayed": 0.4576,
+   "reach_hop1": 0.0085,
+   "reach_hop2": 0.0932,
+   "reach_hop3plus": 0.3559,
    "packets": 3
   },
   "29": {
@@ -1191,6 +1545,9 @@
    "heard_relayed": 115,
    "reach_direct": 0.0833,
    "reach_relayed": 0.7372,
+   "reach_hop1": 0.3269,
+   "reach_hop2": 0.2372,
+   "reach_hop3plus": 0.1731,
    "packets": 4
   },
   "68": {
@@ -1201,6 +1558,9 @@
    "heard_relayed": 164,
    "reach_direct": 0.0805,
    "reach_relayed": 0.6949,
+   "reach_hop1": 0.1229,
+   "reach_hop2": 0.1398,
+   "reach_hop3plus": 0.4322,
    "packets": 6
   },
   "37": {
@@ -1211,6 +1571,9 @@
    "heard_relayed": 106,
    "reach_direct": 0.0,
    "reach_relayed": 0.906,
+   "reach_hop1": 0.0171,
+   "reach_hop2": 0.0256,
+   "reach_hop3plus": 0.8632,
    "packets": 3
   },
   "270": {
@@ -1221,6 +1584,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0256,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 5
   },
   "159": {
@@ -1231,6 +1597,9 @@
    "heard_relayed": 115,
    "reach_direct": 0.0,
    "reach_relayed": 0.7325,
+   "reach_hop1": 0.2357,
+   "reach_hop2": 0.2675,
+   "reach_hop3plus": 0.2293,
    "packets": 4
   },
   "138": {
@@ -1241,6 +1610,9 @@
    "heard_relayed": 37,
    "reach_direct": 0.0256,
    "reach_relayed": 0.3162,
+   "reach_hop1": 0.0342,
+   "reach_hop2": 0.0427,
+   "reach_hop3plus": 0.2393,
    "packets": 3
   },
   "189": {
@@ -1251,6 +1623,9 @@
    "heard_relayed": 55,
    "reach_direct": 0.0,
    "reach_relayed": 0.3503,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0764,
+   "reach_hop3plus": 0.2739,
    "packets": 4
   },
   "269": {
@@ -1261,6 +1636,9 @@
    "heard_relayed": 110,
    "reach_direct": 0.0308,
    "reach_relayed": 0.5641,
+   "reach_hop1": 0.1077,
+   "reach_hop2": 0.2308,
+   "reach_hop3plus": 0.2256,
    "packets": 5
   },
   "216": {
@@ -1271,6 +1649,9 @@
    "heard_relayed": 93,
    "reach_direct": 0.1017,
    "reach_relayed": 0.7881,
+   "reach_hop1": 0.1695,
+   "reach_hop2": 0.1441,
+   "reach_hop3plus": 0.4746,
    "packets": 3
   },
   "206": {
@@ -1281,6 +1662,9 @@
    "heard_relayed": 64,
    "reach_direct": 0.0763,
    "reach_relayed": 0.5424,
+   "reach_hop1": 0.0339,
+   "reach_hop2": 0.0254,
+   "reach_hop3plus": 0.4831,
    "packets": 3
   },
   "133": {
@@ -1291,6 +1675,9 @@
    "heard_relayed": 4,
    "reach_direct": 0.0253,
    "reach_relayed": 0.0253,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0063,
+   "reach_hop3plus": 0.019,
    "packets": 4
   },
   "199": {
@@ -1301,6 +1688,9 @@
    "heard_relayed": 125,
    "reach_direct": 0.0892,
    "reach_relayed": 0.7962,
+   "reach_hop1": 0.3121,
+   "reach_hop2": 0.2166,
+   "reach_hop3plus": 0.2675,
    "packets": 4
   },
   "231": {
@@ -1311,6 +1701,9 @@
    "heard_relayed": 101,
    "reach_direct": 0.0,
    "reach_relayed": 0.8559,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.3051,
+   "reach_hop3plus": 0.5508,
    "packets": 3
   },
   "73": {
@@ -1321,6 +1714,9 @@
    "heard_relayed": 109,
    "reach_direct": 0.0,
    "reach_relayed": 0.9316,
+   "reach_hop1": 0.0171,
+   "reach_hop2": 0.0427,
+   "reach_hop3plus": 0.8718,
    "packets": 3
   },
   "256": {
@@ -1331,6 +1727,9 @@
    "heard_relayed": 113,
    "reach_direct": 0.0255,
    "reach_relayed": 0.5765,
+   "reach_hop1": 0.0255,
+   "reach_hop2": 0.0459,
+   "reach_hop3plus": 0.5051,
    "packets": 5
   },
   "121": {
@@ -1341,6 +1740,9 @@
    "heard_relayed": 77,
    "reach_direct": 0.2564,
    "reach_relayed": 0.6581,
+   "reach_hop1": 0.3846,
+   "reach_hop2": 0.1709,
+   "reach_hop3plus": 0.1026,
    "packets": 3
   },
   "254": {
@@ -1351,6 +1753,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 5
   },
   "21": {
@@ -1361,6 +1766,9 @@
    "heard_relayed": 136,
    "reach_direct": 0.0462,
    "reach_relayed": 0.6974,
+   "reach_hop1": 0.1128,
+   "reach_hop2": 0.0974,
+   "reach_hop3plus": 0.4872,
    "packets": 5
   },
   "162": {
@@ -1371,6 +1779,9 @@
    "heard_relayed": 3,
    "reach_direct": 0.0,
    "reach_relayed": 0.0192,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0192,
    "packets": 4
   },
   "224": {
@@ -1381,6 +1792,9 @@
    "heard_relayed": 26,
    "reach_direct": 0.0254,
    "reach_relayed": 0.1102,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.1102,
    "packets": 6
   },
   "172": {
@@ -1391,6 +1805,9 @@
    "heard_relayed": 78,
    "reach_direct": 0.0,
    "reach_relayed": 0.661,
+   "reach_hop1": 0.0678,
+   "reach_hop2": 0.0932,
+   "reach_hop3plus": 0.5,
    "packets": 3
   },
   "202": {
@@ -1401,6 +1818,9 @@
    "heard_relayed": 87,
    "reach_direct": 0.0128,
    "reach_relayed": 0.5577,
+   "reach_hop1": 0.0064,
+   "reach_hop2": 0.0449,
+   "reach_hop3plus": 0.5064,
    "packets": 4
   },
   "141": {
@@ -1411,6 +1831,9 @@
    "heard_relayed": 38,
    "reach_direct": 0.0128,
    "reach_relayed": 0.2436,
+   "reach_hop1": 0.0513,
+   "reach_hop2": 0.0513,
+   "reach_hop3plus": 0.141,
    "packets": 4
   },
   "137": {
@@ -1421,6 +1844,9 @@
    "heard_relayed": 0,
    "reach_direct": 0.0,
    "reach_relayed": 0.0,
+   "reach_hop1": 0.0,
+   "reach_hop2": 0.0,
+   "reach_hop3plus": 0.0,
    "packets": 3
   },
   "307": {
@@ -1431,6 +1857,9 @@
    "heard_relayed": 208,
    "reach_direct": 0.0037,
    "reach_relayed": 0.7619,
+   "reach_hop1": 0.0366,
+   "reach_hop2": 0.0842,
+   "reach_hop3plus": 0.641,
    "packets": 7
   },
   "177": {
@@ -1441,6 +1870,9 @@
    "heard_relayed": 92,
    "reach_direct": 0.0,
    "reach_relayed": 0.7797,
+   "reach_hop1": 0.0254,
+   "reach_hop2": 0.1186,
+   "reach_hop3plus": 0.6356,
    "packets": 3
   },
   "97": {
@@ -1451,6 +1883,9 @@
    "heard_relayed": 68,
    "reach_direct": 0.047,
    "reach_relayed": 0.2906,
+   "reach_hop1": 0.0256,
+   "reach_hop2": 0.0342,
+   "reach_hop3plus": 0.2308,
    "packets": 6
   },
   "244": {
@@ -1461,6 +1896,9 @@
    "heard_relayed": 75,
    "reach_direct": 0.0581,
    "reach_relayed": 0.4839,
+   "reach_hop1": 0.0452,
+   "reach_hop2": 0.0452,
+   "reach_hop3plus": 0.3935,
    "packets": 4
   }
  }
