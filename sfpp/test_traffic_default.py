@@ -50,6 +50,12 @@ class NeutralDefault(unittest.TestCase):
         self.assertAlmostEqual(text.per_hour, 0.16)
         self.assertEqual(text.role_rates, ())
 
+    def test_a_measured_directed_class_can_be_dropped(self):
+        opts = C.build_parser().parse_args(
+            ["--drop-class", "nodeinfo_directed,traceroute,neighbourinfo_nolora"])
+        self.assertEqual(opts.drop_class,
+                         [["nodeinfo_directed", "traceroute", "neighbourinfo_nolora"]])
+
     def test_the_profile_hop_start_share_is_the_measured_one(self):
         doc = traffic.profile_document("westcoast-capture")
         share = {int(k): v for k, v in doc["hop_start_share"].items()}

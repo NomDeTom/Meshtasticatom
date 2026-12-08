@@ -11552,7 +11552,14 @@ def _index_bytes(text):
     return int(index), int(value)
 
 
-DROP_CLASSES = ("position", "telemetry", "nodeinfo", "text", "dm")
+DROP_CLASSES = (
+    "position", "telemetry", "nodeinfo", "text", "dm",
+    "store_forward", "node_status", "mesh_beacon", "neighbourinfo",
+    "nodeinfo_directed", "position_directed", "routing", "traceroute",
+    "neighbourinfo_nolora", "map_report",
+    # the 21.7-day named profile's classes
+    "nodeinfo_reply", "pki_dm", "routing_ack", "position_request",
+)
 
 
 def _drop_classes(text):
