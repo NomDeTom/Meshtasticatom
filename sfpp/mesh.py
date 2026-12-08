@@ -2571,6 +2571,7 @@ class Mesh:
         availability_penalty_offset=0.0,
         availability_first_hop_only=False,
         background_busy_percent=0.0,
+        background_collision=False,
         node_noise_dbm=None,
         link_spread=None,
         ignore_relays=None,
@@ -2625,6 +2626,8 @@ class Mesh:
         self.availability_first_hop_only = bool(availability_first_hop_only)
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
+        self.background_collision = bool(background_collision)
+        self.background_interferer_rssi = None
         self.b_neighbours = None
         self.b_tx_airtime_ms_by_node = None
         self.away_from_a = {}
@@ -2767,6 +2770,7 @@ class Mesh:
             "cancelled_reach_lost": 0,
             "receptions": 0,
             "lost_to_collision": 0,
+            "lost_to_background": 0,
             # Both sides of one draw: lost where a static floor would have delivered, and
             # delivered where it would have dropped. Neither costs an extra random number.
             "lost_to_noise_excursion": 0,
@@ -4212,6 +4216,22 @@ class Mesh:
                 if trace is not None:
                     trace["audience"][str(rx)] = "collision"
                 continue
+            if self.background_collision and self.background_interferer_rssi is not None:
+                # The capture's channel carries traffic this run never composes. Its busy
+                # fraction is the node's background_busy_percent; when an external frame is
+                # in flight, a packet weaker than the interferer by the capture threshold is
+                # lost. The interferer sits at the world's median link RSSI (data-derived),
+                # so the loss falls on the weak/far links.
+                duty = self.nodes[rx].background_busy_percent / 100.0
+                if duty > 0 and self.rng.random() < duty and (
+                    rssi
+                    < self.background_interferer_rssi
+                    + self.conf.COLLISION_CAPTURE_THRESHOLD_DB
+                ):
+                    self.stats["lost_to_background"] += 1
+                    if trace is not None:
+                        trace["audience"][str(rx)] = "background"
+                    continue
             if self.noise is not None and self.noise.wiped(tx.start, tx.end):
                 # Periodic interference does not care what the link budget is.
                 self.stats["wiped_by_periodic"] += 1
@@ -6835,6 +6855,7 @@ def build(
     availability_penalty_offset=0.0,
     availability_first_hop_only=False,
     background_busy_percent=0.0,
+    background_collision=False,
     link_reference_preset=None,
     tm_rate_window_s=0.0,
     tm_rate_max_packets=0,
@@ -7006,6 +7027,7 @@ def build(
         availability_penalty_offset=availability_penalty_offset,
         availability_first_hop_only=availability_first_hop_only,
         background_busy_percent=background_busy_percent,
+        background_collision=background_collision,
         link_reference_preset=link_reference_preset,
         node_noise_dbm=node_noise,
         link_spread=(
@@ -7067,6 +7089,17 @@ def build(
             mesh.tx_gain[i] += AMPLIFIERS["high"][0]
             mesh.rx_gain[i] += AMPLIFIERS["high"][1]
         mesh._build_links()
+
+    if background_collision:
+        values = [
+            mesh.rssi[i][j]
+            for i in range(node_count)
+            for j in mesh.neighbours[i]
+            if i != j and mesh.rssi[i][j] > -900
+        ]
+        mesh.background_interferer_rssi = (
+            sorted(values)[len(values) // 2] if values else None
+        )
 
     by_degree = sorted(range(node_count), key=lambda i: -len(mesh.neighbours[i]))
     if role_placement == "inverse":

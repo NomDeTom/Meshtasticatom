@@ -3920,6 +3920,31 @@ class TextDeliveryPaths(unittest.TestCase):
         self.assertIsInstance(vectors["position"], list)
 
 
+class BackgroundCollision(unittest.TestCase):
+    def test_a_background_frame_loses_the_weak_links(self):
+        conf = M.make_config()
+        conf.CHANNEL_UTIL_TX_GATE_ENABLED = False
+        mesh = M.build(
+            conf, 12, 1500.0, random.Random(5), hop_limit=3, profile="2.8",
+            min_dist=50.0, background_busy_percent=100.0, background_collision=True,
+        )
+        self.assertIsNotNone(mesh.background_interferer_rssi)
+        for peer in range(1, len(mesh.nodes)):
+            mesh.note_heard(peer, 0)
+        before = mesh.stats["lost_to_background"]
+        mesh.originate(0, 3, 20, kind="position")
+        mesh.run(10000)
+        self.assertGreater(mesh.stats["lost_to_background"] - before, 0)
+
+    def test_the_same_run_without_the_flag_is_unchanged(self):
+        conf = M.make_config()
+        mesh = M.build(
+            conf, 12, 1500.0, random.Random(5), hop_limit=3, profile="2.8",
+            min_dist=50.0, background_busy_percent=100.0, background_collision=False,
+        )
+        self.assertIsNone(mesh.background_interferer_rssi)
+
+
 class SeedSpread(unittest.TestCase):
     """Three seeds reported as one number is a difference nobody can size against the draw."""
 

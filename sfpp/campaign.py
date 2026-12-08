@@ -1581,6 +1581,7 @@ class Campaign:
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
+            background_collision=getattr(opts, "background_collision", False),
             link_reference_preset=(
                 getattr(self.scenario, "link_reference_preset", None)
                 if self.scenario is not None
@@ -12568,6 +12569,12 @@ def build_parser():
         type=float,
         default=0.0,
         help="sensitivity arm: percent channel time with no packet, added to every node's utilisation",
+    )
+    ap.add_argument(
+        "--background-collision",
+        action="store_true",
+        help="the background busy time also collides with mesh receptions: an external frame "
+        "at the world's median link RSSI, lost by links below the capture threshold",
     )
     ap.add_argument(
         "--archive-selection",

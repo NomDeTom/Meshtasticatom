@@ -40,6 +40,11 @@
    "--background-busy-percent",
    "7.73",
    "--capture-collision"
+  ],
+  "neutral-bg-physical": [
+   "--background-busy-percent",
+   "7.73",
+   "--background-collision"
   ]
  },
  "cells": {
