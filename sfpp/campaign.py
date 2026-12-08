@@ -2462,7 +2462,7 @@ class Campaign:
                 packet.id,
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
                  "hearings": [], "direct": set(), "sender": None,
-                 "sim_t": self.mesh.now},
+                 "sim_t": self.mesh.now, "at_hop": {}},
             )
             entry["sender"] = packet.origin
             if packet.hops_taken() == 0:
@@ -2486,11 +2486,13 @@ class Campaign:
             entry = heard.setdefault(
                 packet.id,
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
-                 "hearings": [], "direct": set(), "sender": packet.origin},
+                 "hearings": [], "direct": set(), "sender": packet.origin,
+                 "at_hop": {}},
             )
             entry["nodes"] += 1
             entry["observers"].add(node.index)
             hop = packet.hops_taken()
+            entry["at_hop"].setdefault(hop, set()).add(node.index)
             entry["hops"].append(hop)
             entry["hearings"].append((hop, float(snr) if snr is not None else None))
             if snr is not None:
@@ -4753,6 +4755,7 @@ class Campaign:
                 "direct": set(),
                 "sender": packet.origin,
                 "sim_t": self.mesh.now,
+                "at_hop": {},
             },
         )
 
@@ -10935,6 +10938,20 @@ class Campaign:
                     out[name]["observer_three_state_relayed_by_source"] = {
                         str(src): reach_mod.aggregate(rows)
                         for src, rows in sorted(relayed_by_source.items())
+                    }
+                    hop_by_source = {}
+                    for entry in observed.values():
+                        up = self._up_at(entry.get("sim_t"))
+                        src = entry["sender"]
+                        for label, row in reach_mod.hop_states(
+                                entry.get("at_hop") or {}, up,
+                                self._target_observers).items():
+                            hop_by_source.setdefault(label, {}).setdefault(
+                                src, []).append(row)
+                    out[name]["observer_three_state_by_hop_by_source"] = {
+                        label: {str(src): reach_mod.aggregate(rows)
+                                for src, rows in sorted(by_src.items())}
+                        for label, by_src in hop_by_source.items()
                     }
             if name in self.archived_kinds and name != "text":
                 out[name]["repair"] = self._class_repair(name)

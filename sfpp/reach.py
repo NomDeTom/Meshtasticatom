@@ -36,3 +36,12 @@ def aggregate(rows):
 def parts(direct, heard, up, observers):
     """Split a packet's heard set into the direct (hop 0) and relayed parts, same up mask."""
     return states(direct, up, observers), states(heard - direct, up, observers)
+
+
+def hop_states(at_hop, up, observers):
+    """Per-packet heard sets split by the observer's hop count: 1, 2, and 3+."""
+    groups = {"1": set(at_hop.get(1, ())), "2": set(at_hop.get(2, ())), "3+": set()}
+    for hop, heard in at_hop.items():
+        if int(hop) >= 3:
+            groups["3+"].update(heard)
+    return {label: states(heard, up, observers) for label, heard in groups.items()}
