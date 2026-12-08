@@ -34,5 +34,18 @@ class Specs(unittest.TestCase):
                                 parsed.topology_file)
 
 
+class SimValiditySpec(unittest.TestCase):
+    def test_v5_and_relay_control_arms_parse(self):
+        name = "westcoast-sim-validity.json"
+        spec = json.loads((ROOT / "campaigns" / name).read_text(encoding="utf-8"))
+        self.assertEqual(set(spec["arms"]), {"v5-k05", "relayrole-k05"})
+        self.assertEqual(spec["seeds"], [7, 11, 13])
+        parser = campaign.build_parser()
+        for cell_args in spec["arms"].values():
+            parsed = parser.parse_args(spec["base"] + cell_args)
+            self.assertTrue((ROOT.parent / parsed.topology_file).is_file(),
+                            parsed.topology_file)
+
+
 if __name__ == "__main__":
     unittest.main()

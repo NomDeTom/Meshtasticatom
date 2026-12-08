@@ -721,6 +721,34 @@ class ObserverCensus(unittest.TestCase):
         self.assertEqual(entry["nodes"], 1)
         self.assertEqual(entry["direct"], {1})
 
+    def test_class_report_histograms_observer_receivers_including_none(self):
+        dummy = SimpleNamespace(
+            generator=SimpleNamespace(originated={"position": 4}),
+            heard_by_class={},
+            observer_by_class={"position": {
+                1: {"nodes": 2, "observers": {1}, "hops": [], "snr": [],
+                    "direct": {1}, "sender": 0, "at_hop": {}, "sim_t": 0.0},
+                2: {"nodes": 0, "observers": set(), "hops": [], "snr": [],
+                    "direct": set(), "sender": 0, "at_hop": {}, "sim_t": 0.0},
+                3: {"nodes": 2, "observers": {1, 2}, "hops": [], "snr": [],
+                    "direct": set(), "sender": 0, "at_hop": {}, "sim_t": 0.0}}},
+            opts=SimpleNamespace(nodes=10),
+            mesh=SimpleNamespace(airtime_by_kind={}, stats={"airtime_ms": 0.0},
+                                 fixed_links={}),
+            scenario=SimpleNamespace(),
+            archived_kinds=set(),
+            archive_by_class={},
+            _target_observers={1, 2},
+            _holdout_observers=set(),
+            observer_mask=None,
+            _observer_direct_bins=lambda *args, **kwargs: {},
+            _dist=campaign.Campaign._dist,
+        )
+        report = campaign.Campaign._class_report(dummy)
+        self.assertEqual(
+            report["position"]["observer_receivers_per_packet_histogram"],
+            {"0": 1, "2": 2})
+
     def test_direct_bins_use_the_link_snr_and_any_direct_copy(self):
         observed = {1: {"sender": 0, "direct": {1}}}
         bins = campaign.Campaign._observer_direct_bins(
