@@ -1,0 +1,62 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sfpp-ab-frozen-v5",
+  "question": "On the frozen v5 world at the NYC text rate, which SF++ use case beats baseline flood on delivery, latency, airtime and duty-cycle cost, and does the gain survive at twice the text rate and twice the load? One seed, bracketing each variant's main knob.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours", "6",
+    "--warmup-hours", "1",
+    "--region", "US",
+    "--preset", "MEDIUM_FAST",
+    "--topology-file", "sfpp/worlds/314_westcoast-v5/314_westcoast-v5-topology.json",
+    "--observed-per-role-rates",
+    "--no-congestion-scaling",
+    "--text-per-hour", "0.16",
+    "--availability-k", "0.5",
+    "--topology-inclusion", "all",
+    "--density", "1.0",
+    "--servers", "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection"
+  ],
+  "arms": {
+    "flood": ["--baseline"],
+    "sfpp": ["--mvp"],
+    "reach-x2": ["--mvp", "--text-per-hour", "0.32"],
+    "capacity-x2": ["--mvp", "--density", "2.0"],
+    "infill-full": ["--mvp", "--overhear-fraction", "1.0"],
+    "infill-half": ["--mvp", "--overhear-fraction", "0.5"],
+    "cache-s10": [
+      "--mvp", "--second-channel-preset", "SHORT_FAST", "--back-channel", "evidence",
+      "--second-channel-client-sessions", "--second-channel-session-interval-min", "10"
+    ],
+    "cache-s30": [
+      "--mvp", "--second-channel-preset", "SHORT_FAST", "--back-channel", "evidence",
+      "--second-channel-client-sessions", "--second-channel-session-interval-min", "30"
+    ],
+    "combo-evidence": [
+      "--mvp", "--second-channel-preset", "SHORT_FAST", "--back-channel", "evidence",
+      "--archive-selection", "greedy-bottom-fifth", "--second-channel-client-sessions",
+      "--second-channel-session-interval-min", "30"
+    ],
+    "combo-designed": [
+      "--mvp", "--second-channel-preset", "SHORT_FAST", "--back-channel", "designed",
+      "--archive-selection", "greedy-bottom-fifth", "--second-channel-client-sessions",
+      "--second-channel-session-interval-min", "30"
+    ]
+  },
+  "cells": {
+    "main": []
+  },
+  "seeds": [7],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sfpp-ab-frozen-v5-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true
+}
