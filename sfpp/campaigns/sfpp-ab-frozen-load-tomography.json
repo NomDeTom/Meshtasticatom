@@ -1,0 +1,117 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "sfpp-ab-frozen-load-tomography",
+  "question": "On the frozen tomography world, does the SF++ delivery gain over baseline flood hold at the NYC text rate and at twice and four times it, and does it hold on a second seed? Flood, shipped SF++ and the evidence-back-link combination only, at 0.16/0.32/0.64 texts per node-hour, seeds 7 and 11.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "1",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--topology-file",
+    "sfpp/worlds/314_westcoast-v4-1-tomography/314_westcoast-v4-1-tomography-topology.json",
+    "--observed-per-role-rates",
+    "--no-congestion-scaling",
+    "--text-per-hour",
+    "0.16",
+    "--availability-k",
+    "0.35",
+    "--topology-inclusion",
+    "all",
+    "--density",
+    "1.0",
+    "--servers",
+    "10",
+    "--snr-jitter",
+    "--capture-collision",
+    "--track-detection"
+  ],
+  "arms": {
+    "flood": [
+      "--baseline"
+    ],
+    "sfpp": [
+      "--mvp"
+    ],
+    "combo-evidence": [
+      "--mvp",
+      "--second-channel-preset",
+      "SHORT_FAST",
+      "--back-channel",
+      "evidence",
+      "--archive-selection",
+      "greedy-bottom-fifth",
+      "--second-channel-client-sessions",
+      "--second-channel-session-interval-min",
+      "30"
+    ],
+    "flood-r32": [
+      "--baseline",
+      "--text-per-hour",
+      "0.32"
+    ],
+    "sfpp-r32": [
+      "--mvp",
+      "--text-per-hour",
+      "0.32"
+    ],
+    "combo-r32": [
+      "--mvp",
+      "--second-channel-preset",
+      "SHORT_FAST",
+      "--back-channel",
+      "evidence",
+      "--archive-selection",
+      "greedy-bottom-fifth",
+      "--second-channel-client-sessions",
+      "--second-channel-session-interval-min",
+      "30",
+      "--text-per-hour",
+      "0.32"
+    ],
+    "flood-r64": [
+      "--baseline",
+      "--text-per-hour",
+      "0.64"
+    ],
+    "sfpp-r64": [
+      "--mvp",
+      "--text-per-hour",
+      "0.64"
+    ],
+    "combo-r64": [
+      "--mvp",
+      "--second-channel-preset",
+      "SHORT_FAST",
+      "--back-channel",
+      "evidence",
+      "--archive-selection",
+      "greedy-bottom-fifth",
+      "--second-channel-client-sessions",
+      "--second-channel-session-interval-min",
+      "30",
+      "--text-per-hour",
+      "0.64"
+    ]
+  },
+  "cells": {
+    "main": []
+  },
+  "seeds": [
+    7,
+    11
+  ],
+  "parallel": 1,
+  "memory_max": "1500M",
+  "timeout_s": 3600,
+  "output": "/home/user/Meshtasticatom-sim-results/sfpp-ab-frozen-load-tomography-{sha}",
+  "paired": false,
+  "no_absence": false,
+  "charts": true
+}
