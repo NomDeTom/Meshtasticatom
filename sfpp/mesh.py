@@ -1418,24 +1418,31 @@ class RadioChannel:
         self.sense_until = 0.0
         self.busy_until = 0.0
         self.util_ring = [0.0] * 6
+        self.util_cat = {k: [0.0] * 6 for k in ("own_tx", "rx_first", "rx_dup", "rx_all", "background")}
+        self.util_cat_index = 0
         self.util_index = 0
         self.util_epoch = 0.0
         self.tx_ring = [0.0] * 60
         self.tx_index = 0
         self.tx_epoch = 0.0
 
-    def log_airtime(self, now, ms):
+    def log_airtime(self, now, ms, kind=None):
         elapsed = int((now - self.util_epoch) // 10000.0)
         if elapsed > 0:
             if elapsed >= len(self.util_ring):
                 self.util_ring = [0.0] * len(self.util_ring)
+                self.util_cat = {k: [0.0] * len(self.util_ring) for k in self.util_cat}
                 self.util_index = 0
             else:
                 for _ in range(elapsed):
                     self.util_index = (self.util_index + 1) % len(self.util_ring)
                     self.util_ring[self.util_index] = 0.0
+                    for ring in self.util_cat.values():
+                        ring[self.util_index] = 0.0
             self.util_epoch += elapsed * 10000.0
         self.util_ring[self.util_index] += ms
+        if kind in self.util_cat:
+            self.util_cat[kind][self.util_index] += ms
 
     def sense_busy(self, start, end):
         charged = max(0.0, end - max(start, self.sense_until))
@@ -1449,7 +1456,13 @@ class RadioChannel:
         self.log_airtime(now, 0.0)
         return (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
 
-    def log_tx_airtime(self, now, ms):
+    def channel_utilization_breakdown(self, now):
+        self.log_airtime(now, 0.0)
+        scale = 100.0 / (len(self.util_ring) * 10000.0)
+        return {k: round(sum(v) * scale, 4) for k, v in self.util_cat.items()}
+
+    def log_tx_airtime(self, now, ms, kind="own_tx"):
+        self.log_airtime(now, ms, kind=kind)
         elapsed = int((now - self.tx_epoch) // 60000.0)
         if elapsed > 0:
             if elapsed >= len(self.tx_ring):
