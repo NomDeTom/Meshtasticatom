@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "westcoast-v41-base",
- "question": "The logged new base and its availability-off pair: does the RX_ALL-corrected base at k=0.5 reproduce the bracket, and what does availability-off give on the same world/profile, against per-router chutil/airutil and the histogram?",
+ "question": "Logged new base and availability-off pair: RX_ALL-corrected v4.1/noexternal at k=0.5 vs availability-off, on per-router chutil/airutil and the histogram.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -24,7 +24,8 @@
   "1.0",
   "--traffic-profile",
   "westcoast-capture-noexternal",
-  "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+  "--availability-k",
+  "0.5",
   "--topology-file",
   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json"
  ],
