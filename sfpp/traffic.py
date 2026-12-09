@@ -1045,6 +1045,10 @@ def _class_from_json(row):
         router_per_hour=row.get("router_per_hour"),
         reply_to=row.get("reply_to"),
         role_rates=tuple((k, float(v)) for k, v in (row.get("role_rates") or {}).items()),
+        role_spread=tuple(
+            (k, tuple(float(x) for x in v))
+            for k, v in (row.get("role_spread") or {}).items()
+        ),
         nolora=bool(row.get("nolora", False)),
         node_rates=tuple((int(k), float(v)) for k, v in (row.get("node_rates") or {}).items()),
         hop_limit_zero=bool(row.get("hop_limit_zero", False)),

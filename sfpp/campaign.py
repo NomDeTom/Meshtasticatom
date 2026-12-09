@@ -464,7 +464,11 @@ def _traffic_class(opts, cls):
                 cls = replace(cls, router_per_hour=3600.0 / max(float(seconds), 43200.0))
             elif cls.name == "telemetry":
                 cls = replace(cls, router_per_hour=3600.0 / float(seconds))
-        elif getattr(opts, "observed_per_role_rates", False) and cls.name in T.OBSERVED_ROLE_SPREAD:
+        elif (
+            getattr(opts, "observed_per_role_rates", False)
+            and not cls.role_spread
+            and cls.name in T.OBSERVED_ROLE_SPREAD
+        ):
             cls = replace(
                 cls, role_spread=tuple(T.OBSERVED_ROLE_SPREAD[cls.name].items())
             )
