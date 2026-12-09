@@ -24,8 +24,6 @@
   "1.0",
   "--traffic-profile",
   "westcoast-capture-noexternal",
-  "--availability-k",
-  "0.5",
   "--topology-file",
   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json"
  ],
