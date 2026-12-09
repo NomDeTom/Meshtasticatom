@@ -1899,6 +1899,8 @@ class Node:
                     self.tx_ring[self.tx_index] = 0.0
             self.tx_epoch += elapsed * 60000.0
         self.tx_ring[self.tx_index] += ms
+        # The firmware's channelUtilization also counts our own TX (airtime.cpp:42-52).
+        self.log_airtime(now, ms, kind="own_tx")
 
     def utilization_tx_percent(self, now):
         """AirTime::utilizationTXPercent - the share of the last hour we spent transmitting."""
