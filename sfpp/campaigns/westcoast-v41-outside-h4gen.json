@@ -29,6 +29,8 @@
  ],
  "arms": {
   "h4gen": [
+   "--availability-k",
+   "0.5",
    "--topology-file",
    "sfpp/worlds/314_westcoast-v5-outside-measured/1072_westcoast-v5-outside-measured-topology.json"
   ]
