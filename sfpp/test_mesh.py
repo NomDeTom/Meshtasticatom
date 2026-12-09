@@ -2145,11 +2145,14 @@ class ExtraRepeats(unittest.TestCase):
         self.assertEqual(mesh.stats["extra_repeats_suppressed"], 1)
 
     def test_our_own_transmit_share_forces_it_too(self):
-        """utilizationTXPercent is measured over an hour, not over the 60 s channel window."""
+        """utilizationTXPercent is measured over an hour; own TX also counts in channel util."""
         mesh = self.mesh()
-        mesh.nodes[0].log_tx_airtime(0.0, 0.05 * 3600_000.0)  # 5% of the hour
-        self.assertGreater(mesh.nodes[0].utilization_tx_percent(0.0), 4.0)
-        self.assertLess(mesh.nodes[0].channel_utilization_percent(0.0), 10.0)
+        # Spread 5% of the hour evenly (3000 ms per minute) so the hourly TX share is 5% and
+        # the 60 s channel window sees the same 5%, which is what a real 5% duty cycle does.
+        for minute in range(60):
+            mesh.nodes[0].log_tx_airtime(minute * 60000.0, 0.05 * 60000.0)
+        self.assertGreater(mesh.nodes[0].utilization_tx_percent(59 * 60000.0), 4.0)
+        self.assertLess(mesh.nodes[0].channel_utilization_percent(59 * 60000.0), 10.0)
         self.assertTrue(mesh._should_cancel_dupe(0, self.text()))
 
     def test_a_dense_neighbourhood_forces_it_too(self):
