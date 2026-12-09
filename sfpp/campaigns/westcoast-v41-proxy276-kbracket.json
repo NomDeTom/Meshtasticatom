@@ -1,0 +1,62 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-proxy276-kbracket",
+ "question": "Suppression bracket at 276 proxies (volume held): k=0/0.25/0.5, one seed, panel AND in-world histogram per arm - where do the two yardsticks cross?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--traffic-profile",
+  "westcoast-capture-noexternal"
+ ],
+ "arms": {
+  "k0": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-proxy276-mute/topology.json"
+  ],
+  "k025": [
+   "--availability-k",
+   "0.25",
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-proxy276-mute/topology.json"
+  ],
+  "k05": [
+   "--availability-k",
+   "0.5",
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-proxy276-mute/topology.json"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 3,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "k0",
+   "k025",
+   "k05"
+  ],
+  "test": []
+ }
+}
