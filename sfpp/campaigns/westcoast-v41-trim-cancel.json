@@ -1,0 +1,55 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-trim-cancel",
+ "question": "Trim + extra-repeats: does loosening reach-lost cancellation raise router airutil toward real and recover the 30+ toward 38%, with chutil held near the trim and the 1-bin kept?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--traffic-profile",
+  "westcoast-capture-noexternal",
+  "--availability-k",
+  "0.5"
+ ],
+ "arms": {
+  "trim_cancel": [
+   "--availability-k",
+   "0.5",
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-trim/topology.json",
+   "--extra-repeats"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 2,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "trim_cancel"
+  ],
+  "test": []
+ }
+}
