@@ -1,0 +1,52 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "westcoast-v41-proxy276-k10-control",
+  "question": "Unstretched 276-proxy world at availability k=1.0, same flags as the s-bracket: does the far share come from the mute proxies rather than the stretch?",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "0",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--protocol",
+    "none",
+    "--topology-inclusion",
+    "all",
+    "--no-position-floor",
+    "--no-position-relay-dedup",
+    "--density",
+    "1.0",
+    "--traffic-profile",
+    "westcoast-capture-noexternal"
+  ],
+  "arms": {
+    "k10": [
+      "--availability-k",
+      "1.0",
+      "--topology-file",
+      "sfpp/worlds/314_westcoast-v4-1-proxy276-mute/topology.json"
+    ]
+  },
+  "cells": {
+    "main": []
+  },
+  "seeds": [
+    7,
+    11,
+    13
+  ],
+  "parallel": 3,
+  "roles": {
+    "no_sfpp": [],
+    "sfpp": [
+      "k10"
+    ],
+    "test": []
+  }
+}
