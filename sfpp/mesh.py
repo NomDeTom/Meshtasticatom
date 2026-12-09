@@ -1474,6 +1474,8 @@ class RadioChannel:
                     self.tx_ring[self.tx_index] = 0.0
             self.tx_epoch += elapsed * 60000.0
         self.tx_ring[self.tx_index] += ms
+        # The firmware's channelUtilization also counts our own TX (airtime.cpp:42-52).
+        self.log_airtime(now, ms, kind="own_tx")
 
 
 class Node:
@@ -1520,6 +1522,7 @@ class Node:
         "route_health",
         "reliable",
         "util_ring",
+        "util_cat",
         "util_index",
         "util_epoch",
         "tx_ring",
@@ -1633,6 +1636,7 @@ class Node:
         # AirTime's 6 x 10 s ring of channel-busy milliseconds. Counts our own transmissions and
         # every packet we could hear, which is what channelUtilizationPercent() reports.
         self.util_ring = [0.0] * 6
+        self.util_cat = {k: [0.0] * 6 for k in ("own_tx", "rx_first", "rx_dup", "rx_all", "background")}
         self.util_index = 0
         self.util_epoch = 0.0
         # AirTime's TX ring: 60 x 1 minute of our own transmit time, which is a different window
@@ -1836,19 +1840,24 @@ class Node:
             # would restore the suppression the eviction just gave up.
             self.seen.pop(oldest, None)
 
-    def log_airtime(self, now, ms):
+    def log_airtime(self, now, ms, kind=None):
         """Add busy milliseconds to the current 10 s bucket, rolling the ring as time passes."""
         elapsed = int((now - self.util_epoch) // 10000.0)
         if elapsed > 0:
             if elapsed >= len(self.util_ring):
                 self.util_ring = [0.0] * len(self.util_ring)
+                self.util_cat = {k: [0.0] * len(self.util_ring) for k in self.util_cat}
                 self.util_index = 0
             else:
                 for _ in range(elapsed):
                     self.util_index = (self.util_index + 1) % len(self.util_ring)
                     self.util_ring[self.util_index] = 0.0
+                    for ring in self.util_cat.values():
+                        ring[self.util_index] = 0.0
             self.util_epoch += elapsed * 10000.0
         self.util_ring[self.util_index] += ms
+        if kind in self.util_cat:
+            self.util_cat[kind][self.util_index] += ms
 
     def sense_busy(self, start, end):
         """Charge the channel-busy time this radio could actually observe over [start, end].
@@ -1866,6 +1875,13 @@ class Node:
         self.log_airtime(now, 0.0)  # roll the ring forward before reading it
         measured = (sum(self.util_ring) / (len(self.util_ring) * 10000.0)) * 100.0
         return min(100.0, measured + self.background_busy_percent)
+
+    def channel_utilization_breakdown(self, now):
+        self.log_airtime(now, 0.0)
+        scale = 100.0 / (len(self.util_ring) * 10000.0)
+        out = {k: round(sum(v) * scale, 4) for k, v in self.util_cat.items()}
+        out["background"] = round(out.get("background", 0.0) + self.background_busy_percent, 4)
+        return out
 
     def log_tx_airtime(self, now, ms):
         """AirTime's second ring: our own transmissions only, per minute over the last hour.
@@ -4225,6 +4241,12 @@ class Mesh:
                         tx.tx_node, rx, packet.id
                     ) >= probability:
                         self.stats["lost_to_availability"] += 1
+                        # A detected-but-undecoded frame still occupies the channel: RX_ALL
+                        # (airtime.cpp:42-52). Above the preamble/CAD floor it is charged to the
+                        # receiver's busy time and can block its TX gate; only below the floor
+                        # does it leave no trace.
+                        if rssi >= self.conf.current_preset["cad_threshold"]:
+                            self.nodes[rx].log_airtime(tx.end, max(0.0, tx.end - tx.start), kind="rx_all")
                         if trace is not None:
                             trace["audience"][str(rx)] = "availability"
                         self._note_sr_loss(tx.tx_node, rx, packet)
