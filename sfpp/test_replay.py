@@ -197,6 +197,18 @@ class ReplayOrigination(unittest.TestCase):
         self.assertEqual(entry["observers"], set())
         self.assertEqual(entry["sender"], 4)
         self.assertEqual(entry["sim_t"], 123.0)
+        self.assertFalse(entry["proxy"])
+
+    def test_a_proxy_seed_carries_the_proxy_tag(self):
+        from . import campaign
+        from types import SimpleNamespace
+        fake = SimpleNamespace(observer_mask={}, observer_by_class={}, mesh=SimpleNamespace(now=1.0))
+        packet = SimpleNamespace(destination=campaign.M.BROADCAST, kind="position", portnum=3,
+                                 id=10, origin=4, proxy=True, tail=True)
+        campaign.Campaign._note_replay_origination(fake, 4, packet)
+        entry = fake.observer_by_class["position"][10]
+        self.assertTrue(entry["proxy"])
+        self.assertTrue(entry["tail"])
 
     def test_no_seed_without_a_mask(self):
         from . import campaign

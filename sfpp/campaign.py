@@ -4822,6 +4822,8 @@ class Campaign:
                 "hearings": [],
                 "direct": set(),
                 "sender": packet.origin,
+                "proxy": bool(getattr(packet, "proxy", False)),
+                "tail": bool(getattr(packet, "tail", False)),
                 "sim_t": self.mesh.now,
                 "at_hop": {},
             },
