@@ -1411,8 +1411,8 @@ class QueueEntry:
 class RadioChannel:
     """A second radio's own busy time and utilisation rings. No shared state with channel A."""
 
-    __slots__ = ("sense_until", "busy_until", "util_ring", "util_index", "util_epoch",
-                 "tx_ring", "tx_index", "tx_epoch")
+    __slots__ = ("sense_until", "busy_until", "util_ring", "util_cat", "util_cat_index",
+                 "util_index", "util_epoch", "tx_ring", "tx_index", "tx_epoch")
 
     def __init__(self):
         self.sense_until = 0.0
@@ -1474,8 +1474,6 @@ class RadioChannel:
                     self.tx_ring[self.tx_index] = 0.0
             self.tx_epoch += elapsed * 60000.0
         self.tx_ring[self.tx_index] += ms
-        # The firmware's channelUtilization also counts our own TX (airtime.cpp:42-52).
-        self.log_airtime(now, ms, kind="own_tx")
 
 
 class Node:
@@ -1899,8 +1897,6 @@ class Node:
                     self.tx_ring[self.tx_index] = 0.0
             self.tx_epoch += elapsed * 60000.0
         self.tx_ring[self.tx_index] += ms
-        # The firmware's channelUtilization also counts our own TX (airtime.cpp:42-52).
-        self.log_airtime(now, ms, kind="own_tx")
 
     def utilization_tx_percent(self, now):
         """AirTime::utilizationTXPercent - the share of the last hour we spent transmitting."""

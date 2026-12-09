@@ -13,24 +13,24 @@
  "advert_window_capacity": 48,
  "archive_channels": {
   "3": {
-   "air_util_tx_percent": 0.195,
-   "channel_util_percent": 1.736,
+   "air_util_tx_percent": 0.194,
+   "channel_util_percent": 1.767,
    "held_share": 1.0,
    "held_texts": 42,
    "live_text_share": 0.0,
    "live_texts": 0
   },
   "4": {
-   "air_util_tx_percent": 0.131,
-   "channel_util_percent": 1.736,
+   "air_util_tx_percent": 0.13,
+   "channel_util_percent": 1.767,
    "held_share": 1.0,
    "held_texts": 42,
    "live_text_share": 0.0,
    "live_texts": 0
   },
   "6": {
-   "air_util_tx_percent": 0.18,
-   "channel_util_percent": 1.736,
+   "air_util_tx_percent": 0.179,
+   "channel_util_percent": 1.767,
    "held_share": 1.0,
    "held_texts": 42,
    "live_text_share": 0.2381,
@@ -125,7 +125,7 @@
  "clock_skew_ms": 0.0,
  "coordination": "leaderless",
  "d19": {
-  "busiest_node_channel_util_p90": 2.279,
+  "busiest_node_channel_util_p90": 2.359,
   "busiest_node_degree": null,
   "busiest_node_index": 0,
   "busiest_node_role": "ROUTER",
@@ -675,49 +675,49 @@
      0.0
     ],
     "chutil_mean": [
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736,
-     1.736
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767,
+     1.767
     ],
     "chutil_p90": [
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279,
-     2.279
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359,
+     2.359
     ],
     "chutil_peak": [
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35,
-     3.35
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662,
+     3.662
     ],
     "duty_blocked": [
      0,
@@ -825,13 +825,13 @@
      0.0
     ],
     "tx_mean": [
-     0.503,
+     0.501,
      0.007,
-     0.005,
-     0.195,
-     0.131,
+     0.004,
+     0.194,
+     0.13,
      0.023,
-     0.18,
+     0.179,
      0.012,
      0.003,
      0.013,
@@ -840,13 +840,13 @@
      0.007
     ],
     "tx_peak": [
-     0.972,
+     0.983,
      0.014,
      0.011,
-     0.363,
+     0.369,
      0.284,
      0.031,
-     0.334,
+     0.339,
      0.024,
      0.013,
      0.02,
@@ -858,8 +858,8 @@
    "samples_every_s": 30.0,
    "summary": {
     "archive_nodes": 3,
-    "chutil_p90_max": 2.279,
-    "chutil_peak_max": 3.35,
+    "chutil_p90_max": 2.359,
+    "chutil_peak_max": 3.662,
     "duty_blocked_total": 0,
     "nodes_chutil_p90_ge_max": 0,
     "nodes_chutil_p90_ge_polite": 0,
@@ -880,21 +880,21 @@
       "node": 0,
       "sfpp_share": 0.9576,
       "sfpp_tx_s": 33.9,
-      "tx_peak": 0.972
+      "tx_peak": 0.983
      },
      {
       "archive": true,
       "node": 3,
       "sfpp_share": 0.9398,
       "sfpp_tx_s": 12.5,
-      "tx_peak": 0.363
+      "tx_peak": 0.369
      },
      {
       "archive": true,
       "node": 6,
       "sfpp_share": 1.0,
       "sfpp_tx_s": 12.2,
-      "tx_peak": 0.334
+      "tx_peak": 0.339
      },
      {
       "archive": true,
@@ -911,7 +911,7 @@
       "tx_peak": 0.031
      }
     ],
-    "tx_peak_max": 0.972,
+    "tx_peak_max": 0.983,
     "tx_peak_max_node": 0
    }
   },
@@ -1437,20 +1437,20 @@
   "next_hop_unicast": 0,
   "next_hop_unresolved": 0,
   "node_air_util_tx_percent": {
-   "max": 0.5034,
-   "mean": 0.0845,
-   "median": 0.0125,
+   "max": 0.5011,
+   "mean": 0.0841,
+   "median": 0.0124,
    "min": 0.003,
    "p10": 0.0045,
-   "p90": 0.1797
+   "p90": 0.1789
   },
   "node_channel_util_percent": {
-   "max": 1.7361,
-   "mean": 1.7361,
-   "median": 1.7361,
-   "min": 1.7361,
-   "p10": 1.7361,
-   "p90": 1.7361
+   "max": 1.7672,
+   "mean": 1.7672,
+   "median": 1.7672,
+   "min": 1.7672,
+   "p10": 1.7672,
+   "p90": 1.7672
   },
   "nodedb_evictions": 0,
   "nodes_brought_up": 1,
