@@ -2051,6 +2051,7 @@ def load_topology(path):
     points = [(float(row["x"]), float(row["y"])) for row in rows]
     roles = [str(row.get("role") or "CLIENT") for row in rows]
     relay_only = [bool(row.get("relay_only")) for row in rows]
+    rebroadcast_modes = [row.get("rebroadcast_mode") for row in rows]
     archives = [int(row["index"]) for row in rows if row.get("archive")]
     heights = (
         [
@@ -2162,6 +2163,7 @@ def load_topology(path):
         noise_level=noise,
         roles=roles,
         relay_only=relay_only,
+        rebroadcast_modes=rebroadcast_modes,
         archives=archives,
         links=links,
         link_reference_preset=payload.get("preset"),

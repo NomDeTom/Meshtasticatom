@@ -7225,6 +7225,10 @@ def build(
             node.rebroadcast_mode = REBROADCAST_LOCAL_ONLY
         else:
             node.rebroadcast_mode = REBROADCAST_ALL
+    if scenario is not None:
+        for node, mode in zip(nodes, getattr(scenario, "rebroadcast_modes", []) or []):
+            if mode:
+                node.rebroadcast_mode = mode
 
     if favourite_routers:
         # Hop preservation fires only between mutual favourites, so every router-like node

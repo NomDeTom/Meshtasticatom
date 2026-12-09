@@ -362,6 +362,8 @@ class Scenario:
     link_availability_source: dict = field(default_factory=dict)
     sense: list = field(default_factory=list)
     schema: str = None
+    # Per node, the world's recorded rebroadcast mode (None keeps the run/role default).
+    rebroadcast_modes: list = field(default_factory=list)
 
     def __len__(self):
         return len(self.points)
