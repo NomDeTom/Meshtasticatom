@@ -1,0 +1,62 @@
+{
+  "schema": "sfpp-campaign-spec-v1",
+  "name": "westcoast-v41-line4-replay",
+  "question": "Replay the capture's packets through the v4.1 world with the settled proxy emitters at k=0.5: pooled tail emitters near the gateways vs far. In-world shape is the pass metric; proxy/tail hearings are the diagnostic against the real outside 42.5/12.6/25.4.",
+  "tool": "campaign",
+  "world": "none",
+  "schedule": false,
+  "base": [
+    "--hours",
+    "6",
+    "--warmup-hours",
+    "1",
+    "--region",
+    "US",
+    "--preset",
+    "MEDIUM_FAST",
+    "--protocol",
+    "none",
+    "--topology-inclusion",
+    "all",
+    "--no-congestion-scaling",
+    "--no-position-floor",
+    "--no-position-relay-dedup",
+    "--density",
+    "1.0",
+    "--text-per-hour",
+    "0.0335",
+    "--availability-k",
+    "0.5"
+  ],
+  "arms": {
+    "near": [
+      "--topology-file",
+      "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+      "--replay",
+      "sfpp/replays/314_westcoast-v4-1-replay-tail-near.json"
+    ],
+    "far": [
+      "--topology-file",
+      "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+      "--replay",
+      "sfpp/replays/314_westcoast-v4-1-replay-tail-far.json"
+    ]
+  },
+  "cells": {
+    "main": []
+  },
+  "seeds": [
+    7,
+    11,
+    13
+  ],
+  "parallel": 2,
+  "roles": {
+    "no_sfpp": [],
+    "sfpp": [
+      "near",
+      "far"
+    ],
+    "test": []
+  }
+}
