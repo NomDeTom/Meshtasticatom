@@ -27,7 +27,7 @@
     "--availability-k",
     "0.5",
     "--topology-file",
-    "sfpp/worlds/314_westcoast-v4-1-s130/topology.json"
+    "sfpp/worlds/314_westcoast-v4-1-s130-obs44/topology.json"
   ],
   "arms": {
     "types": []
