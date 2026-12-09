@@ -45,6 +45,8 @@ def emit(generator, packet):
         no_lora=packet.get("nolora", False),
         reply_id=packet.get("reply_id", 0),
         skip_hop_policy=True,
+        proxy=bool(packet.get("proxy", False)),
+        tail=bool(packet.get("tail", False)),
     )
     if out is None:
         return

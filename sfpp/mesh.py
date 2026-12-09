@@ -6446,6 +6446,8 @@ class Mesh:
         preset=None,
         no_lora=False,
         skip_hop_policy=False,
+        proxy=False,
+        tail=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -6622,6 +6624,8 @@ class Mesh:
             aead_channel=aead_channel,
         )
         packet.no_lora = bool(no_lora)
+        packet.proxy = bool(proxy)
+        packet.tail = bool(tail)
         packet.channel = int(channel or 0)
         packet.preset = preset
         if spoof_origin is not None:

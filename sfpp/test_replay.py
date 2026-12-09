@@ -24,13 +24,17 @@ class FakeMesh:
 
     def originate(self, node, portnum, length, kind=None, hop_limit=None,
                   skip_hop_policy=False, destination=None, want_ack=False,
-                  want_response=False, no_lora=False, reply_id=0):
+                  want_response=False, no_lora=False, reply_id=0, proxy=False,
+                  tail=False):
         self.emitted.append((node, portnum, length, kind, hop_limit, skip_hop_policy))
         self.details.append({
             "destination": destination, "want_ack": want_ack,
             "want_response": want_response, "no_lora": no_lora, "reply_id": reply_id,
         })
-        return FakePacket()
+        packet = FakePacket()
+        packet.proxy = bool(proxy)
+        packet.tail = bool(tail)
+        return packet
 
 
 class FakeGenerator:
@@ -59,6 +63,16 @@ def data():
 
 
 class Count(unittest.TestCase):
+    def test_originate_sets_the_proxy_tag_before_delivery(self):
+        import random
+        from . import mesh as M
+
+        mesh = M.build(M.make_config(), 3, 1000.0, random.Random(1), hop_limit=3, profile="2.8")
+        packet = mesh.originate(0, 3, 20, proxy=True, tail=True)
+        self.assertIsNotNone(packet)
+        self.assertTrue(packet.proxy)
+        self.assertTrue(packet.tail)
+
     def test_a_proxy_packet_is_tagged_proxy_and_tail(self):
         mesh = FakeMesh()
         generator = FakeGenerator(mesh, {})
