@@ -1,0 +1,54 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-combine-stretch-multi",
+ "question": "Combine: SNR-stretch s1.3 + outside origination on measured links only (multi-link world, air 0.50 alone), k=1 - does the stretch cut 30+ toward 38 while measured links hold air above 0.11?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--traffic-profile",
+  "westcoast-capture-outside",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json"
+ ],
+ "arms": {
+  "combine": [
+   "--availability-k",
+   "1.0",
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside-multi-stretch/topology.json"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 3,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "combine"
+  ],
+  "test": []
+ }
+}
