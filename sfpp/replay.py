@@ -48,6 +48,8 @@ def emit(generator, packet):
     )
     if out is None:
         return
+    out.proxy = bool(packet.get("proxy", False))
+    out.tail = bool(packet.get("tail", False))
     if generator.warmup_until_ms and generator.mesh.now < generator.warmup_until_ms:
         generator.warmup_ids.add(out.id)
     generator._count(kind, packet["src"])

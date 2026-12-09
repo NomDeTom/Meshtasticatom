@@ -2528,6 +2528,8 @@ class Campaign:
                 packet.id,
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
                  "hearings": [], "direct": set(), "sender": None,
+                 "proxy": bool(getattr(packet, "proxy", False)),
+                 "tail": bool(getattr(packet, "tail", False)),
                  "sim_t": self.mesh.now, "at_hop": {}},
             )
             entry["sender"] = packet.origin
@@ -10326,6 +10328,8 @@ class Campaign:
                     "nodes": entry.get("nodes", 0),
                     "hop": min(entry["hops"]) if entry.get("hops") else None,
                     "sender": entry.get("sender"),
+                    "proxy": bool(entry.get("proxy", False)),
+                    "tail": bool(entry.get("tail", False)),
                 }
                 for kind, packets in self.observer_by_class.items()
                 for entry in packets.values()

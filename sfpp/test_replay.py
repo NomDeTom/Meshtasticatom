@@ -59,6 +59,23 @@ def data():
 
 
 class Count(unittest.TestCase):
+    def test_a_proxy_packet_is_tagged_proxy_and_tail(self):
+        mesh = FakeMesh()
+        generator = FakeGenerator(mesh, {})
+        returned = []
+        original = mesh.originate
+
+        def cap(*args, **kwargs):
+            packet = original(*args, **kwargs)
+            returned.append(packet)
+            return packet
+
+        mesh.originate = cap
+        replay.emit(generator, {"t": 0.0, "src": 3, "portnum": 3, "length": 20,
+                                "proxy": True, "tail": False, "hop_limit": 3})
+        self.assertTrue(returned[0].proxy)
+        self.assertFalse(returned[0].tail)
+
     def test_an_unlisted_kind_is_counted_not_a_key_error(self):
         gen = SimpleNamespace(
             originated={}, originated_by_role={}, warmup_until_ms=0, bin_ms=0,

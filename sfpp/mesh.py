@@ -924,6 +924,8 @@ class Packet:
         # NODENUM_BROADCAST_NO_LORA: the firmware does not put this packet on LoRa. It is an
         # uplink-only broadcast, so no relay and only the uplinking observer receives it.
         "no_lora",
+        "proxy",
+        "tail",
     )
 
     def __init__(
@@ -991,6 +993,9 @@ class Packet:
         self.channel = 0
         self.preset = None
         self.no_lora = False
+        # Instrumentation: an outside source emitted through a replay proxy (matched or pooled tail).
+        self.proxy = False
+        self.tail = False
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
