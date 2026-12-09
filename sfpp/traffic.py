@@ -1082,11 +1082,13 @@ _CAPTURE = load_profile("westcoast-capture")
 _NOEXTERNAL = load_profile("westcoast-capture-noexternal")
 _OUTSIDE = load_profile("westcoast-capture-outside")
 _SCALE35 = load_profile("westcoast-capture-scale35")
+_LINE3 = load_profile("westcoast-capture-noexternal-line3")
 _PROFILES = {
     "default": _CAPTURE,
     "westcoast-capture-noexternal": _NOEXTERNAL,
     "westcoast-capture-outside": _OUTSIDE,
     "westcoast-capture-scale35": _SCALE35,
+    "westcoast-capture-noexternal-line3": _LINE3,
     "broadcast-only": tuple(DEFAULT_MIX),
     "westcoast": tuple(_OBSERVED["westcoast"]) + _WESTCOAST,
     "eastcoast": tuple(_OBSERVED["eastcoast"]) + _EASTCOAST,
