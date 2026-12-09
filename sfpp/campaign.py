@@ -496,6 +496,46 @@ def truncated_short_id(message_hash, width_bits):
     return narrowed or 1  # zero is not a representable member
 
 
+BREAKDOWN_KEYS = ("own_tx", "rx_first", "rx_dup", "rx_all", "background")
+
+
+def mean_breakdown(samples):
+    """Average each channel-utilisation category over the run's samples for one node."""
+    n = len(samples)
+    if not n:
+        return {k: None for k in BREAKDOWN_KEYS}
+    return {k: round(sum(s.get(k, 0.0) for s in samples) / n, 4) for k in BREAKDOWN_KEYS}
+
+
+def router_trace_rows(nodes, util_samples, breakdown_samples, gate_blocks=None):
+    """Per-router chutil stats plus the run's mean split (own TX / RX first / RX dup / RX_ALL / background)."""
+    rows = []
+    for i, node in enumerate(nodes):
+        if node.role not in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE"):
+            continue
+        samples = util_samples[i] if i < len(util_samples) else []
+        bd = breakdown_samples[i] if i < len(breakdown_samples) else []
+        rows.append(
+            {
+                "index": i,
+                "role": node.role,
+                "n": len(samples),
+                "over25": round(sum(1 for x in samples if x > 25) / max(1, len(samples)), 3),
+                "over40": round(sum(1 for x in samples if x > 40) / max(1, len(samples)), 3),
+                "min": round(min(samples), 1) if samples else None,
+                "max": round(max(samples), 1) if samples else None,
+                "mean": round(sum(samples) / len(samples), 2) if samples else None,
+                "breakdown": mean_breakdown(bd),
+                "gate_blocks": (
+                    gate_blocks[i]
+                    if gate_blocks is not None and i < len(gate_blocks)
+                    else 0
+                ),
+            }
+        )
+    return rows
+
+
 class Placement:
     """Where the SF++ servers go. Each strategy answers a different version of the question."""
 
@@ -9701,6 +9741,7 @@ class Campaign:
         """
         self._util_samples = [[] for _ in self.mesh.nodes]
         self._tx_util_samples = [[] for _ in self.mesh.nodes]
+        self._util_breakdown_samples = [[] for _ in self.mesh.nodes]
 
         def tick():
             if self.mesh.now > self.duration_ms:
@@ -9711,6 +9752,9 @@ class Campaign:
                 )
                 self._tx_util_samples[index].append(
                     node.utilization_tx_percent(self.mesh.now)
+                )
+                self._util_breakdown_samples[index].append(
+                    node.channel_utilization_breakdown(self.mesh.now)
                 )
             self.mesh.at(self.mesh.now + interval_ms, tick)
 
@@ -10341,18 +10385,12 @@ class Campaign:
                     [round(x, 2) for x in samples] if self.mesh.nodes[i].role in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE") else None
                     for i, samples in enumerate(self._tx_util_samples)
                 ],
-                "router_trace": [
-                    {"index": i, "role": self.mesh.nodes[i].role,
-                     "n": len(samples),
-                     "over25": round(sum(1 for x in samples if x > 25) / max(1, len(samples)), 3),
-                     "over40": round(sum(1 for x in samples if x > 40) / max(1, len(samples)), 3),
-                     "min": round(min(samples), 1) if samples else None,
-                     "max": round(max(samples), 1) if samples else None,
-                     "mean": round(sum(samples) / len(samples), 2) if samples else None,
-                     "gate_blocks": self.mesh.duty_blocked_by_node[i] if hasattr(self.mesh, "duty_blocked_by_node") and i < len(self.mesh.duty_blocked_by_node) else 0}
-                    for i, samples in enumerate(self._util_samples)
-                    if self.mesh.nodes[i].role in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE")
-                ],
+                "router_trace": router_trace_rows(
+                    self.mesh.nodes,
+                    self._util_samples,
+                    getattr(self, "_util_breakdown_samples", []),
+                    getattr(self.mesh, "duty_blocked_by_node", None),
+                ),
                 "node_air_util_tx_values": [
                     round(sum(samples) / len(samples), 4) if samples else None
                     for samples in self._tx_util_samples

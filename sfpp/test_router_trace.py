@@ -30,5 +30,34 @@ class RouterTrace(unittest.TestCase):
         self.assertGreater(mesh.nodes[1].channel_utilization_breakdown(5000.0)["own_tx"], 0.0)
 
 
+class RouterTraceEmission(unittest.TestCase):
+    def test_router_trace_rows_carry_the_mean_breakdown(self):
+        from . import campaign as C
+
+        class Node:
+            def __init__(self, role):
+                self.role = role
+
+        nodes = [Node("ROUTER"), Node("CLIENT"), Node("ROUTER_LATE")]
+        util = [[10.0, 20.0], [5.0], [0.0, 0.0]]
+        breakdown = [
+            [
+                {"own_tx": 1.0, "rx_first": 2.0, "rx_dup": 0.0, "rx_all": 0.5, "background": 0.0},
+                {"own_tx": 3.0, "rx_first": 0.0, "rx_dup": 1.0, "rx_all": 0.5, "background": 0.0},
+            ],
+            [{"own_tx": 0.0, "rx_first": 0.0, "rx_dup": 0.0, "rx_all": 0.0, "background": 0.0}],
+            [{"own_tx": 1.0, "rx_first": 1.0, "rx_dup": 1.0, "rx_all": 1.0, "background": 1.0}],
+        ]
+        rows = C.router_trace_rows(nodes, util, breakdown)
+        self.assertEqual([r["index"] for r in rows], [0, 2])
+        b = rows[0]["breakdown"]
+        self.assertAlmostEqual(b["own_tx"], 2.0, places=4)
+        self.assertAlmostEqual(b["rx_first"], 1.0, places=4)
+        self.assertAlmostEqual(b["rx_dup"], 0.5, places=4)
+        self.assertAlmostEqual(b["rx_all"], 0.5, places=4)
+        self.assertAlmostEqual(b["background"], 0.0, places=4)
+        self.assertEqual(rows[1]["breakdown"]["background"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
