@@ -9694,7 +9694,7 @@ class Campaign:
             }
         return out
 
-    def _start_util_sampling(self, interval_ms=30000.0):
+    def _start_util_sampling(self, interval_ms=10000.0):
         """Every node's channel utilisation, on a cadence, for the run's own mean.
 
         Half the firmware's window, and air-util-TX beside it as a different measurement - MODEL.md.
@@ -9862,7 +9862,7 @@ class Campaign:
         self._schedule_client_requests()
         self._schedule_manual_catchup()
         self.mesh.start_hop_scaling()
-        self._start_util_sampling()
+        self._start_util_sampling(10000.0)
         self._start_counter_sampling()
         if self.hole_ledger:
             self.mesh.at(0.0, self._ledger_tick)
@@ -10329,6 +10329,29 @@ class Campaign:
                 "node_channel_util_values": [
                     round(sum(samples) / len(samples), 4) if samples else None
                     for samples in self._util_samples
+                ],
+                # Per-node 10 s series (the firmware ring's own resolution) and the time above
+                # the 25 %/40 % gate thresholds; the telemetry-instant values stay in
+                # node_channel_util_values for like-for-like with the real telemetry.
+                "node_channel_util_series_10s": [
+                    [round(x, 1) for x in samples] if self.mesh.nodes[i].role in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE") else None
+                    for i, samples in enumerate(self._util_samples)
+                ],
+                "node_air_util_series_10s": [
+                    [round(x, 2) for x in samples] if self.mesh.nodes[i].role in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE") else None
+                    for i, samples in enumerate(self._tx_util_samples)
+                ],
+                "router_trace": [
+                    {"index": i, "role": self.mesh.nodes[i].role,
+                     "n": len(samples),
+                     "over25": round(sum(1 for x in samples if x > 25) / max(1, len(samples)), 3),
+                     "over40": round(sum(1 for x in samples if x > 40) / max(1, len(samples)), 3),
+                     "min": round(min(samples), 1) if samples else None,
+                     "max": round(max(samples), 1) if samples else None,
+                     "mean": round(sum(samples) / len(samples), 2) if samples else None,
+                     "gate_blocks": self.mesh.duty_blocked_by_node[i] if hasattr(self.mesh, "duty_blocked_by_node") and i < len(self.mesh.duty_blocked_by_node) else 0}
+                    for i, samples in enumerate(self._util_samples)
+                    if self.mesh.nodes[i].role in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE")
                 ],
                 "node_air_util_tx_values": [
                     round(sum(samples) / len(samples), 4) if samples else None
