@@ -1,0 +1,64 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "sfpp-ab-frozen-M",
+ "question": "On the frozen v41 world at the NYC text rate, does the SF++ text-history gain survive at half and a quarter of the shipped advert cadence, and what does each cadence cost in SF++ airtime? Flood and shipped SF++ at 3600 s, 7200 s and 14400 s, seeds 7, 11 and 13.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "1",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v5-outside-multi-stretch/topology.json",
+  "--observed-per-role-rates",
+  "--no-congestion-scaling",
+  "--text-per-hour",
+  "0.16",
+  "--topology-inclusion",
+  "all",
+  "--density",
+  "1.0",
+  "--servers",
+  "10",
+  "--snr-jitter",
+  "--capture-collision",
+  "--track-detection",
+  "--availability-k",
+  "1.0"
+ ],
+ "arms": {
+  "flood": [
+   "--baseline"
+  ],
+  "sfpp": [
+   "--mvp"
+  ],
+  "sfpp-quarter": [
+   "--mvp",
+   "--advert-interval-s",
+   "14400",
+   "--sfpp-relay-dedupe"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 1,
+ "memory_max": "1500M",
+ "timeout_s": 3600,
+ "output": "/home/user/Meshtasticatom-sim-results/sfpp-ab-frozen-cadence-v41-{sha}",
+ "paired": false,
+ "no_absence": false,
+ "charts": true
+}
