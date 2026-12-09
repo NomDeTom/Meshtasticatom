@@ -26,8 +26,7 @@
   "westcoast-capture-noexternal",
   "--topology-file",
   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
-  "--topology-file",
-  "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json"
+  "--topology-file"
  ],
  "arms": {
   "base-k05": [
