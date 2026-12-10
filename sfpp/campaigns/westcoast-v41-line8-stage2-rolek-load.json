@@ -1,0 +1,84 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-line8-stage2-rolek-load",
+ "question": "Line 8 stage 2, re-tune the added load with routers near-perfect: at k_client 0.5 and k_router 0/0.1, step the outside volume down from 0.75x (where routerish A is in band but C is high) to 0.5x and 0.25x; does C come into 0.7-1.3 while A stays in band and the C/A ratio holds?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.5",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json"
+ ],
+ "arms": {
+  "a025r0": [
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ],
+  "a050r0": [
+   "--traffic-profile",
+   "westcoast-capture-line8-a050",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ],
+  "a050r01": [
+   "--traffic-profile",
+   "westcoast-capture-line8-a050",
+   "--availability-k-router",
+   "0.1",
+   "--availability-k-client",
+   "0.5"
+  ],
+  "a075r0": [
+   "--traffic-profile",
+   "westcoast-capture-line8-a075",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 4,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "a025r0",
+   "a050r0",
+   "a050r01",
+   "a075r0"
+  ],
+  "test": []
+ }
+}
