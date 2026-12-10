@@ -710,6 +710,7 @@ class ObserverCensus(unittest.TestCase):
             generator=SimpleNamespace(warmup_ids=set(), dm_sent={}),
             heard_by_class={}, observer_by_class={},
             _target_observers={1}, _holdout_observers=set(),
+            uptime_mask=None, uptime_window=None,
             bin_ms=0.0, received_bins={}, hop_stats={},
             mesh=SimpleNamespace(now=0.0, hop_limit_for=lambda index: 3,
                                  fixed_links={(0, 1): 5.0}),
