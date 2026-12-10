@@ -1,0 +1,126 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "post-repair-c10-source-isolation",
+ "question": "Post-repair campaign 10: source-isolation keep 4/2/1 links and attenuate 6/12/18 dB, seeds 7/11/13.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.5"
+ ],
+ "arms": {
+  "source-isolation-keep-4": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isok4/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isok4-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "source-isolation-keep-2": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isok2/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isok2-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "source-isolation-keep-1": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isok1/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isok1-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "source-isolation-attenuate-6db": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isoat6/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isoat6-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "source-isolation-attenuate-12db": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isoat12/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isoat12-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "source-isolation-attenuate-18db": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isoat18/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isoat18-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 6,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "source-isolation-keep-4",
+   "source-isolation-keep-2",
+   "source-isolation-keep-1",
+   "source-isolation-attenuate-6db",
+   "source-isolation-attenuate-12db",
+   "source-isolation-attenuate-18db"
+  ],
+  "test": []
+ }
+}

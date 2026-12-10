@@ -1835,6 +1835,8 @@ class Campaign:
         self.archived_mask = 0
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
+        if getattr(opts, "source_fit", None):
+            T.apply_source_fit(self.mesh, opts.source_fit)
         self.generator = T.Generator(
             self.mesh,
             self.rng,
@@ -10443,6 +10445,7 @@ class Campaign:
                 "configured_hop_base_setup": getattr(
                     self.mesh, "configured_hop_base_setup", {}
                 ),
+                "source_fit_setup": getattr(self.mesh, "source_fit_setup", {}),
                 "congestion_coefficient": round(self.generator.congestion, 3),
                 "congestion_input": self.generator.congestion_input,
                 # What the mesh can see of its own size, unbounded by any hot store. The gap
@@ -12122,6 +12125,12 @@ def build_parser():
         "rate: on air and relayed, counted in chutil/airutil, but never uplinked, so it never "
         "enters observer_packets or the Target 1/3 counts (private-channel / PKI / unflagged "
         "traffic). 0 disables it",
+    )
+    ap.add_argument(
+        "--source-fit",
+        default=None,
+        help="fit-window replay whose measured per-source hop_start and active-source set "
+        "replace the role-based per-node assignment; a held-out replay is refused",
     )
     ap.add_argument(
         "--traffic-profile",

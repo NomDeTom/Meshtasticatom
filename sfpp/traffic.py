@@ -10,6 +10,7 @@ Text is the only archived class. Everything else exists to contend for the chann
 and to be missed - which is what the baseline measures.
 """
 
+import collections
 import hashlib
 import json
 import math
@@ -1113,6 +1114,50 @@ PROFILES = tuple(_PROFILES)
 def observed_mix(name):
     """The profile's own broadcast and directed classes (the share check and the run's mix)."""
     return mix_for_profile(name)
+
+
+def apply_source_fit(mesh, path, in_world=314):
+    """Use the fit window's measured per-source hop_start and active-source set.
+
+    The fit window is the only source: a held-out replay is refused. Sources absent from the
+    window originate nothing (relay-only), and each active source's configured hop limit is the
+    mode of its measured hop_limit. The run summary carries the counts for traceability.
+    """
+    path = Path(path)
+    if path.name.endswith("heldout-replay.json"):
+        raise ValueError("source-fit must be the fit window, not the held-out replay")
+    data = json.loads(path.read_text())
+    by_source = collections.defaultdict(list)
+    for packet in data.get("packets") or []:
+        if packet.get("proxy") or packet.get("tail"):
+            continue
+        src = packet.get("src")
+        hop = packet.get("hop_limit")
+        if src is None or hop is None:
+            continue
+        src = int(src)
+        if src >= in_world:
+            continue
+        by_source[src].append(int(hop))
+    hops = {
+        src: collections.Counter(values).most_common(1)[0][0]
+        for src, values in by_source.items()
+    }
+    active = set(by_source)
+    if mesh.node_hop_limit is None:
+        mesh.node_hop_limit = [3] * len(mesh.nodes)
+    for src, hop in hops.items():
+        if src < len(mesh.nodes):
+            mesh.node_hop_limit[src] = hop
+    for index, node in enumerate(mesh.nodes):
+        if index < in_world:
+            node.relay_only = index not in active
+    mesh.source_fit_setup = {
+        "path": str(path),
+        "active_sources": len(active),
+        "source_hop_start": {str(src): hop for src, hop in sorted(hops.items())},
+    }
+    return mesh.source_fit_setup
 
 
 def mix_for_profile(name):

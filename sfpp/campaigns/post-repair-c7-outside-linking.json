@@ -1,0 +1,139 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "post-repair-c7-outside-linking",
+ "question": "Post-repair campaign 7: outside-node-linking (relay model, measured relay, originating, multi-link, hop-0, half), link-margin (uniform 3 dB, per-node) and hidden outside originators, seeds 7/11/13.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335"
+ ],
+ "arms": {
+  "outside-linking-relay-model": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside/1072_westcoast-v5-outside-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal",
+   "--availability-k",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "outside-linking-measured-relay": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside-measured/1072_westcoast-v5-outside-measured-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal",
+   "--availability-k",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "outside-linking-originating": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside-orig/1072_westcoast-v5-outside-orig-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-outside",
+   "--availability-k",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "outside-linking-multi": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside-multi/1072_westcoast-v5-outside-multi-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-outside",
+   "--availability-k",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "outside-linking-hop0": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside-hop0/1072_westcoast-v5-outside-hop0-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-outside",
+   "--availability-k",
+   "0.5",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "outside-linking-half": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v5-outside-half-stretch/topology.json",
+   "--traffic-profile",
+   "westcoast-capture-outside",
+   "--availability-k",
+   "1.0",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "link-margin-uniform-3db": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-margin3/314_westcoast-v4-1-margin3-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal",
+   "--availability-k",
+   "0.5"
+  ],
+  "link-margin-per-node": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-pernode/314_westcoast-v4-1-pernode-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal",
+   "--availability-k",
+   "0.5"
+  ],
+  "hidden-outside-originators": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-hidden-khalf/topology.json",
+   "--traffic-profile",
+   "westcoast-capture-outside",
+   "--availability-k",
+   "0.5"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 9,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "outside-linking-relay-model",
+   "outside-linking-measured-relay",
+   "outside-linking-originating",
+   "outside-linking-multi",
+   "outside-linking-hop0",
+   "outside-linking-half",
+   "link-margin-uniform-3db",
+   "link-margin-per-node",
+   "hidden-outside-originators"
+  ],
+  "test": []
+ }
+}
