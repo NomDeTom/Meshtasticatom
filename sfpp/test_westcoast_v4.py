@@ -878,3 +878,18 @@ class NameGuard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoleAvailability(unittest.TestCase):
+    def test_client_base_can_be_stepped_apart_from_routers(self):
+        from types import SimpleNamespace
+
+        opts = SimpleNamespace(
+            availability_k_router=0.0, availability_k_client=0.5,
+            availability_k_client_base=1.0, availability_k=None,
+        )
+        role_k = campaign._availability_k_by_role(opts)
+        self.assertEqual(role_k["ROUTER"], 0.0)
+        self.assertEqual(role_k["ROUTER_LATE"], 0.0)
+        self.assertEqual(role_k["CLIENT_BASE"], 1.0)
+        self.assertEqual(role_k["CLIENT"], 0.5)

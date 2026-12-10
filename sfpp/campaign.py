@@ -435,16 +435,29 @@ MIX = (
 
 
 def _availability_k_by_role(opts):
-    """Per-receiver-role availability exponent; routers near-perfect, clients at the base k."""
+    """Per-receiver-role availability exponent; routers near-perfect, clients at the base k.
+
+    CLIENT_BASE can be stepped on its own: it is a client role whose polite device-telemetry gate
+    is 25 %, and grouping it with ROUTER made the 44-observer audience too broad.
+    """
     kr = getattr(opts, "availability_k_router", None)
     kc = getattr(opts, "availability_k_client", None)
-    if kr is None and kc is None:
+    kcb = getattr(opts, "availability_k_client_base", None)
+    if kr is None and kc is None and kcb is None:
         return None
     base = getattr(opts, "availability_k", None)
+    client = kc if kc is not None else base
+
+    def pick(role):
+        if role in ("ROUTER", "ROUTER_LATE"):
+            return kr if kr is not None else base
+        if role == "CLIENT_BASE":
+            return kcb if kcb is not None else (kr if kr is not None else client)
+        return client
+
     roles = ("ROUTER", "ROUTER_LATE", "CLIENT_BASE", "CLIENT", "CLIENT_MUTE",
              "TRACKER", "SENSOR", "TAK")
-    return {r: (kr if r in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE") else (kc if kc is not None else base))
-            for r in roles}
+    return {r: pick(r) for r in roles}
 
 
 def _traffic_class(opts, cls):
@@ -12753,6 +12766,10 @@ def build_parser():
     ap.add_argument(
         "--availability-k-client", type=float, default=None,
         help="v4 worlds: availability exponent for client receivers")
+    ap.add_argument(
+        "--availability-k-client-base", type=float, default=None,
+        help="v4 worlds: availability exponent for CLIENT_BASE receivers only; default follows "
+             "the router exponent")
     ap.add_argument(
         "--availability-k",
         type=float,

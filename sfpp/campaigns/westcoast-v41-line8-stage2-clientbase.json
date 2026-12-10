@@ -1,0 +1,86 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-line8-stage2-clientbase",
+ "question": "Line 8 stage 2 reach, from the diagnosis: at a025 with ROUTER/ROUTER_LATE at k_router 0 (keeps A) and clients at k_client 0.5, step CLIENT_BASE's own availability exponent 0/0.5/0.75/1.0; the 16 CLIENT_BASE observers are most of the broad audience, so does suppressing their reception cut the far share toward 38 % while A holds?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.5",
+  "--traffic-profile",
+  "westcoast-capture-line8-a025",
+  "--topology-file",
+  "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json"
+ ],
+ "arms": {
+  "cb000": [
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--availability-k-client-base",
+   "0.0"
+  ],
+  "cb050": [
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--availability-k-client-base",
+   "0.5"
+  ],
+  "cb075": [
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--availability-k-client-base",
+   "0.75"
+  ],
+  "cb100": [
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5",
+   "--availability-k-client-base",
+   "1.0"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 4,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "cb000",
+   "cb050",
+   "cb075",
+   "cb100"
+  ],
+  "test": []
+ }
+}
