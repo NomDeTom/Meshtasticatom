@@ -12,6 +12,12 @@ class ChannelUtil(unittest.TestCase):
         ch.sense_busy(50.0, 150.0)
         self.assertEqual(sum(ch.util_ring), 150.0)
 
+    def test_own_tx_interval_is_in_the_union(self):
+        # _deliver charges the transmitter's own interval through sense_busy (mesh.py:4221).
+        ch = M.RadioChannel()
+        ch.sense_busy(0.0, 100.0)
+        self.assertEqual(sum(ch.util_ring), 100.0)
+
     def test_own_tx_is_not_counted_twice(self):
         ch = M.RadioChannel()
         ch.log_tx_airtime(100.0, 100.0)
