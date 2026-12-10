@@ -1839,6 +1839,13 @@ class Campaign:
             # The pass line is on the observers present in the replay's mask (the two worlds'
             # intersection), not on every observer flag a world happens to carry.
             self._replay_observers = replay_mod.mask_observers(self.observer_mask)
+        self.uptime_mask = None
+        self.uptime_window = None
+        uptime_path = getattr(opts, "observer_uptime_mask", None)
+        if uptime_path:
+            data = json.loads(open(uptime_path, encoding="utf-8").read())
+            self.uptime_mask = data.get("mask") or {}
+            self.uptime_window = data.get("window")
             self.mesh.nolora_observers = set(self._replay_observers)
             self.generator.schedule = types.MethodType(
                 replay_mod.schedule, self.generator)
@@ -2585,6 +2592,10 @@ class Campaign:
                  "hearings": [], "direct": set(), "sender": packet.origin,
                  "at_hop": {}},
             )
+            if self.uptime_mask is not None and not reach_mod.up_at(
+                self.uptime_mask, self.uptime_window, node.index, entry["sim_t"]
+            ):
+                return
             entry["nodes"] += 1
             entry["observers"].add(node.index)
             hop = packet.hops_taken()
@@ -12399,6 +12410,12 @@ def build_parser():
         choices=("all", "central"),
         default="central",
         help="central (default) keeps only the largest two-way live component at the run preset, before jitter, and reports included/excluded counts; archives outside it are refused. all keeps every topology-file node (legacy; add this to reproduce an old result)",
+    )
+    ap.add_argument(
+        "--observer-uptime-mask",
+        default=None,
+        help="replay JSON with the held-out per-observer uptime mask; on a generator run, "
+             "count a hearing only when that observer was up at the packet's send time",
     )
     ap.add_argument(
         "--replay",

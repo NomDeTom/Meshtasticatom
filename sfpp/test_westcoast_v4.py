@@ -12,6 +12,7 @@ from . import campaign
 from . import campaign_runner
 from . import collate
 from . import mesh as M
+from . import reach as REACH
 from . import topology_real as TR
 from . import traffic as T
 from . import world_guard as WG
@@ -893,3 +894,14 @@ class RoleAvailability(unittest.TestCase):
         self.assertEqual(role_k["ROUTER_LATE"], 0.0)
         self.assertEqual(role_k["CLIENT_BASE"], 1.0)
         self.assertEqual(role_k["CLIENT"], 0.5)
+
+
+class ObserverUptime(unittest.TestCase):
+    def test_up_at_maps_sim_ms_onto_the_window(self):
+        mask = {"5": [[100.0, 200.0]]}
+        window = [100.0, 400.0]
+        self.assertTrue(REACH.up_at(mask, window, 5, 0))        # epoch 100
+        self.assertTrue(REACH.up_at(mask, window, 5, 100_000))  # epoch 200
+        self.assertFalse(REACH.up_at(mask, window, 5, 100_001))  # epoch 200.001
+        self.assertFalse(REACH.up_at(mask, window, 6, 0))       # not in the mask
+        self.assertTrue(REACH.up_at(None, None, 6, 0))          # no mask = every observer

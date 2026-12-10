@@ -45,3 +45,15 @@ def hop_states(at_hop, up, observers):
         if int(hop) >= 3:
             groups["3+"].update(heard)
     return {label: states(heard, up, observers) for label, heard in groups.items()}
+
+
+def up_at(mask, window, observer, sim_ms):
+    """Whether an observer was up at a packet's sim time, mapped onto the capture window.
+
+    `sim_ms` is the mesh clock; sim t=0 maps to `window[0]`, exactly as replay lays packets out.
+    No mask means every observer counts.
+    """
+    if not mask or not window:
+        return True
+    epoch = float(window[0]) + float(sim_ms) / 1000.0
+    return any(float(a) <= epoch <= float(b) for a, b in mask.get(str(observer), ()))
