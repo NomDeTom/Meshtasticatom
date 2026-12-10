@@ -77,7 +77,7 @@ def assign_role_spread(roles, spread, class_name):
     return by_node
 
 
-def build_world(frozen, outside, name):
+def build_world(frozen, outside, name, stretch_s=S):
     fz = json.loads(Path(frozen).read_text())
     l5 = json.loads(Path(outside).read_text())
     nodes = list(fz["nodes"])
@@ -93,7 +93,7 @@ def build_world(frozen, outside, name):
         if a < 314 and b < 314:
             continue
         m = dict(link)
-        m["snr"] = round(PIVOT + S * (m["snr"] - PIVOT), 3)
+        m["snr"] = round(PIVOT + stretch_s * (m["snr"] - PIVOT), 3)
         links.append(m)
         kept_out += 1
     top = dict(fz)
@@ -112,7 +112,7 @@ def build_world(frozen, outside, name):
         "builder": "line8-frozen-plus-hop0-outside",
         "line": "line 8", "frozen_in_world": len(fz["nodes"]),
         "outside_nodes": len(outside_nodes), "outside_links": kept_out,
-        "snr_stretch_pivot": PIVOT, "snr_stretch_s": S, "recentred": True,
+        "snr_stretch_pivot": PIVOT, "snr_stretch_s": stretch_s, "recentred": True,
         "outside_observers": sum(1 for n in outside_nodes if n.get("observer")),
     })
     return top
@@ -194,12 +194,13 @@ def main(argv=None):
     ap.add_argument("--out-profile-1x", required=True)
     ap.add_argument("--out-profile-05", required=True)
     ap.add_argument("--name", required=True)
+    ap.add_argument("--stretch-s", type=float, default=S)
     ap.add_argument("--ladder-a-dir")
     ap.add_argument("--ladder-a-volumes", default="0,0.25,0.5,0.75,1.0,1.25,1.5")
     ap.add_argument("--ladder-c-dir")
     ap.add_argument("--ladder-c-factors", default="1,1.5,2,2.5,3")
     args = ap.parse_args(argv)
-    top = build_world(args.frozen, args.outside_world, args.name)
+    top = build_world(args.frozen, args.outside_world, args.name, args.stretch_s)
     Path(args.out_world).mkdir(parents=True, exist_ok=True)
     world_path = Path(args.out_world) / f"{len(top['nodes'])}_{args.name}-topology.json"
     text = json.dumps(top)
