@@ -36,7 +36,8 @@
   "--availability-k-router",
   "0.0",
   "--availability-k-client",
-  "0.5"
+  "0.5",
+  "--extra-loss-sensitivity"
  ],
  "arms": {
   "loss00": [
