@@ -71,6 +71,9 @@ class Class:
     node_rates: tuple = ()
     # An on-air broadcast that carries hop_limit 0: its direct neighbours hear it, no relay does.
     hop_limit_zero: bool = False
+    # Traffic that is on air and relayed exactly like a visible class but is never uplinked, so it
+    # never enters observer_packets or the Target 1/3 counts (private-channel / PKI / unflagged).
+    invisible: bool = False
 
 
 # Payload sizes are the Data protobuf, which is what airtime is charged on after the 16-byte header.
@@ -835,6 +838,8 @@ class Generator:
                 )
                 if packet is None:
                     return  # the node is offline; nothing was composed, so nothing is archived
+                if cls.invisible:
+                    packet.invisible = True
                 if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
                     self.warmup_ids.add(packet.id)
                 obj = self._make_object(
@@ -862,11 +867,14 @@ class Generator:
                     hop_limit=0 if cls.hop_limit_zero else None,
                     skip_hop_policy=cls.hop_limit_zero, **kwargs
                 )
+                if packet is not None and cls.invisible:
+                    packet.invisible = True
                 if packet is not None and self.warmup_until_ms and (
                     self.mesh.now < self.warmup_until_ms
                 ):
                     self.warmup_ids.add(packet.id)
-            self._count(cls.name, node)
+            if not cls.invisible:
+                self._count(cls.name, node)
 
         self.mesh.at(when, emit)
 

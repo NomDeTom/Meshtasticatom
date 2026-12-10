@@ -510,6 +510,36 @@ def _traffic_class(opts, cls):
     return cls
 
 
+def _add_invisible(mix, scale):
+    """Add an invisible twin of every broadcast class at `scale` x its visible rate.
+
+    The twins are on air and relayed exactly like the visible classes, but their packets are
+    flagged invisible so they never enter observer_packets or the Target 1/3 counts.
+    """
+    if scale <= 0:
+        return mix
+    out = list(mix)
+    for cls in mix:
+        if cls.directed or cls.nolora or cls.hop_limit_zero or cls.invisible:
+            continue
+        out.append(
+            replace(
+                cls,
+                name=cls.name + "_invisible",
+                per_hour=cls.per_hour * scale,
+                router_per_hour=(None if cls.router_per_hour is None else cls.router_per_hour * scale),
+                node_rates=tuple((i, r * scale) for i, r in cls.node_rates),
+                role_rates=tuple((role, r * scale) for role, r in cls.role_rates),
+                role_spread=tuple(
+                    (role, (v[0], v[1] * scale, v[2] * scale, v[3] * scale, v[4] * scale))
+                    for role, v in cls.role_spread
+                ),
+                invisible=True,
+            )
+        )
+    return tuple(out)
+
+
 def sketch_bytes(capacity, width_bits):
     return int(math.ceil(capacity * width_bits / 8.0))
 
@@ -1809,11 +1839,14 @@ class Campaign:
             self.mesh,
             self.rng,
             self.root_hash,
-            mix=tuple(
-                _traffic_class(opts, c)
-                for c in T.mix_for_profile(
-                    getattr(opts, "traffic_profile", "default")
-                )
+            mix=_add_invisible(
+                tuple(
+                    _traffic_class(opts, c)
+                    for c in T.mix_for_profile(
+                        getattr(opts, "traffic_profile", "default")
+                    )
+                ),
+                float(getattr(opts, "invisible_traffic_scale", 0.0)),
             ),
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
@@ -2561,6 +2594,8 @@ class Campaign:
 
     def _note_class_reception(self, node, packet, snr=None):
         if self.warmup_ms and packet.id in getattr(self.generator, "warmup_ids", ()):
+            return
+        if getattr(packet, "invisible", False):
             return
         kind = packet.kind or str(packet.portnum)
         # A direct copy can arrive after a relayed first copy; the direct set is updated
@@ -4881,6 +4916,8 @@ class Campaign:
 
         It is not a reception: the delivery and bystander counters are untouched.
         """
+        if getattr(packet, "invisible", False):
+            return
         self._note_replay_origination(node, packet)
         self.originated_hop_start[packet.hop_start] = (
             self.originated_hop_start.get(packet.hop_start, 0) + 1
@@ -12076,6 +12113,15 @@ def build_parser():
         "published before this existed was measured without them. Ends are drawn from CLIENT and "
         "CLIENT_MUTE only - a router is infrastructure on a mast, and the addressed traffic it sees "
         "in the field is an admin session, which is modelled separately",
+    )
+    ap.add_argument(
+        "--invisible-traffic-scale",
+        type=float,
+        default=0.0,
+        help="add an invisible twin of every broadcast class at this multiple of its visible "
+        "rate: on air and relayed, counted in chutil/airutil, but never uplinked, so it never "
+        "enters observer_packets or the Target 1/3 counts (private-channel / PKI / unflagged "
+        "traffic). 0 disables it",
     )
     ap.add_argument(
         "--traffic-profile",

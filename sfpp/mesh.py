@@ -926,6 +926,9 @@ class Packet:
         "no_lora",
         "proxy",
         "tail",
+        # NOT ON THE WIRE: invisible traffic is relayed and counted in chutil/airutil but never
+        # uplinked, so it never enters observer_packets or the Target 1/3 counts.
+        "invisible",
     )
 
     def __init__(
@@ -996,6 +999,8 @@ class Packet:
         # Instrumentation: an outside source emitted through a replay proxy (matched or pooled tail).
         self.proxy = False
         self.tail = False
+        # Invisible traffic: on air and relayed, but never uplinked or scored.
+        self.invisible = False
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
@@ -1041,6 +1046,7 @@ class Packet:
             None if self.route_back_snr is None else list(self.route_back_snr)
         )
         clone.relay_index = self.relay_index
+        clone.invisible = self.invisible
         return clone
 
 
