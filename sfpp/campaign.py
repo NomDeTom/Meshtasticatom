@@ -1836,7 +1836,10 @@ class Campaign:
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
         if getattr(opts, "source_fit", None):
-            T.apply_source_fit(self.mesh, opts.source_fit)
+            hop_map = None
+            if getattr(opts, "source_hop_map", None):
+                hop_map = json.loads(open(opts.source_hop_map, encoding="utf-8").read())
+            T.apply_source_fit(self.mesh, opts.source_fit, hop_map=hop_map)
         self.generator = T.Generator(
             self.mesh,
             self.rng,
@@ -12135,6 +12138,12 @@ def build_parser():
         default=None,
         help="fit-window replay whose measured per-source hop_start and active-source set "
         "replace the role-based per-node assignment; a held-out replay is refused",
+    )
+    ap.add_argument(
+        "--source-hop-map",
+        default=None,
+        help="index_map.json from a dense filtered world; translates the fit replay's old src "
+        "indices and drops removed senders",
     )
     ap.add_argument(
         "--traffic-profile",

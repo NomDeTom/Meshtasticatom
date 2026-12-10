@@ -1119,16 +1119,28 @@ def observed_mix(name):
     return mix_for_profile(name)
 
 
-def apply_source_fit(mesh, path, in_world=314):
+def apply_source_fit(mesh, path, in_world=None, hop_map=None):
     """Use the fit window's measured per-source hop_start and active-source set.
 
     The fit window is the only source: a held-out replay is refused. Sources absent from the
     window originate nothing (relay-only), and each active source's configured hop limit is the
-    mode of its measured hop_limit. The run summary carries the counts for traceability.
+    mode of its measured hop_limit. A dense-world index map translates the replay's old src
+    indices and drops removed senders; `in_world` then defaults to the map's new in-world count.
     """
     path = Path(path)
     if path.name.endswith("heldout-replay.json"):
         raise ValueError("source-fit must be the fit window, not the held-out replay")
+    mapping = None
+    old_to_new = {}
+    removed = set()
+    if hop_map is not None:
+        mapping = hop_map
+        old_to_new = {int(k): int(v) for k, v in (mapping.get("old_to_new") or {}).items()}
+        removed = {int(x) for x in mapping.get("removed_nobit_old") or []}
+        if in_world is None:
+            in_world = int(mapping.get("in_world_new", 314))
+    if in_world is None:
+        in_world = 314
     data = json.loads(path.read_text())
     by_source = collections.defaultdict(list)
     for packet in data.get("packets") or []:
@@ -1139,6 +1151,12 @@ def apply_source_fit(mesh, path, in_world=314):
         if src is None or hop is None:
             continue
         src = int(src)
+        if mapping is not None:
+            if src in removed:
+                continue
+            src = old_to_new.get(src)
+            if src is None:
+                continue
         if src >= in_world:
             continue
         by_source[src].append(int(hop))

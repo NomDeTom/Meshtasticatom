@@ -45,6 +45,27 @@ class SourceFit(unittest.TestCase):
         with self.assertRaises(ValueError):
             T.apply_source_fit(mesh, path, in_world=4)
 
+    def test_index_map_translates_fit_packets_to_the_dense_world(self):
+        mesh = self._mesh(count=5)
+        path = self._replay([
+            {"src": 0, "hop_limit": 7, "proxy": False, "tail": False},
+            {"src": 1, "hop_limit": 3, "proxy": False, "tail": False},
+            {"src": 2, "hop_limit": 5, "proxy": False, "tail": False},
+            {"src": 3, "hop_limit": 4, "proxy": False, "tail": False},
+        ])
+        mapping = {
+            "in_world_old": 4,
+            "in_world_new": 3,
+            "old_to_new": {"0": 0, "1": 2, "3": 1},
+            "removed_nobit_old": [2],
+        }
+        setup = T.apply_source_fit(mesh, path, hop_map=mapping)
+        self.assertEqual(mesh.node_hop_limit, [7, 4, 3, 3, 3])
+        self.assertEqual([n.relay_only for n in mesh.nodes],
+                         [False, False, False, False, False])
+        self.assertEqual(setup["active_sources"], 3)
+        self.assertEqual(setup["source_hop_start"], {"0": 7, "1": 4, "2": 3})
+
 
 if __name__ == "__main__":
     unittest.main()
