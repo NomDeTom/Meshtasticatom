@@ -10379,6 +10379,7 @@ class Campaign:
                     "sender": entry.get("sender"),
                     "proxy": bool(entry.get("proxy", False)),
                     "tail": bool(entry.get("tail", False)),
+                    "observers": sorted(entry.get("observers") or ()),
                 }
                 for kind, packets in self.observer_by_class.items()
                 for entry in packets.values()
