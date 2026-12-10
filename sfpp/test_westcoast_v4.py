@@ -103,6 +103,15 @@ class Availability(unittest.TestCase):
             link_availability_source={(0, 1): "listing"})
         self.assertAlmostEqual(self._rate(mesh), 0.25, delta=0.08)
 
+    def test_role_availability_sets_the_exponent_per_receiver(self):
+        # A ROUTER sender to a CLIENT receiver over a measured link. The base k makes the
+        # presence 0.25; the role map lifts the client's exponent to 1.0, so it decodes at 0.5.
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5}, availability_k=2.0,
+            link_availability_source={(0, 1): "listing"},
+            availability_k_by_role={"CLIENT": 1.0, "ROUTER": 2.0})
+        self.assertAlmostEqual(self._rate(mesh), 0.5, delta=0.08)
+
     def test_off_by_default_and_on_a_v3_world(self):
         mesh = self._mesh(link_availability={}, availability_k=1.0)
         self.assertEqual(self._deliver(mesh), [1])

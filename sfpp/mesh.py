@@ -2605,6 +2605,7 @@ class Mesh:
         link_availability_source=None,
         sense=None,
         availability_k=None,
+        availability_k_by_role=None,
         availability_model="exponent",
         availability_penalty_offset=0.0,
         availability_first_hop_only=False,
