@@ -1451,7 +1451,10 @@ class RadioChannel:
                     for ring in self.util_cat.values():
                         ring[self.util_index] = 0.0
             self.util_epoch += elapsed * 10000.0
-        self.util_ring[self.util_index] += ms
+        # The ring is the union of busy intervals (sense_busy); a typed entry is a breakdown of
+        # that union, not an extra charge. Adding both was double-counting own TX and RX_ALL.
+        if kind is None:
+            self.util_ring[self.util_index] += ms
         if kind in self.util_cat:
             self.util_cat[kind][self.util_index] += ms
 
@@ -1864,7 +1867,10 @@ class Node:
                     for ring in self.util_cat.values():
                         ring[self.util_index] = 0.0
             self.util_epoch += elapsed * 10000.0
-        self.util_ring[self.util_index] += ms
+        # The ring is the union of busy intervals (sense_busy); a typed entry is a breakdown of
+        # that union, not an extra charge. Adding both was double-counting own TX and RX_ALL.
+        if kind is None:
+            self.util_ring[self.util_index] += ms
         if kind in self.util_cat:
             self.util_cat[kind][self.util_index] += ms
 
