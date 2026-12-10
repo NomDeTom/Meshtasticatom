@@ -2839,6 +2839,14 @@ class Mesh:
             "hop_upgrades": 0,
             "late_window_clamps": 0,
             "cancel_refused_by_role": 0,
+            # Refusals split by receiver role and reason, so a run can be checked against
+            # FloodingRouter::roleAllowsCancelingDupe: ROUTER/ROUTER_LATE never cancel, and a
+            # CLIENT_BASE refuses only favourite traffic in the current (develop) firmware.
+            "cancel_refused_ROUTER": 0,
+            "cancel_refused_ROUTER_LATE": 0,
+            "cancel_refused_CLIENT_BASE": 0,
+            "cancel_refused_client_base_favourite": 0,
+            "cancel_refused_client_base_pr12545": 0,
             "client_base_dupes_direct": 0,
             "client_base_fillins": 0,
             "favourite_late_clamps": 0,
@@ -5335,6 +5343,13 @@ class Mesh:
 
         if not self.role_allows_canceling_dupe(rx, packet):
             self.stats["cancel_refused_by_role"] += 1
+            key = "cancel_refused_" + node.role
+            self.stats[key] = self.stats.get(key, 0) + 1
+            if node.role == CLIENT_BASE:
+                if self.client_base_mode == "pr12545":
+                    self.stats["cancel_refused_client_base_pr12545"] += 1
+                else:
+                    self.stats["cancel_refused_client_base_favourite"] += 1
             if node.role == CLIENT_BASE and self.client_base_mode == "pr12545":
                 self._client_base_late_duplicate(rx, packet)
         elif self._should_cancel_dupe(rx, packet):
