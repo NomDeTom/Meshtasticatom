@@ -34,6 +34,7 @@ class Trace(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         row = json.loads(lines[0])
         self.assertEqual(row["tx_node"], 0)
+        self.assertEqual(row["origin"], 0)
         self.assertEqual(row["id"], 1)
         self.assertEqual(row["length"], 40)
         self.assertEqual(row["hop"], 0)

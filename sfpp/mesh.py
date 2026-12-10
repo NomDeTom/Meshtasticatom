@@ -4171,6 +4171,7 @@ class Mesh:
         if self.frame_trace is not None:
             trace = {
                 "tx_node": tx.tx_node,
+                "origin": packet.origin,
                 "id": packet.id,
                 "kind": packet.kind,
                 "length": packet.length,
