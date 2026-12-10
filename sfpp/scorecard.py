@@ -1071,6 +1071,11 @@ def sfpp_load_share(hourly):
 
 def samples_from_campaign(c):
     mesh = c.mesh
+    hours = getattr(c.opts, "hours", None)
+    hourly = dict(getattr(mesh, "hourly_load", {}))
+    if hours is not None:
+        # A packet landing exactly on the run's end boundary is not an hour of the run.
+        hourly = {hour: value for hour, value in hourly.items() if hour < float(hours)}
     return {
         "chutil": c._util_samples,
         "tx": c._tx_util_samples,
@@ -1082,7 +1087,7 @@ def samples_from_campaign(c):
             UG.effective_duty_percent(mesh, node)
             for node in range(len(mesh.nodes))
         ],
-        "hourly_load": dict(getattr(mesh, "hourly_load", {})),
+        "hourly_load": hourly,
         "every_s": 30.0,
     }
 
