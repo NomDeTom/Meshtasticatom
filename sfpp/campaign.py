@@ -434,6 +434,19 @@ MIX = (
 )
 
 
+def _availability_k_by_role(opts):
+    """Per-receiver-role availability exponent; routers near-perfect, clients at the base k."""
+    kr = getattr(opts, "availability_k_router", None)
+    kc = getattr(opts, "availability_k_client", None)
+    if kr is None and kc is None:
+        return None
+    base = getattr(opts, "availability_k", None)
+    roles = ("ROUTER", "ROUTER_LATE", "CLIENT_BASE", "CLIENT", "CLIENT_MUTE",
+             "TRACKER", "SENSOR", "TAK")
+    return {r: (kr if r in ("ROUTER", "ROUTER_LATE", "CLIENT_BASE") else (kc if kc is not None else base))
+            for r in roles}
+
+
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
@@ -1630,6 +1643,7 @@ class Campaign:
             ),
             sense=(self.scenario.sense if self.scenario is not None else None),
             availability_k=getattr(opts, "availability_k", None),
+            availability_k_by_role=_availability_k_by_role(opts),
             availability_model=getattr(opts, "availability_model", "exponent"),
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
@@ -12733,6 +12747,12 @@ def build_parser():
         default=20.0,
         help="longest a single-radio client stays on channel B for one session, seconds",
     )
+    ap.add_argument(
+        "--availability-k-router", type=float, default=None,
+        help="v4 worlds: availability exponent for ROUTER/ROUTER_LATE/CLIENT_BASE receivers")
+    ap.add_argument(
+        "--availability-k-client", type=float, default=None,
+        help="v4 worlds: availability exponent for client receivers")
     ap.add_argument(
         "--availability-k",
         type=float,

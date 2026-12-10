@@ -2660,6 +2660,7 @@ class Mesh:
         # capture's own per-opportunity rate, so k never scales it; k fits measured links only.
         self.link_availability_source = dict(link_availability_source or {})
         self.availability_k = availability_k
+        self.availability_k_by_role = availability_k_by_role
         self.availability_model = str(availability_model or "exponent")
         self.availability_penalty_offset = float(availability_penalty_offset or 0.0)
         self.availability_first_hop_only = bool(availability_first_hop_only)
@@ -4240,7 +4241,11 @@ class Mesh:
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
                     source = self.link_availability_source.get((tx.tx_node, rx))
-                    exponent = 1.0 if source in ("table", "table-imputed") else self.availability_k
+                    k = self.availability_k
+                    if self.availability_k_by_role:
+                        k = self.availability_k_by_role.get(
+                            self.nodes[rx].role, k)
+                    exponent = 1.0 if source in ("table", "table-imputed") else k
                     probability = avail ** exponent
                     if probability <= 0.0 or _availability_uniform(
                         tx.tx_node, rx, packet.id
@@ -6902,6 +6907,7 @@ def build(
     link_availability_source=None,
     sense=None,
     availability_k=None,
+    availability_k_by_role=None,
     availability_model="exponent",
     availability_penalty_offset=0.0,
     availability_first_hop_only=False,
@@ -7075,6 +7081,7 @@ def build(
         link_availability_source=link_availability_source,
         sense=sense,
         availability_k=availability_k,
+        availability_k_by_role=availability_k_by_role,
         availability_model=availability_model,
         availability_penalty_offset=availability_penalty_offset,
         availability_first_hop_only=availability_first_hop_only,

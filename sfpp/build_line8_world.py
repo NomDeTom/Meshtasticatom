@@ -212,15 +212,27 @@ def main(argv=None):
     Path(args.out_profile_05).write_text(json.dumps(p05, indent=1) + "\n")
     if args.ladder_a_dir:
         outdir = Path(args.ladder_a_dir); outdir.mkdir(parents=True, exist_ok=True)
+        prev = None
+        out_idx = [n["index"] for n in top["nodes"] if n["index"] >= 314]
         for v in [float(x) for x in args.ladder_a_volumes.split(",")]:
             prof = build_profile(args.line3_profile, args.outside_profile, top, v)
             prof["name"] = f"westcoast-capture-line8-a{int(round(v * 100)):03d}"
             (outdir / (prof["name"] + ".json")).write_text(json.dumps(prof, indent=1) + "\n")
+            now = offered(prof, top, out_idx)
+            if prev is not None and all(abs(now[k] - prev[k]) < 1e-9 for k in ("position", "telemetry", "nodeinfo")):
+                raise SystemExit(f"ladder (a) rates did not move at {v}x: {now}")
+            prev = now
     if args.ladder_c_dir:
         outdir = Path(args.ladder_c_dir); outdir.mkdir(parents=True, exist_ok=True)
+        prev = None
+        in_idx = list(range(314))
         for f in [float(x) for x in args.ladder_c_factors.split(",")]:
             prof = ladder_c_profile(args.line3_profile, top, f)
             (outdir / (prof["name"] + ".json")).write_text(json.dumps(prof, indent=1) + "\n")
+            now = offered(prof, top, in_idx)
+            if prev is not None and now["position"] <= prev["position"]:
+                raise SystemExit(f"ladder (c) in-world position did not rise at {f}x: {prev['position']} -> {now['position']}")
+            prev = now
     inw = list(range(314))
     out = [n["index"] for n in top["nodes"] if n["index"] >= 314]
     print(json.dumps({
