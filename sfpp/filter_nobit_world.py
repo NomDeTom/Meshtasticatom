@@ -142,6 +142,37 @@ def remap_profile(profile, mapping):
     return out
 
 
+def filter_replay(replay, mapping):
+    """Drop no-bit originations from a replay and remap its src, mask and tail emitters."""
+    out = copy.deepcopy(replay)
+    old_to_new = {int(k): int(v) for k, v in (mapping.get("old_to_new") or {}).items()}
+    removed = {int(x) for x in mapping.get("removed_nobit_old") or []}
+    packets = []
+    for packet in out.get("packets") or []:
+        src = packet.get("src")
+        if src is not None:
+            src = int(src)
+            if src in removed:
+                continue
+            if src not in old_to_new:
+                continue
+            packet["src"] = old_to_new[src]
+        packets.append(packet)
+    out["packets"] = packets
+    if "mask" in out:
+        out["mask"] = {str(old_to_new[int(node)]): spans
+                       for node, spans in (out.get("mask") or {}).items()
+                       if int(node) in old_to_new}
+    if "tail_emitters" in out:
+        out["tail_emitters"] = [old_to_new[int(i)] for i in out["tail_emitters"]
+                                if int(i) in old_to_new]
+    if "proxy_packets" in out:
+        out["proxy_packets"] = sum(1 for p in packets if p.get("proxy"))
+    if "tail_packets" in out:
+        out["tail_packets"] = sum(1 for p in packets if p.get("tail"))
+    return out
+
+
 def _arg(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--world", required=True)

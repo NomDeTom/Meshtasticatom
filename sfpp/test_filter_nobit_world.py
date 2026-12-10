@@ -108,3 +108,27 @@ class Profile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Replay(unittest.TestCase):
+    def test_no_bit_originations_are_dropped_and_indices_remapped(self):
+        replay = {
+            "window": [1.0, 2.0],
+            "packets": [
+                {"src": 0, "proxy": False, "tail": False},
+                {"src": 2, "proxy": True, "tail": False},
+                {"src": 3, "proxy": False, "tail": True},
+            ],
+            "mask": {"2": [[1, 2]], "3": [[3, 4]]},
+            "tail_emitters": [2, 3],
+            "proxy_packets": 1,
+            "tail_packets": 1,
+        }
+        mapping = {"in_world_old": 4, "in_world_new": 2,
+                   "old_to_new": {"0": 0, "3": 1}, "removed_nobit_old": [2]}
+        out = F.filter_replay(replay, mapping)
+        self.assertEqual([p["src"] for p in out["packets"]], [0, 1])
+        self.assertEqual(out["mask"], {"1": [[3, 4]]})
+        self.assertEqual(out["tail_emitters"], [1])
+        self.assertEqual(out["proxy_packets"], 0)
+        self.assertEqual(out["tail_packets"], 1)
