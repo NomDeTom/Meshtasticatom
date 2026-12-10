@@ -393,7 +393,7 @@ class Generator:
         # Every archived class, text included, in origination order. Text is also in text_order,
         # which stays the text-only denominator the coverage metrics were built on.
         self.class_order = {}
-        self.originated = {c.name: 0 for c in mix}
+        self.originated = {c.name: 0 for c in mix if not c.invisible}
         self.warmup_until_ms = 0.0
         self.warmup_ids = set()
         # The same count split by the emitting node's role, so the run can be compared with the
