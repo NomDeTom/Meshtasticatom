@@ -2783,6 +2783,8 @@ class Mesh:
         self.node_noise_dbm = (
             list(node_noise_dbm) if node_noise_dbm is not None else None
         )
+        # A per-node receiver noise-floor offset for the physical-noise dial; None is the base.
+        self.receiver_noise_extra = None
         self._set_airtime_window()
         # A moving noise floor, or None for the static one. See NoiseField.
         self.noise = noise
@@ -3966,16 +3968,18 @@ class Mesh:
     def _sensitivity_at(self, node, start, end):
         """The threshold this receiver actually has over this frame, band included."""
         conf = self.conf
-        return _phy().effective_sensitivity(
-            conf, noise_dbm=conf.NOISE_LEVEL + self._static_noise(node, start) + self._noise_excursion(node, start, end)
-        )
+        noise = conf.NOISE_LEVEL + self._static_noise(node, start) + self._noise_excursion(node, start, end)
+        if self.receiver_noise_extra is not None:
+            noise += self.receiver_noise_extra[node]
+        return _phy().effective_sensitivity(conf, noise_dbm=noise)
 
     def _cad_floor_at(self, node, start, end):
         """Energy detection reaches below decodability by the preset table's own margin."""
         conf = self.conf
-        return _phy().effective_cad_threshold(
-            conf, noise_dbm=conf.NOISE_LEVEL + self._static_noise(node, start) + self._noise_excursion(node, start, end)
-        )
+        noise = conf.NOISE_LEVEL + self._static_noise(node, start) + self._noise_excursion(node, start, end)
+        if self.receiver_noise_extra is not None:
+            noise += self.receiver_noise_extra[node]
+        return _phy().effective_cad_threshold(conf, noise_dbm=noise)
 
     def _overlapping(self, tx):
         """Every other transmission sharing air with this one. All of them started before it ended."""

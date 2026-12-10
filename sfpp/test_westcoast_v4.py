@@ -905,3 +905,16 @@ class ObserverUptime(unittest.TestCase):
         self.assertFalse(REACH.up_at(mask, window, 5, 100_001))  # epoch 200.001
         self.assertFalse(REACH.up_at(mask, window, 6, 0))       # not in the mask
         self.assertTrue(REACH.up_at(None, None, 6, 0))          # no mask = every observer
+
+
+class ReceiverNoise(unittest.TestCase):
+    def test_a_raised_receiver_floor_raises_the_threshold(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0},
+        )
+        base = mesh._sensitivity_at(1, 0.0, 100.0)
+        mesh.receiver_noise_extra = [0.0, 6.0]
+        raised = mesh._sensitivity_at(1, 0.0, 100.0)
+        self.assertGreater(raised, base)

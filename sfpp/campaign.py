@@ -1711,6 +1711,14 @@ class Campaign:
             duty_cycle_percent=duty_cycle_percent,
             region_name=self.region,
         )
+        noise_db = float(getattr(opts, "receiver_noise_db", 0.0) or 0.0)
+        if noise_db:
+            which = getattr(opts, "receiver_noise_roles", "routers")
+            routerish = None if which == "all" else {M.ROUTER, M.ROUTER_LATE}
+            self.mesh.receiver_noise_extra = [
+                noise_db if (routerish is None or n.role in routerish) else 0.0
+                for n in self.mesh.nodes
+            ]
         # An explicit --duty-cycle-percent is the firmware's override_duty_cycle, not just a
         # different region limit: the util gate's air half is bypassed.
         self.mesh.override_duty_cycle = (
@@ -12783,6 +12791,12 @@ def build_parser():
     ap.add_argument(
         "--availability-k-client", type=float, default=None,
         help="v4 worlds: availability exponent for client receivers")
+    ap.add_argument(
+        "--receiver-noise-db", type=float, default=0.0,
+        help="raise the receiver noise floor by this many dB (physical-noise dial); 0 is the base")
+    ap.add_argument(
+        "--receiver-noise-roles", choices=("routers", "all"), default="routers",
+        help="which receivers the --receiver-noise-db offset applies to")
     ap.add_argument(
         "--availability-k-client-base", type=float, default=None,
         help="v4 worlds: availability exponent for CLIENT_BASE receivers only; default follows "
