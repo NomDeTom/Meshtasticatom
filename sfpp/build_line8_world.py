@@ -170,9 +170,12 @@ def ladder_c_profile(line3, top, factor):
     roles = [n["role"] for n in top["nodes"][:314]]
     for cls in prof["classes"]:
         if cls.get("role_spread"):
-            by_node = assign_role_spread(roles, cls["role_spread"], cls["name"])
-            cls["node_rates"] = {str(i): round(by_node.get(i, 0.0) * factor, 6) for i in range(314)}
-            cls["role_spread"] = {}
+            cls["role_spread"] = {
+                role: [v[0], round(v[1] * factor, 6), round(v[2] * factor, 6),
+                       round(v[3] * factor, 6), round(v[4] * factor, 6)]
+                for role, v in cls["role_spread"].items()
+            }
+            cls["node_rates"] = {}
         else:
             cls["per_hour"] = round(float(cls.get("per_hour", 0.0)) * factor, 6)
     prof["name"] = f"{prof['name']}-line8-c{int(round(factor * 10)):02d}"

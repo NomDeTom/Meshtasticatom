@@ -467,6 +467,7 @@ def _traffic_class(opts, cls):
         elif (
             getattr(opts, "observed_per_role_rates", False)
             and not cls.role_spread
+            and not cls.node_rates
             and cls.name in T.OBSERVED_ROLE_SPREAD
         ):
             cls = replace(
