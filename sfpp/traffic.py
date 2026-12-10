@@ -1097,6 +1097,8 @@ _PROFILES = {
     "westcoast": tuple(_OBSERVED["westcoast"]) + _WESTCOAST,
     "eastcoast": tuple(_OBSERVED["eastcoast"]) + _EASTCOAST,
 }
+for _lp in sorted((Path(__file__).resolve().parent / "profiles").glob("*line8-*.json")):
+    _PROFILES[_lp.stem] = load_profile(_lp.stem)
 PROFILES = tuple(_PROFILES)
 
 
