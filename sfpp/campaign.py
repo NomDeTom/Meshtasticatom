@@ -1839,6 +1839,9 @@ class Campaign:
             # The pass line is on the observers present in the replay's mask (the two worlds'
             # intersection), not on every observer flag a world happens to carry.
             self._replay_observers = replay_mod.mask_observers(self.observer_mask)
+            self.mesh.nolora_observers = set(self._replay_observers)
+            self.generator.schedule = types.MethodType(
+                replay_mod.schedule, self.generator)
         self.uptime_mask = None
         self.uptime_window = None
         uptime_path = getattr(opts, "observer_uptime_mask", None)
@@ -1846,9 +1849,6 @@ class Campaign:
             data = json.loads(open(uptime_path, encoding="utf-8").read())
             self.uptime_mask = data.get("mask") or {}
             self.uptime_window = data.get("window")
-            self.mesh.nolora_observers = set(self._replay_observers)
-            self.generator.schedule = types.MethodType(
-                replay_mod.schedule, self.generator)
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
         self.placement_rng = random.Random(int(seed) ^ 0x504C4143)
