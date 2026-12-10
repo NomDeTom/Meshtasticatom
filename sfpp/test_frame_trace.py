@@ -36,6 +36,8 @@ class Trace(unittest.TestCase):
         self.assertEqual(row["tx_node"], 0)
         self.assertEqual(row["id"], 1)
         self.assertEqual(row["length"], 40)
+        self.assertEqual(row["hop"], 0)
+        self.assertEqual(row["hop_start"], 3)
         self.assertEqual(row["start"], 0.0)
         self.assertEqual(row["end"], 100.0)
         self.assertEqual(row["audience"], {"1": "received", "2": "received"})

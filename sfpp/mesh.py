@@ -4174,6 +4174,8 @@ class Mesh:
                 "id": packet.id,
                 "kind": packet.kind,
                 "length": packet.length,
+                "hop": packet.hops_taken(),
+                "hop_start": packet.hop_start,
                 "start": tx.start,
                 "end": tx.end,
                 "audience": {},
