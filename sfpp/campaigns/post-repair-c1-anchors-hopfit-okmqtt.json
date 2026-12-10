@@ -1,0 +1,145 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "post-repair-c1-anchors-hopfit-okmqtt",
+ "question": "Campaign 1 hop-fit anchors plus OK_TO_MQTT step 5: base 2.23x, uniform in-world x1.34, per-sender no-bit x2.75, invisible 1.35x, and Target 3 1x/1.34x on 314-measured-44obs, all on the fixed source-fit base, seeds 7/11/13.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.5"
+ ],
+ "arms": {
+  "anchor-314-hopfit": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44/topology.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "anchor-141x-hopfit": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a025",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "anchor-223x-hopfit": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a075",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "anchor-invisible-135x-hopfit": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a075",
+   "--invisible-traffic-scale",
+   "1.35",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "anchor-proxy-near": [
+   "--warmup-hours",
+   "1",
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay-tail-near.json"
+  ],
+  "anchor-proxy-far": [
+   "--warmup-hours",
+   "1",
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1/314_westcoast-v4-1-topology.json",
+   "--replay",
+   "sfpp/replays/314_westcoast-v4-1-replay-tail-far.json"
+  ],
+  "step5-uniform-134": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a075-x134",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "step5-persender": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json",
+   "--traffic-profile",
+   "westcoast-capture-line8-a075-persender",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ],
+  "step5-target3-134": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44/topology.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-line8-x134",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7,
+  11,
+  13
+ ],
+ "parallel": 9,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "anchor-314-hopfit",
+   "anchor-141x-hopfit",
+   "anchor-223x-hopfit",
+   "anchor-invisible-135x-hopfit",
+   "anchor-proxy-near",
+   "anchor-proxy-far",
+   "step5-uniform-134",
+   "step5-persender",
+   "step5-target3-134"
+  ],
+  "test": []
+ }
+}
