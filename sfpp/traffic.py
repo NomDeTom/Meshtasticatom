@@ -1111,6 +1111,8 @@ _PROFILES = {
 }
 for _lp in sorted((Path(__file__).resolve().parent / "profiles").glob("*line8-*.json")):
     _PROFILES[_lp.stem] = load_profile(_lp.stem)
+for _lp in sorted((Path(__file__).resolve().parent / "profiles").glob("*nobit-filtered.json")):
+    _PROFILES[_lp.stem] = load_profile(_lp.stem)
 PROFILES = tuple(_PROFILES)
 
 

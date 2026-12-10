@@ -78,6 +78,14 @@ class NeutralDefault(unittest.TestCase):
         self.assertTrue(all(v >= 0 for v in busy.values()))
         self.assertTrue(traffic.profile_document("default").get("background_collision"))
 
+    def test_filtered_no_bit_profiles_are_selectable(self):
+        from sfpp import traffic
+        for name in ("westcoast-capture-noexternal-nobit-filtered",
+                     "westcoast-capture-outside-nobit-filtered",
+                     "westcoast-capture-line8-a075-nobit-filtered"):
+            self.assertIn(name, traffic.PROFILES)
+            self.assertTrue(traffic.mix_for_profile(name))
+
     def test_the_profile_hop_start_share_is_the_measured_one(self):
         doc = traffic.profile_document("westcoast-capture")
         share = {int(k): v for k, v in doc["hop_start_share"].items()}
