@@ -10436,6 +10436,10 @@ class Campaign:
                     name: dict(counts)
                     for name, counts in self.generator.originated_by_role.items()
                 },
+                "originated_by_sender": {
+                    name: {str(i): count for i, count in counts.items()}
+                    for name, counts in self.generator.originated_by_sender.items()
+                },
                 "role_counts": self.generator.role_counts(),
                 # The assigned per-node rates behind the run: share, p50/p90/max and all-node mean
                 # beside the observed table, identical on every seed because no RNG is drawn.

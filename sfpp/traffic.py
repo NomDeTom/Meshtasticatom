@@ -400,6 +400,7 @@ class Generator:
         # The same count split by the emitting node's role, so the run can be compared with the
         # observed per-role send frequency instead of only the population mean.
         self.originated_by_role = {}
+        self.originated_by_sender = {}
         # The denominator for reception-over-time: only the generator knows when it composed
         # something. A bin_ms of 0 leaves it inert, so a run without the series pays nothing.
         self.bin_ms = 0.0
@@ -886,6 +887,8 @@ class Generator:
         role = self.mesh.nodes[node].role
         counts = self.originated_by_role.setdefault(name, {})
         counts[role] = counts.get(role, 0) + 1
+        by_sender = self.originated_by_sender.setdefault(name, {})
+        by_sender[node] = by_sender.get(node, 0) + 1
         self._note_origination(name)
 
     def role_counts(self):
