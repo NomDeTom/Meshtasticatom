@@ -1,0 +1,86 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "westcoast-v41-line8-stage2-isoprune",
+ "question": "Line 8 stage 2 reach: the real local packets are concentrated in a set of sources that reach at most two of the 44 observers over a whole window (topology, not per-packet loss). Hold a025, k_router 0, k_client 0.5 and the observer uptime mask, and cut each of those sources' links to its strongest 4/2/1; does the local share rise toward 38 % and far fall toward 38 % while C, A, the C/A clause and in-range hold?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--no-position-relay-dedup",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--availability-k",
+  "0.5",
+  "--traffic-profile",
+  "westcoast-capture-line8-a025",
+  "--observer-uptime-mask",
+  "sfpp/replays/314_westcoast-v4-1-heldout-replay.json"
+ ],
+ "arms": {
+  "isoall": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0/1072_westcoast-v4-1-s130-obs44-outside-hop0-topology.json",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ],
+  "isok4": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isok4/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isok4-topology.json",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ],
+  "isok2": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isok2/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isok2-topology.json",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ],
+  "isok1": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-outside-hop0-isok1/1072_314_westcoast-v4-1-s130-obs44-outside-hop0-isok1-topology.json",
+   "--availability-k-router",
+   "0.0",
+   "--availability-k-client",
+   "0.5"
+  ]
+ },
+ "cells": {
+  "main": []
+ },
+ "seeds": [
+  7
+ ],
+ "parallel": 4,
+ "roles": {
+  "no_sfpp": [],
+  "sfpp": [
+   "isoall",
+   "isok4",
+   "isok2",
+   "isok1"
+  ],
+  "test": []
+ }
+}
