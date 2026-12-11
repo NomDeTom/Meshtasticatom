@@ -1845,7 +1845,7 @@ class Campaign:
             float(getattr(opts, "invisible_traffic_scale", 0.0)),
         )
         world = getattr(opts, "topology_file", None)
-        if world:
+        if world and (Path(world).parent / "index_map.json").exists():
             T.check_profile_world(mix, self.mesh.nodes, world=world)
         if getattr(opts, "source_fit", None):
             hop_map = None
