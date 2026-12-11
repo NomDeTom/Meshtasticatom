@@ -1,6 +1,9 @@
 {
  "schema": "sfpp-traffic-profile-v1",
  "name": "westcoast-capture-noexternal-line3",
+ "world": "314_westcoast-v4-1",
+ "node_count": 314,
+ "node_table": "ede012bef93e",
  "source": "Derived from the in-world capture fit windows; per-kind rates scaled on the line-2 run 48345673560 to the capture's originated per hour (position 103.3, NodeInfo 70.0, telemetry 47.8, NeighbourInfo 7.0). Neutral names only; the capture and key stay local.",
  "congestion_scaling": false,
  "hop_start_share": {

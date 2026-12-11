@@ -8,11 +8,21 @@ from sfpp import traffic
 class NeutralDefault(unittest.TestCase):
     def test_parser_defaults_are_the_measured_profile(self):
         opts = C.build_parser().parse_args([])
-        self.assertEqual(opts.traffic_profile, "default")
+        self.assertIsNone(opts.traffic_profile)
         self.assertTrue(opts.no_congestion_scaling)
         self.assertEqual(opts.hop_assign, "observed")
         self.assertEqual(opts.dm_per_hour, 0.0)
         self.assertIsNone(opts.text_per_hour)
+        # The reference world gets the world-neutral profile; an explicit world keeps the
+        # checked-in capture profile as the default.
+        self.assertEqual(C.resolve_defaults(C.build_parser().parse_args([])).traffic_profile,
+                         "neutral")
+        self.assertEqual(
+            C.resolve_defaults(
+                C.build_parser().parse_args(["--topology", "uniform"])
+            ).traffic_profile,
+            "default",
+        )
 
     def test_the_default_mix_is_the_checked_in_profile(self):
         doc = traffic.profile_document("westcoast-capture")
@@ -85,6 +95,12 @@ class NeutralDefault(unittest.TestCase):
                      "westcoast-capture-line8-a075-nobit-filtered"):
             self.assertIn(name, traffic.PROFILES)
             self.assertTrue(traffic.mix_for_profile(name))
+
+    def test_the_neutral_profile_has_no_per_node_keys(self):
+        doc = traffic.profile_document("neutral")
+        self.assertIsNone(doc["world"])
+        self.assertFalse(any(c.get("node_rates") for c in doc["classes"]))
+        self.assertEqual(doc["external_busy"], {})
 
     def test_the_profile_hop_start_share_is_the_measured_one(self):
         doc = traffic.profile_document("westcoast-capture")

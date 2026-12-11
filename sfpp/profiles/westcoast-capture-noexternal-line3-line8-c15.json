@@ -1,6 +1,7 @@
 {
  "schema": "sfpp-traffic-profile-v1",
  "name": "westcoast-capture-noexternal-line3-line8-c15",
+ "world": null,
  "source": "Line 8 ladder (c): the line-3 in-world profile scaled x1.5 on the frozen world; built by sfpp/build_line8_world.py; no raw capture paths or ids.",
  "congestion_scaling": false,
  "hop_start_share": {

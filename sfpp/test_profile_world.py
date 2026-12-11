@@ -1,7 +1,10 @@
 """The traffic profile must fit the world it is run on, and the ladder must scale one model."""
 
+import json
+import tempfile
 import types
 import unittest
+from pathlib import Path
 
 from sfpp import filter_nobit_world as F
 from sfpp import profile_ladder as L
@@ -11,9 +14,37 @@ from sfpp import traffic as T
 def _nodes(count, relay_only=()):
     relay_only = set(relay_only)
     return [
-        types.SimpleNamespace(index=i, relay_only=i in relay_only)
+        types.SimpleNamespace(index=i, role="CLIENT", relay_only=i in relay_only)
         for i in range(count)
     ]
+
+
+def _role_nodes(roles, relay_only=()):
+    relay_only = set(relay_only)
+    return [
+        types.SimpleNamespace(index=i, role=role, relay_only=i in relay_only)
+        for i, role in enumerate(roles)
+    ]
+
+
+def _profile(roles, node_rates=None, external_busy=None, name="p"):
+    return {
+        "schema": "sfpp-traffic-profile-v1",
+        "name": name,
+        "world": "base-world",
+        "node_count": len(roles),
+        "node_table": T.node_table_hash(_role_nodes(roles)),
+        "classes": [{
+            "name": "position",
+            "portnum": 3,
+            "per_hour": 0.5,
+            "mean_bytes": 20,
+            "sigma_bytes": 4,
+            "node_fraction": 1.0,
+            "node_rates": dict(node_rates or {}),
+        }],
+        "external_busy": dict(external_busy or {}),
+    }
 
 
 def _class(name="position", node_rates=(), role_spread=(), per_hour=1.0, role_rates=()):
@@ -120,6 +151,89 @@ class ProfileLadder(unittest.TestCase):
         self.assertEqual(
             out["classes"][0]["role_spread"]["CLIENT"], [0.5, 0.2, 0.4, 0.6, 0.2]
         )
+
+
+class ProfileWorldFit(unittest.TestCase):
+    def test_a_profile_keyed_to_another_world_is_refused(self):
+        profile = _profile(["ROUTER", "CLIENT", "CLIENT"], {"0": 1.0})
+        with self.assertRaisesRegex(ValueError, "keyed to world.*neutral"):
+            T.fit_profile_to_world(profile, _nodes(2), world=None)
+
+    def test_an_identity_world_keeps_the_keys(self):
+        roles = ["ROUTER", "CLIENT", "CLIENT"]
+        profile = _profile(roles, {"0": 1.0, "1": 2.0})
+        out = T.fit_profile_to_world(profile, _role_nodes(roles), world=None)
+        self.assertEqual(out["classes"][0]["node_rates"], {"0": 1.0, "1": 2.0})
+
+    def test_a_filtered_world_translates_node_rates_and_external_busy(self):
+        roles = ["ROUTER", "CLIENT", "CLIENT"]
+        profile = _profile(roles, {"0": 1.0, "2": 2.0}, {"2": 7.5})
+        run = _role_nodes(["CLIENT", "CLIENT"])
+        with tempfile.TemporaryDirectory() as tmp:
+            mapping = {
+                "schema": "sfpp-index-map-v1",
+                "old_to_new": {"0": 0, "2": 1},
+                "new_to_old": [0, 2],
+                "base_node_count": 3,
+                "base_node_table": T.node_table_hash(_role_nodes(roles)),
+            }
+            (Path(tmp) / "index_map.json").write_text(
+                json.dumps(mapping), encoding="utf-8"
+            )
+            world = Path(tmp) / "topology.json"
+            out = T.fit_profile_to_world(profile, run, world=world)
+            self.assertEqual(out["classes"][0]["node_rates"], {"0": 1.0, "1": 2.0})
+            self.assertEqual(out["external_busy"], {"1": 7.5})
+            mix = (_class(node_rates=((0, 1.0), (2, 2.0))),)
+            fitted = T.apply_profile_to_mix(mix, profile, run, world=world)
+            self.assertEqual(fitted[0].node_rates, ((0, 1.0), (1, 2.0)))
+
+    def test_a_key_on_a_removed_node_is_refused(self):
+        roles = ["ROUTER", "CLIENT", "CLIENT"]
+        profile = _profile(roles, {"1": 1.0})
+        run = _role_nodes(["CLIENT", "CLIENT"])
+        with tempfile.TemporaryDirectory() as tmp:
+            mapping = {
+                "schema": "sfpp-index-map-v1",
+                "old_to_new": {"0": 0, "2": 1},
+                "new_to_old": [0, 2],
+                "base_node_count": 3,
+                "base_node_table": T.node_table_hash(_role_nodes(roles)),
+            }
+            (Path(tmp) / "index_map.json").write_text(
+                json.dumps(mapping), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "removed"):
+                T.fit_profile_to_world(
+                    profile, run, world=Path(tmp) / "topology.json"
+                )
+
+    def test_a_world_neutral_profile_fits_any_world(self):
+        profile = {
+            "schema": "sfpp-traffic-profile-v1",
+            "name": "neutral",
+            "world": None,
+            "classes": [{
+                "name": "position",
+                "portnum": 3,
+                "per_hour": 0.5,
+                "mean_bytes": 20,
+                "sigma_bytes": 4,
+                "node_fraction": 1.0,
+                "node_rates": {},
+            }],
+            "external_busy": {},
+        }
+        out = T.fit_profile_to_world(profile, _nodes(2), world=None)
+        self.assertEqual(out["classes"][0]["node_rates"], {})
+
+    def test_a_key_on_a_relay_only_node_is_allowed(self):
+        roles = ["ROUTER", "CLIENT"]
+        profile = _profile(roles, {"1": 1.0})
+        out = T.fit_profile_to_world(
+            profile, _role_nodes(roles, relay_only={1}), world=None
+        )
+        self.assertEqual(out["classes"][0]["node_rates"], {"1": 1.0})
 
 
 if __name__ == "__main__":

@@ -1277,6 +1277,8 @@ class Campaign:
         self._capacity_explicit = getattr(opts, "advert_window_capacity", None) is not None
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
+        if getattr(opts, "traffic_profile", None) is None:
+            opts.traffic_profile = "default"
         self.opts = opts
         self.frame_trace = None
         trace_path = getattr(opts, "frame_trace", None)
@@ -1692,9 +1694,9 @@ class Campaign:
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
-                getattr(opts, "traffic_profile", "default")),
+                getattr(opts, "traffic_profile", None) or "default"),
             background_collision=(
-                bool(T.profile_external_busy(getattr(opts, "traffic_profile", "default")))
+                bool(T.profile_external_busy(getattr(opts, "traffic_profile", None) or "default"))
                 or getattr(opts, "background_collision", False)
             ),
             link_reference_preset=(
@@ -1835,18 +1837,34 @@ class Campaign:
         self.archived_mask = 0
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
+        profile_name = getattr(opts, "traffic_profile", None) or "default"
+        profile_doc = (
+            T.profile_document(profile_name) if T.profile_exists(profile_name) else None
+        )
+        world = getattr(opts, "topology_file", None)
+        scenario_world = not world and getattr(opts, "scenario", None) is not None
+        if profile_doc is not None and not scenario_world:
+            fitted = T.fit_profile_to_world(profile_doc, self.mesh.nodes, world=world)
+            busy = {
+                int(key): float(value)
+                for key, value in (fitted.get("external_busy") or {}).items()
+            }
+            for index, node in enumerate(self.mesh.nodes):
+                node.background_busy_percent = float(
+                    busy.get(index, getattr(opts, "background_busy_percent", 0.0))
+                )
+            self.mesh.background_busy_by_node = busy
         mix = _add_invisible(
             tuple(
                 _traffic_class(opts, c)
-                for c in T.mix_for_profile(
-                    getattr(opts, "traffic_profile", "default")
-                )
+                for c in T.mix_for_profile(profile_name)
             ),
             float(getattr(opts, "invisible_traffic_scale", 0.0)),
         )
-        world = getattr(opts, "topology_file", None)
-        if world and (Path(world).parent / "index_map.json").exists():
-            T.check_profile_world(mix, self.mesh.nodes, world=world)
+        if profile_doc is not None and not scenario_world:
+            mix = T.apply_profile_to_mix(
+                mix, profile_doc, self.mesh.nodes, world=world
+            )
         if getattr(opts, "source_fit", None):
             hop_map = None
             if getattr(opts, "source_hop_map", None):
@@ -12169,12 +12187,13 @@ def build_parser():
     )
     ap.add_argument(
         "--traffic-profile",
-        default="default",
+        default=None,
         choices=tuple(T.PROFILES),
         help="the traffic mix. `default` is the checked-in capture profile (broadcast, directed "
-        "and NO_LORA at their measured per-role rates); `broadcast-only` is the old mix with no "
-        "directed traffic, for reproducing pre-profile runs; `westcoast` and `eastcoast` are the "
-        "21.7-day named mixes",
+        "and NO_LORA at their measured per-role rates); `neutral` carries its role and per-hour "
+        "rates but no per-node rates, so it fits any world; `broadcast-only` is the old mix with "
+        "no directed traffic, for reproducing pre-profile runs; `westcoast` and `eastcoast` are "
+        "the 21.7-day named mixes",
     )
     ap.add_argument(
         "--dm-originator-fraction",
@@ -13618,6 +13637,10 @@ def resolve_defaults(opts):
     """
     if not opts.topology_file and not opts.scenario and opts.topology is None:
         opts.topology_file = str(RW.TOPOLOGY_PATH)
+        if opts.traffic_profile is None:
+            opts.traffic_profile = "neutral"
+    if opts.traffic_profile is None:
+        opts.traffic_profile = "default"
     if opts.protocol is None:
         opts.protocol = "sketch" if opts.mvp else "none"
     return opts

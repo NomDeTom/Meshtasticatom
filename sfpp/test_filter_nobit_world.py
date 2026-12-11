@@ -1,6 +1,7 @@
 import unittest
 
 from sfpp import filter_nobit_world as F
+from sfpp import traffic as T
 
 
 def _world():
@@ -34,6 +35,16 @@ class Renumber(unittest.TestCase):
         self.assertEqual(mapping["old_to_new"], {"0": 0, "1": 1, "3": 2})
         self.assertEqual(mapping["removed_nobit_old"], [2])
         self.assertEqual(mapping["in_world_new"], 2)
+        self.assertEqual(mapping["base_node_count"], 4)
+        self.assertEqual(
+            mapping["base_node_table"],
+            T.node_table_hash([
+                {"index": 0, "role": "CLIENT"},
+                {"index": 1, "role": "ROUTER"},
+                {"index": 2, "role": "CLIENT"},
+                {"index": 3, "role": "CLIENT"},
+            ]),
+        )
         self.assertEqual(top["links"], [
             {"a": 0, "b": 1, "snr": -60.0},
             {"a": 1, "b": 2, "snr": -80.0},
@@ -104,6 +115,31 @@ class Profile(unittest.TestCase):
         self.assertEqual(cls["role_rates"], {"CLIENT": 0.2})
         self.assertEqual(out["external_busy"], {"0": 1.0})
         self.assertEqual(out["name"], "westcoast-capture-line8-a025-nobit-filtered")
+
+    def test_remapped_profile_is_keyed_to_the_dense_world(self):
+        profile = {
+            "schema": "sfpp-traffic-profile-v1",
+            "name": "base",
+            "classes": [{
+                "name": "position",
+                "per_hour": 0.5,
+                "node_rates": {"0": 1.0, "2": 5.0},
+                "role_spread": {},
+            }],
+        }
+        mapping = {
+            "world": "test-world",
+            "old_to_new": {"0": 0, "3": 1},
+            "removed_nobit_old": [2],
+        }
+        nodes = [
+            {"index": 0, "role": "CLIENT"},
+            {"index": 1, "role": "ROUTER"},
+        ]
+        out = F.remap_profile(profile, mapping, nodes=nodes)
+        self.assertEqual(out["world"], "test-world")
+        self.assertEqual(out["node_count"], 2)
+        self.assertEqual(out["node_table"], T.node_table_hash(nodes))
 
 
 if __name__ == "__main__":

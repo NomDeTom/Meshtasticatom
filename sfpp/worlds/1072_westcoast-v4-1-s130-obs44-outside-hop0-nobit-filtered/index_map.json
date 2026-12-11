@@ -3,6 +3,8 @@
  "world": "1072_westcoast-v4-1-s130-obs44-outside-hop0-nobit-filtered",
  "in_world_old": 314,
  "in_world_new": 257,
+ "base_node_count": 1072,
+ "base_node_table": "486b6804e4f4",
  "old_to_new": {
   "1": 0,
   "2": 1,
