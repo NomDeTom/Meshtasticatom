@@ -100,3 +100,19 @@ def offered_ratio(offered, originated):
     if not originated:
         return None
     return offered / originated
+
+
+def reach_shape(counts):
+    """The three reach-shape numbers from a 1..N gateways-heard histogram."""
+    n = sum(counts)
+    if n <= 0:
+        return {"local_peak_12": None, "far_hump_height": None, "far_hump_position": None}
+    local12 = 100.0 * (counts[0] + (counts[1] if len(counts) > 1 else 0)) / n
+    start = 9 if len(counts) > 9 else 0
+    position = max(range(start, len(counts)), key=lambda k: counts[k]) + 1
+    height = 100.0 * counts[position - 1] / n
+    return {
+        "local_peak_12": local12,
+        "far_hump_height": height,
+        "far_hump_position": position,
+    }

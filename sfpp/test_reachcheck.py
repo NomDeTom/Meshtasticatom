@@ -82,3 +82,11 @@ class GateBlocks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ReachShape(unittest.TestCase):
+    def test_three_numbers_use_bins_one_and_two_and_the_far_peak(self):
+        counts = [5, 3, 2, 0, 0, 0, 0, 0, 0, 4, 1, 0]
+        out = R.reach_shape(counts)
+        self.assertEqual(out["local_peak_12"], 8 / 15 * 100)
+        self.assertEqual(out["far_hump_position"], 10)
+        self.assertEqual(out["far_hump_height"], 4 / 15 * 100)
