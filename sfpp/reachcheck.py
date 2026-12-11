@@ -109,7 +109,7 @@ def reach_shape(counts):
         return {"local_peak_12": None, "far_hump_height": None, "far_hump_position": None}
     local12 = 100.0 * (counts[0] + (counts[1] if len(counts) > 1 else 0)) / n
     start = 9 if len(counts) > 9 else 0
-    position = max(range(start, len(counts)), key=lambda k: counts[k]) + 1
+    position = max(range(start, len(counts)), key=lambda k: (counts[k], k)) + 1
     height = 100.0 * counts[position - 1] / n
     return {
         "local_peak_12": local12,
@@ -178,3 +178,14 @@ def per_node_air_ch_ratio(doc):
             "ratio": (air_mean / ch_mean) if ch_mean else None,
         })
     return out
+
+
+def airutil_correction(reported_packets, airutil_percent, packets_per_second):
+    """Expected packets from device airutil and the implied hidden fraction."""
+    expected = float(airutil_percent) / 100 * 3600 * float(packets_per_second)
+    if not expected:
+        return {"expected_packets": None, "hidden_fraction": None}
+    return {
+        "expected_packets": expected,
+        "hidden_fraction": 1 - float(reported_packets) / expected,
+    }

@@ -84,6 +84,12 @@ if __name__ == "__main__":
     unittest.main()
 
 class ReachShape(unittest.TestCase):
+    def test_a_tie_takes_the_larger_gateway_count(self):
+        counts = [0] * 12
+        counts[9] = 4
+        counts[10] = 4
+        self.assertEqual(R.reach_shape(counts)["far_hump_position"], 11)
+
     def test_three_numbers_use_bins_one_and_two_and_the_far_peak(self):
         counts = [5, 3, 2, 0, 0, 0, 0, 0, 0, 4, 1, 0]
         out = R.reach_shape(counts)
@@ -125,3 +131,9 @@ class ReceivedCounts(unittest.TestCase):
         self.assertEqual(got[0]["node"], 0)
         self.assertAlmostEqual(got[0]["ratio"], 0.1)
         self.assertAlmostEqual(got[1]["ratio"], 0.1)
+
+class AirutilCorrection(unittest.TestCase):
+    def test_expected_packets_and_hidden_fraction(self):
+        out = R.airutil_correction(60, 1.0, 100)
+        self.assertAlmostEqual(out["expected_packets"], 3600)
+        self.assertAlmostEqual(out["hidden_fraction"], 1 - 60 / 3600)

@@ -120,3 +120,52 @@ class ProxyHearers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlacementAndRoles(unittest.TestCase):
+    def test_role_sequence_repeats_the_census_mix(self):
+        self.assertEqual(
+            B.role_sequence(6, {"CLIENT": 2, "ROUTER": 1}),
+            ["CLIENT", "CLIENT", "CLIENT", "CLIENT", "ROUTER", "ROUTER"],
+        )
+
+    def test_role_sequence_is_proportional_for_a_non_multiple_count(self):
+        self.assertEqual(B.role_sequence(5, {"CLIENT": 2, "ROUTER": 1}), ["CLIENT", "CLIENT", "CLIENT", "ROUTER", "ROUTER"])
+
+    def test_placement_center_observer_global_and_role(self):
+        world = {"nodes": [
+            {"index": 0, "x": 0.0, "y": 0.0, "role": "ROUTER", "observer": True},
+            {"index": 1, "x": 10.0, "y": 0.0, "role": "ROUTER", "observer": True},
+            {"index": 2, "x": 100.0, "y": 0.0, "role": "CLIENT", "observer": False},
+        ]}
+        self.assertEqual(B.placement_center("observer", [0, 1], world), (5.0, 0.0))
+        self.assertEqual(B.placement_center("global", [0, 1], world), (5.0, 0.0))
+        self.assertEqual(B.placement_center("role", [0, 1], world, role="CLIENT"), (100.0, 0.0))
+
+    def test_cli_accepts_placement_and_role_mix(self):
+        args = B._arg([
+            "--world", "w.json", "--index-map", "m.json", "--index", "i.json",
+            "--capture-dir", "c", "--census", "n.json", "--window", "0,1",
+            "--hidden-airtime", "h.json", "--world-key", "314-obs44",
+            "--base-profile", "p.json", "--out-world", "o", "--out-profile-dir", "p",
+            "--name", "x", "--placement", "global", "--role-mix", '{"ROUTER": 1}',
+        ])
+        self.assertEqual(args.placement, "global")
+        self.assertEqual(args.role_mix, '{"ROUTER": 1}')
+
+    def test_placement_metadata_and_role_mix_are_written(self):
+        world, new_index, rates, classes, stats = B.build_world(
+            _world(),
+            {"old_to_new": {"0": 0, "1": 1}, "in_world_new": 2},
+            {0: 100, 1: 101},
+            _packets(),
+            _hearings(),
+            {999: "CLIENT"},
+            {0: 800.0, 1: 800.0},
+            airtime_ms=80.0,
+            placement="global",
+            role_mix={"ROUTER": 1},
+        )
+        node = next(n for n in world["nodes"] if n["index"] == new_index[999])
+        self.assertEqual(node["role"], "ROUTER")
+        self.assertEqual(node["position_source"], "observer-global")
