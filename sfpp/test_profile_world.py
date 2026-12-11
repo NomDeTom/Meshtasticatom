@@ -235,6 +235,18 @@ class ProfileWorldFit(unittest.TestCase):
         )
         self.assertEqual(out["classes"][0]["node_rates"], {"1": 1.0})
 
+    def test_a_checked_in_filtered_profile_fits_its_world(self):
+        root = Path(__file__).resolve().parents[1]
+        world = root / "sfpp" / "worlds" / "314_westcoast-v4-1-nobit-filtered"
+        topology = next(world.glob("*topology.json"))
+        nodes = json.loads(topology.read_text(encoding="utf-8"))["nodes"]
+        doc = T.profile_document("westcoast-capture-noexternal-nobit-filtered")
+        out = T.fit_profile_to_world(doc, nodes, world=topology)
+        self.assertEqual(out["node_table"], doc["node_table"])
+        self.assertEqual(
+            out["classes"][0]["node_rates"], doc["classes"][0]["node_rates"]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
