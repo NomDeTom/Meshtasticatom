@@ -178,3 +178,14 @@ def per_node_air_ch_ratio(doc):
             "ratio": (air_mean / ch_mean) if ch_mean else None,
         })
     return out
+
+
+def airutil_correction(reported_packets, airutil_percent, packets_per_airtime):
+    """Expected packets from device airutil and the implied hidden fraction."""
+    expected = float(airutil_percent) / 100 * 3600 * float(packets_per_airtime)
+    if not expected:
+        return {"expected_packets": None, "hidden_fraction": None}
+    return {
+        "expected_packets": expected,
+        "hidden_fraction": 1 - float(reported_packets) / expected,
+    }

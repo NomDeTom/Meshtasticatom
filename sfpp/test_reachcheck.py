@@ -125,3 +125,9 @@ class ReceivedCounts(unittest.TestCase):
         self.assertEqual(got[0]["node"], 0)
         self.assertAlmostEqual(got[0]["ratio"], 0.1)
         self.assertAlmostEqual(got[1]["ratio"], 0.1)
+
+class AirutilCorrection(unittest.TestCase):
+    def test_expected_packets_and_hidden_fraction(self):
+        out = R.airutil_correction(60, 1.0, 100)
+        self.assertAlmostEqual(out["expected_packets"], 3600)
+        self.assertAlmostEqual(out["hidden_fraction"], 1 - 60 / 3600)
