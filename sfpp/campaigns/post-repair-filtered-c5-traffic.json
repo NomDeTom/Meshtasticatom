@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "post-repair-filtered-c5-traffic",
- "question": "Filtered no-bit worlds, fixed hop_start base: Post-repair campaign 5: traffic-multiplier 1x/1.5x/2x/2.5x/3x/3.5x on 314-measured-44obs, seeds 7/11/13. Re-run of c5-traffic after the exclusion.",
+ "question": "Filtered no-bit 314 world on the fixed per-node profile: traffic ladder 1.5/2/2.5/3/3.5x, seeds 7/11/13. Re-run of c5-traffic on the corrected model.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -39,23 +39,23 @@
  "arms": {
   "traffic-15": [
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-line8-c15"
+   "westcoast-capture-noexternal-line3-nobit-filtered-line8-c15"
   ],
   "traffic-20": [
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-line8-c20"
+   "westcoast-capture-noexternal-line3-nobit-filtered-line8-c20"
   ],
   "traffic-25": [
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-line8-c25"
+   "westcoast-capture-noexternal-line3-nobit-filtered-line8-c25"
   ],
   "traffic-30": [
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-line8-c30"
+   "westcoast-capture-noexternal-line3-nobit-filtered-line8-c30"
   ],
   "traffic-35": [
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-line8-c35"
+   "westcoast-capture-noexternal-line3-nobit-filtered-line8-c35"
   ]
  },
  "cells": {

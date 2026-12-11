@@ -1183,6 +1183,30 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None):
     return mesh.source_fit_setup
 
 
+def check_profile_world(mix, nodes, world=None):
+    """Refuse per-node rates that this world cannot use.
+
+    `class_rate` returns a class's `role_spread` first, so a class that carries a spread never
+    reads its `node_rates`; those keys are checked here only when they are effective. A key must
+    name a node in the world. Keys on relay-only nodes are allowed: `class_rate` returns zero for
+    those nodes before it looks at any rate, and the outside worlds carry them by construction.
+    """
+    problems = []
+    count = len(nodes)
+    for cls in mix:
+        if getattr(cls, "role_spread", ()) or not cls.node_rates:
+            continue
+        for index, _rate in cls.node_rates:
+            if index < 0 or index >= count:
+                problems.append(f"{cls.name}: node index {index} outside 0..{count - 1}")
+    if problems:
+        where = f" for {world}" if world else ""
+        raise ValueError(
+            "traffic profile does not match the world" + where + ": "
+            + "; ".join(problems[:5])
+        )
+
+
 def mix_for_profile(name):
     """The named profile's classes. `default` is the checked-in capture profile; `broadcast-only`
     is the old position/telemetry/NodeInfo/text mix with no directed or NO_LORA traffic."""

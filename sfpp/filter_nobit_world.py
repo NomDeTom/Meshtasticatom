@@ -123,8 +123,13 @@ def remap_mask(mask_doc, mapping):
     return out
 
 
-def remap_profile(profile, mapping):
-    """Remap node_rates/external_busy to dense indices; drop removed nodes' entries."""
+def remap_profile(profile, mapping, clear_role_spread=False):
+    """Remap node_rates/external_busy to dense indices; drop removed nodes' entries.
+
+    `clear_role_spread` drops a class's role spread when that class also carries per-node rates.
+    The generator prefers the spread, so keeping both would leave the translated node rates
+    unused. The line-3 profile is the case this fixes.
+    """
     out = copy.deepcopy(profile)
     old_to_new = {int(k): int(v) for k, v in (mapping.get("old_to_new") or {}).items()}
     for cls in out.get("classes") or []:
@@ -132,6 +137,8 @@ def remap_profile(profile, mapping):
         if rates:
             cls["node_rates"] = {str(old_to_new[int(k)]): v
                                  for k, v in rates.items() if int(k) in old_to_new}
+            if clear_role_spread:
+                cls["role_spread"] = {}
     busy = out.get("external_busy")
     if busy:
         out["external_busy"] = {str(old_to_new[int(k)]): v
@@ -184,6 +191,11 @@ def _arg(argv=None):
     ap.add_argument("--out-mask", default=None)
     ap.add_argument("--profile", action="append", default=[], help="profile to remap")
     ap.add_argument("--out-profile-dir", default=None)
+    ap.add_argument(
+        "--clear-role-spread",
+        action="store_true",
+        help="drop a class's role spread when its node rates are remapped",
+    )
     return ap.parse_args(argv)
 
 
@@ -211,7 +223,11 @@ def main(argv=None):
         mask_path.write_text(json.dumps(mask))
         summary["mask"] = str(mask_path)
     for profile_path in args.profile:
-        profile = remap_profile(json.loads(Path(profile_path).read_text()), mapping)
+        profile = remap_profile(
+            json.loads(Path(profile_path).read_text()),
+            mapping,
+            clear_role_spread=args.clear_role_spread,
+        )
         profile_dir = Path(args.out_profile_dir) if args.out_profile_dir else Path("sfpp/profiles")
         profile_dir.mkdir(parents=True, exist_ok=True)
         profile_path_out = profile_dir / f"{profile['name']}.json"

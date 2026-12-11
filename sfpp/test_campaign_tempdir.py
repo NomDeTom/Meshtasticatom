@@ -38,6 +38,43 @@ class ReplayObserverSet(unittest.TestCase):
             os.unlink(path)
 
 
+class ReplayInjection(unittest.TestCase):
+    def test_profile_and_source_fit_keep_the_generator_and_add_the_outside_rows(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({
+                "window": [0.0, 3600.0],
+                "packets": [
+                    {"t": 10.0, "src": 0, "portnum": 1, "length": 60, "proxy": False},
+                    {"t": 20.0, "src": 1, "portnum": 1, "length": 60, "proxy": True},
+                    {"t": 30.0, "src": 2, "portnum": 1, "length": 60, "tail": True},
+                ],
+                "mask": {"0": []},
+            }, handle)
+            replay_path = handle.name
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({
+                "window": [0.0, 3600.0],
+                "packets": [{"src": 0, "hop_limit": 3, "proxy": False, "tail": False}],
+            }, handle)
+            fit_path = handle.name
+        try:
+            opts = build_parser().parse_args(
+                ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
+                 "--protocol", "none", "--allow-dirty", "--replay", replay_path,
+                 "--traffic-profile", "broadcast-only", "--source-fit", fit_path]
+            )
+            campaign = Campaign(opts, 1)
+            self.assertTrue(campaign.replay_injection)
+            self.assertIsNot(campaign.generator.schedule.__func__, replay_mod.schedule)
+            campaign.close()
+        finally:
+            os.unlink(replay_path)
+            os.unlink(fit_path)
+
+
 class CampaignScratchDir(unittest.TestCase):
     def test_close_removes_the_scratch_dir(self):
         campaign = Campaign(_opts(), 1)

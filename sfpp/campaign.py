@@ -1835,6 +1835,18 @@ class Campaign:
         self.archived_mask = 0
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
+        mix = _add_invisible(
+            tuple(
+                _traffic_class(opts, c)
+                for c in T.mix_for_profile(
+                    getattr(opts, "traffic_profile", "default")
+                )
+            ),
+            float(getattr(opts, "invisible_traffic_scale", 0.0)),
+        )
+        world = getattr(opts, "topology_file", None)
+        if world:
+            T.check_profile_world(mix, self.mesh.nodes, world=world)
         if getattr(opts, "source_fit", None):
             hop_map = None
             if getattr(opts, "source_hop_map", None):
@@ -1844,15 +1856,7 @@ class Campaign:
             self.mesh,
             self.rng,
             self.root_hash,
-            mix=_add_invisible(
-                tuple(
-                    _traffic_class(opts, c)
-                    for c in T.mix_for_profile(
-                        getattr(opts, "traffic_profile", "default")
-                    )
-                ),
-                float(getattr(opts, "invisible_traffic_scale", 0.0)),
-            ),
+            mix=mix,
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
@@ -1877,6 +1881,7 @@ class Campaign:
         )
         self.observer_mask = None
         self.replay_window_start = None
+        self.replay_injection = False
         if getattr(opts, "replay", None):
             from . import replay as replay_mod
             self.generator.replay = replay_mod.load(opts.replay)
@@ -1886,8 +1891,25 @@ class Campaign:
             # intersection), not on every observer flag a world happens to carry.
             self._replay_observers = replay_mod.mask_observers(self.observer_mask)
             self.mesh.nolora_observers = set(self._replay_observers)
-            self.generator.schedule = types.MethodType(
-                replay_mod.schedule, self.generator)
+            # With a traffic profile and a source fit, the generator owns the in-world traffic and
+            # the replay only supplies the outside rows. Without them the replay replaces the
+            # generator, which is the old capture-anchor and proxy-only behaviour.
+            self.replay_injection = bool(
+                getattr(opts, "traffic_profile", None)
+                and getattr(opts, "source_fit", None)
+            )
+            if self.replay_injection:
+                generated = self.generator.schedule
+
+                def schedule_with_outside(generator, duration_ms, _generated=generated):
+                    _generated(duration_ms)
+                    replay_mod.schedule_proxy_tail(generator, duration_ms)
+
+                self.generator.schedule = types.MethodType(
+                    schedule_with_outside, self.generator)
+            else:
+                self.generator.schedule = types.MethodType(
+                    replay_mod.schedule, self.generator)
         self.uptime_mask = None
         self.uptime_window = None
         uptime_path = getattr(opts, "observer_uptime_mask", None)
