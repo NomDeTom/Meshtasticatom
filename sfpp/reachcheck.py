@@ -116,3 +116,65 @@ def reach_shape(counts):
         "far_hump_height": height,
         "far_hump_position": position,
     }
+
+
+def _type_of(kind):
+    if kind in ("position", "position_directed"):
+        return "position"
+    if kind in ("nodeinfo", "nodeinfo_directed"):
+        return "nodeinfo"
+    if kind == "telemetry":
+        return "telemetry"
+    if kind in ("neighbourinfo", "neighbourinfo_nolora"):
+        return "neighbourinfo"
+    return None
+
+
+def received_type_counts(doc, in_world, hours):
+    """Received packets per hour by type, in-world non-proxy rows only."""
+    counts = {"position": 0, "nodeinfo": 0, "telemetry": 0, "neighbourinfo": 0}
+    for row in doc.get("observer_packets") or []:
+        if row.get("proxy") or row.get("tail"):
+            continue
+        sender = row.get("sender")
+        if sender is None or int(sender) >= in_world:
+            continue
+        name = _type_of(row.get("kind"))
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    return {name: value / hours for name, value in counts.items()}
+
+
+def received_role_counts(doc, in_world):
+    """Received in-world packets by the sender's role."""
+    roles = (doc.get("traffic") or {}).get("node_roles") or []
+    counts = {}
+    for row in doc.get("observer_packets") or []:
+        if row.get("proxy") or row.get("tail"):
+            continue
+        sender = row.get("sender")
+        if sender is None or int(sender) >= in_world or int(sender) >= len(roles):
+            continue
+        role = roles[int(sender)]
+        counts[role] = counts.get(role, 0) + 1
+    return counts
+
+
+def per_node_air_ch_ratio(doc):
+    """Per-node ratio of mean airutil to mean chutil from the 10 s series."""
+    traffic = doc.get("traffic") or {}
+    ch_series = traffic.get("node_channel_util_series_10s") or []
+    air_series = traffic.get("node_air_util_series_10s") or []
+    out = []
+    for index, (ch, air) in enumerate(zip(ch_series, air_series)):
+        ch_values = [float(v) for v in ch or [] if v is not None]
+        air_values = [float(v) for v in air or [] if v is not None]
+        ch_mean = statistics.mean(ch_values) if ch_values else 0.0
+        air_mean = statistics.mean(air_values) if air_values else 0.0
+        out.append({
+            "node": index,
+            "ch_mean": ch_mean,
+            "air_mean": air_mean,
+            "ratio": (air_mean / ch_mean) if ch_mean else None,
+        })
+    return out
