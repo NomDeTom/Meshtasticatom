@@ -853,6 +853,7 @@ class Warmup(unittest.TestCase):
         dummy = SimpleNamespace(
             originated={"position": 0},
             originated_by_role={},
+            originated_by_sender={},
             bin_ms=0.0,
             warmup_until_ms=1000.0,
             mesh=SimpleNamespace(now=10.0, nodes=[SimpleNamespace(role="CLIENT")]),

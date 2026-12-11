@@ -92,7 +92,8 @@ class Count(unittest.TestCase):
 
     def test_an_unlisted_kind_is_counted_not_a_key_error(self):
         gen = SimpleNamespace(
-            originated={}, originated_by_role={}, warmup_until_ms=0, bin_ms=0,
+            originated={}, originated_by_role={}, originated_by_sender={},
+            warmup_until_ms=0, bin_ms=0,
             mesh=SimpleNamespace(now=0.0, nodes=[SimpleNamespace(role="CLIENT")]),
             _note_origination=lambda name: None,
         )
