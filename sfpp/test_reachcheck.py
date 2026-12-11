@@ -84,6 +84,12 @@ if __name__ == "__main__":
     unittest.main()
 
 class ReachShape(unittest.TestCase):
+    def test_a_tie_takes_the_larger_gateway_count(self):
+        counts = [0] * 12
+        counts[9] = 4
+        counts[10] = 4
+        self.assertEqual(R.reach_shape(counts)["far_hump_position"], 11)
+
     def test_three_numbers_use_bins_one_and_two_and_the_far_peak(self):
         counts = [5, 3, 2, 0, 0, 0, 0, 0, 0, 4, 1, 0]
         out = R.reach_shape(counts)

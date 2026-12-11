@@ -6,6 +6,10 @@ from sfpp import reachscore as R
 
 
 class Shape(unittest.TestCase):
+    def test_different_lengths_are_padded_with_zero_bins(self):
+        out = R.score([1, 0], [1, 0, 1])
+        self.assertGreater(out["histogram_distance"], 0)
+
     def test_three_measures_and_secondary_numbers(self):
         counts = [5, 3, 2, 0, 0, 0, 0, 0, 0, 4, 1, 0]
         out = R.score(counts, [4, 2, 3, 0, 0, 0, 0, 0, 0, 5, 1, 0])
@@ -18,3 +22,11 @@ class Shape(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class Windows(unittest.TestCase):
+    def test_two_window_difference_and_seed_band(self):
+        out = R.window_compare([1, 0], [0, 1], [1, 0])
+        self.assertEqual(out["difference"]["far_hump_position"], 1)
+        band = R.seed_band([[1, 0], [0, 1]], [1, 0])
+        self.assertEqual(band["far_hump_position"]["min"], 1)
+        self.assertEqual(band["far_hump_position"]["max"], 2)

@@ -158,7 +158,7 @@ def _node_template(world, role):
 
 
 def build_world(world, index_map, index, packets, hearings, census, targets,
-                airtime_ms=80.0, relay_only=False, placement="observer", roles=None):
+                airtime_ms=80.0, relay_only=False, placement="observer", role_mix=None):
     """Return (world, rates_by_sender, stats). `targets` is new observer index -> ms/h."""
     nodes = [dict(node) for node in world["nodes"]]
     by_index = {node["index"]: node for node in nodes}
@@ -174,10 +174,16 @@ def build_world(world, index_map, index, packets, hearings, census, targets,
     for sender in senders:
         new_index[sender] = next_index
         next_index += 1
+    role_iter = iter(role_sequence(len(senders), role_mix or {}))
+    position_source = {
+        "observer": "observer-centroid",
+        "global": "observer-global",
+        "role": "role-centroid",
+    }[placement]
 
     for sender in senders:
-        role = (roles.pop(0) if roles else ROLE_MAP.get(
-            census.get(sender, MISSING_ROLE_FALLBACK), MISSING_ROLE_FALLBACK))
+        role = next(role_iter, None) or ROLE_MAP.get(
+            census.get(sender, MISSING_ROLE_FALLBACK), MISSING_ROLE_FALLBACK)
         x, y = placement_center(placement, sorted(links[sender]), world, role=role)
         template = _node_template(world, role)
         node = {
@@ -190,7 +196,7 @@ def build_world(world, index_map, index, packets, hearings, census, targets,
             "holdout": False,
             "height_m": template.get("height_m", 1.5),
             "height_source": "role-default",
-            "position_source": "observer-centroid",
+            "position_source": position_source,
             "role_source": "census",
             "gain_db": template.get("gain_db", 3.0),
             "noise_dbm": template.get("noise_dbm", -109.5),
@@ -273,6 +279,8 @@ def _arg(argv=None):
     ap.add_argument("--margin", choices=("low", "central", "high"), default="central")
     ap.add_argument("--airtime-ms", type=float, default=80.0)
     ap.add_argument("--relay-only", action="store_true", help="add the proxies as relays only")
+    ap.add_argument("--placement", choices=("observer", "global", "role"), default="observer")
+    ap.add_argument("--role-mix", default=None, help="JSON role -> count mix")
     ap.add_argument("--base-profile", required=True)
     ap.add_argument("--out-world", required=True)
     ap.add_argument("--out-profile-dir", required=True)
@@ -299,6 +307,7 @@ def main(argv=None):
     world, new_index, rates, classes, stats = build_world(
         world, index_map, index, packets, hearings, census, targets,
         airtime_ms=args.airtime_ms, relay_only=args.relay_only,
+        placement=args.placement, role_mix=json.loads(args.role_mix) if args.role_mix else None,
     )
     world["world"] = args.name
     world["observed"] = dict(world.get("observed") or {})
@@ -335,24 +344,27 @@ def main(argv=None):
     print(json.dumps({"world": str(topo), "profile": str(path), "stats": stats}))
 
 
-if __name__ == "__main__":
-    main()
-
-
 def role_sequence(count, mix):
-    """A deterministic role sequence from a role -> count census mix."""
-    roles = []
-    for role, number in mix.items():
-        roles.extend([role] * int(number))
-    if not roles:
+    """A deterministic proportional role sequence from a role -> count census mix."""
+    total = sum(int(v) for v in mix.values())
+    if not total or count <= 0:
         return []
-    return [roles[index % len(roles)] for index in range(count)]
+    raw = {role: count * int(number) / total for role, number in mix.items()}
+    out = {role: int(value) for role, value in raw.items()}
+    left = count - sum(out.values())
+    for role in sorted(raw, key=lambda r: (-(raw[r] - out[r]), r))[:left]:
+        out[role] += 1
+    roles = []
+    for role, number in out.items():
+        roles.extend([role] * number)
+    return roles
 
 
 def placement_center(kind, linked_observers, world, role=None):
     """Placement point for a proxy: observer centroid, all observers, or role centroid."""
     if kind == "observer":
-        nodes = [n for n in world["nodes"] if n["index"] in set(linked_observers)]
+        linked = set(linked_observers)
+        nodes = [n for n in world["nodes"] if n["index"] in linked]
         if not nodes:
             nodes = [n for n in world["nodes"] if n.get("observer")]
     elif kind == "global":
@@ -367,3 +379,7 @@ def placement_center(kind, linked_observers, world, role=None):
         sum(float(n.get("x", 0.0)) for n in nodes) / len(nodes),
         sum(float(n.get("y", 0.0)) for n in nodes) / len(nodes),
     )
+
+
+if __name__ == "__main__":
+    main()

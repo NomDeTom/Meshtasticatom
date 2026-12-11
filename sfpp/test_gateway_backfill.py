@@ -11,3 +11,7 @@ class Backfill(unittest.TestCase):
         self.assertEqual(out[10]["backfilled"], 2)
         self.assertEqual(out[11]["heard"], 2)
         self.assertEqual(out[11]["backfilled"], 1)
+
+    def test_only_excluded_gateways_are_reported_and_calibration_renames(self):
+        out = G.backfill({1: {10, 11}, 2: {10}}, {1: {20}, 2: {20}}, excluded={10}, calibration={10: 86})
+        self.assertEqual(out, {86: {"heard": 2, "backfilled": 2}})
