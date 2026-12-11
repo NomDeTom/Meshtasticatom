@@ -7,8 +7,7 @@ from sfpp import reachscore as R
 
 class Shape(unittest.TestCase):
     def test_different_lengths_are_padded_with_zero_bins(self):
-        out = R.score([1, 0], [1, 0, 1])
-        self.assertGreater(out["histogram_distance"], 0)
+        self.assertAlmostEqual(R.score([1, 0, 0], [1, 0, 0, 1])["histogram_distance"], 100.0)
 
     def test_three_measures_and_secondary_numbers(self):
         counts = [5, 3, 2, 0, 0, 0, 0, 0, 0, 4, 1, 0]
@@ -24,6 +23,9 @@ if __name__ == "__main__":
     unittest.main()
 
 class Windows(unittest.TestCase):
+    def test_pair_distance_is_direct_between_two_windows(self):
+        self.assertAlmostEqual(R.pair_distance([1, 0], [0, 1]), 200.0)
+
     def test_two_window_difference_and_seed_band(self):
         out = R.window_compare([1, 0], [0, 1], [1, 0])
         self.assertEqual(out["difference"]["far_hump_position"], 1)

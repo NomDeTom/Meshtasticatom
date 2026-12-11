@@ -9,3 +9,9 @@ class Split(unittest.TestCase):
         self.assertEqual(out["heard_but_outside"], 473)
         self.assertEqual(out["never_heard"], 190)
         self.assertEqual(out["overlap_no_bit_outside"], 167)
+        self.assertTrue(out["overlap_is_upper_bound"])
+
+    def test_a_measured_intersection_can_be_smaller_than_the_upper_bound(self):
+        out = O.split_senders(257, 710, 167, 473, 900, overlap=57)
+        self.assertEqual(out["overlap_no_bit_outside"], 57)
+        self.assertFalse(out["overlap_is_upper_bound"])

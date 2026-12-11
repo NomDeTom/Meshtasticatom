@@ -22,6 +22,11 @@ def score(counts, reference_counts):
     }
 
 
+def pair_distance(counts_a, counts_b):
+    """Direct distance between two histograms, independent of a third reference."""
+    return score(counts_a, counts_b)["histogram_distance"]
+
+
 def window_compare(counts_a, counts_b, reference_counts):
     """Two-window real-vs-real comparison of the three measures and distance."""
     a = score(counts_a, reference_counts)
@@ -30,6 +35,7 @@ def window_compare(counts_a, counts_b, reference_counts):
     return {
         "a": a,
         "b": b,
+        "pair_distance": pair_distance(counts_a, counts_b),
         "difference": {key: b[key] - a[key] for key in keys},
     }
 
@@ -38,6 +44,8 @@ def seed_band(counts_list, reference_counts):
     """Min, max and sd of each measure over several seeds."""
     import statistics
 
+    if not counts_list:
+        return None
     scores = [score(counts, reference_counts) for counts in counts_list]
     out = {}
     for key in ("local_peak_12", "far_hump_height", "far_hump_position", "histogram_distance"):
