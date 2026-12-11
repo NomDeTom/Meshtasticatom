@@ -158,7 +158,7 @@ def _node_template(world, role):
 
 
 def build_world(world, index_map, index, packets, hearings, census, targets,
-                airtime_ms=80.0, relay_only=False):
+                airtime_ms=80.0, relay_only=False, placement="observer", roles=None):
     """Return (world, rates_by_sender, stats). `targets` is new observer index -> ms/h."""
     nodes = [dict(node) for node in world["nodes"]]
     by_index = {node["index"]: node for node in nodes}
@@ -176,13 +176,9 @@ def build_world(world, index_map, index, packets, hearings, census, targets,
         next_index += 1
 
     for sender in senders:
-        templates = [
-            by_index[observer] for observer in sorted(links[sender])
-        ]
-        x = sum(float(node.get("x", 0.0)) for node in templates) / len(templates)
-        y = sum(float(node.get("y", 0.0)) for node in templates) / len(templates)
-        role = ROLE_MAP.get(census.get(sender, MISSING_ROLE_FALLBACK),
-                            MISSING_ROLE_FALLBACK)
+        role = (roles.pop(0) if roles else ROLE_MAP.get(
+            census.get(sender, MISSING_ROLE_FALLBACK), MISSING_ROLE_FALLBACK))
+        x, y = placement_center(placement, sorted(links[sender]), world, role=role)
         template = _node_template(world, role)
         node = {
             "index": new_index[sender],
