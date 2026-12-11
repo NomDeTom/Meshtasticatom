@@ -341,3 +341,33 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+
+
+def role_sequence(count, mix):
+    """A deterministic role sequence from a role -> count census mix."""
+    roles = []
+    for role, number in mix.items():
+        roles.extend([role] * int(number))
+    if not roles:
+        return []
+    return [roles[index % len(roles)] for index in range(count)]
+
+
+def placement_center(kind, linked_observers, world, role=None):
+    """Placement point for a proxy: observer centroid, all observers, or role centroid."""
+    if kind == "observer":
+        nodes = [n for n in world["nodes"] if n["index"] in set(linked_observers)]
+        if not nodes:
+            nodes = [n for n in world["nodes"] if n.get("observer")]
+    elif kind == "global":
+        nodes = [n for n in world["nodes"] if n.get("observer")]
+    elif kind == "role":
+        nodes = [n for n in world["nodes"] if n.get("role") == role]
+    else:
+        raise ValueError(f"unknown placement {kind!r}")
+    if not nodes:
+        return 0.0, 0.0
+    return (
+        sum(float(n.get("x", 0.0)) for n in nodes) / len(nodes),
+        sum(float(n.get("y", 0.0)) for n in nodes) / len(nodes),
+    )

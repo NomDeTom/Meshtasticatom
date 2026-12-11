@@ -120,3 +120,21 @@ class ProxyHearers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlacementAndRoles(unittest.TestCase):
+    def test_role_sequence_repeats_the_census_mix(self):
+        self.assertEqual(
+            B.role_sequence(6, {"CLIENT": 2, "ROUTER": 1}),
+            ["CLIENT", "CLIENT", "ROUTER", "CLIENT", "CLIENT", "ROUTER"],
+        )
+
+    def test_placement_center_observer_global_and_role(self):
+        world = {"nodes": [
+            {"index": 0, "x": 0.0, "y": 0.0, "role": "ROUTER", "observer": True},
+            {"index": 1, "x": 10.0, "y": 0.0, "role": "ROUTER", "observer": True},
+            {"index": 2, "x": 100.0, "y": 0.0, "role": "CLIENT", "observer": False},
+        ]}
+        self.assertEqual(B.placement_center("observer", [0, 1], world), (5.0, 0.0))
+        self.assertEqual(B.placement_center("global", [0, 1], world), (5.0, 0.0))
+        self.assertEqual(B.placement_center("role", [0, 1], world, role="CLIENT"), (100.0, 0.0))
