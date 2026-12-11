@@ -10,11 +10,23 @@ class RouterTrace(unittest.TestCase):
         mesh = M.build(M.make_config(), 3, 1000.0, __import__("random").Random(1), hop_limit=3, profile="2.8")
         node = mesh.nodes[0]
         t = 1000.0
-        node.log_tx_airtime(t, 3000.0)          # own TX 3 s in the 60 s ring
-        node.log_airtime(t, 1200.0, kind="rx_first")
-        node.log_airtime(t, 800.0, kind="rx_dup")
-        node.log_airtime(t, 500.0, kind="rx_all")
-        node.log_airtime(t, 400.0, kind="background")
+        # Each interval is both a typed category and part of the busy union, as _deliver charges
+        # the transmitter and every receiver through sense_busy. The categories partition it.
+        spans = (
+            ("own_tx", 3000.0),                 # own TX 3 s in the 60 s ring
+            ("rx_first", 1200.0),
+            ("rx_dup", 800.0),
+            ("rx_all", 500.0),
+            ("background", 400.0),
+        )
+        cursor = t
+        for kind, duration in spans:
+            if kind == "own_tx":
+                node.log_tx_airtime(cursor, duration)
+            else:
+                node.log_airtime(cursor, duration, kind=kind)
+            node.sense_busy(cursor, cursor + duration)
+            cursor += duration
         b = node.channel_utilization_breakdown(t)
         self.assertAlmostEqual(b["own_tx"], 3000.0 / 60000.0 * 100.0, places=3)
         self.assertAlmostEqual(b["rx_first"], 1200.0 / 60000.0 * 100.0, places=3)
