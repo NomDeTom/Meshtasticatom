@@ -90,7 +90,7 @@
    "--source-fit",
    "sfpp/replays/line8-b000.json",
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "westcoast-capture-noexternal-line3-fitdel-nobit-filtered",
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-fitdel-nobit-filtered/314_westcoast-v4-1-fitdel-nobit-filtered-mask.json",
    "--availability-k",
@@ -114,7 +114,7 @@
    "--source-fit",
    "sfpp/replays/line8-b000.json",
    "--traffic-profile",
-   "westcoast-capture-noexternal-line3-nobit-filtered"
+   "westcoast-capture-noexternal-line3-49-nobit-filtered"
   ],
   "outside-linking-relay-model-fixed": [
    "--topology-file",
