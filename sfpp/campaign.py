@@ -1277,10 +1277,11 @@ class Campaign:
         self._capacity_explicit = getattr(opts, "advert_window_capacity", None) is not None
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
-        if getattr(opts, "traffic_profile", None) is None:
-            opts.traffic_profile = T.default_profile_for_world(
-                getattr(opts, "topology_file", None)
-            )
+        world = getattr(opts, "topology_file", None)
+        profile_name = getattr(opts, "traffic_profile", None) or "default"
+        if profile_name == "default" and not getattr(opts, "traffic_profile_named", False):
+            profile_name = T.default_profile_for_world(world)
+            opts.traffic_profile = profile_name
         self.opts = opts
         self.frame_trace = None
         trace_path = getattr(opts, "frame_trace", None)
@@ -1839,11 +1840,9 @@ class Campaign:
         self.archived_mask = 0
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
-        profile_name = getattr(opts, "traffic_profile", None) or "default"
         profile_doc = (
             T.profile_document(profile_name) if T.profile_exists(profile_name) else None
         )
-        world = getattr(opts, "topology_file", None)
         scenario_world = not world and getattr(opts, "scenario", None) is not None
         if profile_doc is not None and not scenario_world:
             fitted = T.fit_profile_to_world(profile_doc, self.mesh.nodes, world=world)
@@ -11822,11 +11821,20 @@ def _drop_classes(text):
     return names
 
 
+class _NamedProfileAction(argparse.Action):
+    """Record that the caller named a profile, so the default can resolve at fit time."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, "traffic_profile_named", True)
+
+
 def build_parser():
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
 
     ap = argparse.ArgumentParser()
+    ap.set_defaults(traffic_profile_named=False)
     ap.add_argument("--hours", type=float, default=72.0)
     ap.add_argument("--nodes", type=int, default=60)
     ap.add_argument("--area", type=float, default=8000.0)
@@ -12189,7 +12197,8 @@ def build_parser():
     )
     ap.add_argument(
         "--traffic-profile",
-        default=None,
+        default="default",
+        action=_NamedProfileAction,
         choices=tuple(T.PROFILES),
         help="the traffic mix. `default` is the checked-in capture profile (broadcast, directed "
         "and NO_LORA at their measured per-role rates); `neutral` carries its role and per-hour "
@@ -13639,8 +13648,6 @@ def resolve_defaults(opts):
     """
     if not opts.topology_file and not opts.scenario and opts.topology is None:
         opts.topology_file = str(RW.TOPOLOGY_PATH)
-    if opts.traffic_profile is None:
-        opts.traffic_profile = T.default_profile_for_world(opts.topology_file)
     if opts.protocol is None:
         opts.protocol = "sketch" if opts.mvp else "none"
     return opts

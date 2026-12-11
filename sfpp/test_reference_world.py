@@ -173,7 +173,7 @@ class CampaignDefault(unittest.TestCase):
         opts = self._resolve(["--hours", "0.01", "--no-charts"])
         self.assertEqual(Path(opts.topology_file).resolve(), RW.TOPOLOGY_PATH.resolve())
         self.assertEqual(opts.protocol, "none")
-        self.assertEqual(opts.traffic_profile, "neutral")
+        self.assertEqual(opts.traffic_profile, "default")
 
     def test_an_explicit_world_is_untouched(self):
         opts = self._resolve(

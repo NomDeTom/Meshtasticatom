@@ -93,11 +93,7 @@ def _schedule_one(name, duration_ms=1000 * HOUR_MS):
 class TriggerWiring(unittest.TestCase):
     def test_traffic_profile_defaults_off(self):
         opts = C.build_parser().parse_args([])
-        self.assertIsNone(opts.traffic_profile)
-        resolved = C.resolve_defaults(
-            C.build_parser().parse_args(["--topology", "uniform"])
-        )
-        self.assertEqual(resolved.traffic_profile, "default")
+        self.assertEqual(opts.traffic_profile, "default")
 
     def test_traffic_profile_names_a_profile(self):
         opts = C.build_parser().parse_args(["--traffic-profile", "westcoast"])

@@ -9,20 +9,21 @@ from sfpp import traffic
 class NeutralDefault(unittest.TestCase):
     def test_parser_defaults_are_the_measured_profile(self):
         opts = C.build_parser().parse_args([])
-        self.assertIsNone(opts.traffic_profile)
+        self.assertEqual(opts.traffic_profile, "default")
+        self.assertFalse(opts.traffic_profile_named)
         self.assertTrue(opts.no_congestion_scaling)
         self.assertEqual(opts.hop_assign, "observed")
         self.assertEqual(opts.dm_per_hour, 0.0)
         self.assertIsNone(opts.text_per_hour)
-        # The reference world gets the world-neutral profile; an explicit world keeps the
-        # checked-in capture profile as the default.
+        # The CLI keeps `default`; Campaign resolves it to `neutral` at fit time when it does
+        # not fit the world.
         self.assertEqual(C.resolve_defaults(C.build_parser().parse_args([])).traffic_profile,
-                         "neutral")
+                         "default")
         self.assertEqual(
             C.resolve_defaults(
                 C.build_parser().parse_args(["--topology", "uniform"])
             ).traffic_profile,
-            "neutral",
+            "default",
         )
 
     def test_the_default_mix_is_the_checked_in_profile(self):
@@ -101,15 +102,14 @@ class NeutralDefault(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         westcoast = root / "sfpp" / "worlds" / "314_westcoast-v4-1" / \
             "314_westcoast-v4-1-topology.json"
-        opts = C.resolve_defaults(
-            C.build_parser().parse_args(["--topology-file", str(westcoast)])
-        )
-        self.assertEqual(opts.traffic_profile, "default")
+        self.assertEqual(traffic.default_profile_for_world(str(westcoast)), "default")
         reference = root / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
+        self.assertEqual(traffic.default_profile_for_world(str(reference)), "neutral")
+        # The parsed option is still `default`; only the fit changes it.
         opts = C.resolve_defaults(
             C.build_parser().parse_args(["--topology-file", str(reference)])
         )
-        self.assertEqual(opts.traffic_profile, "neutral")
+        self.assertEqual(opts.traffic_profile, "default")
 
     def test_a_named_default_profile_is_not_overridden(self):
         opts = C.resolve_defaults(
@@ -118,6 +118,15 @@ class NeutralDefault(unittest.TestCase):
             )
         )
         self.assertEqual(opts.traffic_profile, "default")
+        self.assertTrue(opts.traffic_profile_named)
+
+    def test_a_named_default_is_refused_on_a_generated_world(self):
+        opts = C.build_parser().parse_args(
+            ["--nodes", "6", "--hours", "0.01", "--no-charts", "--protocol", "none",
+             "--traffic-profile", "default"]
+        )
+        with self.assertRaisesRegex(ValueError, "keyed to world.*neutral"):
+            C.Campaign(opts, 1)
 
     def test_a_direct_generated_campaign_resolves_neutral(self):
         opts = C.build_parser().parse_args(
