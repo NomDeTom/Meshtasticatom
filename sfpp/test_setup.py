@@ -12,7 +12,10 @@ from .test_series import fingerprint
 
 
 def opts(*args):
-    return build_parser().parse_args(list(args))
+    args = list(args)
+    if "--traffic-profile" not in args:
+        args += ["--traffic-profile", "neutral"]
+    return build_parser().parse_args(args)
 
 
 class OverrideRefusal(unittest.TestCase):

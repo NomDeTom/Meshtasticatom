@@ -232,7 +232,7 @@ class PlacementIsolation(unittest.TestCase):
 
         report = run_once(
             build_parser().parse_args(
-                ["--hours", "2", "--nodes", "25", "--no-charts", "--hop-spread", *flags]
+                ["--hours", "2", "--nodes", "25", "--no-charts", "--traffic-profile", "neutral", "--hop-spread", *flags]
             ),
             4242,
         )
