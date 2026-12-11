@@ -90,3 +90,38 @@ class ReachShape(unittest.TestCase):
         self.assertEqual(out["local_peak_12"], 8 / 15 * 100)
         self.assertEqual(out["far_hump_position"], 10)
         self.assertEqual(out["far_hump_height"], 4 / 15 * 100)
+
+class ReceivedCounts(unittest.TestCase):
+    def _doc(self):
+        d = _doc()
+        d["traffic"]["node_roles"] = ["CLIENT", "ROUTER", "CLIENT_BASE"]
+        d["observer_packets"] = [
+            {"kind": "position", "nodes": 2, "hop": 0, "sender": 0,
+             "proxy": False, "tail": False, "observers": [10]},
+            {"kind": "nodeinfo", "nodes": 1, "hop": 1, "sender": 1,
+             "proxy": False, "tail": False, "observers": [10]},
+            {"kind": "telemetry", "nodes": 1, "hop": 4, "sender": 2,
+             "proxy": False, "tail": False, "observers": [10]},
+            {"kind": "position", "nodes": 3, "hop": 1, "sender": 0,
+             "proxy": True, "tail": False, "observers": [10]},
+            {"kind": "position", "nodes": 1, "hop": 1, "sender": 9,
+             "proxy": False, "tail": False, "observers": [10]},
+        ]
+        return d
+
+    def test_received_types_map_directed_and_neighbourinfo_and_skip_proxy(self):
+        got = R.received_type_counts(self._doc(), in_world=3, hours=2.0)
+        self.assertEqual(got["position"], 0.5)
+        self.assertEqual(got["nodeinfo"], 0.5)
+        self.assertEqual(got["telemetry"], 0.5)
+        self.assertEqual(got["neighbourinfo"], 0.0)
+
+    def test_received_roles_use_the_node_role_table(self):
+        got = R.received_role_counts(self._doc(), in_world=3)
+        self.assertEqual(got, {"CLIENT": 1, "ROUTER": 1, "CLIENT_BASE": 1})
+
+    def test_per_node_air_ch_ratio_uses_the_series_means(self):
+        got = R.per_node_air_ch_ratio(_doc())
+        self.assertEqual(got[0]["node"], 0)
+        self.assertAlmostEqual(got[0]["ratio"], 0.1)
+        self.assertAlmostEqual(got[1]["ratio"], 0.1)
