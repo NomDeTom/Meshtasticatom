@@ -118,7 +118,7 @@ def build_world(frozen, outside, name, stretch_s=S):
     return top
 
 
-def build_profile(line3, outside, top, volume):
+def build_profile(line3, outside, top, volume, world=None):
     prof = json.loads(Path(line3).read_text())
     ext = json.loads(Path(outside).read_text())
     roles = [n["role"] for n in top["nodes"][:314]]
@@ -141,6 +141,9 @@ def build_profile(line3, outside, top, volume):
         f"in-world nodes; outside per-node rates are the line-5 outside profile's rates at {volume}x. "
         "Built by sfpp/build_line8_world.py; no raw capture paths or ids."
     )
+    prof["world"] = world
+    prof["node_count"] = len(top["nodes"])
+    prof["node_table"] = _node_table_hash(top["nodes"])
     return prof
 
 
@@ -207,8 +210,8 @@ def main(argv=None):
     if any(w in text for w in ('"lat"', '"lon"', "latitude", "longitude")):
         raise SystemExit("output carries latitude/longitude; refusing")
     world_path.write_text(json.dumps(top, indent=1) + "\n")
-    p1 = build_profile(args.line3_profile, args.outside_profile, top, 1.0)
-    p05 = build_profile(args.line3_profile, args.outside_profile, top, 0.5)
+    p1 = build_profile(args.line3_profile, args.outside_profile, top, 1.0, world=args.name)
+    p05 = build_profile(args.line3_profile, args.outside_profile, top, 0.5, world=args.name)
     Path(args.out_profile_1x).write_text(json.dumps(p1, indent=1) + "\n")
     Path(args.out_profile_05).write_text(json.dumps(p05, indent=1) + "\n")
     if args.ladder_a_dir:
@@ -216,7 +219,7 @@ def main(argv=None):
         prev = None
         out_idx = [n["index"] for n in top["nodes"] if n["index"] >= 314]
         for v in [float(x) for x in args.ladder_a_volumes.split(",")]:
-            prof = build_profile(args.line3_profile, args.outside_profile, top, v)
+            prof = build_profile(args.line3_profile, args.outside_profile, top, v, world=args.name)
             prof["name"] = f"westcoast-capture-line8-a{int(round(v * 100)):03d}"
             (outdir / (prof["name"] + ".json")).write_text(json.dumps(prof, indent=1) + "\n")
             now = offered(prof, top, out_idx)

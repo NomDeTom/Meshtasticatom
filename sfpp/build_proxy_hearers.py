@@ -8,6 +8,7 @@ written; raw node ids and capture paths stay on the box.
 
 import argparse
 import collections
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -30,6 +31,15 @@ CLASS_PORTNUMS = {
     "neighbourinfo": 71,
 }
 PORTNUM_CLASS = {value: name for name, value in CLASS_PORTNUMS.items()}
+
+
+def _node_table_hash(nodes):
+    rows = sorted(
+        (int(node["index"]), str(node.get("role") or "CLIENT")) for node in nodes
+    )
+    return hashlib.sha256(
+        "\n".join(f"{index}:{role}" for index, role in rows).encode()
+    ).hexdigest()[:12]
 
 
 def load_json(path):
@@ -319,6 +329,9 @@ def main(argv=None):
         f"airtime {args.airtime_ms} ms/packet; built by sfpp/build_proxy_hearers.py; "
         "no raw capture paths or ids."
     )
+    profile["world"] = args.name
+    profile["node_count"] = len(world["nodes"])
+    profile["node_table"] = _node_table_hash(world["nodes"])
     out_profile = Path(args.out_profile_dir)
     out_profile.mkdir(parents=True, exist_ok=True)
     path = out_profile / f"{profile_name}.json"
