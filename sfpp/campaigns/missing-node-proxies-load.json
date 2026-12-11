@@ -41,7 +41,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b000-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m000.json"
   ],
   "missing-node-proxy-multiplier-025": [
    "--topology-file",
@@ -55,7 +55,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b025-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m025.json"
   ],
   "missing-node-proxy-multiplier-050": [
    "--topology-file",
@@ -69,7 +69,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b050-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m050.json"
   ],
   "missing-node-proxy-multiplier-075": [
    "--topology-file",
@@ -83,7 +83,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b075-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m075.json"
   ],
   "missing-node-proxy-multiplier-100": [
    "--topology-file",
@@ -97,7 +97,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b100-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m100.json"
   ],
   "missing-node-proxy-multiplier-150": [
    "--topology-file",
@@ -111,7 +111,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b150-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m150.json"
   ],
   "missing-node-proxy-multiplier-200": [
    "--topology-file",
@@ -125,7 +125,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b200-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m200.json"
   ],
   "missing-node-proxy-multiplier-300": [
    "--topology-file",
@@ -139,7 +139,7 @@
    "--observer-uptime-mask",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--replay",
-   "sfpp/replays/line8-b300-nobit-filtered.json"
+   "sfpp/replays/missing-proxies-m300.json"
   ]
  },
  "cells": {

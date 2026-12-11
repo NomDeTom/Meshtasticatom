@@ -90,6 +90,8 @@
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--availability-penalty-offset",
    "-3",
+   "--availability-model",
+   "snr-penalty",
    "--availability-k",
    "1.0"
   ],
@@ -106,6 +108,8 @@
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json",
    "--availability-penalty-offset",
    "0",
+   "--availability-model",
+   "snr-penalty",
    "--availability-k",
    "1.0"
   ]
