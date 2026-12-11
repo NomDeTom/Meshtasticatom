@@ -12,7 +12,8 @@ from .campaign import Campaign, build_parser, run_once
 
 def _opts():
     return build_parser().parse_args(
-        ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts", "--protocol", "none", "--allow-dirty"]
+        ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
+         "--traffic-profile", "neutral", "--protocol", "none", "--allow-dirty"]
     )
 
 
@@ -27,7 +28,8 @@ class ReplayObserverSet(unittest.TestCase):
         try:
             opts = build_parser().parse_args(
                 ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
-                 "--protocol", "none", "--allow-dirty", "--replay", path]
+                 "--traffic-profile", "neutral", "--protocol", "none", "--allow-dirty",
+                 "--replay", path]
             )
             campaign = Campaign(opts, 1)
             self.assertTrue(campaign._target_observers <= {0, 2})

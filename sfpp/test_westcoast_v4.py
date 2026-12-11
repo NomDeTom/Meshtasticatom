@@ -326,6 +326,7 @@ class ChannelBClientSessions(unittest.TestCase):
             topology_file=str(path),
             extra=[
                 "--mvp",
+                "--traffic-profile", "neutral",
                 "--second-channel-preset", "SHORT_FAST",
                 "--back-channel", "designed",
                 *flags,
@@ -573,7 +574,7 @@ class ArchiveSelection(unittest.TestCase):
         return bench._campaign(
             "enum", "MEDIUM_FAST", 0.02, 1, 3600,
             topology_file=str(path),
-            extra=["--mvp", *flags],
+            extra=["--mvp", "--traffic-profile", "neutral", *flags],
         )
 
     def test_archive_order_takes_a_prefix(self):

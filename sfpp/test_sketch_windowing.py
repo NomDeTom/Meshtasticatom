@@ -53,7 +53,7 @@ class CampaignCapacity(unittest.TestCase):
     def _campaign(self, *args):
         opts = C.build_parser().parse_args(
             ["--hours", "0.01", "--nodes", "8", "--area", "1000", "--min-dist", "20",
-             "--no-charts", *args]
+             "--no-charts", "--traffic-profile", "neutral", *args]
         )
         return C.Campaign(opts, 1)
 

@@ -27,6 +27,8 @@ def _opts(extra=()):
             "0.1",
             "--preset",
             "SHORT_FAST",
+            "--traffic-profile",
+            "neutral",
         ]
         + list(extra)
     )
