@@ -1278,7 +1278,9 @@ class Campaign:
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
         if getattr(opts, "traffic_profile", None) is None:
-            opts.traffic_profile = "default"
+            opts.traffic_profile = T.default_profile_for_world(
+                getattr(opts, "topology_file", None)
+            )
         self.opts = opts
         self.frame_trace = None
         trace_path = getattr(opts, "frame_trace", None)
@@ -13637,10 +13639,8 @@ def resolve_defaults(opts):
     """
     if not opts.topology_file and not opts.scenario and opts.topology is None:
         opts.topology_file = str(RW.TOPOLOGY_PATH)
-        if opts.traffic_profile is None:
-            opts.traffic_profile = "neutral"
     if opts.traffic_profile is None:
-        opts.traffic_profile = "default"
+        opts.traffic_profile = T.default_profile_for_world(opts.topology_file)
     if opts.protocol is None:
         opts.protocol = "sketch" if opts.mvp else "none"
     return opts

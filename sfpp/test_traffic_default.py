@@ -1,5 +1,6 @@
 """The neutral default: the checked-in capture profile, not the old broadcast-only mix."""
 import unittest
+from pathlib import Path
 
 from sfpp import campaign as C
 from sfpp import traffic
@@ -21,7 +22,7 @@ class NeutralDefault(unittest.TestCase):
             C.resolve_defaults(
                 C.build_parser().parse_args(["--topology", "uniform"])
             ).traffic_profile,
-            "default",
+            "neutral",
         )
 
     def test_the_default_mix_is_the_checked_in_profile(self):
@@ -95,6 +96,38 @@ class NeutralDefault(unittest.TestCase):
                      "westcoast-capture-line8-a075-nobit-filtered"):
             self.assertIn(name, traffic.PROFILES)
             self.assertTrue(traffic.mix_for_profile(name))
+
+    def test_default_profile_follows_the_world_it_fits(self):
+        root = Path(__file__).resolve().parents[1]
+        westcoast = root / "sfpp" / "worlds" / "314_westcoast-v4-1" / \
+            "314_westcoast-v4-1-topology.json"
+        opts = C.resolve_defaults(
+            C.build_parser().parse_args(["--topology-file", str(westcoast)])
+        )
+        self.assertEqual(opts.traffic_profile, "default")
+        reference = root / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
+        opts = C.resolve_defaults(
+            C.build_parser().parse_args(["--topology-file", str(reference)])
+        )
+        self.assertEqual(opts.traffic_profile, "neutral")
+
+    def test_a_named_default_profile_is_not_overridden(self):
+        opts = C.resolve_defaults(
+            C.build_parser().parse_args(
+                ["--topology", "uniform", "--traffic-profile", "default"]
+            )
+        )
+        self.assertEqual(opts.traffic_profile, "default")
+
+    def test_a_direct_generated_campaign_resolves_neutral(self):
+        opts = C.build_parser().parse_args(
+            ["--nodes", "6", "--hours", "0.01", "--no-charts", "--protocol", "none"]
+        )
+        campaign = C.Campaign(opts, 1)
+        try:
+            self.assertEqual(opts.traffic_profile, "neutral")
+        finally:
+            campaign.close()
 
     def test_the_neutral_profile_has_no_per_node_keys(self):
         doc = traffic.profile_document("neutral")

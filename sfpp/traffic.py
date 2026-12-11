@@ -1312,6 +1312,28 @@ def _fit_problem(profile, problems):
     )
 
 
+def default_profile_for_world(world=None):
+    """The profile used when none is named: `default` only when it fits this world.
+
+    A generated or scenario world has no file, and a world with a different node table cannot
+    use the capture profile's per-node rates, so both fall back to the world-neutral `neutral`.
+    """
+    if not world:
+        return "neutral"
+    try:
+        data = json.loads(Path(world).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "default"
+    nodes = data.get("nodes") or []
+    if not nodes:
+        return "default"
+    try:
+        fit_profile_to_world(profile_document("default"), nodes, world=world)
+    except ValueError:
+        return "neutral"
+    return "default"
+
+
 def fit_profile_to_world(profile, nodes, world=None):
     """Copy a profile with its node_rates and external_busy keyed to this run's indices."""
     mapping = _profile_mapping(profile, nodes, world)
