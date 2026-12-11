@@ -32,6 +32,8 @@ def _campaign(directory, nodes, links, *flags):
             "--hours",
             "1",
             "--no-charts",
+            "--traffic-profile",
+            "neutral",
             "--provide-transport",
             "addressed",
             *flags,

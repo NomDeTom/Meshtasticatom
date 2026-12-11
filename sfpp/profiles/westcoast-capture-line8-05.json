@@ -1,6 +1,9 @@
 {
  "schema": "sfpp-traffic-profile-v1",
  "name": "westcoast-capture-noexternal-line3-line8-05",
+ "world": "314_westcoast-v4-1-s130-obs44-outside-hop0",
+ "node_count": 1072,
+ "node_table": "486b6804e4f4",
  "source": "Line 8: in-world per-node rates are the line-3 profile's role spread over the 314 in-world nodes; outside per-node rates are the line-5 outside profile's rates at 0.5x. Built by sfpp/build_line8_world.py; no raw capture paths or ids.",
  "congestion_scaling": false,
  "hop_start_share": {

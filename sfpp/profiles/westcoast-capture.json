@@ -1,6 +1,9 @@
 {
  "schema": "sfpp-traffic-profile-v1",
  "name": "westcoast-capture",
+ "world": "314_westcoast-v4-1",
+ "node_count": 314,
+ "node_table": "ede012bef93e",
  "source": "Bay mesh fit windows 2026-12-03/12-07/12-08, MediumFast, in-world sources. Position, NodeInfo and each telemetry variant use the per-node apparent rate (count over the three fit windows, 18 h, and the gap mode for the interval); the held-out 12-04 is not read. Directed and text classes keep the per-role means.; proxied and pooled-tail traffic from the v4.1 fit replay (314_westcoast-v4-1-replay.json) added to the twin/edge nodes; broadcast sizes from the v4.1 replay's captured Data lengths; per-router external busy from the fit-window decoded-vs-reported remainder (Poisson busy/collisions at that router only)",
  "congestion_scaling": false,
  "hop_start_share": {

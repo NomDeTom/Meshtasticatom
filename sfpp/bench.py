@@ -129,8 +129,17 @@ def _opts(
         args += ["--advert-interval-s", "3600"]
     if loss:
         args += ["--extra-loss", str(loss)]
+    extra = list(extra or [])
+    if not any(
+        str(flag) == "--traffic-profile" or str(flag).startswith("--traffic-profile=")
+        for flag in extra
+    ):
+        # A bench world is generated or a small fixture; the checked-in capture profile is keyed
+        # to its own world and must not be applied here. Callers name a profile explicitly when
+        # they need one.
+        extra += ["--traffic-profile", "neutral"]
     if extra:
-        args += list(extra)
+        args += extra
     return C.build_parser().parse_args(args)
 
 

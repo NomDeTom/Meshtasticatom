@@ -2358,6 +2358,7 @@ class PacketSigning(unittest.TestCase):
             [
                 "--nodes", "12", "--servers", "2", "--signed", "--protocol", "sr",
                 "--no-charts",
+                "--traffic-profile", "neutral",
             ]
         )
         campaign = Campaign(opts, seed=1)
@@ -2505,7 +2506,7 @@ class D1Arms(unittest.TestCase):
 
         args = [
             "--nodes", "12", "--servers", "3", "--protocol", protocol,
-            "--no-charts", "--hours", "0.1",
+            "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral",
         ] + list(extra or [])
         return Campaign(build_parser().parse_args(args), seed)
 
@@ -2687,7 +2688,7 @@ class D1Arms(unittest.TestCase):
 
         opts = build_parser().parse_args(
             ["--nodes", "12", "--servers", "3", "--protocol", "enum",
-             "--enum-advert-sketch", "--no-charts", "--hours", "0.1"]
+             "--enum-advert-sketch", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
         c = Campaign(opts, seed=2)
         c.servers[c.authority].held[b"x" * 16] = 1
@@ -2719,7 +2720,7 @@ class D1Arms(unittest.TestCase):
 
         opts = build_parser().parse_args(
             ["--nodes", "12", "--servers", "3", "--protocol", "enum",
-             "--clock-skew-ms", "5000", "--no-charts", "--hours", "0.1"]
+             "--clock-skew-ms", "5000", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
         c = Campaign(opts, seed=2)
         offsets = {s.clock_offset_ms for s in c.servers.values()}
@@ -2743,7 +2744,7 @@ class D1Arms(unittest.TestCase):
 
         opts = build_parser().parse_args(
             ["--nodes", "12", "--servers", "1", "--protocol", "enum",
-             "--archive-frame-slots", "16", "--no-charts", "--hours", "0.1"]
+             "--archive-frame-slots", "16", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
         c = Campaign(opts, seed=2)
         for i in range(3):
@@ -2781,7 +2782,7 @@ class D1Arms(unittest.TestCase):
 
         opts = build_parser().parse_args(
             ["--nodes", "12", "--servers", "3", "--protocol", "sketch",
-             "--short-id-salt", "per-advert", "--no-charts", "--hours", "0.1"]
+             "--short-id-salt", "per-advert", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
         c = Campaign(opts, seed=2)
         c.servers[c.authority].held[b"x" * 16] = 1
@@ -2809,7 +2810,7 @@ class D1Arms(unittest.TestCase):
         opts = build_parser().parse_args(
             ["--nodes", "8", "--servers", "2", "--protocol", "sketch",
              "--bucket-mode", "window", "--window-size", "16", "--hours", "0.2",
-             "--advert-interval-s", "60", "--no-charts"]
+             "--advert-interval-s", "60", "--no-charts", "--traffic-profile", "neutral"]
         )
         report = run_once(opts, seed=4)
         self.assertIn("window_checksum_closed", report["sfpp"])
@@ -3486,7 +3487,7 @@ print(",".join(failed))
 
         opts = build_parser().parse_args(
             ["--hours", "0.1", "--nodes", "24", "--no-charts", "--protocol", "none",
-             "--role-mix", "all-routers"]
+             "--role-mix", "all-routers", "--traffic-profile", "neutral"]
         )
         traffic = run_once(opts, seed=6)["traffic"]
         for key in (
@@ -3522,6 +3523,7 @@ print(",".join(failed))
                 "--seed",
                 "3",
                 "--no-charts",
+                "--traffic-profile", "neutral",
                 "--out",
                 out,
             ],
@@ -3540,7 +3542,7 @@ print(",".join(failed))
         from .campaign import build_parser, run_once
 
         opts = build_parser().parse_args(
-            ["--hours", "1", "--nodes", "12", "--no-charts", "--protocol", "none"]
+            ["--hours", "1", "--nodes", "12", "--no-charts", "--protocol", "none", "--traffic-profile", "neutral"]
         )
         report = run_once(opts, seed=3)
         self.assertTrue(report.get("transport"), "run_once must stamp the commit")
@@ -3551,7 +3553,7 @@ print(",".join(failed))
 
         opts = build_parser().parse_args(
             ["--hours", "2", "--nodes", "18", "--text-per-hour", "0.16",
-             "--no-charts", "--protocol", "none"]
+             "--no-charts", "--protocol", "none", "--traffic-profile", "neutral"]
         )
         report = run_once(opts, seed=5)
         for name in ("text", "all"):
@@ -3577,7 +3579,7 @@ print(",".join(failed))
         from .campaign import build_parser, run_once
         from .report import report_one
 
-        base = ["--nodes", "12", "--hours", "1", "--no-charts", "--protocol", "none"]
+        base = ["--nodes", "12", "--hours", "1", "--no-charts", "--protocol", "none", "--traffic-profile", "neutral"]
         parser = build_parser()
         scaled = report_one(
             run_once(parser.parse_args(base + ["--congestion-scaling"]), seed=3)
@@ -3598,7 +3600,7 @@ print(",".join(failed))
         """
         from .campaign import build_parser, run_once
 
-        base = ["--scenario", "batumi", "--protocol", "none", "--hours", "1", "--no-charts"]
+        base = ["--scenario", "batumi", "--protocol", "none", "--hours", "1", "--no-charts", "--traffic-profile", "neutral"]
         parser = build_parser()
         locked = run_once(parser.parse_args(base + ["--role-mix", "all-routers"]), seed=11)
         self.assertEqual(locked["ground"]["locks"], ["roles", "hop-limits"])
@@ -3833,6 +3835,7 @@ class TextDeliveryPaths(unittest.TestCase):
                 "--no-hop-spread", "--hop-limit", "3", "--servers", "7",
                 "--place", "every-nth", "--place-stride", "3", "--text-per-hour", "0.16",
                 "--protocol", protocol, "--hours", str(hours), "--no-charts",
+                "--traffic-profile", "neutral",
             ]
         )
         return run_once(opts, seed)
@@ -3886,7 +3889,7 @@ class TextDeliveryPaths(unittest.TestCase):
         from .campaign import Campaign, build_parser
 
         opts = build_parser().parse_args(
-            ["--nodes", "4", "--servers", "1", "--protocol", "chain", "--hours", "0.1", "--no-charts"]
+            ["--nodes", "4", "--servers", "1", "--protocol", "chain", "--hours", "0.1", "--no-charts", "--traffic-profile", "neutral"]
         )
         c = Campaign(opts, seed=3)
         node = next(i for i in range(len(c.mesh.nodes)) if i not in c.servers)

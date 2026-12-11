@@ -15,7 +15,7 @@ import hashlib
 import json
 import math
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # Portnums, from mesh.proto.
@@ -1078,6 +1078,10 @@ def load_profile(name):
     return tuple(_class_from_json(row) for row in data["classes"])
 
 
+def profile_exists(name):
+    return (_PROFILE_DIR / f"{_profile_file(name)}.json").exists()
+
+
 def profile_document(name):
     return json.loads((_PROFILE_DIR / f"{_profile_file(name)}.json").read_text())
 
@@ -1099,8 +1103,10 @@ _NOEXTERNAL = load_profile("westcoast-capture-noexternal")
 _OUTSIDE = load_profile("westcoast-capture-outside")
 _SCALE35 = load_profile("westcoast-capture-scale35")
 _LINE3 = load_profile("westcoast-capture-noexternal-line3")
+_NEUTRAL = load_profile("neutral")
 _PROFILES = {
     "default": _CAPTURE,
+    "neutral": _NEUTRAL,
     "westcoast-capture-noexternal": _NOEXTERNAL,
     "westcoast-capture-outside": _OUTSIDE,
     "westcoast-capture-scale35": _SCALE35,
@@ -1181,6 +1187,199 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None):
         "source_hop_start": {str(src): hop for src, hop in sorted(hops.items())},
     }
     return mesh.source_fit_setup
+
+
+def check_profile_world(mix, nodes, world=None):
+    """Refuse per-node rates that this world cannot use.
+
+    `class_rate` returns a class's `role_spread` first, so a class that carries a spread never
+    reads its `node_rates`; those keys are checked here only when they are effective. A key must
+    name a node in the world. Keys on relay-only nodes are allowed: `class_rate` returns zero for
+    those nodes before it looks at any rate, and the outside worlds carry them by construction.
+    """
+    problems = []
+    count = len(nodes)
+    for cls in mix:
+        if getattr(cls, "role_spread", ()) or not cls.node_rates:
+            continue
+        for index, _rate in cls.node_rates:
+            if index < 0 or index >= count:
+                problems.append(f"{cls.name}: node index {index} outside 0..{count - 1}")
+    if problems:
+        where = f" for {world}" if world else ""
+        raise ValueError(
+            "traffic profile does not match the world" + where + ": "
+            + "; ".join(problems[:5])
+        )
+
+
+def node_table_hash(nodes):
+    """A short hash of the world's node index/role table, stable across directory renames."""
+    rows = []
+    for node in nodes:
+        if isinstance(node, dict):
+            index = int(node["index"])
+            role = str(node.get("role") or CLIENT)
+        else:
+            index = int(node.index)
+            role = str(node.role)
+        rows.append((index, role))
+    rows.sort()
+    return hashlib.sha256(
+        "\n".join(f"{index}:{role}" for index, role in rows).encode()
+    ).hexdigest()[:12]
+
+
+def _profile_has_node_rates(profile):
+    for cls in profile.get("classes") or []:
+        if cls.get("role_spread"):
+            continue
+        if cls.get("node_rates"):
+            return True
+    return bool(profile.get("external_busy"))
+
+
+def _profile_mapping(profile, nodes, world=None):
+    """The profile's old-index space to this run's, or None when they already agree.
+
+    Profiles are keyed by node count and the short hash of the node index/role table. A filtered
+    world's index map carries its base world's count and table; matching those translates the
+    profile's old indices to the run's dense ones. Anything else is refused, not dropped.
+    """
+    if not _profile_has_node_rates(profile):
+        return None
+    name = str(profile.get("name") or "<profile>")
+    hint = str(profile.get("world") or "<undeclared>")
+    count = profile.get("node_count")
+    table = profile.get("node_table")
+    if count is None or not table:
+        raise ValueError(
+            f"traffic profile {name!r} carries per-node rates but declares no "
+            "node_count/node_table"
+        )
+    count = int(count)
+    table = str(table)
+    run_count = len(nodes)
+    run_table = node_table_hash(nodes)
+    if count == run_count and table == run_table:
+        return None
+    mapping = None
+    base_count = None
+    base_table = None
+    if world:
+        map_path = Path(world).parent / "index_map.json"
+        if map_path.exists():
+            data = json.loads(map_path.read_text(encoding="utf-8"))
+            mapping = {
+                int(key): int(value)
+                for key, value in (data.get("old_to_new") or {}).items()
+            }
+            base_count = data.get("base_node_count")
+            if base_count is None and mapping:
+                base_count = max(mapping) + 1
+            base_count = int(base_count) if base_count is not None else None
+            base_table = data.get("base_node_table")
+    if mapping is not None and count == base_count and table == str(base_table):
+        return mapping
+    run_where = repr(Path(world).name) if world else "a generated world"
+    raise ValueError(
+        f"traffic profile {name!r} is keyed to world {hint!r} "
+        f"({count} nodes, table {table}); this run is {run_where} "
+        f"({run_count} nodes, table {run_table}) and no index map connects them; "
+        "use a profile keyed to this world or 'neutral'"
+    )
+
+
+def _fit_key(index, mapping, nodes, path, problems):
+    if mapping is None:
+        if index < 0 or index >= len(nodes):
+            problems.append(f"{path}: node index {index} outside 0..{len(nodes) - 1}")
+        return index
+    if index not in mapping:
+        problems.append(f"{path}: node index {index} removed from the filtered world")
+        return None
+    new_index = mapping[index]
+    if new_index < 0 or new_index >= len(nodes):
+        problems.append(f"{path}: node index {index} maps outside 0..{len(nodes) - 1}")
+        return None
+    return new_index
+
+
+def _fit_problem(profile, problems):
+    name = str(profile.get("name") or "<profile>")
+    raise ValueError(
+        f"traffic profile {name!r} does not fit the world: " + "; ".join(problems[:5])
+    )
+
+
+def default_profile_for_world(world=None):
+    """The profile used when none is named: `default` only when it fits this world.
+
+    A generated or scenario world has no file, and a world with a different node table cannot
+    use the capture profile's per-node rates, so both fall back to the world-neutral `neutral`.
+    """
+    if not world:
+        return "neutral"
+    try:
+        data = json.loads(Path(world).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "default"
+    nodes = data.get("nodes") or []
+    if not nodes:
+        return "default"
+    try:
+        fit_profile_to_world(profile_document("default"), nodes, world=world)
+    except ValueError:
+        return "neutral"
+    return "default"
+
+
+def fit_profile_to_world(profile, nodes, world=None):
+    """Copy a profile with its node_rates and external_busy keyed to this run's indices."""
+    mapping = _profile_mapping(profile, nodes, world)
+    out = json.loads(json.dumps(profile))
+    problems = []
+    for cls in out.get("classes") or []:
+        rates = cls.get("node_rates") or {}
+        if not rates or cls.get("role_spread"):
+            continue
+        new_rates = {}
+        for key, rate in rates.items():
+            new_index = _fit_key(int(key), mapping, nodes, cls.get("name"), problems)
+            if new_index is not None:
+                new_rates[str(new_index)] = rate
+        cls["node_rates"] = new_rates
+    busy = out.get("external_busy") or {}
+    if busy:
+        new_busy = {}
+        for key, value in busy.items():
+            new_index = _fit_key(int(key), mapping, nodes, "external_busy", problems)
+            if new_index is not None:
+                new_busy[str(new_index)] = value
+        out["external_busy"] = new_busy
+    if problems:
+        _fit_problem(profile, problems)
+    return out
+
+
+def apply_profile_to_mix(mix, profile, nodes, world=None):
+    """Translate an already-built Class tuple to this world's indices, or refuse."""
+    mapping = _profile_mapping(profile, nodes, world)
+    problems = []
+    out = []
+    for cls in mix:
+        if getattr(cls, "role_spread", ()) or not cls.node_rates:
+            out.append(cls)
+            continue
+        new_rates = []
+        for index, rate in cls.node_rates:
+            new_index = _fit_key(index, mapping, nodes, cls.name, problems)
+            if new_index is not None:
+                new_rates.append((new_index, rate))
+        out.append(replace(cls, node_rates=tuple(new_rates)))
+    if problems:
+        _fit_problem(profile, problems)
+    return tuple(out)
 
 
 def mix_for_profile(name):

@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "post-repair-filtered-c4-proxies",
- "question": "Filtered no-bit worlds, fixed hop_start base: Post-repair campaign 4: proxy-injection-even at 0/0.5/1/1.5/2/3/4x on 314-measured-44obs+proxy-replay, and proxy-injection-near-far (near/far) on 314-measured with the settled replay, seeds 7/11/13. Re-run of c4-proxies after the exclusion.",
+ "question": "Filtered no-bit 314 world on the fixed per-node profile: proxy and tail replay injected on top of the generator at 0/0.5/1/1.5/2/3/4x, plus one replay-only control at 1x, seeds 7/11/13.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -35,7 +35,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b000-nobit-filtered.json"
+   "sfpp/replays/line8-b000-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-scale-05": [
    "--topology-file",
@@ -43,7 +49,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b050-nobit-filtered.json"
+   "sfpp/replays/line8-b050-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-scale-10": [
    "--topology-file",
@@ -51,7 +63,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b100-nobit-filtered.json"
+   "sfpp/replays/line8-b100-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-scale-15": [
    "--topology-file",
@@ -59,7 +77,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b150-nobit-filtered.json"
+   "sfpp/replays/line8-b150-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-scale-20": [
    "--topology-file",
@@ -67,7 +91,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b200-nobit-filtered.json"
+   "sfpp/replays/line8-b200-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-scale-30": [
    "--topology-file",
@@ -75,7 +105,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b300-nobit-filtered.json"
+   "sfpp/replays/line8-b300-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-scale-40": [
    "--topology-file",
@@ -83,7 +119,13 @@
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/line8-b400-nobit-filtered.json"
+   "sfpp/replays/line8-b400-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-tail-near": [
    "--warmup-hours",
@@ -91,9 +133,15 @@
    "--topology-file",
    "sfpp/worlds/314_westcoast-v4-1-nobit-filtered/257_314_westcoast-v4-1-nobit-filtered-topology.json",
    "--source-hop-map",
-   "sfpp/worlds/314_westcoast-v4-1-nobit-filtered/index_map.json",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/314_westcoast-v4-1-replay-tail-near-nobit-filtered.json"
+   "sfpp/replays/314_westcoast-v4-1-replay-tail-near-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
   ],
   "proxy-tail-far": [
    "--warmup-hours",
@@ -101,9 +149,23 @@
    "--topology-file",
    "sfpp/worlds/314_westcoast-v4-1-nobit-filtered/257_314_westcoast-v4-1-nobit-filtered-topology.json",
    "--source-hop-map",
-   "sfpp/worlds/314_westcoast-v4-1-nobit-filtered/index_map.json",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
    "--replay",
-   "sfpp/replays/314_westcoast-v4-1-replay-tail-far-nobit-filtered.json"
+   "sfpp/replays/314_westcoast-v4-1-replay-tail-far-nobit-filtered.json",
+   "--traffic-profile",
+   "westcoast-capture-noexternal-line3-nobit-filtered",
+   "--source-fit",
+   "sfpp/replays/line8-b000.json",
+   "--observer-uptime-mask",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/314_westcoast-v4-1-s130-obs44-nobit-filtered-mask.json"
+  ],
+  "proxy-scale-10-replay-only": [
+   "--topology-file",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/257_314_westcoast-v4-1-s130-obs44-nobit-filtered-topology.json",
+   "--source-hop-map",
+   "sfpp/worlds/314_westcoast-v4-1-s130-obs44-nobit-filtered/index_map.json",
+   "--replay",
+   "sfpp/replays/line8-b100-nobit-filtered.json"
   ]
  },
  "cells": {
@@ -116,7 +178,9 @@
  ],
  "parallel": 9,
  "roles": {
-  "no_sfpp": [],
+  "no_sfpp": [
+   "proxy-scale-10-replay-only"
+  ],
   "sfpp": [
    "proxy-scale-0",
    "proxy-scale-05",
@@ -126,8 +190,11 @@
    "proxy-scale-30",
    "proxy-scale-40",
    "proxy-tail-near",
-   "proxy-tail-far"
+   "proxy-tail-far",
+   "proxy-scale-10-replay-only"
   ],
-  "test": []
+  "test": [
+   "proxy-scale-10-replay-only"
+  ]
  }
 }

@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-FACTORS = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0)
+FACTORS = (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0)
 
 
 def scaled(packets, factor):

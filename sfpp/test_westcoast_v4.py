@@ -326,6 +326,7 @@ class ChannelBClientSessions(unittest.TestCase):
             topology_file=str(path),
             extra=[
                 "--mvp",
+                "--traffic-profile", "neutral",
                 "--second-channel-preset", "SHORT_FAST",
                 "--back-channel", "designed",
                 *flags,
@@ -573,7 +574,7 @@ class ArchiveSelection(unittest.TestCase):
         return bench._campaign(
             "enum", "MEDIUM_FAST", 0.02, 1, 3600,
             topology_file=str(path),
-            extra=["--mvp", *flags],
+            extra=["--mvp", "--traffic-profile", "neutral", *flags],
         )
 
     def test_archive_order_takes_a_prefix(self):
@@ -853,6 +854,7 @@ class Warmup(unittest.TestCase):
         dummy = SimpleNamespace(
             originated={"position": 0},
             originated_by_role={},
+            originated_by_sender={},
             bin_ms=0.0,
             warmup_until_ms=1000.0,
             mesh=SimpleNamespace(now=10.0, nodes=[SimpleNamespace(role="CLIENT")]),

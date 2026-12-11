@@ -23,15 +23,30 @@ def load(path):
         return json.load(handle)
 
 
-def schedule(generator, duration_ms):
-    """Lay the captured packets onto the mesh at their capture times."""
+def _schedule(generator, duration_ms, keep):
     data = generator.replay
     start = data["window"][0]
     for packet in data["packets"]:
+        if not keep(packet):
+            continue
         when = round((packet["t"] - start) * 1000.0, 6)
         if when < 0.0 or when >= duration_ms:
             continue
         generator.mesh.at(when, lambda packet=packet: emit(generator, packet))
+
+
+def schedule(generator, duration_ms):
+    """Lay every captured packet onto the mesh at its capture time."""
+    _schedule(generator, duration_ms, lambda packet: True)
+
+
+def schedule_proxy_tail(generator, duration_ms):
+    """Inject only the replay's outside rows, on top of the generator's in-world traffic."""
+    _schedule(
+        generator,
+        duration_ms,
+        lambda packet: bool(packet.get("proxy") or packet.get("tail")),
+    )
 
 
 def emit(generator, packet):

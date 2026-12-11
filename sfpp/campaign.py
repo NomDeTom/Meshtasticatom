@@ -1277,6 +1277,11 @@ class Campaign:
         self._capacity_explicit = getattr(opts, "advert_window_capacity", None) is not None
         if getattr(opts, "mvp", False):
             apply_mvp(opts)
+        world = getattr(opts, "topology_file", None)
+        profile_name = getattr(opts, "traffic_profile", None) or "default"
+        if profile_name == "default" and not getattr(opts, "traffic_profile_named", False):
+            profile_name = T.default_profile_for_world(world)
+            opts.traffic_profile = profile_name
         self.opts = opts
         self.frame_trace = None
         trace_path = getattr(opts, "frame_trace", None)
@@ -1692,9 +1697,9 @@ class Campaign:
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
-                getattr(opts, "traffic_profile", "default")),
+                getattr(opts, "traffic_profile", None) or "default"),
             background_collision=(
-                bool(T.profile_external_busy(getattr(opts, "traffic_profile", "default")))
+                bool(T.profile_external_busy(getattr(opts, "traffic_profile", None) or "default"))
                 or getattr(opts, "background_collision", False)
             ),
             link_reference_preset=(
@@ -1835,6 +1840,32 @@ class Campaign:
         self.archived_mask = 0
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
+        profile_doc = (
+            T.profile_document(profile_name) if T.profile_exists(profile_name) else None
+        )
+        scenario_world = not world and getattr(opts, "scenario", None) is not None
+        if profile_doc is not None and not scenario_world:
+            fitted = T.fit_profile_to_world(profile_doc, self.mesh.nodes, world=world)
+            busy = {
+                int(key): float(value)
+                for key, value in (fitted.get("external_busy") or {}).items()
+            }
+            for index, node in enumerate(self.mesh.nodes):
+                node.background_busy_percent = float(
+                    busy.get(index, getattr(opts, "background_busy_percent", 0.0))
+                )
+            self.mesh.background_busy_by_node = busy
+        mix = _add_invisible(
+            tuple(
+                _traffic_class(opts, c)
+                for c in T.mix_for_profile(profile_name)
+            ),
+            float(getattr(opts, "invisible_traffic_scale", 0.0)),
+        )
+        if profile_doc is not None and not scenario_world:
+            mix = T.apply_profile_to_mix(
+                mix, profile_doc, self.mesh.nodes, world=world
+            )
         if getattr(opts, "source_fit", None):
             hop_map = None
             if getattr(opts, "source_hop_map", None):
@@ -1844,15 +1875,7 @@ class Campaign:
             self.mesh,
             self.rng,
             self.root_hash,
-            mix=_add_invisible(
-                tuple(
-                    _traffic_class(opts, c)
-                    for c in T.mix_for_profile(
-                        getattr(opts, "traffic_profile", "default")
-                    )
-                ),
-                float(getattr(opts, "invisible_traffic_scale", 0.0)),
-            ),
+            mix=mix,
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
@@ -1877,6 +1900,7 @@ class Campaign:
         )
         self.observer_mask = None
         self.replay_window_start = None
+        self.replay_injection = False
         if getattr(opts, "replay", None):
             from . import replay as replay_mod
             self.generator.replay = replay_mod.load(opts.replay)
@@ -1886,8 +1910,25 @@ class Campaign:
             # intersection), not on every observer flag a world happens to carry.
             self._replay_observers = replay_mod.mask_observers(self.observer_mask)
             self.mesh.nolora_observers = set(self._replay_observers)
-            self.generator.schedule = types.MethodType(
-                replay_mod.schedule, self.generator)
+            # With a traffic profile and a source fit, the generator owns the in-world traffic and
+            # the replay only supplies the outside rows. Without them the replay replaces the
+            # generator, which is the old capture-anchor and proxy-only behaviour.
+            self.replay_injection = bool(
+                getattr(opts, "traffic_profile", None)
+                and getattr(opts, "source_fit", None)
+            )
+            if self.replay_injection:
+                generated = self.generator.schedule
+
+                def schedule_with_outside(generator, duration_ms, _generated=generated):
+                    _generated(duration_ms)
+                    replay_mod.schedule_proxy_tail(generator, duration_ms)
+
+                self.generator.schedule = types.MethodType(
+                    schedule_with_outside, self.generator)
+            else:
+                self.generator.schedule = types.MethodType(
+                    replay_mod.schedule, self.generator)
         self.uptime_mask = None
         self.uptime_window = None
         uptime_path = getattr(opts, "observer_uptime_mask", None)
@@ -11780,11 +11821,20 @@ def _drop_classes(text):
     return names
 
 
+class _NamedProfileAction(argparse.Action):
+    """Record that the caller named a profile, so the default can resolve at fit time."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, "traffic_profile_named", True)
+
+
 def build_parser():
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
 
     ap = argparse.ArgumentParser()
+    ap.set_defaults(traffic_profile_named=False)
     ap.add_argument("--hours", type=float, default=72.0)
     ap.add_argument("--nodes", type=int, default=60)
     ap.add_argument("--area", type=float, default=8000.0)
@@ -12148,11 +12198,13 @@ def build_parser():
     ap.add_argument(
         "--traffic-profile",
         default="default",
+        action=_NamedProfileAction,
         choices=tuple(T.PROFILES),
         help="the traffic mix. `default` is the checked-in capture profile (broadcast, directed "
-        "and NO_LORA at their measured per-role rates); `broadcast-only` is the old mix with no "
-        "directed traffic, for reproducing pre-profile runs; `westcoast` and `eastcoast` are the "
-        "21.7-day named mixes",
+        "and NO_LORA at their measured per-role rates); `neutral` carries its role and per-hour "
+        "rates but no per-node rates, so it fits any world; `broadcast-only` is the old mix with "
+        "no directed traffic, for reproducing pre-profile runs; `westcoast` and `eastcoast` are "
+        "the 21.7-day named mixes",
     )
     ap.add_argument(
         "--dm-originator-fraction",

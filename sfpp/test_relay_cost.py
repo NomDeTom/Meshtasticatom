@@ -89,6 +89,10 @@ class DefaultIsUnchanged(unittest.TestCase):
         # refused no periodic sends here (--no-channel-util-gate leaves 39960), and the text
         # class uses port 1, so TEXT_PORTNUMS cannot move it. The fixture is refreshed from
         # 2ba69c48 for this intended default change.
+        # Since the 2026-12-10 channel-utilisation fix (2f91b94) the 6 x 10 s ring is the busy
+        # union and own TX / RX_ALL are not charged into it twice. Every chutil field in the
+        # fixture therefore falls to the union value (archive channels 1.767, d19 p90 2.359);
+        # the fixture is refreshed again for that intended fix, with no other field moving.
         here = os.path.dirname(__file__)
         with open(
             os.path.join(here, "fixtures", "relaycost_default_2ba69c48.json"),

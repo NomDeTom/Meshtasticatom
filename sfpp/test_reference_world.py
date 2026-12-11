@@ -121,6 +121,7 @@ class BenchReport(unittest.TestCase):
             seed=1,
             hours=0.05,
             topology_file=str(RW.TOPOLOGY_PATH),
+            extra=["--traffic-profile", "neutral"],
         )
         self.assertEqual(result["world"]["name"], RW.NAME)
         self.assertEqual(
@@ -172,6 +173,7 @@ class CampaignDefault(unittest.TestCase):
         opts = self._resolve(["--hours", "0.01", "--no-charts"])
         self.assertEqual(Path(opts.topology_file).resolve(), RW.TOPOLOGY_PATH.resolve())
         self.assertEqual(opts.protocol, "none")
+        self.assertEqual(opts.traffic_profile, "default")
 
     def test_an_explicit_world_is_untouched(self):
         opts = self._resolve(
@@ -190,7 +192,9 @@ class CampaignDefault(unittest.TestCase):
         self.assertEqual(opts.protocol, "sketch")
 
     def test_a_direct_campaign_keeps_its_historical_defaults(self):
-        opts = C.build_parser().parse_args(["--hours", "0.01"])
+        opts = C.build_parser().parse_args(
+            ["--hours", "0.01", "--traffic-profile", "neutral"]
+        )
         campaign = C.Campaign(opts, 1)
         try:
             self.assertEqual(opts.protocol, "sr")

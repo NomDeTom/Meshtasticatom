@@ -6,8 +6,18 @@ beside the topology. The map keeps sim indices only: no raw ids, names or captur
 """
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
+
+
+def _node_table_hash(nodes):
+    rows = sorted(
+        (int(node["index"]), str(node.get("role") or "CLIENT")) for node in nodes
+    )
+    return hashlib.sha256(
+        "\n".join(f"{index}:{role}" for index, role in rows).encode()
+    ).hexdigest()[:12]
 
 
 def _load_list(path):
@@ -19,6 +29,9 @@ def _load_list(path):
 
 def filter_world(topology, nobit, name, in_world_old=314):
     """Return (dense topology, index map). Indices are remapped to 0..len(nodes)-1."""
+    base_nodes = copy.deepcopy(topology["nodes"])
+    base_node_count = max(int(node["index"]) for node in base_nodes) + 1
+    base_node_table = _node_table_hash(base_nodes)
     top = copy.deepcopy(topology)
     nobit = {int(i) for i in nobit}
     present = sorted(int(node["index"]) for node in top["nodes"])
@@ -105,6 +118,8 @@ def filter_world(topology, nobit, name, in_world_old=314):
         "new_to_old": [to_old[new] for new in range(len(retained))],
         "removed_nobit_old": removed,
         "kept_nobit_observers": kept_observers,
+        "base_node_count": base_node_count,
+        "base_node_table": base_node_table,
     }
     return top, mapping
 
@@ -123,8 +138,13 @@ def remap_mask(mask_doc, mapping):
     return out
 
 
-def remap_profile(profile, mapping):
-    """Remap node_rates/external_busy to dense indices; drop removed nodes' entries."""
+def remap_profile(profile, mapping, clear_role_spread=False, nodes=None):
+    """Remap node_rates/external_busy to dense indices; drop removed nodes' entries.
+
+    `clear_role_spread` drops a class's role spread when that class also carries per-node rates.
+    The generator prefers the spread, so keeping both would leave the translated node rates
+    unused. The line-3 profile is the case this fixes.
+    """
     out = copy.deepcopy(profile)
     old_to_new = {int(k): int(v) for k, v in (mapping.get("old_to_new") or {}).items()}
     for cls in out.get("classes") or []:
@@ -132,6 +152,8 @@ def remap_profile(profile, mapping):
         if rates:
             cls["node_rates"] = {str(old_to_new[int(k)]): v
                                  for k, v in rates.items() if int(k) in old_to_new}
+            if clear_role_spread:
+                cls["role_spread"] = {}
     busy = out.get("external_busy")
     if busy:
         out["external_busy"] = {str(old_to_new[int(k)]): v
@@ -139,6 +161,10 @@ def remap_profile(profile, mapping):
     name = str(out.get("name") or "")
     if name and not name.endswith("-nobit-filtered"):
         out["name"] = name + "-nobit-filtered"
+    if nodes is not None:
+        out["world"] = mapping.get("world")
+        out["node_count"] = len(nodes)
+        out["node_table"] = _node_table_hash(nodes)
     return out
 
 
@@ -184,6 +210,11 @@ def _arg(argv=None):
     ap.add_argument("--out-mask", default=None)
     ap.add_argument("--profile", action="append", default=[], help="profile to remap")
     ap.add_argument("--out-profile-dir", default=None)
+    ap.add_argument(
+        "--clear-role-spread",
+        action="store_true",
+        help="drop a class's role spread when its node rates are remapped",
+    )
     return ap.parse_args(argv)
 
 
@@ -211,7 +242,12 @@ def main(argv=None):
         mask_path.write_text(json.dumps(mask))
         summary["mask"] = str(mask_path)
     for profile_path in args.profile:
-        profile = remap_profile(json.loads(Path(profile_path).read_text()), mapping)
+        profile = remap_profile(
+            json.loads(Path(profile_path).read_text()),
+            mapping,
+            clear_role_spread=args.clear_role_spread,
+            nodes=top["nodes"],
+        )
         profile_dir = Path(args.out_profile_dir) if args.out_profile_dir else Path("sfpp/profiles")
         profile_dir.mkdir(parents=True, exist_ok=True)
         profile_path_out = profile_dir / f"{profile['name']}.json"
