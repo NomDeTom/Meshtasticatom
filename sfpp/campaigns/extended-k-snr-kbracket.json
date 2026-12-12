@@ -30,6 +30,7 @@
  ],
  "arms": {
   "global-k010-s130": [
+   "--topology-file",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/257_314_westcoast-v4-1-stretch-130-obs44-nobit-filtered-topology.json",
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/index_map.json",
@@ -43,6 +44,7 @@
    "0.10"
   ],
   "global-k050-s130": [
+   "--topology-file",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/257_314_westcoast-v4-1-stretch-130-obs44-nobit-filtered-topology.json",
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/index_map.json",
@@ -56,6 +58,7 @@
    "0.50"
   ],
   "first-hop-remk025-s130": [
+   "--topology-file",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/257_314_westcoast-v4-1-stretch-130-obs44-nobit-filtered-topology.json",
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/index_map.json",
@@ -70,6 +73,7 @@
    "--availability-after-first-hop"
   ],
   "first-hop-remk050-s130": [
+   "--topology-file",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/257_314_westcoast-v4-1-stretch-130-obs44-nobit-filtered-topology.json",
    "--source-hop-map",
    "sfpp/worlds/314_westcoast-v4-1-stretch-130-obs44-nobit-filtered/index_map.json",
