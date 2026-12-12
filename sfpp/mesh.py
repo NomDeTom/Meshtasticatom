@@ -2621,6 +2621,7 @@ class Mesh:
         availability_model="exponent",
         availability_penalty_offset=0.0,
         availability_first_hop_only=False,
+        availability_after_first_hop=False,
         background_busy_percent=0.0,
         background_collision=False,
         background_busy_by_node=None,
@@ -2677,6 +2678,7 @@ class Mesh:
         self.availability_model = str(availability_model or "exponent")
         self.availability_penalty_offset = float(availability_penalty_offset or 0.0)
         self.availability_first_hop_only = bool(availability_first_hop_only)
+        self.availability_after_first_hop = bool(availability_after_first_hop)
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.background_collision = bool(background_collision)
@@ -4132,7 +4134,9 @@ class Mesh:
                 continue
             if ((tx.tx_node, rx) not in self.snr_penalty_links
                     and (not self.availability_first_hop_only
-                         or packet.hops_taken() == 0)):
+                         or packet.hops_taken() == 0)
+                    and (not self.availability_after_first_hop
+                         or packet.hops_taken() > 0)):
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
                     if avail <= 0.0 or _availability_uniform(
@@ -4265,7 +4269,9 @@ class Mesh:
             if (self.availability_k is not None
                     and (tx.tx_node, rx) not in self.snr_penalty_links
                     and (not self.availability_first_hop_only
-                         or packet.hops_taken() == 0)):
+                         or packet.hops_taken() == 0)
+                    and (not self.availability_after_first_hop
+                         or packet.hops_taken() > 0)):
                 avail = self.link_availability.get((tx.tx_node, rx))
                 if avail is not None:
                     source = self.link_availability_source.get((tx.tx_node, rx))
@@ -6946,6 +6952,7 @@ def build(
     availability_model="exponent",
     availability_penalty_offset=0.0,
     availability_first_hop_only=False,
+    availability_after_first_hop=False,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7120,6 +7127,7 @@ def build(
         availability_model=availability_model,
         availability_penalty_offset=availability_penalty_offset,
         availability_first_hop_only=availability_first_hop_only,
+        availability_after_first_hop=availability_after_first_hop,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,

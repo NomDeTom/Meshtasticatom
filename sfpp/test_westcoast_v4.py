@@ -148,6 +148,32 @@ class FirstHopOnlyPresence(unittest.TestCase):
         self.assertEqual(mesh.stats["lost_to_availability"], 1)
 
 
+class AfterFirstHopPresence(unittest.TestCase):
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    @staticmethod
+    def _relayed(hops_taken):
+        packet = M.Packet(9, 0, M.BROADCAST, 40)
+        packet.hop_start, packet.hop_limit = hops_taken, 0
+        return packet
+
+    def test_the_presence_draw_gates_a_relay_but_not_the_origin(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0}, availability_k=1.0,
+                          availability_after_first_hop=True)
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        mesh._deliver(M.Transmission(M.Packet(1, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT))
+        self.assertEqual(received, [1])
+        mesh._deliver(M.Transmission(self._relayed(1), 0, 100.0, 200.0, M.CLIENT))
+        self.assertEqual(received, [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+
 class TablePresenceMachinery(unittest.TestCase):
     """k = 1 on a table-sourced link must reproduce the target's own per-opportunity rate."""
 

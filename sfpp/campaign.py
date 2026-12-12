@@ -1695,6 +1695,7 @@ class Campaign:
             availability_model=getattr(opts, "availability_model", "exponent"),
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
+            availability_after_first_hop=getattr(opts, "availability_after_first_hop", False),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12948,6 +12949,12 @@ def build_parser():
         action="store_true",
         help="v4 worlds only: apply the presence draw to the origin's own transmission only, "
         "letting a relayed copy propagate on the physical PER alone",
+    )
+    ap.add_argument(
+        "--availability-after-first-hop",
+        action="store_true",
+        help="v4 worlds only: skip the presence draw on the origin's own transmission and apply "
+        "it to later hops only (the complement of --availability-first-hop-only)",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
