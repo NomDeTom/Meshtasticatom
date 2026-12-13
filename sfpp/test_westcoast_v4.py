@@ -239,11 +239,22 @@ class TwoExponentPresence(unittest.TestCase):
             if self._run(mesh, packet_id=packet_id) == [1])
         self.assertAlmostEqual(origin / 400, 0.5, delta=0.08)
 
-    def test_k0_takes_no_draw_even_on_a_table_link(self):
+    def test_k0_alone_leaves_a_table_link_on_its_h_j_gate(self):
         mesh = self._mesh(link_availability={(0, 1): 0.0},
                           link_availability_source={(0, 1): "table"},
                           availability_k_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+    def test_h_and_j_zero_take_no_draw_on_a_table_link(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          link_availability_source={(0, 1): "table"},
+                          availability_k_first_hop=0.0,
+                          availability_k_after_first_hop=0.0,
+                          availability_h_first_hop=0.0,
+                          availability_j_after_first_hop=0.0)
         self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
 
     def test_a_nonzero_per_hop_k_leaves_a_table_link_raw(self):
@@ -267,6 +278,109 @@ class TwoExponentPresence(unittest.TestCase):
         self.assertEqual(self._run(mesh), [1])
         self.assertEqual(self._run(mesh, relayed=True), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+
+class RawAvailabilityTable(unittest.TestCase):
+    """H and J scale table/table-imputed links; non-table links keep the K exponents."""
+
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    @staticmethod
+    def _origin(packet_id=1):
+        return M.Transmission(
+            M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+
+    @staticmethod
+    def _relayed(packet_id=9):
+        packet = M.Packet(packet_id, 0, M.BROADCAST, 40)
+        packet.hop_start, packet.hop_limit = 1, 0
+        return M.Transmission(packet, 0, 100.0, 200.0, M.CLIENT)
+
+    def _run(self, mesh, packet_id=1, relayed=False):
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        mesh._deliver(self._relayed(packet_id) if relayed else self._origin(packet_id))
+        return received
+
+    def _rate(self, mesh, trials=400, relayed=False):
+        mesh._receive = lambda rx, packet, rssi: "received"
+        hits = sum(
+            1 for packet_id in range(1, trials + 1)
+            if self._run(mesh, packet_id=packet_id, relayed=relayed) == [1])
+        return hits / trials
+
+    def test_defaults_keep_raw_table_and_k_non_table(self):
+        # H = J = 1 leaves a table link at its fitted probability; K still scales a
+        # measured link.
+        table = self._mesh(
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=2.0, availability_k_after_first_hop=2.0)
+        self.assertAlmostEqual(self._rate(table), 0.5, delta=0.08)
+        self.assertAlmostEqual(self._rate(table, relayed=True), 0.5, delta=0.08)
+        listing = self._mesh(
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "listing"},
+            availability_k_first_hop=2.0, availability_k_after_first_hop=2.0)
+        self.assertAlmostEqual(self._rate(listing), 0.25, delta=0.08)
+        self.assertAlmostEqual(self._rate(listing, relayed=True), 0.25, delta=0.08)
+
+    def test_h_and_j_zero_match_the_old_no_draw_scope(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.0},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0,
+            availability_h_first_hop=0.0, availability_j_after_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+    def test_each_scope_moves_only_its_own_hop(self):
+        first_off = self._mesh(
+            link_availability={(0, 1): 0.0},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0,
+            availability_h_first_hop=0.0, availability_j_after_first_hop=1.0)
+        self.assertEqual(self._run(first_off), [1])
+        self.assertEqual(self._run(first_off, relayed=True), [])
+        later_off = self._mesh(
+            link_availability={(0, 1): 0.0},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0,
+            availability_h_first_hop=1.0, availability_j_after_first_hop=0.0)
+        self.assertEqual(self._run(later_off), [])
+        self.assertEqual(self._run(later_off, relayed=True), [1])
+
+    def test_h_and_j_do_not_touch_a_non_table_link(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.0},
+            link_availability_source={(0, 1): "listing"},
+            availability_k_first_hop=1.0, availability_k_after_first_hop=1.0,
+            availability_h_first_hop=0.0, availability_j_after_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [])
+        self.assertEqual(self._run(mesh, relayed=True), [])
+        self.assertEqual(mesh.stats["lost_to_availability"], 2)
+
+    def test_the_gate_is_continuous_as_h_goes_to_zero(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0,
+            availability_h_first_hop=0.01, availability_j_after_first_hop=0.01)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.5 ** 0.01, places=6)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 1), 0.5 ** 0.01, places=6)
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0,
+            availability_h_first_hop=0.0, availability_j_after_first_hop=0.0)
+        self.assertEqual(mesh._availability_probability(0, 1, 0), 1.0)
+        self.assertEqual(mesh._availability_probability(0, 1, 1), 1.0)
 
 
 class TablePresenceMachinery(unittest.TestCase):

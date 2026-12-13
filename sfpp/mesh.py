@@ -2624,6 +2624,8 @@ class Mesh:
         availability_after_first_hop=False,
         availability_k_first_hop=None,
         availability_k_after_first_hop=None,
+        availability_h_first_hop=1.0,
+        availability_j_after_first_hop=1.0,
         background_busy_percent=0.0,
         background_collision=False,
         background_busy_by_node=None,
@@ -2685,6 +2687,9 @@ class Mesh:
         # either is set it names the scope itself; otherwise the single k and its flags apply.
         self.availability_k_first_hop = availability_k_first_hop
         self.availability_k_after_first_hop = availability_k_after_first_hop
+        # Raw fitted availability for table/table-imputed links: H at the origin, J later.
+        self.availability_h_first_hop = availability_h_first_hop
+        self.availability_j_after_first_hop = availability_j_after_first_hop
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.background_collision = bool(background_collision)
@@ -4111,9 +4116,10 @@ class Mesh:
     def _availability_probability(self, tx_node, rx, hops_taken, single_k=None):
         """The presence-gate probability for one hop, or None when no draw applies.
 
-        The per-hop exponents, when given, choose their own scope; otherwise the single k and
-        its two flags are used as before. `single_k` fixes that exponent for a path which never
-        read the global k: channel B has always drawn at the raw fitted probability.
+        Table/table-imputed links use the raw-availability exponent for their hop: H at the
+        origin and J later. Non-table links keep the K exponents, and the single-k path keeps
+        its two flags. `single_k` fixes the K exponent for a path which never read the global
+        k: channel B has always drawn at the raw fitted probability.
         """
         k_first = self.availability_k_first_hop
         k_after = self.availability_k_after_first_hop
@@ -4129,18 +4135,19 @@ class Mesh:
             if ((self.availability_first_hop_only and hops_taken != 0)
                     or (self.availability_after_first_hop and hops_taken == 0)):
                 return None
-        if k is None:
-            return None
-        if per_hop and k <= 0.0:
-            # The per-hop exponent says "fully available" itself, so even a table link,
-            # which the single-k path never scales, takes no presence draw in this scope.
-            return 1.0
         avail = self.link_availability.get((tx_node, rx))
         if avail is None:
             return None
         source = self.link_availability_source.get((tx_node, rx))
-        exponent = 1.0 if source in ("table", "table-imputed") else k
-        return avail ** exponent
+        if source in ("table", "table-imputed"):
+            exponent = (self.availability_h_first_hop if hops_taken == 0
+                        else self.availability_j_after_first_hop)
+            if exponent is None or exponent <= 0.0:
+                return 1.0
+            return avail ** exponent
+        if k is None or k <= 0.0:
+            return 1.0
+        return avail ** k
 
     def _deliver_b(self, tx):
         """Deliver one frame on the separate catch-up channel.
@@ -6983,6 +6990,8 @@ def build(
     availability_after_first_hop=False,
     availability_k_first_hop=None,
     availability_k_after_first_hop=None,
+    availability_h_first_hop=1.0,
+    availability_j_after_first_hop=1.0,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7160,6 +7169,8 @@ def build(
         availability_after_first_hop=availability_after_first_hop,
         availability_k_first_hop=availability_k_first_hop,
         availability_k_after_first_hop=availability_k_after_first_hop,
+        availability_h_first_hop=availability_h_first_hop,
+        availability_j_after_first_hop=availability_j_after_first_hop,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,

@@ -1699,6 +1699,9 @@ class Campaign:
             availability_k_first_hop=getattr(opts, "availability_k_first_hop", None),
             availability_k_after_first_hop=getattr(
                 opts, "availability_k_after_first_hop", None),
+            availability_h_first_hop=getattr(opts, "availability_h_first_hop", 1.0),
+            availability_j_after_first_hop=getattr(
+                opts, "availability_j_after_first_hop", 1.0),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12968,6 +12971,16 @@ def build_parser():
         "--availability-k-after-first-hop", type=float, default=None,
         help="v4 worlds only: presence exponent for every hop after the first; unset leaves "
         "later hops ungated when a first-hop exponent is given",
+    )
+    ap.add_argument(
+        "--availability-h-first-hop", type=float, default=1.0,
+        help="v4 worlds only: raw-availability exponent for table links at the origin; "
+        "1 is the raw fitted probability and 0 takes no presence draw",
+    )
+    ap.add_argument(
+        "--availability-j-after-first-hop", type=float, default=1.0,
+        help="v4 worlds only: raw-availability exponent for table links after the first hop; "
+        "1 is the raw fitted probability and 0 takes no presence draw",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
