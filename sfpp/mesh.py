@@ -2622,6 +2622,8 @@ class Mesh:
         availability_penalty_offset=0.0,
         availability_first_hop_only=False,
         availability_after_first_hop=False,
+        availability_k_first_hop=None,
+        availability_k_after_first_hop=None,
         background_busy_percent=0.0,
         background_collision=False,
         background_busy_by_node=None,
@@ -2679,6 +2681,10 @@ class Mesh:
         self.availability_penalty_offset = float(availability_penalty_offset or 0.0)
         self.availability_first_hop_only = bool(availability_first_hop_only)
         self.availability_after_first_hop = bool(availability_after_first_hop)
+        # Separate exponents for the origin's own transmission and for every later hop. When
+        # either is set it names the scope itself; otherwise the single k and its flags apply.
+        self.availability_k_first_hop = availability_k_first_hop
+        self.availability_k_after_first_hop = availability_k_after_first_hop
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.background_collision = bool(background_collision)
@@ -4102,6 +4108,35 @@ class Mesh:
             self.conf, self.b_sf, coding_rate or self.b_cr, length,
             self.b_preset["bw"])
 
+    def _availability_probability(self, tx_node, rx, hops_taken, single_k=None):
+        """The presence-gate probability for one hop, or None when no draw applies.
+
+        The per-hop exponents, when given, choose their own scope; otherwise the single k and
+        its two flags are used as before. `single_k` fixes that exponent for a path which never
+        read the global k: channel B has always drawn at the raw fitted probability.
+        """
+        k_first = self.availability_k_first_hop
+        k_after = self.availability_k_after_first_hop
+        if k_first is not None or k_after is not None:
+            k = k_first if hops_taken == 0 else k_after
+        else:
+            k = single_k if single_k is not None else self.availability_k
+            if k is None:
+                return None
+            if single_k is None and self.availability_k_by_role:
+                k = self.availability_k_by_role.get(self.nodes[rx].role, k)
+            if ((self.availability_first_hop_only and hops_taken != 0)
+                    or (self.availability_after_first_hop and hops_taken == 0)):
+                return None
+        if k is None:
+            return None
+        avail = self.link_availability.get((tx_node, rx))
+        if avail is None:
+            return None
+        source = self.link_availability_source.get((tx_node, rx))
+        exponent = 1.0 if source in ("table", "table-imputed") else k
+        return avail ** exponent
+
     def _deliver_b(self, tx):
         """Deliver one frame on the separate catch-up channel.
 
@@ -4132,18 +4167,16 @@ class Mesh:
                     and self.away_from_a.get(rx, 0.0) <= tx.start):
                 # A single-radio client is only on B during its catch-up session.
                 continue
-            if ((tx.tx_node, rx) not in self.snr_penalty_links
-                    and (not self.availability_first_hop_only
-                         or packet.hops_taken() == 0)
-                    and (not self.availability_after_first_hop
-                         or packet.hops_taken() > 0)):
-                avail = self.link_availability.get((tx.tx_node, rx))
-                if avail is not None:
-                    if avail <= 0.0 or _availability_uniform(
+            if (tx.tx_node, rx) not in self.snr_penalty_links:
+                probability = self._availability_probability(
+                    tx.tx_node, rx, packet.hops_taken(), single_k=1.0)
+                if probability is not None and (
+                    probability <= 0.0 or _availability_uniform(
                         tx.tx_node, rx, packet.id
-                    ) >= avail:
-                        self.stats["lost_to_availability"] += 1
-                        continue
+                    ) >= probability
+                ):
+                    self.stats["lost_to_availability"] += 1
+                    continue
             if not self._survives_capture_b(tx, rssi):
                 self.stats["lost_to_collision"] += 1
                 continue
@@ -4266,35 +4299,25 @@ class Mesh:
                 if trace is not None:
                     trace["audience"][str(rx)] = "half_duplex"
                 continue
-            if (self.availability_k is not None
-                    and (tx.tx_node, rx) not in self.snr_penalty_links
-                    and (not self.availability_first_hop_only
-                         or packet.hops_taken() == 0)
-                    and (not self.availability_after_first_hop
-                         or packet.hops_taken() > 0)):
-                avail = self.link_availability.get((tx.tx_node, rx))
-                if avail is not None:
-                    source = self.link_availability_source.get((tx.tx_node, rx))
-                    k = self.availability_k
-                    if self.availability_k_by_role:
-                        k = self.availability_k_by_role.get(
-                            self.nodes[rx].role, k)
-                    exponent = 1.0 if source in ("table", "table-imputed") else k
-                    probability = avail ** exponent
-                    if probability <= 0.0 or _availability_uniform(
+            if (tx.tx_node, rx) not in self.snr_penalty_links:
+                probability = self._availability_probability(
+                    tx.tx_node, rx, packet.hops_taken())
+                if probability is not None and (
+                    probability <= 0.0 or _availability_uniform(
                         tx.tx_node, rx, packet.id
-                    ) >= probability:
-                        self.stats["lost_to_availability"] += 1
-                        # A detected-but-undecoded frame still occupies the channel: RX_ALL
-                        # (airtime.cpp:42-52). Above the preamble/CAD floor it is charged to the
-                        # receiver's busy time and can block its TX gate; only below the floor
-                        # does it leave no trace.
-                        if rssi >= self.conf.current_preset["cad_threshold"]:
-                            self.nodes[rx].log_airtime(tx.end, max(0.0, tx.end - tx.start), kind="rx_all")
-                        if trace is not None:
-                            trace["audience"][str(rx)] = "availability"
-                        self._note_sr_loss(tx.tx_node, rx, packet)
-                        continue
+                    ) >= probability
+                ):
+                    self.stats["lost_to_availability"] += 1
+                    # A detected-but-undecoded frame still occupies the channel: RX_ALL
+                    # (airtime.cpp:42-52). Above the preamble/CAD floor it is charged to the
+                    # receiver's busy time and can block its TX gate; only below the floor
+                    # does it leave no trace.
+                    if rssi >= self.conf.current_preset["cad_threshold"]:
+                        self.nodes[rx].log_airtime(tx.end, max(0.0, tx.end - tx.start), kind="rx_all")
+                    if trace is not None:
+                        trace["audience"][str(rx)] = "availability"
+                    self._note_sr_loss(tx.tx_node, rx, packet)
+                    continue
             if not self._survives_capture(
                 tx, rx, rssi, interferers, bands[rx][0], duct
             ):
@@ -6953,6 +6976,8 @@ def build(
     availability_penalty_offset=0.0,
     availability_first_hop_only=False,
     availability_after_first_hop=False,
+    availability_k_first_hop=None,
+    availability_k_after_first_hop=None,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7128,6 +7153,8 @@ def build(
         availability_penalty_offset=availability_penalty_offset,
         availability_first_hop_only=availability_first_hop_only,
         availability_after_first_hop=availability_after_first_hop,
+        availability_k_first_hop=availability_k_first_hop,
+        availability_k_after_first_hop=availability_k_after_first_hop,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,

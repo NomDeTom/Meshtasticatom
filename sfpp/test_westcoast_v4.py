@@ -174,6 +174,82 @@ class AfterFirstHopPresence(unittest.TestCase):
         self.assertEqual(mesh.stats["lost_to_availability"], 1)
 
 
+class TwoExponentPresence(unittest.TestCase):
+    """A separate exponent for the origin's own transmission and for later hops."""
+
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    @staticmethod
+    def _origin(packet_id=1):
+        return M.Transmission(
+            M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT)
+
+    @staticmethod
+    def _relayed(packet_id=9):
+        packet = M.Packet(packet_id, 0, M.BROADCAST, 40)
+        packet.hop_start, packet.hop_limit = 1, 0
+        return M.Transmission(packet, 0, 100.0, 200.0, M.CLIENT)
+
+    def _run(self, mesh, packet_id=1, relayed=False):
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        mesh._deliver(self._relayed(packet_id) if relayed else self._origin(packet_id))
+        return received
+
+    def test_first_hop_exponent_gates_the_origin_but_not_a_relay(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          availability_k_first_hop=1.0)
+        self.assertEqual(self._run(mesh), [])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+    def test_after_first_hop_exponent_gates_a_relay_but_not_the_origin(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          availability_k_after_first_hop=1.0)
+        self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(self._run(mesh, relayed=True), [])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+    def test_both_exponents_use_their_own_hops_and_k0_passes(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          availability_k_first_hop=0.0,
+                          availability_k_after_first_hop=1.0)
+        self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(self._run(mesh, relayed=True), [])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          availability_k_first_hop=1.0,
+                          availability_k_after_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+    def test_k1_reproduces_the_raw_probability_in_its_own_scope(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.5},
+                          link_availability_source={(0, 1): "listing"},
+                          availability_k_first_hop=1.0)
+        mesh._receive = lambda rx, packet, rssi: "received"
+        origin = sum(
+            1 for packet_id in range(1, 401)
+            if self._run(mesh, packet_id=packet_id) == [1])
+        self.assertAlmostEqual(origin / 400, 0.5, delta=0.08)
+
+    def test_without_the_new_settings_the_single_exponent_still_applies(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0}, availability_k=1.0)
+        self.assertEqual(self._run(mesh), [])
+        self.assertEqual(self._run(mesh, relayed=True), [])
+        self.assertEqual(mesh.stats["lost_to_availability"], 2)
+        mesh = self._mesh(link_availability={(0, 1): 0.0})
+        self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+
 class TablePresenceMachinery(unittest.TestCase):
     """k = 1 on a table-sourced link must reproduce the target's own per-opportunity rate."""
 

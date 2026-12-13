@@ -1696,6 +1696,9 @@ class Campaign:
             availability_penalty_offset=getattr(opts, "availability_penalty_offset", 0.0),
             availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
             availability_after_first_hop=getattr(opts, "availability_after_first_hop", False),
+            availability_k_first_hop=getattr(opts, "availability_k_first_hop", None),
+            availability_k_after_first_hop=getattr(
+                opts, "availability_k_after_first_hop", None),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12955,6 +12958,16 @@ def build_parser():
         action="store_true",
         help="v4 worlds only: skip the presence draw on the origin's own transmission and apply "
         "it to later hops only (the complement of --availability-first-hop-only)",
+    )
+    ap.add_argument(
+        "--availability-k-first-hop", type=float, default=None,
+        help="v4 worlds only: presence exponent for the origin's own transmission; setting it "
+        "or --availability-k-after-first-hop scopes the gate to the exponent's own hops",
+    )
+    ap.add_argument(
+        "--availability-k-after-first-hop", type=float, default=None,
+        help="v4 worlds only: presence exponent for every hop after the first; unset leaves "
+        "later hops ungated when a first-hop exponent is given",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
