@@ -239,11 +239,30 @@ class TwoExponentPresence(unittest.TestCase):
             if self._run(mesh, packet_id=packet_id) == [1])
         self.assertAlmostEqual(origin / 400, 0.5, delta=0.08)
 
-    def test_k0_alone_leaves_a_table_link_on_its_h_j_gate(self):
+    def test_k0_alone_takes_no_draw_on_a_table_link_again(self):
+        # An unset H falls back to the hop's K, so K 0 is still "no presence draw".
         mesh = self._mesh(link_availability={(0, 1): 0.0},
                           link_availability_source={(0, 1): "table"},
                           availability_k_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+    def test_an_unset_later_exponent_leaves_a_table_relay_ungated(self):
+        # The --availability-k-after-first-hop help text promises this.
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          link_availability_source={(0, 1): "table"},
+                          availability_k_first_hop=1.0)
         self.assertEqual(self._run(mesh), [])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 1)
+
+    def test_k0_later_takes_no_draw_on_a_table_relay(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          link_availability_source={(0, 1): "table"},
+                          availability_k_first_hop=1.0,
+                          availability_k_after_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [])
+        self.assertEqual(self._run(mesh, relayed=True), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 1)
 
     def test_h_and_j_zero_take_no_draw_on_a_table_link(self):
@@ -257,17 +276,21 @@ class TwoExponentPresence(unittest.TestCase):
         self.assertEqual(self._run(mesh, relayed=True), [1])
         self.assertEqual(mesh.stats["lost_to_availability"], 0)
 
-    def test_a_nonzero_per_hop_k_leaves_a_table_link_raw(self):
-        # Table-sourced presence already encodes the capture's own rate, so only k = 0
-        # overrides it; a positive exponent still takes the raw probability.
+    def test_an_explicit_h_keeps_a_table_link_raw(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.5},
+                          link_availability_source={(0, 1): "table"},
+                          availability_k_first_hop=2.0,
+                          availability_h_first_hop=1.0)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 0), 0.5, places=6)
+
+    def test_an_unset_h_follows_the_per_hop_k_on_a_table_link(self):
+        # H = 1 is raw; an unset H is the hop's K, so the table link is gated at K too.
         mesh = self._mesh(link_availability={(0, 1): 0.5},
                           link_availability_source={(0, 1): "table"},
                           availability_k_first_hop=2.0)
-        mesh._receive = lambda rx, packet, rssi: "received"
-        origin = sum(
-            1 for packet_id in range(1, 401)
-            if self._run(mesh, packet_id=packet_id) == [1])
-        self.assertAlmostEqual(origin / 400, 0.5, delta=0.08)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 0), 0.25, places=6)
 
     def test_without_the_new_settings_the_single_exponent_still_applies(self):
         mesh = self._mesh(link_availability={(0, 1): 0.0}, availability_k=1.0)
@@ -314,19 +337,20 @@ class RawAvailabilityTable(unittest.TestCase):
             if self._run(mesh, packet_id=packet_id, relayed=relayed) == [1])
         return hits / trials
 
-    def test_defaults_keep_raw_table_and_k_non_table(self):
-        # H = J = 1 leaves a table link at its fitted probability; K still scales a
-        # measured link.
+    def test_explicit_h_and_j_keep_a_table_link_raw(self):
+        # H = J = 1 is the raw fitted probability; K still scales a measured link.
         table = self._mesh(
             link_availability={(0, 1): 0.5},
             link_availability_source={(0, 1): "table"},
-            availability_k_first_hop=2.0, availability_k_after_first_hop=2.0)
+            availability_k_first_hop=2.0, availability_k_after_first_hop=2.0,
+            availability_h_first_hop=1.0, availability_j_after_first_hop=1.0)
         self.assertAlmostEqual(self._rate(table), 0.5, delta=0.08)
         self.assertAlmostEqual(self._rate(table, relayed=True), 0.5, delta=0.08)
         listing = self._mesh(
             link_availability={(0, 1): 0.5},
             link_availability_source={(0, 1): "listing"},
-            availability_k_first_hop=2.0, availability_k_after_first_hop=2.0)
+            availability_k_first_hop=2.0, availability_k_after_first_hop=2.0,
+            availability_h_first_hop=1.0, availability_j_after_first_hop=1.0)
         self.assertAlmostEqual(self._rate(listing), 0.25, delta=0.08)
         self.assertAlmostEqual(self._rate(listing, relayed=True), 0.25, delta=0.08)
 
@@ -381,6 +405,96 @@ class RawAvailabilityTable(unittest.TestCase):
             availability_h_first_hop=0.0, availability_j_after_first_hop=0.0)
         self.assertEqual(mesh._availability_probability(0, 1, 0), 1.0)
         self.assertEqual(mesh._availability_probability(0, 1, 1), 1.0)
+
+
+class AvailabilityValidation(unittest.TestCase):
+    """Combinations that silently did nothing, or drew nonsense, are refused."""
+
+    def _build(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    def test_per_hop_k_rejects_the_single_k(self):
+        with self.assertRaisesRegex(ValueError, "per-hop"):
+            self._build(availability_k=1.0, availability_k_first_hop=1.0)
+        with self.assertRaisesRegex(ValueError, "per-hop"):
+            self._build(availability_k=1.0, availability_k_after_first_hop=1.0)
+
+    def test_per_hop_k_rejects_the_role_exponents(self):
+        with self.assertRaisesRegex(ValueError, "per-hop"):
+            self._build(availability_k_by_role={"CLIENT": 0.5},
+                        availability_k_first_hop=0.5)
+
+    def test_per_hop_k_rejects_the_two_hop_flags(self):
+        with self.assertRaisesRegex(ValueError, "per-hop"):
+            self._build(availability_first_hop_only=True,
+                        availability_k_first_hop=0.5)
+        with self.assertRaisesRegex(ValueError, "per-hop"):
+            self._build(availability_after_first_hop=True,
+                        availability_k_after_first_hop=0.5)
+
+    def test_negative_exponents_are_rejected(self):
+        for kwargs in ({"availability_k": -1.0},
+                       {"availability_k_by_role": {"CLIENT": -0.5}},
+                       {"availability_k_first_hop": -1.0},
+                       {"availability_k_after_first_hop": -1.0},
+                       {"availability_h_first_hop": -0.5},
+                       {"availability_j_after_first_hop": -0.5}):
+            with self.assertRaisesRegex(ValueError, "non-negative"):
+                self._build(**kwargs)
+
+    def test_the_accepted_combinations_build(self):
+        self.assertIsNotNone(self._build())
+        self.assertIsNotNone(self._build(availability_k=0.5))
+        self.assertIsNotNone(self._build(availability_k_first_hop=0.5,
+                                         availability_k_after_first_hop=1.0))
+        self.assertIsNotNone(self._build(availability_k_first_hop=0.0,
+                                         availability_k_after_first_hop=0.0,
+                                         availability_h_first_hop=0.25,
+                                         availability_j_after_first_hop=0.5))
+        self.assertIsNotNone(self._build(availability_h_first_hop=1.0))
+
+
+class ChannelBRawAvailability(unittest.TestCase):
+    """Channel B draws at the raw fitted probability whatever the per-hop K says."""
+
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    def test_the_probability_ignores_the_per_hop_k(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "table"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0,
+            availability_h_first_hop=0.0, availability_j_after_first_hop=0.0)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 0, single_k=1.0), 0.5, places=6)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 1, single_k=1.0), 0.5, places=6)
+
+    def test_a_per_hop_k0_does_not_ungate_channel_b(self):
+        mesh = self._mesh(
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): "listing"},
+            availability_k_first_hop=0.0, availability_k_after_first_hop=0.0)
+        mesh.enable_second_channel("SHORT_FAST", [0])
+        mesh.dual_radio.add(1)
+        hits = 0
+        for packet_id in range(1, 401):
+            received = []
+            mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+            tx = M.Transmission(M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0,
+                                100.0, M.CLIENT, channel=1, preset=mesh.b_preset)
+            mesh._deliver(tx)
+            hits += 1 if received == [1] else 0
+        self.assertAlmostEqual(hits / 400, 0.5, delta=0.08)
 
 
 class TablePresenceMachinery(unittest.TestCase):

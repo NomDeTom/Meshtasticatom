@@ -187,3 +187,26 @@ class SnrPenalty(unittest.TestCase):
         share = len(heard) / 400
         self.assertGreater(share, 0.35)
         self.assertLess(share, 0.65)
+
+    def test_the_model_is_refused_without_jitter(self):
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        with self.assertRaisesRegex(ValueError, "snr-jitter"):
+            M.build(
+                conf, 2, 4000.0, random.Random(7), min_dist=10.0,
+                fixed_links={(0, 1): 8.0},
+                link_availability={(0, 1): 0.5},
+                link_availability_source={(0, 1): "listing"},
+                availability_model="snr-penalty",
+            )
+
+    def test_the_model_is_refused_with_a_zero_default_spread(self):
+        conf = M.make_config(preset="SHORT_FAST", region="EU_868")
+        with self.assertRaisesRegex(ValueError, "snr-jitter-default-sd"):
+            M.build(
+                conf, 2, 4000.0, random.Random(7), min_dist=10.0,
+                fixed_links={(0, 1): 8.0},
+                link_availability={(0, 1): 0.5},
+                link_availability_source={(0, 1): "listing"},
+                availability_model="snr-penalty",
+                snr_jitter=True, snr_jitter_default_sd=0.0,
+            )

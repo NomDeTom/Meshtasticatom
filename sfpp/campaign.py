@@ -460,6 +460,24 @@ def _availability_k_by_role(opts):
     return {r: pick(r) for r in roles}
 
 
+def validate_availability_options(opts):
+    """The availability flags a plain parser cannot check against each other."""
+    M.validate_availability(
+        availability_k=getattr(opts, "availability_k", None),
+        availability_k_by_role=_availability_k_by_role(opts),
+        availability_first_hop_only=getattr(opts, "availability_first_hop_only", False),
+        availability_after_first_hop=getattr(opts, "availability_after_first_hop", False),
+        availability_k_first_hop=getattr(opts, "availability_k_first_hop", None),
+        availability_k_after_first_hop=getattr(opts, "availability_k_after_first_hop", None),
+        availability_h_first_hop=getattr(opts, "availability_h_first_hop", None),
+        availability_j_after_first_hop=getattr(opts, "availability_j_after_first_hop", None),
+        availability_model=getattr(opts, "availability_model", "exponent"),
+        snr_jitter=getattr(opts, "snr_jitter", False),
+        snr_jitter_default_sd=getattr(
+            opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB),
+    )
+
+
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
@@ -1699,9 +1717,9 @@ class Campaign:
             availability_k_first_hop=getattr(opts, "availability_k_first_hop", None),
             availability_k_after_first_hop=getattr(
                 opts, "availability_k_after_first_hop", None),
-            availability_h_first_hop=getattr(opts, "availability_h_first_hop", 1.0),
+            availability_h_first_hop=getattr(opts, "availability_h_first_hop", None),
             availability_j_after_first_hop=getattr(
-                opts, "availability_j_after_first_hop", 1.0),
+                opts, "availability_j_after_first_hop", None),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12973,14 +12991,15 @@ def build_parser():
         "later hops ungated when a first-hop exponent is given",
     )
     ap.add_argument(
-        "--availability-h-first-hop", type=float, default=1.0,
-        help="v4 worlds only: raw-availability exponent for table links at the origin; "
-        "1 is the raw fitted probability and 0 takes no presence draw",
+        "--availability-h-first-hop", type=float, default=None,
+        help="v4 worlds only: raw-availability exponent for table links at the origin; 1 is the "
+        "raw fitted probability, 0 takes no presence draw, and unset follows that hop's K",
     )
     ap.add_argument(
-        "--availability-j-after-first-hop", type=float, default=1.0,
+        "--availability-j-after-first-hop", type=float, default=None,
         help="v4 worlds only: raw-availability exponent for table links after the first hop; "
-        "1 is the raw fitted probability and 0 takes no presence draw",
+        "1 is the raw fitted probability, 0 takes no presence draw, and unset follows that "
+        "hop's K",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
@@ -13687,7 +13706,12 @@ def resolve_defaults(opts):
 
 
 def main(argv=None):
-    opts = resolve_defaults(build_parser().parse_args(argv))
+    parser = build_parser()
+    opts = resolve_defaults(parser.parse_args(argv))
+    try:
+        validate_availability_options(opts)
+    except ValueError as exc:
+        parser.error(str(exc))
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran
     # is printed and recorded rather than inferred: the two produce identical numbers, so the only
     # symptom of a lost compiler would be runs that quietly got slower.

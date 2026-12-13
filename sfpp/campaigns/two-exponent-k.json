@@ -41,73 +41,121 @@
    "--availability-k-first-hop",
    "0",
    "--availability-k-after-first-hop",
+   "0",
+   "--availability-h-first-hop",
+   "0",
+   "--availability-j-after-first-hop",
    "0"
   ],
   "two-exp-fh0-later0.25-s100": [
    "--availability-k-first-hop",
    "0",
    "--availability-k-after-first-hop",
-   "0.25"
+   "0.25",
+   "--availability-h-first-hop",
+   "0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh0-later0.5-s100": [
    "--availability-k-first-hop",
    "0",
    "--availability-k-after-first-hop",
-   "0.5"
+   "0.5",
+   "--availability-h-first-hop",
+   "0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh0.25-later0-s100": [
    "--availability-k-first-hop",
    "0.25",
    "--availability-k-after-first-hop",
+   "0",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
    "0"
   ],
   "two-exp-fh0.25-later0.25-s100": [
    "--availability-k-first-hop",
    "0.25",
    "--availability-k-after-first-hop",
-   "0.25"
+   "0.25",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh0.25-later0.5-s100": [
    "--availability-k-first-hop",
    "0.25",
    "--availability-k-after-first-hop",
-   "0.5"
+   "0.5",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh0.5-later0-s100": [
    "--availability-k-first-hop",
    "0.5",
    "--availability-k-after-first-hop",
+   "0",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
    "0"
   ],
   "two-exp-fh0.5-later0.25-s100": [
    "--availability-k-first-hop",
    "0.5",
    "--availability-k-after-first-hop",
-   "0.25"
+   "0.25",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh0.5-later0.5-s100": [
    "--availability-k-first-hop",
    "0.5",
    "--availability-k-after-first-hop",
-   "0.5"
+   "0.5",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh1.0-later0-s100": [
    "--availability-k-first-hop",
    "1.0",
    "--availability-k-after-first-hop",
+   "0",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
    "0"
   ],
   "two-exp-fh1.0-later0.25-s100": [
    "--availability-k-first-hop",
    "1.0",
    "--availability-k-after-first-hop",
-   "0.25"
+   "0.25",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ],
   "two-exp-fh1.0-later0.5-s100": [
    "--availability-k-first-hop",
    "1.0",
    "--availability-k-after-first-hop",
-   "0.5"
+   "0.5",
+   "--availability-h-first-hop",
+   "1.0",
+   "--availability-j-after-first-hop",
+   "1.0"
   ]
  },
  "cells": {

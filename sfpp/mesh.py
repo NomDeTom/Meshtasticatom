@@ -2474,6 +2474,68 @@ def snr_penalty_db(snr, avail, threshold, sd, offset=0.0, floor=0.02):
     return max(0.0, d)
 
 
+def validate_availability(
+    *,
+    availability_k=None,
+    availability_k_by_role=None,
+    availability_first_hop_only=False,
+    availability_after_first_hop=False,
+    availability_k_first_hop=None,
+    availability_k_after_first_hop=None,
+    availability_h_first_hop=None,
+    availability_j_after_first_hop=None,
+    availability_model="exponent",
+    snr_jitter=False,
+    snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
+):
+    """The availability settings that would otherwise be ignored or draw nonsense.
+
+    A per-hop exponent scopes the gate itself, so the single k, the role exponents and the
+    two hop flags would silently do nothing beside it. The SNR-penalty model needs a spread
+    to judge the link against, or its every offset is a hard threshold.
+    """
+    per_hop = availability_k_first_hop is not None or availability_k_after_first_hop is not None
+    if per_hop:
+        conflicts = []
+        if availability_k is not None:
+            conflicts.append("--availability-k")
+        if availability_k_by_role:
+            conflicts.append("the per-role availability exponents")
+        if availability_first_hop_only:
+            conflicts.append("--availability-first-hop-only")
+        if availability_after_first_hop:
+            conflicts.append("--availability-after-first-hop")
+        if conflicts:
+            raise ValueError(
+                "the per-hop availability exponents (--availability-k-first-hop, "
+                "--availability-k-after-first-hop) take their own scope; drop "
+                + ", ".join(conflicts)
+            )
+    named = {
+        "--availability-k": availability_k,
+        "--availability-k-first-hop": availability_k_first_hop,
+        "--availability-k-after-first-hop": availability_k_after_first_hop,
+        "--availability-h-first-hop": availability_h_first_hop,
+        "--availability-j-after-first-hop": availability_j_after_first_hop,
+    }
+    for role, value in (availability_k_by_role or {}).items():
+        named[f"the {role} role exponent"] = value
+    for name, value in named.items():
+        if value is not None and float(value) < 0.0:
+            raise ValueError(f"availability exponents must be non-negative; {name} is {value}")
+    if availability_model == "snr-penalty":
+        if not snr_jitter:
+            raise ValueError(
+                "--availability-model snr-penalty needs --snr-jitter: without a spread every "
+                "inferred link sits exactly on the decode threshold and no offset can judge it"
+            )
+        if float(snr_jitter_default_sd) <= 0.0:
+            raise ValueError(
+                "--availability-model snr-penalty needs a positive --snr-jitter-default-sd; "
+                "0 gives every link without its own spread a hard threshold"
+            )
+
+
 def derived_sensitivity(bw_hz, sf):
     """Sensitivity as kTB + 6 dB NF + the demodulator limit for this spreading factor.
 
@@ -2624,8 +2686,8 @@ class Mesh:
         availability_after_first_hop=False,
         availability_k_first_hop=None,
         availability_k_after_first_hop=None,
-        availability_h_first_hop=1.0,
-        availability_j_after_first_hop=1.0,
+        availability_h_first_hop=None,
+        availability_j_after_first_hop=None,
         background_busy_percent=0.0,
         background_collision=False,
         background_busy_by_node=None,
@@ -2673,9 +2735,23 @@ class Mesh:
         # Directed pair -> SNR in dB, when a topology file has already decided the link graph.
         self.fixed_links = fixed_links
         # v4 presence: a listed link decodes only when this draw passes, then the PER draw.
+        validate_availability(
+            availability_k=availability_k,
+            availability_k_by_role=availability_k_by_role,
+            availability_first_hop_only=availability_first_hop_only,
+            availability_after_first_hop=availability_after_first_hop,
+            availability_k_first_hop=availability_k_first_hop,
+            availability_k_after_first_hop=availability_k_after_first_hop,
+            availability_h_first_hop=availability_h_first_hop,
+            availability_j_after_first_hop=availability_j_after_first_hop,
+            availability_model=availability_model,
+            snr_jitter=snr_jitter,
+            snr_jitter_default_sd=snr_jitter_default_sd,
+        )
         self.link_availability = dict(link_availability or {})
         # Where each pair's presence came from. Table-sourced presence already encodes the
-        # capture's own per-opportunity rate, so k never scales it; k fits measured links only.
+        # capture's own per-opportunity rate, so H and J scale it, not k; unset H and J follow
+        # that hop's K.
         self.link_availability_source = dict(link_availability_source or {})
         self.availability_k = availability_k
         self.availability_k_by_role = availability_k_by_role
@@ -2688,6 +2764,7 @@ class Mesh:
         self.availability_k_first_hop = availability_k_first_hop
         self.availability_k_after_first_hop = availability_k_after_first_hop
         # Raw fitted availability for table/table-imputed links: H at the origin, J later.
+        # Unset follows that hop's K, so the older specs keep their K 0 meaning.
         self.availability_h_first_hop = availability_h_first_hop
         self.availability_j_after_first_hop = availability_j_after_first_hop
         self.snr_penalty_links = set()
@@ -4116,10 +4193,9 @@ class Mesh:
     def _availability_probability(self, tx_node, rx, hops_taken, single_k=None):
         """The presence-gate probability for one hop, or None when no draw applies.
 
-        Table/table-imputed links use the raw-availability exponent for their hop: H at the
-        origin and J later. Non-table links keep the K exponents, and the single-k path keeps
-        its two flags. `single_k` fixes the K exponent for a path which never read the global
-        k: channel B has always drawn at the raw fitted probability.
+        Table/table-imputed links use H at the origin and J later; an unset H or J follows
+        that hop's K, so K 0 and an unset K both take no draw. Non-table links keep K, and
+        channel B (`single_k`) always draws at the raw fitted probability.
         """
         k_first = self.availability_k_first_hop
         k_after = self.availability_k_after_first_hop
@@ -4138,16 +4214,20 @@ class Mesh:
         avail = self.link_availability.get((tx_node, rx))
         if avail is None:
             return None
+        if single_k is not None:
+            # Channel B drew at the raw probability before per-hop K existed and still does.
+            return avail
         source = self.link_availability_source.get((tx_node, rx))
         if source in ("table", "table-imputed"):
             exponent = (self.availability_h_first_hop if hops_taken == 0
                         else self.availability_j_after_first_hop)
-            if exponent is None or exponent <= 0.0:
-                return 1.0
-            return avail ** exponent
-        if k is None or k <= 0.0:
+            if exponent is None:
+                exponent = k if per_hop else 1.0
+        else:
+            exponent = k
+        if exponent is None or exponent <= 0.0:
             return 1.0
-        return avail ** k
+        return avail ** exponent
 
     def _deliver_b(self, tx):
         """Deliver one frame on the separate catch-up channel.
@@ -6990,8 +7070,8 @@ def build(
     availability_after_first_hop=False,
     availability_k_first_hop=None,
     availability_k_after_first_hop=None,
-    availability_h_first_hop=1.0,
-    availability_j_after_first_hop=1.0,
+    availability_h_first_hop=None,
+    availability_j_after_first_hop=None,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
