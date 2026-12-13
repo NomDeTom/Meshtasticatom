@@ -239,6 +239,25 @@ class TwoExponentPresence(unittest.TestCase):
             if self._run(mesh, packet_id=packet_id) == [1])
         self.assertAlmostEqual(origin / 400, 0.5, delta=0.08)
 
+    def test_k0_takes_no_draw_even_on_a_table_link(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.0},
+                          link_availability_source={(0, 1): "table"},
+                          availability_k_first_hop=0.0)
+        self.assertEqual(self._run(mesh), [1])
+        self.assertEqual(mesh.stats["lost_to_availability"], 0)
+
+    def test_a_nonzero_per_hop_k_leaves_a_table_link_raw(self):
+        # Table-sourced presence already encodes the capture's own rate, so only k = 0
+        # overrides it; a positive exponent still takes the raw probability.
+        mesh = self._mesh(link_availability={(0, 1): 0.5},
+                          link_availability_source={(0, 1): "table"},
+                          availability_k_first_hop=2.0)
+        mesh._receive = lambda rx, packet, rssi: "received"
+        origin = sum(
+            1 for packet_id in range(1, 401)
+            if self._run(mesh, packet_id=packet_id) == [1])
+        self.assertAlmostEqual(origin / 400, 0.5, delta=0.08)
+
     def test_without_the_new_settings_the_single_exponent_still_applies(self):
         mesh = self._mesh(link_availability={(0, 1): 0.0}, availability_k=1.0)
         self.assertEqual(self._run(mesh), [])

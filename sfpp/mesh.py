@@ -4117,7 +4117,8 @@ class Mesh:
         """
         k_first = self.availability_k_first_hop
         k_after = self.availability_k_after_first_hop
-        if k_first is not None or k_after is not None:
+        per_hop = k_first is not None or k_after is not None
+        if per_hop:
             k = k_first if hops_taken == 0 else k_after
         else:
             k = single_k if single_k is not None else self.availability_k
@@ -4130,6 +4131,10 @@ class Mesh:
                 return None
         if k is None:
             return None
+        if per_hop and k <= 0.0:
+            # The per-hop exponent says "fully available" itself, so even a table link,
+            # which the single-k path never scales, takes no presence draw in this scope.
+            return 1.0
         avail = self.link_availability.get((tx_node, rx))
         if avail is None:
             return None
