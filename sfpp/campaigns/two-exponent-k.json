@@ -55,6 +55,12 @@
    "--availability-k-after-first-hop",
    "0.5"
   ],
+  "two-exp-fh0-later1.0-s100": [
+   "--availability-k-first-hop",
+   "0",
+   "--availability-k-after-first-hop",
+   "1.0"
+  ],
   "two-exp-fh0.25-later0-s100": [
    "--availability-k-first-hop",
    "0.25",
@@ -123,6 +129,7 @@
    "two-exp-fh0-later0-s100",
    "two-exp-fh0-later0.25-s100",
    "two-exp-fh0-later0.5-s100",
+   "two-exp-fh0-later1.0-s100",
    "two-exp-fh0.25-later0-s100",
    "two-exp-fh0.25-later0.25-s100",
    "two-exp-fh0.25-later0.5-s100",
