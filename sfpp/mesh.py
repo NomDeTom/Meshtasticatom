@@ -2487,12 +2487,18 @@ def validate_availability(
     availability_model="exponent",
     snr_jitter=False,
     snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
+    availability_uniform_sources=False,
+    availability_scale=1.0,
+    availability_constant=None,
+    availability_class_scale=None,
 ):
     """The availability settings that would otherwise be ignored or draw nonsense.
 
     A per-hop exponent scopes the gate itself, so the single k, the role exponents and the
     two hop flags would silently do nothing beside it. The SNR-penalty model needs a spread
-    to judge the link against, or its every offset is a hard threshold.
+    to judge the link against, or its every offset is a hard threshold. The scale needs an
+    exponent to multiply, and the constant is the null model: it replaces per-link structure
+    and so cannot be combined with any of it.
     """
     per_hop = availability_k_first_hop is not None or availability_k_after_first_hop is not None
     if per_hop:
@@ -2523,7 +2529,21 @@ def validate_availability(
     for name, value in named.items():
         if value is not None and float(value) < 0.0:
             raise ValueError(f"availability exponents must be non-negative; {name} is {value}")
+    class_scale = dict(availability_class_scale or {})
+    scale = 1.0 if availability_scale is None else float(availability_scale)
+    permit = {
+        "--availability-uniform-sources": availability_uniform_sources,
+        "--availability-scale": None if scale == 1.0 else scale,
+        "--availability-constant": availability_constant,
+        "the availability class scales": class_scale or None,
+    }
     if availability_model == "snr-penalty":
+        offenders = [name for name, value in permit.items() if value]
+        if offenders:
+            raise ValueError(
+                "--availability-model snr-penalty judges links by a quiet-channel penalty; drop "
+                + ", ".join(offenders)
+            )
         if not snr_jitter:
             raise ValueError(
                 "--availability-model snr-penalty needs --snr-jitter: without a spread every "
@@ -2534,6 +2554,48 @@ def validate_availability(
                 "--availability-model snr-penalty needs a positive --snr-jitter-default-sd; "
                 "0 gives every link without its own spread a hard threshold"
             )
+    if availability_constant is not None:
+        constant = float(availability_constant)
+        if constant < 0.0 or constant > 1.0:
+            raise ValueError(
+                f"--availability-constant must be a probability between 0 and 1; it is {constant}")
+        conflicts = []
+        if availability_k is not None:
+            conflicts.append("--availability-k")
+        if any(value is not None for value in (availability_k_by_role or {}).values()):
+            conflicts.append("the per-role availability exponents")
+        for name, value in (
+                ("--availability-k-first-hop", availability_k_first_hop),
+                ("--availability-k-after-first-hop", availability_k_after_first_hop),
+                ("--availability-h-first-hop", availability_h_first_hop),
+                ("--availability-j-after-first-hop", availability_j_after_first_hop)):
+            if value is not None:
+                conflicts.append(name)
+        if availability_uniform_sources:
+            conflicts.append("--availability-uniform-sources")
+        if scale != 1.0:
+            conflicts.append("--availability-scale")
+        if class_scale:
+            conflicts.append("the availability class scales")
+        if conflicts:
+            raise ValueError(
+                "--availability-constant is the null model: it replaces every per-link value and "
+                "cannot be combined with " + ", ".join(conflicts)
+            )
+    else:
+        for label, value in class_scale.items():
+            if float(value) < 0.0:
+                raise ValueError(
+                    f"availability class scales must be non-negative; {label} is {value}")
+        if scale < 0.0:
+            raise ValueError(f"--availability-scale must be non-negative; it is {scale}")
+        if scale != 1.0:
+            exponents = [value for value in named.values() if value is not None]
+            if not exponents:
+                raise ValueError(
+                    "--availability-scale needs an exponent to multiply: pass --availability-k, "
+                    "a per-hop K, or H/J"
+                )
 
 
 def derived_sensitivity(bw_hz, sf):
@@ -2698,6 +2760,10 @@ class Mesh:
         snr_jitter=False,
         snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
         jitter_seed=0,
+        availability_uniform_sources=False,
+        availability_scale=1.0,
+        availability_constant=None,
+        availability_class_scale=None,
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2747,6 +2813,10 @@ class Mesh:
             availability_model=availability_model,
             snr_jitter=snr_jitter,
             snr_jitter_default_sd=snr_jitter_default_sd,
+            availability_uniform_sources=availability_uniform_sources,
+            availability_scale=availability_scale,
+            availability_constant=availability_constant,
+            availability_class_scale=availability_class_scale,
         )
         self.link_availability = dict(link_availability or {})
         # Where each pair's presence came from. Table-sourced presence already encodes the
@@ -2767,6 +2837,16 @@ class Mesh:
         # Unset follows that hop's K, so the older specs keep their K 0 meaning.
         self.availability_h_first_hop = availability_h_first_hop
         self.availability_j_after_first_hop = availability_j_after_first_hop
+        # Every source gated at that hop's K, H/J multiplying it, or the table-only exemption.
+        self.availability_uniform_sources = bool(availability_uniform_sources)
+        # A final multiplier on every gated link, and the null model that replaces the values.
+        self.availability_scale = 1.0 if availability_scale is None else float(availability_scale)
+        self.availability_constant = (
+            None if availability_constant is None else float(availability_constant))
+        # Per-source multipliers applied to the availability before the exponent.
+        self.availability_class_scale = {
+            str(label): float(value) for label, value in (availability_class_scale or {}).items()
+        }
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.background_collision = bool(background_collision)
@@ -4193,20 +4273,23 @@ class Mesh:
     def _availability_probability(self, tx_node, rx, hops_taken, single_k=None):
         """The presence-gate probability for one hop, or None when no draw applies.
 
-        Table/table-imputed links use H at the origin and J later; an unset H or J follows
-        that hop's K, so K 0 and an unset K both take no draw. Non-table links keep K, and
-        channel B (`single_k`) always draws at the raw fitted probability.
+        With `uniform_sources` every link source is gated at that hop's K, and H/J multiply
+        it; without it table/table-imputed links use H at the origin and J later, an unset H
+        or J follows that hop's K, and other sources keep K. A class scale multiplies a
+        source's availability before the exponent, the scale multiplies the result, and the
+        constant replaces it outright. Channel B (`single_k`) always draws raw.
         """
         k_first = self.availability_k_first_hop
         k_after = self.availability_k_after_first_hop
         per_hop = k_first is not None or k_after is not None
+        uniform = self.availability_uniform_sources
         if per_hop:
             k = k_first if hops_taken == 0 else k_after
         else:
             k = single_k if single_k is not None else self.availability_k
-            if k is None:
+            if k is None and not uniform and self.availability_constant is None:
                 return None
-            if single_k is None and self.availability_k_by_role:
+            if single_k is None and self.availability_k_by_role and k is not None:
                 k = self.availability_k_by_role.get(self.nodes[rx].role, k)
             if ((self.availability_first_hop_only and hops_taken != 0)
                     or (self.availability_after_first_hop and hops_taken == 0)):
@@ -4217,8 +4300,16 @@ class Mesh:
         if single_k is not None:
             # Channel B drew at the raw probability before per-hop K existed and still does.
             return avail
+        if self.availability_constant is not None:
+            return self.availability_constant
         source = self.link_availability_source.get((tx_node, rx))
-        if source in ("table", "table-imputed"):
+        if uniform:
+            exponent = k if k is not None else 1.0
+            factor = (self.availability_h_first_hop if hops_taken == 0
+                      else self.availability_j_after_first_hop)
+            if factor is not None:
+                exponent *= factor
+        elif source in ("table", "table-imputed"):
             exponent = (self.availability_h_first_hop if hops_taken == 0
                         else self.availability_j_after_first_hop)
             if exponent is None:
@@ -4227,7 +4318,16 @@ class Mesh:
             exponent = k
         if exponent is None or exponent <= 0.0:
             return 1.0
-        return avail ** exponent
+        probability = avail
+        class_scale = self.availability_class_scale
+        if class_scale:
+            multiplier = class_scale.get(source)
+            if multiplier is not None:
+                probability = min(1.0, multiplier * avail)
+        probability = probability ** exponent
+        if self.availability_scale != 1.0:
+            probability = min(1.0, self.availability_scale * probability)
+        return probability
 
     def _deliver_b(self, tx):
         """Deliver one frame on the separate catch-up channel.
@@ -7072,6 +7172,10 @@ def build(
     availability_k_after_first_hop=None,
     availability_h_first_hop=None,
     availability_j_after_first_hop=None,
+    availability_uniform_sources=False,
+    availability_scale=1.0,
+    availability_constant=None,
+    availability_class_scale=None,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7251,6 +7355,10 @@ def build(
         availability_k_after_first_hop=availability_k_after_first_hop,
         availability_h_first_hop=availability_h_first_hop,
         availability_j_after_first_hop=availability_j_after_first_hop,
+        availability_uniform_sources=availability_uniform_sources,
+        availability_scale=availability_scale,
+        availability_constant=availability_constant,
+        availability_class_scale=availability_class_scale,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,

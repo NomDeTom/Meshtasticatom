@@ -20,6 +20,34 @@ def _help(parser, option):
     raise AssertionError(option)
 
 
+class LinkBaseFlags(unittest.TestCase):
+    """The link-base flags parse from a spec and the class scale repeats."""
+
+    def test_uniform_scale_and_constant_parse(self):
+        parser = campaign.build_parser()
+        opts = parser.parse_args([
+            "--availability-uniform-sources", "--availability-k", "1",
+            "--availability-scale", "2", "--availability-constant", "0.3"])
+        self.assertTrue(opts.availability_uniform_sources)
+        self.assertEqual(opts.availability_scale, 2.0)
+        self.assertEqual(opts.availability_constant, 0.3)
+
+    def test_repeated_class_scales_parse(self):
+        opts = campaign.build_parser().parse_args([
+            "--availability-k", "1",
+            "--availability-class-scale", "table=2",
+            "--availability-class-scale", "listing=0.5"])
+        self.assertEqual(campaign._availability_class_scale(opts),
+                         {"table": 2.0, "listing": 0.5})
+
+    def test_a_malformed_class_scale_is_refused(self):
+        for value in ("table", "table=x", "=2"):
+            opts = campaign.build_parser().parse_args([
+                "--availability-k", "1", "--availability-class-scale", value])
+            with self.assertRaisesRegex(ValueError, "class-scale"):
+                campaign._availability_class_scale(opts)
+
+
 class TwoExponentSpec(unittest.TestCase):
     """The scored arms state H and J, so a K 0 arm still takes no draw on a table link."""
 

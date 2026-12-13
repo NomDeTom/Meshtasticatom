@@ -460,6 +460,25 @@ def _availability_k_by_role(opts):
     return {r: pick(r) for r in roles}
 
 
+def _availability_class_scale(opts):
+    """Per-source availability multipliers from repeatable `SOURCE=M` arguments."""
+    values = getattr(opts, "availability_class_scale", None)
+    if not values:
+        return None
+    parsed = {}
+    for entry in values:
+        label, sep, value = entry.partition("=")
+        if not sep or not label or not value:
+            raise ValueError(
+                f"--availability-class-scale wants SOURCE=M, not {entry!r}")
+        try:
+            parsed[label] = float(value)
+        except ValueError:
+            raise ValueError(
+                f"--availability-class-scale wants a number for {label!r}, not {value!r}")
+    return parsed
+
+
 def validate_availability_options(opts):
     """The availability flags a plain parser cannot check against each other."""
     M.validate_availability(
@@ -475,6 +494,10 @@ def validate_availability_options(opts):
         snr_jitter=getattr(opts, "snr_jitter", False),
         snr_jitter_default_sd=getattr(
             opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB),
+        availability_uniform_sources=getattr(opts, "availability_uniform_sources", False),
+        availability_scale=getattr(opts, "availability_scale", 1.0),
+        availability_constant=getattr(opts, "availability_constant", None),
+        availability_class_scale=_availability_class_scale(opts),
     )
 
 
@@ -1720,6 +1743,11 @@ class Campaign:
             availability_h_first_hop=getattr(opts, "availability_h_first_hop", None),
             availability_j_after_first_hop=getattr(
                 opts, "availability_j_after_first_hop", None),
+            availability_uniform_sources=getattr(
+                opts, "availability_uniform_sources", False),
+            availability_scale=getattr(opts, "availability_scale", 1.0),
+            availability_constant=getattr(opts, "availability_constant", None),
+            availability_class_scale=_availability_class_scale(opts),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12992,14 +13020,35 @@ def build_parser():
     )
     ap.add_argument(
         "--availability-h-first-hop", type=float, default=None,
-        help="v4 worlds only: raw-availability exponent for table links at the origin; 1 is the "
-        "raw fitted probability, 0 takes no presence draw, and unset follows that hop's K",
+        help="v4 worlds only: raw-availability exponent at the origin. Table/table-imputed links "
+             "use it instead of K; with --availability-uniform-sources it multiplies every "
+             "source's K instead. 1 is raw, 0 takes no draw, unset follows that hop's K",
     )
     ap.add_argument(
         "--availability-j-after-first-hop", type=float, default=None,
-        help="v4 worlds only: raw-availability exponent for table links after the first hop; "
-        "1 is the raw fitted probability, 0 takes no presence draw, and unset follows that "
-        "hop's K",
+        help="v4 worlds only: raw-availability exponent after the first hop. Table/table-imputed "
+             "links use it instead of K; with --availability-uniform-sources it multiplies every "
+             "source's K instead. 1 is raw, 0 takes no draw, unset follows that hop's K",
+    )
+    ap.add_argument(
+        "--availability-uniform-sources", action="store_true",
+        help="v4 worlds only: gate every link source at its hop's K, with H and J multiplying "
+             "it; drops the table/table-imputed exemption so their raw value is scaled by K too",
+    )
+    ap.add_argument(
+        "--availability-scale", type=float, default=1.0,
+        help="v4 worlds only: multiply every gated link's probability by this, capped at 1; "
+             "needs an exponent (K, per-hop K or H/J) to multiply",
+    )
+    ap.add_argument(
+        "--availability-constant", type=float, default=None,
+        help="v4 worlds only: the null model; every link with an availability uses this "
+             "probability instead of its own value. Use alone, with no exponent or scale",
+    )
+    ap.add_argument(
+        "--availability-class-scale", action="append", default=None, metavar="SOURCE=M",
+        help="v4 worlds only: multiply one availability source label's value before the "
+             "exponent; repeat for more labels",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",

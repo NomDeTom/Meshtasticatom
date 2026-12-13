@@ -407,6 +407,204 @@ class RawAvailabilityTable(unittest.TestCase):
         self.assertEqual(mesh._availability_probability(0, 1, 1), 1.0)
 
 
+class UniformSources(unittest.TestCase):
+    """Every source is gated at the hop's K, and H and J multiply that K."""
+
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    def _source(self, source, **kwargs):
+        return self._mesh(
+            link_availability={(0, 1): 0.25},
+            link_availability_source={(0, 1): source}, **kwargs)
+
+    def test_the_flag_is_off_by_default(self):
+        mesh = self._source("table", availability_k=2.0)
+        self.assertFalse(mesh.availability_uniform_sources)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.25, places=6)
+        mesh = self._source("listing", availability_k=2.0)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.0625, places=6)
+
+    def test_uniform_k_gates_the_table_link(self):
+        mesh = self._source("table", availability_k=2.0,
+                            availability_uniform_sources=True)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.0625, places=6)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 1), 0.0625, places=6)
+
+    def test_uniform_k_one_is_raw_availability_on_every_source(self):
+        for source in ("table", "table-imputed", "listing", "synthesised-forward"):
+            mesh = self._source(source, availability_k=1.0,
+                                availability_uniform_sources=True)
+            self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.25, places=6)
+            self.assertAlmostEqual(mesh._availability_probability(0, 1, 1), 0.25, places=6)
+
+    def test_h_and_j_multiply_the_hop_k(self):
+        mesh = self._source("listing", availability_k=0.5,
+                            availability_uniform_sources=True,
+                            availability_h_first_hop=2.0,
+                            availability_j_after_first_hop=1.0)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.25, places=6)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 1), 0.5, places=6)
+
+    def test_no_k_means_the_hop_exponent_is_one(self):
+        mesh = self._source("table", availability_uniform_sources=True,
+                            availability_h_first_hop=2.0)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.0625, places=6)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 1), 0.25, places=6)
+
+    def test_uniform_k_zero_takes_no_draw_on_every_source(self):
+        for source in ("table", "table-imputed", "listing"):
+            mesh = self._source(source, availability_k=0.0,
+                                availability_uniform_sources=True)
+            self.assertEqual(mesh._availability_probability(0, 1, 0), 1.0)
+            self.assertEqual(mesh._availability_probability(0, 1, 1), 1.0)
+
+    def test_channel_b_stays_raw_under_uniform_sources(self):
+        mesh = self._source("table", availability_k=2.0,
+                            availability_uniform_sources=True)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 0, single_k=1.0), 0.25, places=6)
+
+    def test_without_the_flag_the_exemption_returns(self):
+        mesh = self._source("table", availability_k=2.0,
+                            availability_uniform_sources=False)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.25, places=6)
+
+
+class AvailabilityScale(unittest.TestCase):
+    """m multiplies the gate probability on every gated link, saturating at 1."""
+
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    def test_the_default_is_one_and_unchanged(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.25}, availability_k=1.0)
+        self.assertEqual(mesh.availability_scale, 1.0)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.25, places=6)
+
+    def test_scale_multiplies_and_saturates(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.4}, availability_k=1.0,
+                          availability_scale=2.0)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.8, places=6)
+        mesh = self._mesh(link_availability={(0, 1): 0.4}, availability_k=1.0,
+                          availability_scale=3.0)
+        self.assertEqual(mesh._availability_probability(0, 1, 0), 1.0)
+
+    def test_scale_composes_with_the_exponent(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.25}, availability_k=2.0,
+                          availability_scale=2.0)
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.125, places=6)
+
+    def test_scale_does_not_touch_channel_b(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.4}, availability_k=1.0,
+                          availability_scale=2.0)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 0, single_k=1.0), 0.4, places=6)
+
+
+class AvailabilityConstant(unittest.TestCase):
+    """The null model: every link with a value uses p, whatever its own value or source."""
+
+    def _mesh(self, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0}, **kwargs
+        )
+
+    def test_constant_replaces_the_per_link_value(self):
+        for avail in (0.2, 0.9):
+            mesh = self._mesh(link_availability={(0, 1): avail},
+                              availability_constant=0.3)
+            self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.3, places=6)
+
+    def test_constant_applies_to_every_source(self):
+        for source in ("table", "table-imputed", "listing", "synthesised-forward"):
+            mesh = self._mesh(
+                link_availability={(0, 1): 0.2},
+                link_availability_source={(0, 1): source},
+                availability_constant=0.3)
+            self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.3, places=6)
+
+    def test_constant_needs_an_availability(self):
+        mesh = self._mesh(link_availability={}, availability_constant=0.3)
+        self.assertIsNone(mesh._availability_probability(0, 1, 0))
+
+    def test_constant_does_not_touch_channel_b(self):
+        mesh = self._mesh(link_availability={(0, 1): 0.2},
+                          availability_constant=0.3)
+        self.assertAlmostEqual(
+            mesh._availability_probability(0, 1, 0, single_k=1.0), 0.2, places=6)
+
+
+class ClassScale(unittest.TestCase):
+    """A source label's availability is scaled before the exponent."""
+
+    def _mesh(self, source, **kwargs):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        return M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0},
+            link_availability={(0, 1): 0.25},
+            link_availability_source={(0, 1): source}, **kwargs
+        )
+
+    def test_class_scale_touches_only_its_class(self):
+        table = self._mesh("table", availability_k=1.0,
+                           availability_class_scale={"table": 2.0})
+        self.assertAlmostEqual(table._availability_probability(0, 1, 0), 0.5, places=6)
+        listing = self._mesh("listing", availability_k=1.0,
+                             availability_class_scale={"table": 2.0})
+        self.assertAlmostEqual(listing._availability_probability(0, 1, 0), 0.25, places=6)
+
+    def test_class_scale_is_applied_before_the_exponent(self):
+        mesh = self._mesh("table", availability_k=2.0,
+                          availability_uniform_sources=True,
+                          availability_class_scale={"table": 2.0})
+        self.assertAlmostEqual(mesh._availability_probability(0, 1, 0), 0.25, places=6)
+
+    def test_class_scale_saturates_at_one(self):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0},
+            link_availability={(0, 1): 0.9},
+            link_availability_source={(0, 1): "table"},
+            availability_k=1.0, availability_class_scale={"table": 2.0})
+        self.assertEqual(mesh._availability_probability(0, 1, 0), 1.0)
+
+
+class DefaultBehaviourRegression(unittest.TestCase):
+    """Defaults keep the `d3a4894` draw path; the counts were measured on that commit."""
+
+    def _run(self, source):
+        conf = M.make_config(preset="MEDIUM_FAST", region="US")
+        mesh = M.build(
+            conf, 2, 2000.0, random.Random(1), min_dist=10.0,
+            fixed_links={(0, 1): 20.0, (1, 0): 20.0},
+            link_availability={(0, 1): 0.5},
+            link_availability_source={(0, 1): source},
+            availability_k=2.0)
+        received = []
+        mesh._receive = lambda rx, packet, rssi: received.append(rx) or "received"
+        for packet_id in range(1, 401):
+            mesh._deliver(M.Transmission(
+                M.Packet(packet_id, 0, M.BROADCAST, 40), 0, 0.0, 100.0, M.CLIENT))
+        return len(received), mesh.stats["lost_to_availability"]
+
+    def test_defaults_reproduce_the_parent_on_a_fixed_seed(self):
+        self.assertEqual(self._run("listing"), (96, 304))
+        self.assertEqual(self._run("table"), (207, 193))
+
+
 class AvailabilityValidation(unittest.TestCase):
     """Combinations that silently did nothing, or drew nonsense, are refused."""
 
@@ -456,6 +654,57 @@ class AvailabilityValidation(unittest.TestCase):
                                          availability_h_first_hop=0.25,
                                          availability_j_after_first_hop=0.5))
         self.assertIsNotNone(self._build(availability_h_first_hop=1.0))
+
+    def test_snr_penalty_rejects_the_new_flags(self):
+        for kwargs in ({"availability_uniform_sources": True},
+                       {"availability_scale": 2.0, "availability_k": 1.0},
+                       {"availability_constant": 0.3},
+                       {"availability_class_scale": {"table": 2.0}}):
+            with self.assertRaisesRegex(ValueError, "snr-penalty"):
+                self._build(availability_model="snr-penalty", snr_jitter=True, **kwargs)
+
+    def test_scale_without_an_exponent_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "exponent"):
+            self._build(availability_scale=2.0)
+        with self.assertRaisesRegex(ValueError, "exponent"):
+            self._build(availability_scale=2.0, availability_uniform_sources=True)
+
+    def test_constant_rejects_the_transform_flags(self):
+        for kwargs in ({"availability_k": 1.0},
+                       {"availability_k_first_hop": 1.0},
+                       {"availability_h_first_hop": 1.0},
+                       {"availability_uniform_sources": True},
+                       {"availability_scale": 2.0, "availability_k": 1.0},
+                       {"availability_class_scale": {"table": 2.0}}):
+            with self.assertRaisesRegex(ValueError, "constant"):
+                self._build(availability_constant=0.3, **kwargs)
+
+    def test_constant_outside_the_unit_interval_is_refused(self):
+        for value in (-0.1, 1.1):
+            with self.assertRaisesRegex(ValueError, "constant"):
+                self._build(availability_constant=value)
+
+    def test_negative_scale_and_class_scale_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            self._build(availability_k=1.0, availability_scale=-1.0)
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            self._build(availability_k=1.0,
+                        availability_class_scale={"table": -0.5})
+
+    def test_the_new_combinations_build(self):
+        self.assertIsNotNone(self._build(availability_uniform_sources=True,
+                                         availability_k=1.0))
+        self.assertIsNotNone(self._build(
+            availability_uniform_sources=True,
+            availability_k_first_hop=0.5, availability_k_after_first_hop=1.0,
+            availability_h_first_hop=2.0, availability_j_after_first_hop=2.0))
+        self.assertIsNotNone(self._build(availability_scale=2.0,
+                                         availability_k=1.0))
+        self.assertIsNotNone(self._build(availability_scale=2.0,
+                                         availability_h_first_hop=1.0))
+        self.assertIsNotNone(self._build(availability_class_scale={"table": 2.0},
+                                         availability_k=1.0))
+        self.assertIsNotNone(self._build(availability_constant=0.3))
 
 
 class ChannelBRawAvailability(unittest.TestCase):
