@@ -47,6 +47,15 @@ class LinkBaseFlags(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "class-scale"):
                 campaign._availability_class_scale(opts)
 
+    def test_the_availability_field_parses_and_defaults_to_avail(self):
+        parser = campaign.build_parser()
+        self.assertEqual(parser.parse_args([]).availability_field, "avail")
+        self.assertEqual(
+            parser.parse_args(["--availability-field", "avail_base"]).availability_field,
+            "avail_base")
+        with self.assertRaises(SystemExit):
+            parser.parse_args(["--availability-field", "avail_v2"])
+
 
 class TwoExponentSpec(unittest.TestCase):
     """The scored arms state H and J, so a K 0 arm still takes no draw on a table link."""

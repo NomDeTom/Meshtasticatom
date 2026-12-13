@@ -364,6 +364,11 @@ class Scenario:
     schema: str = None
     # Per node, the world's recorded rebroadcast mode (None keeps the run/role default).
     rebroadcast_modes: list = field(default_factory=list)
+    # The optional second per-pair availability field (`avail_base`, the three-step value) and
+    # its basis label. Empty on v4-1 and older worlds; the run selects it with
+    # --availability-field. Appended so no existing positional construction shifts.
+    link_availability_base: dict = field(default_factory=dict)
+    link_availability_base_kind: dict = field(default_factory=dict)
 
     def __len__(self):
         return len(self.points)

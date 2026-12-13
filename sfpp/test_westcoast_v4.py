@@ -58,6 +58,59 @@ class Loader(unittest.TestCase):
         self.assertEqual(scenario.sense, [(0, 1, -110.0)])
 
 
+class SecondAvailabilityField(unittest.TestCase):
+    """A world may carry the three-step value in `avail_base` beside the presence `avail`."""
+
+    def _scenario(self, with_base):
+        world = _world()
+        if with_base:
+            first, second = world["links"]
+            first["avail_base"], first["avail_base_kind"] = 0.5, "success"
+            second["avail_base"], second["avail_base_kind"] = 0.25, "listing"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            path.write_text(json.dumps(world), encoding="utf-8")
+            return TR.load_topology(path)
+
+    def test_the_second_field_reaches_the_scenario(self):
+        scenario = self._scenario(True)
+        self.assertEqual(scenario.link_availability_base[(0, 1)], 0.5)
+        self.assertEqual(scenario.link_availability_base[(1, 0)], 0.25)
+        self.assertEqual(scenario.link_availability_base_kind[(0, 1)], "success")
+        self.assertEqual(scenario.link_availability[(0, 1)], 0.75)
+        self.assertEqual(scenario.link_availability_source[(0, 1)], "table")
+
+    def test_a_world_without_the_second_field_loads_empty_pairs(self):
+        scenario = self._scenario(False)
+        self.assertEqual(scenario.link_availability_base, {})
+        self.assertEqual(scenario.link_availability_base_kind, {})
+
+    def test_the_base_field_keeps_the_presence_labels(self):
+        scenario = self._scenario(True)
+        values, sources = campaign._availability_field_pair(scenario, "avail_base")
+        self.assertEqual(values[(0, 1)], 0.5)
+        self.assertEqual(sources[(0, 1)], "table")
+        self.assertEqual(sources[(1, 0)], "listing")
+
+    def test_the_default_field_is_the_presence_pair(self):
+        scenario = self._scenario(True)
+        values, sources = campaign._availability_field_pair(scenario, "avail")
+        self.assertEqual(values[(0, 1)], 0.75)
+        self.assertEqual(sources[(0, 1)], "table")
+        self.assertEqual(values, scenario.link_availability)
+
+    def test_a_link_missing_the_base_is_an_error(self):
+        scenario = self._scenario(True)
+        del scenario.link_availability_base[(1, 0)]
+        with self.assertRaisesRegex(ValueError, "1 of 2"):
+            campaign._availability_field_pair(scenario, "avail_base")
+
+    def test_a_world_without_any_base_is_an_error(self):
+        scenario = self._scenario(False)
+        with self.assertRaisesRegex(ValueError, "avail_base"):
+            campaign._availability_field_pair(scenario, "avail_base")
+
+
 class Availability(unittest.TestCase):
     def _mesh(self, **kwargs):
         conf = M.make_config(preset="MEDIUM_FAST", region="US")

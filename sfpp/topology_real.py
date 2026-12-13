@@ -2099,6 +2099,18 @@ def load_topology(path):
         for row in payload.get("links", [])
         if row.get("avail") is not None
     }
+    # The optional three-step field and its basis. The run selects it with
+    # --availability-field; the class label stays the presence `avail_source`.
+    link_availability_base = {
+        (int(row["a"]), int(row["b"])): float(row["avail_base"])
+        for row in payload.get("links", [])
+        if row.get("avail_base") is not None
+    }
+    link_availability_base_kind = {
+        (int(row["a"]), int(row["b"])): str(row.get("avail_base_kind") or "")
+        for row in payload.get("links", [])
+        if row.get("avail_base") is not None
+    }
     sense = [
         (int(a), int(b), float(rssi))
         for a, b, rssi in (payload.get("sense") or [])
@@ -2177,6 +2189,8 @@ def load_topology(path):
         holdout=holdout,
         link_availability=link_availability,
         link_availability_source=link_availability_source,
+        link_availability_base=link_availability_base,
+        link_availability_base_kind=link_availability_base_kind,
         sense=sense,
         schema=schema,
     )

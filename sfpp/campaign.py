@@ -479,6 +479,35 @@ def _availability_class_scale(opts):
     return parsed
 
 
+def _availability_field_pair(scenario, field="avail"):
+    """The per-pair values and source labels for the requested availability field.
+
+    `avail` is the presence-model value every v4 world carries. `avail_base` is the optional
+    three-step value (`avail_base` / `avail_base_kind`) beside it. The class label stays the
+    presence `avail_source` on both fields, so the table exemption and the class scale see the
+    same links; `avail_base_kind` is carried for reporting only.
+    """
+    sources = getattr(scenario, "link_availability_source", None) or {}
+    if field != "avail_base":
+        return (getattr(scenario, "link_availability", None) or {}), sources
+    values = getattr(scenario, "link_availability_base", None) or {}
+    present = getattr(scenario, "link_availability", None) or {}
+    if not values:
+        name = getattr(scenario, "name", None) or "the world"
+        raise ValueError(
+            f"--availability-field avail_base needs a world that carries avail_base; {name} "
+            "has none"
+        )
+    missing = [pair for pair in present if pair not in values]
+    if missing:
+        name = getattr(scenario, "name", None) or "the world"
+        raise ValueError(
+            f"--availability-field avail_base needs avail_base on every link: {name} has "
+            f"{len(missing)} of {len(present)} links without it"
+        )
+    return values, sources
+
+
 def validate_availability_options(opts):
     """The availability flags a plain parser cannot check against each other."""
     M.validate_availability(
@@ -1673,6 +1702,8 @@ class Campaign:
             share = parse_role_assign(role_assign)
             role_mix = {M.ROUTER: share, M.CLIENT: 1.0 - share}
             role_placement = "degree"
+        availability_values, availability_sources = _availability_field_pair(
+            self.scenario, getattr(opts, "availability_field", "avail"))
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -1723,13 +1754,8 @@ class Campaign:
                 if self.scenario is not None and self.scenario.links
                 else None
             ),
-            link_availability=(
-                self.scenario.link_availability if self.scenario is not None else None
-            ),
-            link_availability_source=(
-                getattr(self.scenario, "link_availability_source", None)
-                if self.scenario is not None else None
-            ),
+            link_availability=availability_values,
+            link_availability_source=availability_sources,
             sense=(self.scenario.sense if self.scenario is not None else None),
             availability_k=getattr(opts, "availability_k", None),
             availability_k_by_role=_availability_k_by_role(opts),
@@ -13029,6 +13055,12 @@ def build_parser():
         help="v4 worlds only: raw-availability exponent after the first hop. Table/table-imputed "
              "links use it instead of K; with --availability-uniform-sources it multiplies every "
              "source's K instead. 1 is raw, 0 takes no draw, unset follows that hop's K",
+    )
+    ap.add_argument(
+        "--availability-field", choices=("avail", "avail_base"), default="avail",
+        help="v4 worlds only: which per-link availability field the presence gate uses. "
+             "avail_base is the three-step value where the world carries one; the source "
+             "labels stay the presence avail_source either way",
     )
     ap.add_argument(
         "--availability-uniform-sources", action="store_true",
