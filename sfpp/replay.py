@@ -41,11 +41,13 @@ def schedule(generator, duration_ms):
 
 
 def schedule_proxy_tail(generator, duration_ms):
-    """Inject only the replay's outside rows, on top of the generator's in-world traffic."""
+    """Inject the replay's outside rows and synthetic emitters on top of the generator."""
     _schedule(
         generator,
         duration_ms,
-        lambda packet: bool(packet.get("proxy") or packet.get("tail")),
+        lambda packet: bool(
+            packet.get("proxy") or packet.get("tail") or packet.get("synthetic")
+        ),
     )
 
 
@@ -62,11 +64,13 @@ def emit(generator, packet):
         skip_hop_policy=True,
         proxy=bool(packet.get("proxy", False)),
         tail=bool(packet.get("tail", False)),
+        synthetic=bool(packet.get("synthetic", False)),
     )
     if out is None:
         return
     out.proxy = bool(packet.get("proxy", False))
     out.tail = bool(packet.get("tail", False))
+    out.synthetic = bool(packet.get("synthetic", False))
     if generator.warmup_until_ms and generator.mesh.now < generator.warmup_until_ms:
         generator.warmup_ids.add(out.id)
     generator._count(kind, packet["src"])

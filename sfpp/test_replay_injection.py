@@ -52,3 +52,48 @@ class ScheduleSelection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Out:
+    pass
+
+
+class _EmitMesh:
+    def __init__(self):
+        self.arguments = None
+        self.out = None
+
+    def originate(self, node, portnum, length, **kwargs):
+        self.arguments = dict(node=node, portnum=portnum, length=length, **kwargs)
+        self.out = _Out()
+        return self.out
+
+
+class _EmitGenerator:
+    def __init__(self):
+        self.mesh = _EmitMesh()
+        self.warmup_until_ms = 0
+        self.warmup_ids = set()
+        self.counted = []
+
+    def _count(self, kind, source):
+        self.counted.append((kind, source))
+
+
+class SyntheticRow(unittest.TestCase):
+    """A synthetic replay row is carried as a flag to the mesh and the run document."""
+
+    def test_the_flag_reaches_the_packet(self):
+        generator = _EmitGenerator()
+        R.emit(generator, {"t": 1.0, "src": 5, "portnum": 1, "length": 40,
+                           "hop_limit": 2, "synthetic": True})
+        self.assertTrue(generator.mesh.arguments["synthetic"])
+        self.assertTrue(generator.mesh.out.synthetic)
+        self.assertFalse(generator.mesh.out.proxy)
+        self.assertFalse(generator.mesh.out.tail)
+
+    def test_a_plain_row_is_not_synthetic(self):
+        generator = _EmitGenerator()
+        R.emit(generator, {"t": 1.0, "src": 5, "portnum": 1, "length": 40, "hop_limit": 2})
+        self.assertFalse(generator.mesh.arguments["synthetic"])
+        self.assertFalse(generator.mesh.out.synthetic)

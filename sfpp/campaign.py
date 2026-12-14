@@ -2733,6 +2733,7 @@ class Campaign:
                  "hearings": [], "direct": set(), "sender": None,
                  "proxy": bool(getattr(packet, "proxy", False)),
                  "tail": bool(getattr(packet, "tail", False)),
+                 "synthetic": bool(getattr(packet, "synthetic", False)),
                  "sim_t": self.mesh.now, "at_hop": {}},
             )
             entry["sender"] = packet.origin
@@ -2758,6 +2759,7 @@ class Campaign:
                 packet.id,
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
                  "hearings": [], "direct": set(), "sender": packet.origin,
+                 "synthetic": bool(getattr(packet, "synthetic", False)),
                  "at_hop": {}},
             )
             if self.uptime_mask is not None and not reach_mod.up_at(
@@ -5031,6 +5033,7 @@ class Campaign:
                 "sender": packet.origin,
                 "proxy": bool(getattr(packet, "proxy", False)),
                 "tail": bool(getattr(packet, "tail", False)),
+                "synthetic": bool(getattr(packet, "synthetic", False)),
                 "sim_t": self.mesh.now,
                 "at_hop": {},
             },
@@ -10541,6 +10544,7 @@ class Campaign:
                     "sender": entry.get("sender"),
                     "proxy": bool(entry.get("proxy", False)),
                     "tail": bool(entry.get("tail", False)),
+                    "synthetic": bool(entry.get("synthetic", False)),
                     "observers": sorted(entry.get("observers") or ()),
                 }
                 for kind, packets in self.observer_by_class.items()

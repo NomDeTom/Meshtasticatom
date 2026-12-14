@@ -926,6 +926,9 @@ class Packet:
         "no_lora",
         "proxy",
         "tail",
+        # NOT ON THE WIRE: a synthetic emitter lifts an under-heard gateway's volume; it is
+        # counted there and in busyness, never in the reach histogram.
+        "synthetic",
         # NOT ON THE WIRE: invisible traffic is relayed and counted in chutil/airutil but never
         # uplinked, so it never enters observer_packets or the Target 1/3 counts.
         "invisible",
@@ -999,6 +1002,9 @@ class Packet:
         # Instrumentation: an outside source emitted through a replay proxy (matched or pooled tail).
         self.proxy = False
         self.tail = False
+        # A synthetic emitter added to lift an under-heard gateway's volume; counts in volume and
+        # busyness, never in the reach histogram.
+        self.synthetic = False
         # Invisible traffic: on air and relayed, but never uplinked or scored.
         self.invisible = False
 
@@ -6709,6 +6715,7 @@ class Mesh:
         skip_hop_policy=False,
         proxy=False,
         tail=False,
+        synthetic=False,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -6887,6 +6894,7 @@ class Mesh:
         packet.no_lora = bool(no_lora)
         packet.proxy = bool(proxy)
         packet.tail = bool(tail)
+        packet.synthetic = bool(synthetic)
         packet.channel = int(channel or 0)
         packet.preset = preset
         if spoof_origin is not None:
