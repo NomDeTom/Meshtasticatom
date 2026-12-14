@@ -1,6 +1,6 @@
 {
  "schema": "sfpp-traffic-profile-v1",
- "name": "westcoast-v4-2-nobit-measured",
+ "name": "westcoast-v4-2-nobit-filtered",
  "source": "v4-2 00:00-06:00 fit slot pooled over 8 days (48 h); per-node originated packets per hour; other classes keep the line-3 role rates",
  "congestion_scaling": false,
  "hop_start_share": {
@@ -1045,5 +1045,8 @@
  "node_schedule_note": "position/nodeinfo/telemetry are per-node rates; NeighborInfo is no-LoRa by default and the rare on-air class carries hop_limit 0",
  "external_busy": {},
  "background_collision": false,
- "basis": "raw originated packets per hour over the pooled 48 h slot; the 2.3 traffic scale is relative to this basis, not comparable with x1.31-1.36"
+ "basis": "raw originated packets per hour over the pooled 48 h slot; the 2.3 traffic scale is relative to this basis, not comparable with x1.31-1.36",
+ "world": "250_westcoast-v4-2-obs44-nobit-measured",
+ "node_count": 250,
+ "node_table": "013810876a9e"
 }
