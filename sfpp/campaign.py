@@ -1806,6 +1806,9 @@ class Campaign:
             firmware_position_relay_dedup=bool(
                 getattr(opts, "position_relay_dedup", True)
             ),
+            firmware_position_relay_dedup_share=float(
+                getattr(opts, "position_relay_dedup_share", 1.0)
+            ),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             firmware_reply_construction=bool(
                 getattr(opts, "firmware_reply_construction", False)
@@ -12144,6 +12147,14 @@ def build_parser():
         help="drop an unchanged position a relay hears inside the 6 h TrafficManagement "
         "window. On by default, because relay-side dedup ships enabled (NodeDB.cpp); "
         "--no-position-relay-dedup is the off arm",
+    )
+    ap.add_argument(
+        "--position-relay-dedup-share",
+        dest="position_relay_dedup_share",
+        type=float,
+        default=1.0,
+        help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
+        "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
     ap.add_argument(
         "--firmware-relay-retx",

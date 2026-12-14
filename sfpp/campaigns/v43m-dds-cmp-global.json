@@ -1,0 +1,127 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "v43m-dds-cmp-global",
+ "question": "Dedup share dial (25, 50, 75 % of relays on 2.8.x position dedup; 0 and 100 % are the v43m-cmp and v43m-dd-cmp runs): Measured relay rates, v4-3: Does one global availability, constant on every link, reach the aggregate shape and per-sender reach better or worse than the per-link families on v4-3 and the v4-2b control? Best p is chosen on the fit-window reference and reported against the held-out windows.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "seeds": [
+  7,
+  11,
+  13,
+  17,
+  19
+ ],
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--position-relay-dedup"
+ ],
+ "cells": {
+  "v43m-ds25": [
+   "--topology-file",
+   "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json",
+   "--source-fit",
+   "sfpp/replays/v4-3-pooled-0006-all44.json",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
+   "--replay",
+   "sfpp/replays/v4-3-pooled-0006-all44.json",
+   "--position-relay-dedup-share",
+   "0.25"
+  ],
+  "v43m-ds50": [
+   "--topology-file",
+   "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json",
+   "--source-fit",
+   "sfpp/replays/v4-3-pooled-0006-all44.json",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
+   "--replay",
+   "sfpp/replays/v4-3-pooled-0006-all44.json",
+   "--position-relay-dedup-share",
+   "0.50"
+  ],
+  "v43m-ds75": [
+   "--topology-file",
+   "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json",
+   "--source-fit",
+   "sfpp/replays/v4-3-pooled-0006-all44.json",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
+   "--replay",
+   "sfpp/replays/v4-3-pooled-0006-all44.json",
+   "--position-relay-dedup-share",
+   "0.75"
+  ]
+ },
+ "arms": {
+  "v43m-dds-cmp-global-p010": [
+   "--availability-constant",
+   "0.10"
+  ],
+  "v43m-dds-cmp-global-p015": [
+   "--availability-constant",
+   "0.15"
+  ],
+  "v43m-dds-cmp-global-p020": [
+   "--availability-constant",
+   "0.20"
+  ],
+  "v43m-dds-cmp-global-p025": [
+   "--availability-constant",
+   "0.25"
+  ],
+  "v43m-dds-cmp-global-p030": [
+   "--availability-constant",
+   "0.30"
+  ],
+  "v43m-dds-cmp-global-p040": [
+   "--availability-constant",
+   "0.40"
+  ],
+  "v43m-dds-cmp-global-p050": [
+   "--availability-constant",
+   "0.50"
+  ],
+  "v43m-dds-cmp-global-p060": [
+   "--availability-constant",
+   "0.60"
+  ],
+  "v43m-dds-cmp-global-p070": [
+   "--availability-constant",
+   "0.70"
+  ],
+  "v43m-dds-cmp-global-p080": [
+   "--availability-constant",
+   "0.80"
+  ],
+  "v43m-dds-cmp-global-p100": [
+   "--availability-constant",
+   "1.00"
+  ]
+ },
+ "decision": "Calibration and comparison runs use measured traffic: the pooled replay at its measured rate, proxies and tail at 1.0, invisible traffic 0. Later real (SF++) runs need only the basic metrics - gateway volume, router C/A and reach-histogram shape - not exact reproduction of the capture."
+}

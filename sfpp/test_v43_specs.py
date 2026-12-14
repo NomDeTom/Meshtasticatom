@@ -221,3 +221,24 @@ class DedupSpecs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DedupShareSpecs(unittest.TestCase):
+    """The dedup-share dial: the v43m-dd arms on the measured cell at 25, 50 and 75 % of relays."""
+
+    def test_each_share_cell_is_the_dedup_cell_plus_its_share(self):
+        parser = campaign.build_parser()
+        for family, count in (("global", 11), ("packet", 6), ("presence", 7)):
+            dd = json.loads((ROOT / "campaigns" / f"v43m-dd-cmp-{family}.json").read_text())
+            spec = json.loads((ROOT / "campaigns" / f"v43m-dds-cmp-{family}.json").read_text())
+            self.assertEqual(spec["base"], dd["base"], family)
+            self.assertEqual(spec["seeds"], SEEDS, family)
+            self.assertEqual(len(spec["arms"]), count, family)
+            self.assertEqual(list(spec["arms"].values()), list(dd["arms"].values()), family)
+            self.assertTrue(all(a.startswith("v43m-dds-cmp-") for a in spec["arms"]), family)
+            self.assertEqual(sorted(spec["cells"]), ["v43m-ds25", "v43m-ds50", "v43m-ds75"])
+            for cell, args in spec["cells"].items():
+                self.assertEqual(args[:-2], dd["cells"]["v43m"], cell)
+                opts = parser.parse_args(spec["base"] + args)
+                self.assertTrue(opts.position_relay_dedup, cell)
+                self.assertEqual(opts.position_relay_dedup_share, int(cell[-2:]) / 100, cell)

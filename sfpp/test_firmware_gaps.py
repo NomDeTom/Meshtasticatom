@@ -418,6 +418,32 @@ class PositionFloorAndDedup(unittest.TestCase):
         mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
         self.assertEqual(mesh.stats["position_dedup_drops"], 0)
 
+    def test_the_relay_share_picks_nested_sets_of_relays(self):
+        # 12 relays: share 0 picks none, 1 picks all, 0.25/0.5/0.75 pick 3/6/9 and each set
+        # holds the smaller ones, so the dial steps add relays rather than reshuffle them.
+        sets = []
+        for share in (0.0, 0.25, 0.5, 0.75, 1.0):
+            mesh = _mesh(firmware_position_relay_dedup_share=share)
+            sets.append(mesh.position_dedup_nodes())
+        self.assertEqual([len(x) for x in sets], [0, 3, 6, 9, 12])
+        for small, big in zip(sets, sets[1:]):
+            self.assertTrue(small <= big)
+
+    def test_a_relay_outside_the_share_relays_a_static_position(self):
+        # The same repeat that node 1 drops with the dedup is relayed when node 1 runs pre-2.8.
+        for share, expected in ((1.0, 1), (0.0, 0)):
+            mesh = _mesh(firmware_position_relay_dedup_share=share)
+            mesh.now = 0.0
+            mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+            mesh.now = 60 * 60 * 1000.0
+            mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+            self.assertEqual(mesh.stats["position_dedup_drops"], expected, share)
+
+    def test_the_share_flag_reaches_the_mesh(self):
+        opts = C.build_parser().parse_args(["--position-relay-dedup-share", "0.25"])
+        self.assertEqual(opts.position_relay_dedup_share, 0.25)
+        self.assertEqual(C.build_parser().parse_args([]).position_relay_dedup_share, 1.0)
+
     def test_the_measured_change_share_controls_repeats(self):
         for share, expected in ((0.0, 1), (1.0, 0)):
             mesh = _mesh(firmware_position_floor=False)

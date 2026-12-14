@@ -2744,6 +2744,7 @@ class Mesh:
         tm_rate_max_packets=0,
         firmware_position_floor=True,
         firmware_position_relay_dedup=True,
+        firmware_position_relay_dedup_share=1.0,
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -2918,6 +2919,11 @@ class Mesh:
         # relay-side position dedup both ship on in develop; each has its own control.
         self.firmware_position_floor = bool(firmware_position_floor)
         self.firmware_position_relay_dedup = bool(firmware_position_relay_dedup)
+        # Share of relays running the 2.8.x dedup; the rest relay every position (pre-2.8).
+        self.firmware_position_relay_dedup_share = min(
+            1.0, max(0.0, float(firmware_position_relay_dedup_share))
+        )
+        self._position_dedup_nodes = None
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.firmware_reply_construction = bool(firmware_reply_construction)
         self.firmware_nodeinfo_suppression = bool(firmware_nodeinfo_suppression)
@@ -5261,6 +5267,20 @@ class Mesh:
 
     # ---- reception ---------------------------------------------------------------------
 
+    def position_dedup_nodes(self):
+        """The relays that run the 2.8.x position dedup, as a set of node indices.
+
+        Relays (every role but CLIENT_MUTE) are ranked by a seed-free hash of their index and
+        the first round(share x count) run it, so the sets nest as the share grows.
+        """
+        if self._position_dedup_nodes is None:
+            relays = [i for i, n in enumerate(self.nodes) if n.role != CLIENT_MUTE]
+            relays.sort(key=lambda i: unit_interval(i, "position-dedup-2.8"))
+            take = int(round(self.firmware_position_relay_dedup_share * len(relays)))
+            self._position_dedup_nodes = frozenset(relays[:take])
+            self.stats["position_dedup_nodes"] = len(self._position_dedup_nodes)
+        return self._position_dedup_nodes
+
     def _position_cell_for(self, origin, packet_id):
         """The origin's current 19-bit cell token under the measured change share.
 
@@ -5319,6 +5339,7 @@ class Mesh:
 
         if (
             self.firmware_position_relay_dedup
+            and rx in self.position_dedup_nodes()
             and self.well_known_channel
             and packet.channel == 0
             and heard.portnum == POSITION_PORTNUM
@@ -7248,6 +7269,7 @@ def build(
     tm_rate_max_packets=0,
     firmware_position_floor=True,
     firmware_position_relay_dedup=True,
+    firmware_position_relay_dedup_share=1.0,
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -7393,6 +7415,7 @@ def build(
         tm_rate_max_packets=tm_rate_max_packets,
         firmware_position_floor=firmware_position_floor,
         firmware_position_relay_dedup=firmware_position_relay_dedup,
+        firmware_position_relay_dedup_share=firmware_position_relay_dedup_share,
         firmware_relay_retx=firmware_relay_retx,
         firmware_reply_construction=firmware_reply_construction,
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
