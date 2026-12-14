@@ -2083,6 +2083,9 @@ def load_topology(path):
     foreign = [
         dict(row.get("foreign") or {}) for row in rows
     ]
+    position_change_share = [
+        float(row.get("position_change_share") or 0.0) for row in rows
+    ]
     links = {
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
@@ -2193,6 +2196,7 @@ def load_topology(path):
         link_availability_base_kind=link_availability_base_kind,
         sense=sense,
         schema=schema,
+        position_change_share=position_change_share,
     )
 
 

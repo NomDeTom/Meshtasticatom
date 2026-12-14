@@ -235,8 +235,11 @@ BUSY_AIR_UTIL_TX_PERCENT = 4.0
 BUSY_DIRECT_ACTIVE_NODES = 10
 # mesh.proto: the periodic modules the firmware's channel-utilisation gate applies to.
 PERIODIC_GATE_PORTNUMS = (3, 4, 67)  # POSITION_APP, NODEINFO_APP, TELEMETRY_APP
-# The firmware's position dedup window and the sender's stationary floor (Default.h:26,46).
+# The firmware's position dedup window, 6-minute cache tick and 4x TTL, and the sender's
+# stationary floor (Default.h:26,46; TrafficManagementModule.h:201).
 FIRMWARE_POSITION_DEDUP_MS = 6 * 60 * 60 * 1000.0
+FIRMWARE_POS_TICK_MS = 360_000.0
+FIRMWARE_POS_TTL_TICKS = 240
 FIRMWARE_POSITION_FLOOR_S = 6 * 60 * 60 + 6 * 60
 FIRMWARE_TRACKER_DEDUP_MS = 60 * 60 * 1000.0
 FIRMWARE_LOST_FOUND_DEDUP_MS = 15 * 60 * 1000.0
@@ -266,6 +269,12 @@ def position_fingerprint(x, y):
     lon_cell = int(math.floor(x / POSITION_PRECISION_CELL_M))
     fingerprint = ((lat_cell & 0xF) << 4) | (lon_cell & 0xF)
     return fingerprint or 0xFF
+
+
+def unit_interval(*parts):
+    """A deterministic draw in [0, 1) from the parts; stable across seeds."""
+    digest = hashlib.sha256("|".join(str(part) for part in parts).encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
 # NextHopRouter.h: NUM_INTERMEDIATE_RETX, the attempts a relay gives a directed copy.
 NUM_INTERMEDIATE_RETX = 3
 
@@ -932,6 +941,9 @@ class Packet:
         # NOT ON THE WIRE: invisible traffic is relayed and counted in chutil/airutil but never
         # uplinked, so it never enters observer_packets or the Target 1/3 counts.
         "invisible",
+        # The origin's current 19-bit position cell token (dedup), set at originate() from
+        # the node's measured change share; relay copies carry the same value.
+        "position_cell",
     )
 
     def __init__(
@@ -1002,6 +1014,7 @@ class Packet:
         # Instrumentation: an outside source emitted through a replay proxy (matched or pooled tail).
         self.proxy = False
         self.tail = False
+        self.position_cell = None
         # A synthetic emitter added to lift an under-heard gateway's volume; counts in volume and
         # busyness, never in the reach histogram.
         self.synthetic = False
@@ -1557,6 +1570,9 @@ class Node:
         "observed_hops",
         "required_hop",
         "relay_only",
+        # Measured share of consecutive positions whose 19-bit cell changes (D2); 0 keeps
+        # every repeat in the same cell, which is the firmware dedup case.
+        "position_change_share",
     )
 
     def __init__(
@@ -1585,6 +1601,7 @@ class Node:
         self.role = role
         # A population added to relay only: it originates nothing, so its offered rates are zero.
         self.relay_only = relay_only
+        self.position_change_share = 0.0
         self.is_server = False
         self.seen = {}  # packet id -> time first heard, for duplicate suppression
         self.pending = (
@@ -2773,6 +2790,11 @@ class Mesh:
     ):
         self.conf = conf
         self.nodes = nodes
+        # TrafficManagement dedups only on a well-known (public/default-PSK) channel. The v4
+        # worlds run one MediumFast channel; the flag keeps the firmware rule testable.
+        self.well_known_channel = True
+        # Per origin, the current 19-bit cell token for the measured change-share model.
+        self.position_cell = {}
         # Indices are converted to the bytes that travel in the header: firmware matches
         # IgnoreRelayNodes by the transmitted last byte, so two nodes sharing a byte collide.
         raw_ignore = list(ignore_relays or [])
@@ -5239,6 +5261,27 @@ class Mesh:
 
     # ---- reception ---------------------------------------------------------------------
 
+    def _position_cell_for(self, origin, packet_id):
+        """The origin's current 19-bit cell token under the measured change share.
+
+        A cell change is drawn deterministically from the packet id; a change always gets a
+        token different from the last one, so the relay passes it and refreshes. Share 0 keeps
+        the physical fingerprint, which is the firmware's stationary case.
+        """
+        node = self.nodes[origin]
+        share = float(getattr(node, "position_change_share", 0.0) or 0.0)
+        previous = self.position_cell.get(origin)
+        if previous is None:
+            cell = position_fingerprint(node.x, node.y)
+        elif share > 0.0 and unit_interval(packet_id, "position-cell") < share:
+            cell = 1 + int(unit_interval(packet_id, "position-cell-step") * 254)
+            if cell == previous:
+                cell = 1 + (cell % 255)
+        else:
+            cell = previous
+        self.position_cell[origin] = cell
+        return cell
+
     def _receive(self, rx, packet, rssi):
         node = self.nodes[rx]
         snr = rssi - self.conf.NOISE_LEVEL
@@ -5276,30 +5319,41 @@ class Mesh:
 
         if (
             self.firmware_position_relay_dedup
+            and self.well_known_channel
+            and packet.channel == 0
             and heard.portnum == POSITION_PORTNUM
             and packet.origin != rx
             and packet.destination != rx
         ):
             origin = self.nodes[packet.origin]
-            fingerprint = position_fingerprint(origin.x, origin.y)
+            fingerprint = packet.position_cell
+            if fingerprint is None:
+                fingerprint = position_fingerprint(origin.x, origin.y)
             window_ms = FIRMWARE_POSITION_DEDUP_MS
             if origin.role in ("TRACKER", "TAK_TRACKER"):
                 window_ms = min(window_ms, FIRMWARE_TRACKER_DEDUP_MS)
             elif origin.role == "LOST_AND_FOUND":
                 window_ms = min(window_ms, FIRMWARE_LOST_FOUND_DEDUP_MS)
+            # The firmware's cache is quantised to 6-minute ticks with a uint8 window.
+            window_ticks = min(255, max(1, int(window_ms // FIRMWARE_POS_TICK_MS)))
+            now_tick = int(self.now // FIRMWARE_POS_TICK_MS) & 0xFF
             last = node.tm_position.get(packet.origin)
+            if last is not None and (
+                (now_tick - last[1]) & 0xFF
+            ) >= FIRMWARE_POS_TTL_TICKS:
+                last = None
             if (
                 last is not None
                 and last[0] == fingerprint
-                and (self.now - last[1]) < window_ms
+                and ((now_tick - last[1]) & 0xFF) < window_ticks
             ):
                 # TrafficManagementModule: only an unchanged position inside the window is
-                # consumed. A moved node's new cell passes and refreshes the record.
+                # consumed. A changed cell passes and refreshes the record.
                 self.stats["position_dedup_drops"] += 1
                 self._cancel_sending(rx, packet.id)
                 node.pending.pop(packet.id, None)
                 return
-            node.tm_position[packet.origin] = (fingerprint, self.now)
+            node.tm_position[packet.origin] = (fingerprint, now_tick)
 
         if self._tm_rate_limited(rx, heard):
             self.stats["tm_rate_limit_drops"] += 1
@@ -6897,6 +6951,8 @@ class Mesh:
         packet.synthetic = bool(synthetic)
         packet.channel = int(channel or 0)
         packet.preset = preset
+        if portnum == POSITION_PORTNUM:
+            packet.position_cell = self._position_cell_for(node, packet.id)
         if spoof_origin is not None:
             packet.origin = spoof_origin
         if not skip_hop_policy:
@@ -7302,7 +7358,9 @@ def build(
             )
         )
     explicit = getattr(conf, "_explicit_overrides", set())
-    for node in nodes:
+    for i, node in enumerate(nodes):
+        if scenario is not None and i < len(scenario.position_change_share):
+            node.position_change_share = float(scenario.position_change_share[i] or 0.0)
         # The ring lengths are the firmware's window sizes; the defaults are the historical 6 x
         # 10 s and 60 x 1 min, so an unset Config leaves the baseline unchanged.
         node.util_ring = [0.0] * int(conf.CHANNEL_UTILIZATION_PERIODS)

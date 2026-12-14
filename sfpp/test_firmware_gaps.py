@@ -418,6 +418,58 @@ class PositionFloorAndDedup(unittest.TestCase):
         mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
         self.assertEqual(mesh.stats["position_dedup_drops"], 0)
 
+    def test_the_measured_change_share_controls_repeats(self):
+        for share, expected in ((0.0, 1), (1.0, 0)):
+            mesh = _mesh(firmware_position_floor=False)
+            mesh.nodes[0].position_change_share = share
+            mesh.now = 60_000.0
+            mesh._receive(1, mesh.originate(0, T.POSITION_APP, 20, kind="position"), -90.0)
+            mesh.now = 60 * 60 * 1000.0
+            mesh._receive(1, mesh.originate(0, T.POSITION_APP, 20, kind="position"), -90.0)
+            self.assertEqual(mesh.stats["position_dedup_drops"], expected, share)
+
+    def test_the_position_window_is_quantised_to_six_minute_ticks(self):
+        mesh = _mesh()
+        mesh.now = 60_000.0
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 6 * 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+    def test_a_tracker_role_uses_its_quantised_one_hour_window(self):
+        mesh = _mesh()
+        mesh.nodes[0].role = "TRACKER"
+        mesh.now = 60_000.0
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+    def test_lost_and_found_uses_its_two_tick_window(self):
+        mesh = _mesh()
+        mesh.nodes[0].role = "LOST_AND_FOUND"
+        mesh.now = 60_000.0
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 13 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+    def test_a_non_well_known_channel_is_not_deduped(self):
+        mesh = _mesh()
+        mesh.well_known_channel = False
+        mesh.now = 0.0
+        mesh._receive(1, M.Packet(1, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        mesh.now = 60 * 60 * 1000.0
+        mesh._receive(1, M.Packet(2, 0, T.POSITION_APP, 20, kind="position"), -90.0)
+        self.assertEqual(mesh.stats["position_dedup_drops"], 0)
+
+    def test_the_fingerprint_is_the_low_four_bits_of_the_19_bit_cell(self):
+        cell = M.POSITION_PRECISION_CELL_M
+        self.assertEqual(M.position_fingerprint(0.0, 0.0), 0xFF)
+        self.assertNotEqual(M.position_fingerprint(cell, 0.0),
+                            M.position_fingerprint(0.0, cell))
+        self.assertEqual(M.position_fingerprint(16 * cell, 0.0), 0xFF)
+
     def test_the_floor_and_the_relay_dedup_are_independent(self):
         # Floor off, relay dedup still on: the sender keeps its interval, the relay still drops
         # an unchanged position inside the window.

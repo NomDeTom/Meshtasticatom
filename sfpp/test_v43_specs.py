@@ -150,6 +150,74 @@ class MeasuredRelayCellSpecs(unittest.TestCase):
         self.assertIn("westcoast-v4-3-relays-measured", T.PROFILES)
         self.assertTrue(T.profile_exists("westcoast-v4-3-relays-measured"))
 
+DD = {
+    "v43m-dd-cmp-global": 11,
+    "v43m-dd-cmp-packet": 6,
+    "v43m-dd-cmp-presence": 7,
+}
+DD_CELLS = {
+    "v43m": ("westcoast-v4-3-relays-measured",
+             "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json"),
+    "v43": ("westcoast-v4-3-relays-nobit-filtered",
+            "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json"),
+    "v42b": ("westcoast-v4-2-nobit-filtered",
+             "sfpp/worlds/250_westcoast-v4-2b-gatewayfix/topology-dedup.json"),
+}
+
+
+class DedupSpecs(unittest.TestCase):
+    """Every family runs the same 24 arms on three cells with position relay dedup on."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_arm_counts_names_and_seeds(self):
+        for name, count in DD.items():
+            spec = self._spec(name)
+            self.assertEqual(len(spec["arms"]), count, name)
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            for arm in spec["arms"]:
+                self.assertTrue(arm.startswith("v43m-dd-cmp-"), arm)
+            self.assertEqual(sorted(spec["cells"]), ["v42b", "v43", "v43m"], name)
+
+    def test_dedup_is_on_mesh_wide(self):
+        for name in DD:
+            spec = self._spec(name)
+            self.assertIn("--position-relay-dedup", spec["base"], name)
+            self.assertNotIn("--no-position-relay-dedup", spec["base"], name)
+            self.assertNotIn("--source-hop-map", spec["base"], name)
+            self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6", name)
+
+    def test_each_cell_uses_its_dedup_topology_and_profile(self):
+        for name in DD:
+            spec = self._spec(name)
+            for cell, (profile, topology) in DD_CELLS.items():
+                args = spec["cells"][cell]
+                self.assertEqual(args[args.index("--traffic-profile") + 1], profile, cell)
+                self.assertEqual(args[args.index("--topology-file") + 1], topology, cell)
+                self.assertTrue(topology.endswith("topology-dedup.json"), cell)
+                self.assertTrue(args[args.index("--replay") + 1].endswith("-all44.json"), cell)
+                self.assertNotIn("--source-hop-map", args, cell)
+
+    def test_the_dedup_topologies_carry_the_measured_share(self):
+        for cell in ("v43", "v42b"):
+            topo = json.loads((ROOT.parent / DD_CELLS[cell][1]).read_text())
+            self.assertTrue(all("position_change_share" in n for n in topo["nodes"]), cell)
+        topo = json.loads((ROOT.parent / DD_CELLS["v43"][1]).read_text())
+        shares = {int(n["index"]): n["position_change_share"] for n in topo["nodes"]}
+        self.assertEqual(shares[263], 0.0)
+        self.assertAlmostEqual(shares[285], 0.272, places=3)
+        self.assertAlmostEqual(shares[288], 0.0974, places=3)
+
+    def test_the_dials_are_unchanged(self):
+        for cell, (_, _topo) in DD_CELLS.items():
+            spec = self._spec("v43m-dd-cmp-global")
+            parser = campaign.build_parser()
+            glob = {a: parser.parse_args(spec["base"] + spec["cells"][cell] + f)
+                    for a, f in spec["arms"].items()}
+            self.assertEqual(sorted(round(o.availability_constant, 2) for o in glob.values()),
+                             [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0])
+
 
 if __name__ == "__main__":
     unittest.main()
