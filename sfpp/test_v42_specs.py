@@ -44,7 +44,7 @@ class WorldComparisonSpecs(unittest.TestCase):
             spec = self._spec(name)
             self.assertEqual(spec["seeds"], SEEDS, name)
             base = spec["base"]
-            self.assertIn("sfpp/worlds/249_westcoast-v4-2-obs44-nobit-measured/topology.json",
+            self.assertIn("sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/topology.json",
                           base, name)
             self.assertIn("--observer-uptime-mask", base, name)
 

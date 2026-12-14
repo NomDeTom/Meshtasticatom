@@ -33,15 +33,15 @@
   "--text-per-hour",
   "0.0335",
   "--topology-file",
-  "sfpp/worlds/249_westcoast-v4-2-obs44-nobit-measured/topology.json",
+  "sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/topology.json",
   "--source-hop-map",
-  "sfpp/worlds/249_westcoast-v4-2-obs44-nobit-measured/index_map.json",
+  "sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/index_map.json",
   "--source-fit",
   "sfpp/replays/line8-b000.json",
   "--traffic-profile",
   "westcoast-capture-noexternal-line3-nobit-filtered",
   "--observer-uptime-mask",
-  "sfpp/worlds/249_westcoast-v4-2-obs44-nobit-measured/249_westcoast-v4-2-obs44-nobit-measured-mask.json"
+  "sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/250_westcoast-v4-2-obs44-nobit-measured-mask-6h.json"
  ],
  "arms": {
   "v42-cmp-presence-m075": [
