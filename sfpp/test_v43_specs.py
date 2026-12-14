@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from . import campaign
+from . import traffic as T
 
 ROOT = Path(__file__).resolve().parent
 SEEDS = [7, 11, 13, 17, 19]
@@ -98,6 +99,56 @@ class WorldComparisonSpecs(unittest.TestCase):
             self.assertEqual(sorted(o.availability_scale for o in presence.values()),
                              [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5])
             self.assertEqual({o.availability_field for o in presence.values()}, {"avail"})
+
+MEASURED = {
+    "v43m-cmp-global": 11,
+    "v43m-cmp-packet": 6,
+    "v43m-cmp-presence": 7,
+}
+
+
+class MeasuredRelayCellSpecs(unittest.TestCase):
+    """The measured-rate cell: same world and arms, each relay's corrected captured rates."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_each_family_has_its_arm_count_and_names(self):
+        for name, count in MEASURED.items():
+            spec = self._spec(name)
+            self.assertEqual(len(spec["arms"]), count, name)
+            for arm in spec["arms"]:
+                self.assertTrue(arm.startswith("v43m-cmp-"), arm)
+
+    def test_two_cells_and_five_seeds(self):
+        for name in MEASURED:
+            spec = self._spec(name)
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertEqual(sorted(spec["cells"]), ["v42b", "v43m"], name)
+
+    def test_the_measured_cell_uses_the_measured_profile_and_all44_inputs(self):
+        for name in MEASURED:
+            spec = self._spec(name)
+            args = spec["cells"]["v43m"]
+            self.assertEqual(args[args.index("--topology-file") + 1], CELLS["v43"]["topology"])
+            self.assertEqual(args[args.index("--traffic-profile") + 1],
+                             "westcoast-v4-3-relays-measured")
+            self.assertEqual(args[args.index("--replay") + 1], CELLS["v43"]["replay"])
+            self.assertEqual(args[args.index("--source-fit") + 1], CELLS["v43"]["replay"])
+            self.assertEqual(args[args.index("--observer-uptime-mask") + 1],
+                             CELLS["v43"]["mask"])
+            self.assertEqual(spec["cells"]["v42b"], CELLS.get("v42b") and
+                             json.loads((ROOT / "campaigns" / "v43-cmp-global.json").read_text())["cells"]["v42b"])
+
+    def test_no_source_hop_map(self):
+        for name in MEASURED:
+            spec = self._spec(name)
+            texts = list(spec["base"]) + [x for cell in spec["cells"].values() for x in cell]
+            self.assertNotIn("--source-hop-map", texts, name)
+
+    def test_the_measured_profile_registers(self):
+        self.assertIn("westcoast-v4-3-relays-measured", T.PROFILES)
+        self.assertTrue(T.profile_exists("westcoast-v4-3-relays-measured"))
 
 
 if __name__ == "__main__":
