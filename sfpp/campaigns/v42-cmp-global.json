@@ -37,11 +37,13 @@
   "--source-hop-map",
   "sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/index_map.json",
   "--source-fit",
-  "sfpp/replays/line8-b000.json",
+  "sfpp/replays/v4-2-pooled-0006.json",
   "--traffic-profile",
-  "westcoast-capture-noexternal-line3-nobit-filtered",
+  "westcoast-v4-2-nobit-filtered",
   "--observer-uptime-mask",
-  "sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/250_westcoast-v4-2-obs44-nobit-measured-mask-6h.json"
+  "sfpp/worlds/250_westcoast-v4-2-obs44-nobit-measured/250_westcoast-v4-2-obs44-nobit-measured-mask-6h.json",
+  "--replay",
+  "sfpp/replays/v4-2-pooled-0006.json"
  ],
  "arms": {
   "v42-cmp-global-p010": [
@@ -72,5 +74,6 @@
    "--availability-constant",
    "0.50"
   ]
- }
+ },
+ "decision": "Calibration and comparison runs use measured traffic: the pooled replay at its measured rate, proxies and tail at 1.0, invisible traffic 0. Later real (SF++) runs need only the basic metrics - gateway volume, router C/A and reach-histogram shape - not exact reproduction of the capture."
 }

@@ -48,13 +48,23 @@ class WorldComparisonSpecs(unittest.TestCase):
                           base, name)
             self.assertIn("--observer-uptime-mask", base, name)
 
-    def test_the_common_settings_are_shape_only(self):
+    def test_the_common_settings_are_measured_traffic(self):
         for name in FAMILIES:
-            base = self._spec(name)["base"]
-            self.assertNotIn("--replay", base, name)
+            spec = self._spec(name)
+            base = spec["base"]
             self.assertNotIn("--invisible-traffic-scale", base, name)
+            self.assertEqual(base[base.index("--replay") + 1],
+                             "sfpp/replays/v4-2-pooled-0006.json", name)
+            self.assertEqual(base[base.index("--source-fit") + 1],
+                             "sfpp/replays/v4-2-pooled-0006.json", name)
+            self.assertEqual(base[base.index("--traffic-profile") + 1],
+                             "westcoast-v4-2-nobit-filtered", name)
+            self.assertTrue(base[base.index("--observer-uptime-mask") + 1].endswith("-mask-6h.json"),
+                            name)
             self.assertEqual(base[base.index("--hours") + 1], "6", name)
             self.assertEqual(base[base.index("--preset") + 1], "MEDIUM_FAST", name)
+            self.assertIn("measured traffic", spec["decision"], name)
+            self.assertIn("not", spec["decision"], name)
 
     def test_the_global_family_is_the_constant_dial(self):
         opts = self._opts("v42-cmp-global")
