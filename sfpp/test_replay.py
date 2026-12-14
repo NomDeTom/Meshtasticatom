@@ -25,7 +25,7 @@ class FakeMesh:
     def originate(self, node, portnum, length, kind=None, hop_limit=None,
                   skip_hop_policy=False, destination=None, want_ack=False,
                   want_response=False, no_lora=False, reply_id=0, proxy=False,
-                  tail=False):
+                  tail=False, synthetic=False):
         self.emitted.append((node, portnum, length, kind, hop_limit, skip_hop_policy))
         self.details.append({
             "destination": destination, "want_ack": want_ack,
@@ -34,6 +34,7 @@ class FakeMesh:
         packet = FakePacket()
         packet.proxy = bool(proxy)
         packet.tail = bool(tail)
+        packet.synthetic = bool(synthetic)
         return packet
 
 
