@@ -73,6 +73,22 @@
   "v42-cmp-global-p050": [
    "--availability-constant",
    "0.50"
+  ],
+  "v42-cmp-global-p060": [
+   "--availability-constant",
+   "0.60"
+  ],
+  "v42-cmp-global-p070": [
+   "--availability-constant",
+   "0.70"
+  ],
+  "v42-cmp-global-p080": [
+   "--availability-constant",
+   "0.80"
+  ],
+  "v42-cmp-global-p100": [
+   "--availability-constant",
+   "1.00"
   ]
  },
  "decision": "Calibration and comparison runs use measured traffic: the pooled replay at its measured rate, proxies and tail at 1.0, invisible traffic 0. Later real (SF++) runs need only the basic metrics - gateway volume, router C/A and reach-histogram shape - not exact reproduction of the capture."

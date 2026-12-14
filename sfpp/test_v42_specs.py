@@ -9,9 +9,9 @@ from . import campaign
 ROOT = Path(__file__).resolve().parent
 SEEDS = [7, 11, 13, 17, 19]
 FAMILIES = {
-    "v42-cmp-global": 7,
+    "v42-cmp-global": 11,
     "v42-cmp-packet": 6,
-    "v42-cmp-presence": 3,
+    "v42-cmp-presence": 7,
 }
 
 
@@ -69,7 +69,7 @@ class WorldComparisonSpecs(unittest.TestCase):
     def test_the_global_family_is_the_constant_dial(self):
         opts = self._opts("v42-cmp-global")
         values = sorted(round(o.availability_constant, 2) for o in opts.values())
-        self.assertEqual(values, [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5])
+        self.assertEqual(values, [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0])
         for arm, o in opts.items():
             self.assertIsNone(o.availability_k, arm)
             self.assertEqual(o.availability_field, "avail", arm)
@@ -86,7 +86,7 @@ class WorldComparisonSpecs(unittest.TestCase):
     def test_the_presence_family_is_the_avail_dial(self):
         opts = self._opts("v42-cmp-presence")
         values = sorted(o.availability_scale for o in opts.values())
-        self.assertEqual(values, [0.75, 1.0, 1.25])
+        self.assertEqual(values, [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5])
         for arm, o in opts.items():
             self.assertEqual(o.availability_field, "avail", arm)
             self.assertEqual(o.availability_k, 1.0, arm)
