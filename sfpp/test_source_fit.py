@@ -66,6 +66,21 @@ class SourceFit(unittest.TestCase):
         self.assertEqual(setup["active_sources"], 3)
         self.assertEqual(setup["source_hop_start"], {"0": 7, "1": 4, "2": 3})
 
+    def test_a_world_indexed_replay_with_a_matching_hop_map_is_refused(self):
+        mesh = self._mesh(count=4)
+        path = self._replay([
+            {"src": 0, "hop_limit": 7, "proxy": False, "tail": False},
+            {"src": 3, "hop_limit": 3, "proxy": False, "tail": False},
+        ])
+        mapping = {
+            "in_world_old": 4,
+            "in_world_new": 4,
+            "old_to_new": {str(i): i for i in range(4)},
+            "removed_nobit_old": [],
+        }
+        with self.assertRaises(ValueError):
+            T.apply_source_fit(mesh, path, hop_map=mapping)
+
 
 if __name__ == "__main__":
     unittest.main()

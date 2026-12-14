@@ -1150,6 +1150,16 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None):
     if in_world is None:
         in_world = 314
     data = json.loads(path.read_text())
+    if mapping is not None:
+        declared = int(mapping.get("in_world_new") or 0)
+        sources = [int(p["src"]) for p in data.get("packets") or []
+                   if p.get("src") is not None and not p.get("proxy") and not p.get("tail")
+                   and not p.get("synthetic")]
+        if declared and declared == len(mesh.nodes) and sources and max(sources) < declared:
+            raise ValueError(
+                "source hop map is for a world-indexed replay: in_world_new "
+                f"{declared} matches this world's {len(mesh.nodes)} nodes and every replay "
+                "source already fits inside it; omit --source-hop-map")
     by_source = collections.defaultdict(list)
     for packet in data.get("packets") or []:
         if packet.get("proxy") or packet.get("tail"):
