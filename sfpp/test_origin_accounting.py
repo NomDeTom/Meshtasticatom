@@ -38,10 +38,16 @@ def _campaign_stub(mesh):
         archived_kinds={"text"},
         generator=SimpleNamespace(warmup_ids=set()),
         servers={},
+        _oa_offered=C._origin_bucket(),
+        _oa_replay_offered=C._origin_bucket(),
+        _oa_generated_offered=C._origin_bucket(),
+        _oa_warmup=C._origin_bucket(),
+        _oa_offered_packets={},
     )
     stub._note_replay_origination = (
         lambda node, packet: C.Campaign._note_replay_origination(stub, node, packet)
     )
+    stub._origin_class_of = lambda packet: C.Campaign._origin_class_of(stub, packet)
     stub._on_originate = lambda node, packet: C.Campaign._on_originate(stub, node, packet)
     return stub
 
@@ -355,6 +361,265 @@ class ReplayMetadata(unittest.TestCase):
         self.assertTrue(hooked.proxy)
         self.assertEqual(hooked.origin_class, "proxy")
         self.assertEqual(hooked.composer, 2)
+
+
+def _write_replay(path, packets):
+    doc = {
+        "window": [1000.0, 1002.0],
+        "warmup_s": 0,
+        "half_window_s": 300,
+        "mask": {"0": [[1000.0, 1003.0]], "1": [[1000.0, 1003.0]],
+                 "2": [[1000.0, 1003.0]]},
+        "packets": packets,
+    }
+    Path(path).write_text(json.dumps(doc))
+
+
+def _replay_campaign(tmpdir, packets, hours=0.0006):
+    path = Path(tmpdir) / "replay.json"
+    _write_replay(path, packets)
+    opts = C.build_parser().parse_args([
+        "--nodes", "4", "--area", "1000", "--min-dist", "10",
+        "--servers", "1", "--protocol", "none", "--hours", str(hours),
+        "--no-charts", "--traffic-profile", "neutral",
+        "--preset", "SHORT_FAST", "--region", "US",
+        "--no-position-floor", "--no-position-relay-dedup",
+        "--no-duty-cycle", "--replay", str(path), "--warmup-hours", "0",
+    ])
+    return C.Campaign(opts, 7)
+
+
+def _sum_dict(mapping):
+    return sum(mapping.values())
+
+
+class OriginAccountingDocument(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        packets = [
+            {"t": 1000.1, "src": 0, "portnum": 3, "length": 20,
+             "proxy": False, "hop_limit": 3},
+            {"t": 1000.2, "src": 1, "portnum": 3, "length": 20,
+             "proxy": True, "hop_limit": 3, "source_id": "ps-1"},
+            {"t": 1000.3, "src": 2, "portnum": 1, "length": 40,
+             "proxy": False, "tail": True, "hop_limit": 3, "source_id": "ps-2"},
+        ]
+        self.c = _replay_campaign(self._tmp.name, packets)
+        self.c.mesh.no_bit_nodes = frozenset({3})
+        self.c._target_observers = {0, 1, 2}
+        self.c.mesh.at(
+            50.0, lambda: self.c.mesh.originate(
+                0, T.POSITION_APP, 20, kind="position")
+        )
+        self.c.mesh.at(
+            60.0, lambda: self.c.mesh.originate(
+                3, T.POSITION_APP, 20, kind="position")
+        )
+        self.c.mesh.at(
+            70.0, lambda: self.c.mesh.originate(
+                0, T.TELEMETRY_APP, 24, kind="telemetry", invisible=True)
+        )
+        self.report = self.c.run()
+        self.oa = self.report["origin_accounting"]
+
+    def tearDown(self):
+        self.c.close()
+        self._tmp.cleanup()
+
+    def test_header_and_schema(self):
+        self.assertEqual(self.oa["schema"], "sfpp-origin-accounting-v1")
+        self.assertTrue(self.oa["source_exact"])
+        self.assertEqual(self.oa["in_world_count"], 3)
+        self.assertEqual(self.oa["no_bit_start"], 3)
+
+    def test_offered_splits_reconcile(self):
+        offered = self.oa["offered"]
+        for key in ("total", "by_origin", "by_origin_kind", "by_source"):
+            self.assertIn(key, offered)
+        self.assertEqual(_sum_dict(offered["by_origin"]), offered["total"])
+        self.assertEqual(
+            sum(sum(k.values()) for k in offered["by_origin_kind"].values()),
+            offered["total"],
+        )
+        for origin, by_kind in offered["by_origin_kind"].items():
+            self.assertEqual(sum(by_kind.values()), offered["by_origin"][origin])
+        self.assertEqual(
+            offered["total"],
+            offered["replay"]["total"] + offered["generated"]["total"],
+        )
+        self.assertEqual(
+            _sum_dict(offered["by_source"]),
+            offered["by_origin"].get("proxy", 0)
+            + offered["by_origin"].get("tail", 0),
+        )
+        self.assertEqual(offered["by_origin"].get("invisible"), 1)
+        self.assertEqual(offered["by_origin"].get("no_bit"), 1)
+
+    def test_replay_rows_are_literal_and_suppressed_rows_are_visible(self):
+        offered = self.oa["offered"]
+        self.assertEqual(len(offered["replay_rows"]), 3)
+        self.assertEqual(offered["attempted"], 3)
+        self.assertEqual(offered["replay"]["composed"], 3)
+        rows = {row["replay_row"]: row for row in offered["replay_rows"]}
+        self.assertEqual(rows[1]["origin_class"], "proxy")
+        self.assertEqual(rows[1]["source_ref"], "ps-1")
+        self.assertTrue(rows[1]["composed"])
+        self.assertIsNone(rows[1]["refusal_reason"])
+        self.assertEqual(rows[2]["origin_class"], "tail")
+        self.assertEqual(rows[2]["source_ref"], "ps-2")
+
+    def test_transmissions_rebroadcasts_and_airtime_are_exact(self):
+        transmitted = self.oa["transmitted"]
+        rebroadcast = self.oa["rebroadcast"]
+        airtime = self.oa["airtime_ms"]
+        for bucket in (transmitted, rebroadcast, airtime):
+            self.assertEqual(_sum_dict(bucket["by_origin"]), bucket["total"])
+            self.assertEqual(
+                sum(sum(k.values()) for k in bucket["by_origin_kind"].values()),
+                bucket["total"],
+            )
+        self.assertEqual(transmitted["total"], self.c.mesh.stats["transmissions"]
+                         - rebroadcast["total"])
+        self.assertEqual(rebroadcast["total"], self.c.mesh.stats["rebroadcasts"])
+        self.assertEqual(
+            transmitted["total"] + rebroadcast["total"],
+            self.c.mesh.stats["transmissions"],
+        )
+        self.assertAlmostEqual(
+            airtime["total"], self.c.mesh.stats["airtime_ms"], places=5
+        )
+        self.assertEqual(
+            _sum_dict(airtime["by_role"]["origination"]["by_origin"])
+            + _sum_dict(airtime["by_role"]["rebroadcast"]["by_origin"]),
+            airtime["total"],
+        )
+        self.assertEqual(
+            _sum_dict(transmitted["by_source"]),
+            transmitted["by_origin"].get("proxy", 0)
+            + transmitted["by_origin"].get("tail", 0),
+        )
+
+    def test_heard_is_attributed_per_gateway_and_reconciles_to_the_total(self):
+        heard = self.oa["heard"]
+        self.assertEqual(_sum_dict(heard["by_origin"]), heard["total"])
+        self.assertEqual(
+            sum(gw["total"] for gw in heard["by_gateway"].values()),
+            heard["total"],
+        )
+        for gw in heard["by_gateway"].values():
+            self.assertEqual(_sum_dict(gw["by_origin"]), gw["total"])
+            self.assertEqual(
+                sum(sum(k.values()) for k in gw["by_origin_kind"].values()),
+                gw["total"],
+            )
+        self.assertEqual(heard["by_origin"].get("invisible"), None)
+        self.assertGreater(heard["total"], 0)
+        self.assertIn("per_node_receptions", self.oa)
+
+    def test_packet_metadata_survives_into_observer_packets_and_reception_maps(self):
+        proxy_rows = [
+            row for row in self.report["observer_packets"]
+            if row["kind"] == "position" and row.get("proxy")
+        ]
+        self.assertTrue(proxy_rows)
+        row = proxy_rows[0]
+        self.assertEqual(row["origin_class"], "proxy")
+        self.assertEqual(row["source_ref"], "ps-1")
+        self.assertIsNotNone(row["replay_row"])
+        self.assertTrue(self.c.heard_provenance)
+        for rows in self.c.heard_provenance.values():
+            for info in rows.values():
+                self.assertIn(info["origin_class"], (
+                    "in_world", "no_bit", "proxy", "tail", "synthetic", "invisible"
+                ))
+                self.assertIsNotNone(info["origin_class"])
+
+    def test_invisible_twins_never_enter_observer_or_heard_records(self):
+        self.assertNotIn(
+            "invisible",
+            {row.get("origin_class") for row in self.report["observer_packets"]},
+        )
+        for rows in self.c.heard_provenance.values():
+            for info in rows.values():
+                self.assertNotEqual(info["origin_class"], "invisible")
+
+    def test_offered_reconciles_with_packets_that_reached_origination(self):
+        offered = self.oa["offered"]
+        self.assertEqual(
+            offered["offered_not_transmitted"],
+            offered["total"] - offered["transmitted_distinct"],
+        )
+        self.assertGreaterEqual(offered["offered_not_transmitted"], 0)
+        self.assertGreaterEqual(offered["originator_retries"], 0)
+
+
+class ReplayRefusalLedger(unittest.TestCase):
+    def tearDown(self):
+        self.c.close()
+        self._tmp.cleanup()
+
+    def test_a_suppressed_row_is_listed_with_its_reason_and_excluded_from_totals(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        packets = [
+            {"t": 1000.1, "src": 0, "portnum": 3, "length": 20,
+             "proxy": False, "hop_limit": 3},
+            {"t": 1000.2, "src": 3, "portnum": 3, "length": 20,
+             "proxy": True, "hop_limit": 3, "source_id": "ps-offline"},
+            {"t": 1000.3, "src": 2, "portnum": 1, "length": 40,
+             "proxy": False, "tail": True, "hop_limit": 3, "source_id": "ps-tail"},
+        ]
+        self.c = _replay_campaign(self._tmp.name, packets)
+        self.c._target_observers = {0, 1, 2}
+        self.c.mesh.nodes[3].online = False
+        report = self.c.run()
+        offered = report["origin_accounting"]["offered"]
+        self.assertEqual(offered["attempted"], 3)
+        self.assertEqual(offered["replay"]["composed"], 2)
+        self.assertEqual(offered["suppressed_by_reason"], {"offline": 1})
+        rows = {row["replay_row"]: row for row in offered["replay_rows"]}
+        self.assertFalse(rows[1]["composed"])
+        self.assertEqual(rows[1]["refusal_reason"], "offline")
+        self.assertEqual(rows[1]["origin_class"], "proxy")
+        self.assertEqual(rows[1]["source_ref"], "ps-offline")
+        self.assertEqual(offered["replay"]["by_origin"].get("proxy"), None)
+        self.assertEqual(offered["total"], 2)
+
+
+class OriginateRefusalReasons(unittest.TestCase):
+    def test_offline_duty_gate_and_position_floor_reasons(self):
+        mesh = _mesh(firmware_position_floor=True)
+        first = {}
+        mesh.originate(0, T.POSITION_APP, 20, kind="position", refusal=first)
+        self.assertIsNone(first["reason"])
+        later = {}
+        mesh.now = 3600_000.0
+        self.assertIsNone(mesh.originate(
+            0, T.POSITION_APP, 20, kind="position",
+            position_interval_s=3600.0, refusal=later,
+        ))
+        self.assertEqual(later["reason"], "position_floor")
+
+        offline = {}
+        mesh.nodes[1].online = False
+        self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position",
+                                         refusal=offline))
+        self.assertEqual(offline["reason"], "offline")
+
+        duty = {}
+        mesh.nodes[1].online = True
+        mesh.duty_cycle_percent = -1.0
+        self.assertIsNone(mesh.originate(1, T.POSITION_APP, 20, kind="position",
+                                         refusal=duty))
+        self.assertEqual(duty["reason"], "duty")
+
+        gate = {}
+        mesh.duty_cycle_percent = None
+        with mock.patch.object(M.Node, "channel_utilization_percent",
+                               lambda self, now: 30.0), mock.patch.object(
+                M.Node, "utilization_tx_percent", lambda self, now: 0.0):
+            self.assertIsNone(mesh.originate(
+                1, T.TELEMETRY_APP, 24, kind="telemetry", refusal=gate))
+        self.assertEqual(gate["reason"], "gate")
 
 
 if __name__ == "__main__":

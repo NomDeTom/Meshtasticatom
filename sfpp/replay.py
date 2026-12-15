@@ -26,13 +26,16 @@ def load(path):
 def _schedule(generator, duration_ms, keep):
     data = generator.replay
     start = data["window"][0]
-    for packet in data["packets"]:
+    for row, packet in enumerate(data["packets"]):
         if not keep(packet):
             continue
         when = round((packet["t"] - start) * 1000.0, 6)
         if when < 0.0 or when >= duration_ms:
             continue
-        generator.mesh.at(when, lambda packet=packet: emit(generator, packet))
+        generator.mesh.at(
+            when,
+            lambda packet=packet, row=row: emit(generator, packet, replay_row=row),
+        )
 
 
 def schedule(generator, duration_ms):
@@ -65,6 +68,8 @@ def row_origin_class(mesh, packet):
 def emit(generator, packet, replay_row=None):
     kind = packet.get("kind") or REPLAY_KIND.get(packet["portnum"], "other")
     origin_class = row_origin_class(generator.mesh, packet)
+    source_ref = packet.get("source_id")
+    refusal = {}
     out = generator.mesh.originate(
         packet["src"], packet["portnum"], packet["length"], kind=kind,
         hop_limit=packet.get("hop_limit"),
@@ -78,9 +83,16 @@ def emit(generator, packet, replay_row=None):
         tail=bool(packet.get("tail", False)),
         synthetic=bool(packet.get("synthetic", False)),
         origin_class=origin_class,
-        source_ref=packet.get("source_id"),
+        source_ref=source_ref,
         replay_row=replay_row,
+        refusal=refusal,
     )
+    callback = getattr(generator, "replay_attempt_callback", None)
+    if callback is not None and replay_row is not None:
+        callback(
+            replay_row, kind, origin_class, source_ref,
+            out is not None, None if out is not None else refusal.get("reason"),
+        )
     if out is None:
         return
     if generator.warmup_until_ms and generator.mesh.now < generator.warmup_until_ms:

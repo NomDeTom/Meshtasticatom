@@ -24,7 +24,7 @@ class ScheduleSelection(unittest.TestCase):
         generator = FakeGenerator(packets)
         original = R.emit
         emitted = []
-        R.emit = lambda gen, packet: emitted.append(packet["src"])
+        R.emit = lambda gen, packet, replay_row=None: emitted.append(packet["src"])
         try:
             function(generator, 3_600_000.0)
             for _when, callback in generator.mesh.events:
