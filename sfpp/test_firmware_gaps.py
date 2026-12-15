@@ -444,6 +444,26 @@ class PositionFloorAndDedup(unittest.TestCase):
         self.assertEqual(opts.position_relay_dedup_share, 0.25)
         self.assertEqual(C.build_parser().parse_args([]).position_relay_dedup_share, 1.0)
 
+    def test_a_deduped_position_still_reports_the_hearing(self):
+        mesh = _mesh(firmware_position_floor=False)
+        relay = next(i for i, n in enumerate(mesh.nodes)
+                     if i != 0 and n.role != M.CLIENT_MUTE)
+        heard = []
+        received = []
+        mesh.on_heard = lambda node, packet, snr: heard.append((node.index, packet.id))
+        mesh.on_receive = lambda node, packet, rssi, snr: received.append((node.index, packet.id))
+        mesh.now = 60_000.0
+        first = mesh.originate(0, T.POSITION_APP, 20, kind="position")
+        mesh._receive(relay, first, -90.0)
+        mesh.now = 60 * 60 * 1000.0
+        second = mesh.originate(0, T.POSITION_APP, 20, kind="position")
+        mesh._receive(relay, second, -90.0)
+        self.assertGreaterEqual(mesh.stats["position_dedup_drops"], 1)
+        self.assertIn((relay, first.id), heard)
+        self.assertIn((relay, first.id), received)
+        self.assertIn((relay, second.id), heard)
+        self.assertNotIn((relay, second.id), received)
+
     def test_the_measured_change_share_controls_repeats(self):
         for share, expected in ((0.0, 1), (1.0, 0)):
             mesh = _mesh(firmware_position_floor=False)

@@ -2300,6 +2300,7 @@ class Campaign:
             )
             self.passive_archives.update(online[-count:] if count else [])
         self.mesh.on_receive = self._on_receive
+        self.mesh.on_heard = self._note_class_reception
         self.mesh.on_originate = self._on_originate
         self.mesh.on_transmit = self._on_sr_transmit
         self._place_class_campaigns()

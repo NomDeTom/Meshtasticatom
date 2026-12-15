@@ -3179,6 +3179,9 @@ class Mesh:
         self.on_receive = (
             None  # callback(node, packet, rssi, snr) for the campaign's app layer
         )
+        # callback(node, packet, snr) for the hearing record; called before the traffic
+        # management drops consume a packet, so a deduped relay still records its reception.
+        self.on_heard = None
         # SF++ relay dedupe: a relay drops an item frame it already relayed inside the window.
         self.sfpp_relay_dedupe = False
         self.sfpp_relay_dedupe_window_ms = 10_000.0
@@ -5336,6 +5339,9 @@ class Mesh:
             self._cancel_sending(rx, packet.id)
             node.pending.pop(packet.id, None)
             return
+
+        if self.on_heard is not None:
+            self.on_heard(node, packet, snr)
 
         if (
             self.firmware_position_relay_dedup
