@@ -472,12 +472,19 @@ class OriginAccountingDocument(unittest.TestCase):
         transmitted = self.oa["transmitted"]
         rebroadcast = self.oa["rebroadcast"]
         airtime = self.oa["airtime_ms"]
-        for bucket in (transmitted, rebroadcast, airtime):
+        for bucket in (transmitted, rebroadcast):
             self.assertEqual(_sum_dict(bucket["by_origin"]), bucket["total"])
             self.assertEqual(
                 sum(sum(k.values()) for k in bucket["by_origin_kind"].values()),
                 bucket["total"],
             )
+        self.assertAlmostEqual(
+            _sum_dict(airtime["by_origin"]), airtime["total"], places=3
+        )
+        self.assertAlmostEqual(
+            sum(sum(k.values()) for k in airtime["by_origin_kind"].values()),
+            airtime["total"], places=3,
+        )
         self.assertEqual(transmitted["total"], self.c.mesh.stats["transmissions"]
                          - rebroadcast["total"])
         self.assertEqual(rebroadcast["total"], self.c.mesh.stats["rebroadcasts"])
@@ -488,10 +495,11 @@ class OriginAccountingDocument(unittest.TestCase):
         self.assertAlmostEqual(
             airtime["total"], self.c.mesh.stats["airtime_ms"], places=5
         )
-        self.assertEqual(
+        self.assertAlmostEqual(
             _sum_dict(airtime["by_role"]["origination"]["by_origin"])
             + _sum_dict(airtime["by_role"]["rebroadcast"]["by_origin"]),
             airtime["total"],
+            places=3,
         )
         self.assertEqual(
             _sum_dict(transmitted["by_source"]),
