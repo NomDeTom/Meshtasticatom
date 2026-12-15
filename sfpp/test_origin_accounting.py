@@ -622,5 +622,135 @@ class OriginateRefusalReasons(unittest.TestCase):
         self.assertEqual(gate["reason"], "gate")
 
 
+class ReplaySourceIds(unittest.TestCase):
+    def test_missing_source_id_gives_a_class_only_split_and_source_exact_false(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packets = [
+                {"t": 1000.1, "src": 0, "portnum": 3, "length": 20,
+                 "proxy": False, "hop_limit": 3},
+                {"t": 1000.2, "src": 1, "portnum": 3, "length": 20,
+                 "proxy": True, "hop_limit": 3},
+            ]
+            campaign = _replay_campaign(tmp, packets)
+            campaign._target_observers = {0, 1, 2}
+            try:
+                report = campaign.run()
+            finally:
+                campaign.close()
+            oa = report["origin_accounting"]
+            self.assertFalse(oa["source_exact"])
+            self.assertEqual(oa["offered"]["by_origin"].get("proxy"), 1)
+            self.assertEqual(oa["offered"]["by_source"], {})
+            rows = {row["replay_row"]: row for row in oa["offered"]["replay_rows"]}
+            self.assertIsNone(rows[1]["source_ref"])
+            self.assertEqual(rows[1]["origin_class"], "proxy")
+            proxy_rows = [
+                row for row in report["observer_packets"]
+                if row["kind"] == "position" and row.get("proxy")
+            ]
+            if proxy_rows:
+                self.assertIsNone(proxy_rows[0]["source_ref"])
+
+    def test_source_id_survives_copy_retry_and_hearing_with_by_source_sums(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packets = [
+                {"t": 1000.1, "src": 0, "portnum": 1, "length": 40,
+                 "proxy": False, "hop_limit": 3},
+                {"t": 1000.2, "src": 1, "portnum": 1, "length": 40,
+                 "proxy": True, "hop_limit": 3, "source_id": "abcd1234"},
+                {"t": 1000.3, "src": 2, "portnum": 1, "length": 40,
+                 "proxy": False, "tail": True, "hop_limit": 3,
+                 "source_id": "abcd1234"},
+            ]
+            campaign = _replay_campaign(tmp, packets)
+            campaign._target_observers = {0, 1, 2}
+            try:
+                report = campaign.run()
+            finally:
+                campaign.close()
+            oa = report["origin_accounting"]
+            self.assertTrue(oa["source_exact"])
+            for name in ("offered", "transmitted", "rebroadcast", "heard"):
+                bucket = oa[name]
+                self.assertEqual(
+                    _sum_dict(bucket["by_source"]),
+                    bucket["by_origin"].get("proxy", 0)
+                    + bucket["by_origin"].get("tail", 0),
+                    name,
+                )
+            self.assertEqual(oa["offered"]["by_source"].get("abcd1234"), 2)
+            heard = oa["heard"]
+            for gateway in heard["by_gateway"].values():
+                self.assertEqual(
+                    _sum_dict(gateway["by_source"]),
+                    gateway["by_origin"].get("proxy", 0)
+                    + gateway["by_origin"].get("tail", 0),
+                )
+
+    def test_line8_replay_scaling_keeps_source_id(self):
+        from sfpp import build_line8_replays as L
+
+        rows = [
+            {"t": 1.0, "src": 0, "proxy": False},
+            {"t": 2.0, "src": 1, "proxy": True, "source_id": "abcd1234"},
+            {"t": 3.0, "src": 2, "tail": True, "source_id": "ef567890"},
+        ]
+        scaled = L.scaled(rows[1:], 2.0)
+        self.assertEqual(len(scaled), 4)
+        self.assertEqual(
+            sorted(row["source_id"] for row in scaled),
+            ["abcd1234", "abcd1234", "ef567890", "ef567890"],
+        )
+
+    def test_committed_v43_replays_carry_keyed_pseudonym_source_ids(self):
+        import re
+        replays = Path(__file__).resolve().parent / "replays"
+        names = [
+            "v4-2b-pooled-0006-all44.json",
+            "v4-3-pooled-0006-all44.json",
+            "v4-3-pooled-0006-all44-slot1.json",
+            "v4-3-hidden-hosts-k004-all44-slot1.json",
+        ]
+        pattern = re.compile(r"^[0-9a-f]{8}$")
+        for name in names:
+            doc = json.loads((replays / name).read_text())
+            outside = [
+                row for row in doc["packets"]
+                if row.get("proxy") or row.get("tail") or row.get("synthetic")
+            ]
+            self.assertTrue(outside, name)
+            missing = [row for row in outside if not row.get("source_id")]
+            self.assertEqual(missing, [], name)
+            bad = [
+                row["source_id"] for row in outside
+                if not pattern.match(str(row["source_id"]))
+            ]
+            self.assertEqual(bad, [], name)
+            in_world = [
+                row for row in doc["packets"]
+                if not (row.get("proxy") or row.get("tail") or row.get("synthetic"))
+                and "source_id" in row
+            ]
+            self.assertEqual(in_world, [], name)
+
+    def test_hidden_host_rows_keep_the_base_tail_source_id(self):
+        replays = Path(__file__).resolve().parent / "replays"
+        base = json.loads((replays / "v4-3-pooled-0006-all44-slot1.json").read_text())
+        hidden = json.loads(
+            (replays / "v4-3-hidden-hosts-k004-all44-slot1.json").read_text()
+        )
+        base_tail = [
+            row for row in base["packets"] if row.get("tail")
+        ]
+        hidden_rows = [
+            row for row in hidden["packets"] if row.get("hidden_host")
+        ]
+        self.assertEqual(len(base_tail), len(hidden_rows))
+        self.assertEqual(
+            [row.get("source_id") for row in base_tail],
+            [row.get("source_id") for row in hidden_rows],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
