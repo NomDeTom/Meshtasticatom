@@ -10510,7 +10510,15 @@ class Campaign:
                         "by_source": dict(bucket["by_source"]),
                     }
                     for key, bucket in sorted(
-                        self._oa_gateways.items(), key=lambda item: int(item[0])
+                        (
+                            (str(gateway), self._oa_gateways.get(str(gateway))
+                             or _origin_bucket())
+                            for gateway in (
+                                set(int(key) for key in self._oa_gateways)
+                                | set(getattr(self, "_target_observers", ()))
+                            )
+                        ),
+                        key=lambda item: int(item[0]),
                     )
                 },
             },

@@ -406,7 +406,7 @@ class OriginAccountingDocument(unittest.TestCase):
         ]
         self.c = _replay_campaign(self._tmp.name, packets)
         self.c.mesh.no_bit_nodes = frozenset({3})
-        self.c._target_observers = {0, 1, 2}
+        self.c._target_observers = {0, 1, 2, 3}
         self.c.mesh.at(
             50.0, lambda: self.c.mesh.originate(
                 0, T.POSITION_APP, 20, kind="position")
@@ -502,6 +502,10 @@ class OriginAccountingDocument(unittest.TestCase):
     def test_heard_is_attributed_per_gateway_and_reconciles_to_the_total(self):
         heard = self.oa["heard"]
         self.assertEqual(_sum_dict(heard["by_origin"]), heard["total"])
+        self.assertEqual(
+            set(heard["by_gateway"]),
+            {str(i) for i in self.c._target_observers},
+        )
         self.assertEqual(
             sum(gw["total"] for gw in heard["by_gateway"].values()),
             heard["total"],
