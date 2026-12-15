@@ -530,6 +530,24 @@ def validate_availability_options(opts):
     )
 
 
+def _rx_crc_share(text):
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from exc
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"must be in 0..1, not {text!r}")
+    return value
+
+
+def validate_rx_busy_options(opts):
+    """Validate the receive busy-mode switches before a run starts."""
+    M.validate_rx_busy(
+        getattr(opts, "rx_busy_mode", "legacy"),
+        getattr(opts, "rx_crc_share", 0.0),
+    )
+
+
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
@@ -1774,6 +1792,8 @@ class Campaign:
             availability_scale=getattr(opts, "availability_scale", 1.0),
             availability_constant=getattr(opts, "availability_constant", None),
             availability_class_scale=_availability_class_scale(opts),
+            rx_busy_mode=getattr(opts, "rx_busy_mode", "legacy"),
+            rx_crc_share=float(getattr(opts, "rx_crc_share", 0.0) or 0.0),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12132,6 +12152,24 @@ def build_parser():
         "cycle. Off by default",
     )
     ap.add_argument(
+        "--rx-busy-mode",
+        dest="rx_busy_mode",
+        default="legacy",
+        choices=M.RX_BUSY_MODES,
+        help="receive channel-busy accounting. `legacy` charges every frame above the CAD "
+        "floor before decode; `firmware-split` charges only own TX, decoded receptions and the "
+        "chosen payload-CRC share of above-sensitivity interference/PHY failures. Default legacy",
+    )
+    ap.add_argument(
+        "--rx-crc-share",
+        dest="rx_crc_share",
+        type=_rx_crc_share,
+        default=0.0,
+        help="share (0-1) of above-sensitivity interference/PHY/capture failures charged as "
+        "payload-CRC busy time under --rx-busy-mode firmware-split; 0 drops them, 1 keeps all. "
+        "Default 0",
+    )
+    ap.add_argument(
         "--position-floor",
         dest="position_floor",
         action=argparse.BooleanOptionalAction,
@@ -13807,6 +13845,7 @@ def main(argv=None):
     opts = resolve_defaults(parser.parse_args(argv))
     try:
         validate_availability_options(opts)
+        validate_rx_busy_options(opts)
     except ValueError as exc:
         parser.error(str(exc))
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran
