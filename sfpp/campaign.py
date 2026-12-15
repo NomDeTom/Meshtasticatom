@@ -419,6 +419,7 @@ def _central_body(scenario, mesh, mode):
         ignore_relays=remap_ignored(scenario.ignore_relays),
         link_samples_ignored=filtered_ignored,
         foreign=pick(scenario.foreign),
+        nobit=pick(scenario.nobit),
     )
     return filtered, meta
 
@@ -5748,6 +5749,11 @@ class Campaign:
         )
         packet.channel = channel
         packet.preset = preset
+        packet.composer = path[0]
+        packet.origin_class = self.mesh.node_origin_class(path[0])
+        packet.source_ref = None
+        packet.replay_row = None
+        packet.relay = i > 0
         self.mesh.nodes[a].seen[packet.id] = self.mesh.now
         self.mesh.send(a, packet)
         # Reception on this hop is the transport's own draw, applied here because an addressed

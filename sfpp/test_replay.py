@@ -22,10 +22,14 @@ class FakeMesh:
         self.times.append(when)
         self.scheduled.append(fn)
 
+    def node_origin_class(self, node):
+        return "in_world"
+
     def originate(self, node, portnum, length, kind=None, hop_limit=None,
                   skip_hop_policy=False, destination=None, want_ack=False,
                   want_response=False, no_lora=False, reply_id=0, proxy=False,
-                  tail=False, synthetic=False):
+                  tail=False, synthetic=False, origin_class=None,
+                  source_ref=None, replay_row=None, invisible=False, refusal=None):
         self.emitted.append((node, portnum, length, kind, hop_limit, skip_hop_policy))
         self.details.append({
             "destination": destination, "want_ack": want_ack,
@@ -35,6 +39,10 @@ class FakeMesh:
         packet.proxy = bool(proxy)
         packet.tail = bool(tail)
         packet.synthetic = bool(synthetic)
+        packet.invisible = bool(invisible)
+        packet.origin_class = origin_class
+        packet.source_ref = source_ref
+        packet.replay_row = replay_row
         return packet
 
 

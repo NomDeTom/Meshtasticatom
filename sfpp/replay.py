@@ -51,8 +51,20 @@ def schedule_proxy_tail(generator, duration_ms):
     )
 
 
-def emit(generator, packet):
+def row_origin_class(mesh, packet):
+    """The origin class of a replay row: outside flags first, else the sender's world class."""
+    if packet.get("proxy"):
+        return "proxy"
+    if packet.get("tail"):
+        return "tail"
+    if packet.get("synthetic"):
+        return "synthetic"
+    return mesh.node_origin_class(packet["src"])
+
+
+def emit(generator, packet, replay_row=None):
     kind = packet.get("kind") or REPLAY_KIND.get(packet["portnum"], "other")
+    origin_class = row_origin_class(generator.mesh, packet)
     out = generator.mesh.originate(
         packet["src"], packet["portnum"], packet["length"], kind=kind,
         hop_limit=packet.get("hop_limit"),
@@ -65,12 +77,12 @@ def emit(generator, packet):
         proxy=bool(packet.get("proxy", False)),
         tail=bool(packet.get("tail", False)),
         synthetic=bool(packet.get("synthetic", False)),
+        origin_class=origin_class,
+        source_ref=packet.get("source_id"),
+        replay_row=replay_row,
     )
     if out is None:
         return
-    out.proxy = bool(packet.get("proxy", False))
-    out.tail = bool(packet.get("tail", False))
-    out.synthetic = bool(packet.get("synthetic", False))
     if generator.warmup_until_ms and generator.mesh.now < generator.warmup_until_ms:
         generator.warmup_ids.add(out.id)
     generator._count(kind, packet["src"])

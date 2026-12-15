@@ -63,9 +63,19 @@ class _EmitMesh:
         self.arguments = None
         self.out = None
 
+    def node_origin_class(self, node):
+        return "in_world"
+
     def originate(self, node, portnum, length, **kwargs):
         self.arguments = dict(node=node, portnum=portnum, length=length, **kwargs)
         self.out = _Out()
+        self.out.proxy = bool(kwargs.get("proxy", False))
+        self.out.tail = bool(kwargs.get("tail", False))
+        self.out.synthetic = bool(kwargs.get("synthetic", False))
+        self.out.invisible = bool(kwargs.get("invisible", False))
+        self.out.origin_class = kwargs.get("origin_class")
+        self.out.source_ref = kwargs.get("source_ref")
+        self.out.replay_row = kwargs.get("replay_row")
         return self.out
 
 
