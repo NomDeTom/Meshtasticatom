@@ -1481,12 +1481,14 @@ class RadioChannel:
         if kind in self.util_cat:
             self.util_cat[kind][self.util_index] += ms
 
-    def sense_busy(self, start, end):
+    def sense_busy(self, start, end, kind=None):
         charged = max(0.0, end - max(start, self.sense_until))
         if end > self.sense_until:
             self.sense_until = end
         if charged:
             self.log_airtime(end, charged)
+            if kind in self.util_cat:
+                self.util_cat[kind][self.util_index] += charged
         return charged
 
     def channel_utilization_percent(self, now):
@@ -1498,8 +1500,11 @@ class RadioChannel:
         scale = 100.0 / (len(self.util_ring) * 10000.0)
         return {k: round(sum(v) * scale, 4) for k, v in self.util_cat.items()}
 
-    def log_tx_airtime(self, now, ms, kind="own_tx"):
-        self.log_airtime(now, ms, kind=kind)
+    def log_tx_airtime(self, now, ms, kind="own_tx", write_category=True):
+        if write_category:
+            self.log_airtime(now, ms, kind=kind)
+        else:
+            self.log_airtime(now, 0.0)
         elapsed = int((now - self.tx_epoch) // 60000.0)
         if elapsed > 0:
             if elapsed >= len(self.tx_ring):
@@ -1901,7 +1906,7 @@ class Node:
         if kind in self.util_cat:
             self.util_cat[kind][self.util_index] += ms
 
-    def sense_busy(self, start, end):
+    def sense_busy(self, start, end, kind=None):
         """Charge the channel-busy time this radio could actually observe over [start, end].
 
         The union of busy stretches, not their sum: one detector cannot count transmitters. TRAPS 5.
@@ -1911,6 +1916,8 @@ class Node:
             self.sense_until = end
         if charged:
             self.log_airtime(end, charged)
+            if kind in self.util_cat:
+                self.util_cat[kind][self.util_index] += charged
         return charged
 
     def channel_utilization_percent(self, now):
@@ -1925,7 +1932,7 @@ class Node:
         out["background"] = round(out.get("background", 0.0) + self.background_busy_percent, 4)
         return out
 
-    def log_tx_airtime(self, now, ms):
+    def log_tx_airtime(self, now, ms, write_category=True):
         """AirTime's second ring: our own transmissions only, per minute over the last hour.
 
         A different window from channel utilisation, and the one the duty cycle binds against.
@@ -1942,7 +1949,11 @@ class Node:
             self.tx_epoch += elapsed * 60000.0
         self.tx_ring[self.tx_index] += ms
         # The firmware's channelUtilization also counts our own TX (airtime.cpp:42-52).
-        self.log_airtime(now, ms, kind="own_tx")
+        # firmware-split charges it once at delivery through sense_busy; still roll the ring.
+        if write_category:
+            self.log_airtime(now, ms, kind="own_tx")
+        else:
+            self.log_airtime(now, 0.0)
 
     def utilization_tx_percent(self, now):
         """AirTime::utilizationTXPercent - the share of the last hour we spent transmitting."""
@@ -2425,6 +2436,31 @@ def _availability_uniform(tx, rx, packet_id):
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
+RX_BUSY_MODES = ("legacy", "firmware-split")
+
+
+def validate_rx_busy(rx_busy_mode="legacy", rx_crc_share=0.0):
+    """Reject a receive busy accounting mode or CRC share that makes no sense."""
+    if rx_busy_mode not in RX_BUSY_MODES:
+        raise ValueError(
+            f"rx-busy-mode must be one of {', '.join(RX_BUSY_MODES)}, not {rx_busy_mode!r}"
+        )
+    share = float(rx_crc_share)
+    if not 0.0 <= share <= 1.0:
+        raise ValueError(f"rx-crc-share must be in 0..1, not {rx_crc_share!r}")
+    return rx_busy_mode, share
+
+
+def _rx_crc_uniform(tx_node, rx, packet_id, start, end, channel=0):
+    """A deterministic per-frame CRC draw; consumes no shared RNG."""
+    key = (
+        f"rx-crc|{int(tx_node)}|{int(rx)}|{int(packet_id)}|"
+        f"{float(start):.6f}|{float(end):.6f}|{int(channel)}"
+    )
+    digest = hashlib.sha256(key.encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
 def _phy():
     """lib.phy, imported lazily as everything else in this module does."""
     import lib.phy as phy
@@ -2792,9 +2828,14 @@ class Mesh:
         availability_scale=1.0,
         availability_constant=None,
         availability_class_scale=None,
+        rx_busy_mode="legacy",
+        rx_crc_share=0.0,
     ):
         self.conf = conf
         self.nodes = nodes
+        self.rx_busy_mode, self.rx_crc_share = validate_rx_busy(
+            rx_busy_mode, rx_crc_share
+        )
         # TrafficManagement dedups only on a well-known (public/default-PSK) channel. The v4
         # worlds run one MediumFast channel; the flag keeps the firmware rule testable.
         self.well_known_channel = True
@@ -4131,9 +4172,12 @@ class Mesh:
             if channel == 1 else self.airtime_ms(packet.length, packet.coding_rate)
         )
         radio = self.nodes[node]
+        write_category = not self._firmware_split_busy()
         if channel == 1:
             radio.channel_b.busy_until = self.now + duration
-            radio.channel_b.log_tx_airtime(self.now, duration)
+            radio.channel_b.log_tx_airtime(
+                self.now, duration, write_category=write_category
+            )
             if self.b_tx_airtime_ms_by_node is not None:
                 self.b_tx_airtime_ms_by_node[node] += duration
         else:
@@ -4141,7 +4185,7 @@ class Mesh:
             # Air-util-TX is charged here because a radio never overlaps itself, so start time is
             # fine. Channel utilisation is charged in _deliver, with the receivers, so every
             # interval reaches sense_busy() in end order and the union is exact.
-            radio.log_tx_airtime(self.now, duration)
+            radio.log_tx_airtime(self.now, duration, write_category=write_category)
             self.tx_airtime_ms_by_node[node] += duration
         phase_key = packet.kind or packet.portnum
         if str(packet.kind or "").startswith(("sr:", "chain:")):
@@ -4211,6 +4255,24 @@ class Mesh:
         if self.receiver_noise_extra is not None:
             noise += self.receiver_noise_extra[node]
         return _phy().effective_cad_threshold(conf, noise_dbm=noise)
+
+    def _firmware_split_busy(self):
+        return self.rx_busy_mode == "firmware-split"
+
+    def _rx_crc_counted(self, tx, rx):
+        """Whether a failing above-sensitivity frame is counted as payload-CRC busy time."""
+        if self.rx_crc_share <= 0.0:
+            return False
+        if self.rx_crc_share >= 1.0:
+            return True
+        return _rx_crc_uniform(
+            tx.tx_node,
+            rx,
+            tx.packet.id,
+            tx.start,
+            tx.end,
+            getattr(tx, "channel", 0),
+        ) < self.rx_crc_share
 
     def _overlapping(self, tx):
         """Every other transmission sharing air with this one. All of them started before it ended."""
@@ -4382,10 +4444,17 @@ class Mesh:
         transmitting = {o.tx_node for o in interferers}
         audience = self.b_neighbours[tx.tx_node]
         tx_rssi = self.rssi[tx.tx_node]
-        self.nodes[tx.tx_node].channel_b.sense_busy(tx.start, tx.end)
-        for rx in audience:
-            if tx_rssi[rx] >= self.b_cad:
-                self.nodes[rx].channel_b.sense_busy(tx.start, tx.end)
+        split = self._firmware_split_busy()
+        if split:
+            self.nodes[tx.tx_node].channel_b.sense_busy(
+                tx.start, tx.end, kind="own_tx"
+            )
+        else:
+            self.nodes[tx.tx_node].channel_b.sense_busy(tx.start, tx.end)
+        if not split:
+            for rx in audience:
+                if tx_rssi[rx] >= self.b_cad:
+                    self.nodes[rx].channel_b.sense_busy(tx.start, tx.end)
         for rx in audience:
             rssi = tx_rssi[rx]
             if rssi < self.b_sens:
@@ -4412,14 +4481,30 @@ class Mesh:
                     continue
             if not self._survives_capture_b(tx, rssi):
                 self.stats["lost_to_collision"] += 1
+                if split and self._rx_crc_counted(tx, rx):
+                    self.nodes[rx].channel_b.sense_busy(
+                        tx.start, tx.end, kind="rx_all"
+                    )
                 continue
             if self._lost_to_phy(
                 rssi, packet.length, packet.coding_rate, rx, tx.start, tx.end,
                 preset=tx.preset,
             ):
                 self.stats["lost_to_phy"] += 1
+                if split and self._rx_crc_counted(tx, rx):
+                    self.nodes[rx].channel_b.sense_busy(
+                        tx.start, tx.end, kind="rx_all"
+                    )
                 continue
             self.stats["receptions"] += 1
+            if split:
+                node = self.nodes[rx]
+                kind = (
+                    "rx_dup"
+                    if packet.id in node.history or packet.id in node.seen
+                    else "rx_first"
+                )
+                node.channel_b.sense_busy(tx.start, tx.end, kind=kind)
             previous_tx = self.current_tx
             self.current_tx = tx
             try:
@@ -4485,19 +4570,23 @@ class Mesh:
                 if tx_rssi[j] + lift >= self._sensitivity_at(j, tx.start, tx.end)
             ]
 
+        split = self._firmware_split_busy()
         # Charged for every packet a receiver could hear, decoded or not, because that is what
         # sizes our own contention window. A duct raises it for everyone. TRANSPORT.md.
         cad_floor = self._cad_floor_at(tx.tx_node, tx.start, tx.end)
         # The transmitter first: its own transmission occupied its channel too, and charging it here
         # rather than at start keeps every interval arriving in end order.
-        self.nodes[tx.tx_node].sense_busy(tx.start, tx.end)
+        if split:
+            self.nodes[tx.tx_node].sense_busy(tx.start, tx.end, kind="own_tx")
+        else:
+            self.nodes[tx.tx_node].sense_busy(tx.start, tx.end)
         # One band object per receiver for this frame: the CAD floor and the decode sensitivity
         # read the same static noise and excursion, so compute them together and reuse both.
         bands = {}
         for rx in audience:
             floor = self._cad_floor_at(rx, tx.start, tx.end)
             bands[rx] = (floor, self._sensitivity_at(rx, tx.start, tx.end))
-            if tx_rssi[rx] + lift >= floor:
+            if not split and tx_rssi[rx] + lift >= floor:
                 self.nodes[rx].sense_busy(tx.start, tx.end)
 
         for rx in audience:
@@ -4545,7 +4634,8 @@ class Mesh:
                     # (airtime.cpp:42-52). Above the preamble/CAD floor it is charged to the
                     # receiver's busy time and can block its TX gate; only below the floor
                     # does it leave no trace.
-                    if rssi >= self.conf.current_preset["cad_threshold"]:
+                    if (not split
+                            and rssi >= self.conf.current_preset["cad_threshold"]):
                         self.nodes[rx].log_airtime(tx.end, max(0.0, tx.end - tx.start), kind="rx_all")
                     if trace is not None:
                         trace["audience"][str(rx)] = "availability"
@@ -4555,6 +4645,8 @@ class Mesh:
                 tx, rx, rssi, interferers, bands[rx][0], duct
             ):
                 self.stats["lost_to_collision"] += 1
+                if split and self._rx_crc_counted(tx, rx):
+                    self.nodes[rx].sense_busy(tx.start, tx.end, kind="rx_all")
                 if trace is not None:
                     trace["audience"][str(rx)] = "collision"
                 continue
@@ -4571,6 +4663,8 @@ class Mesh:
                     + self.conf.COLLISION_CAPTURE_THRESHOLD_DB
                 ):
                     self.stats["lost_to_background"] += 1
+                    if split and self._rx_crc_counted(tx, rx):
+                        self.nodes[rx].sense_busy(tx.start, tx.end, kind="rx_all")
                     if trace is not None:
                         trace["audience"][str(rx)] = "background"
                     continue
@@ -4578,6 +4672,8 @@ class Mesh:
                 # Periodic interference does not care what the link budget is.
                 self.stats["wiped_by_periodic"] += 1
                 self.stats["lost_to_phy"] += 1
+                if split and self._rx_crc_counted(tx, rx):
+                    self.nodes[rx].sense_busy(tx.start, tx.end, kind="rx_all")
                 if trace is not None:
                     trace["audience"][str(rx)] = "phy"
                 self._note_sr_loss(tx.tx_node, rx, packet)
@@ -4590,11 +4686,21 @@ class Mesh:
                 or (self.extra_loss and self.rng.random() < self.extra_loss)
             ):
                 self.stats["lost_to_phy"] += 1
+                if split and self._rx_crc_counted(tx, rx):
+                    self.nodes[rx].sense_busy(tx.start, tx.end, kind="rx_all")
                 if trace is not None:
                     trace["audience"][str(rx)] = "phy"
                 self._note_sr_loss(tx.tx_node, rx, packet)
                 continue
             self.stats["receptions"] += 1
+            if split:
+                node = self.nodes[rx]
+                kind = (
+                    "rx_dup"
+                    if packet.id in node.history or packet.id in node.seen
+                    else "rx_first"
+                )
+                node.sense_busy(tx.start, tx.end, kind=kind)
             if duct and tx_rssi[rx] < sensitivity:
                 # This pair is not a link at rest. Everything the mesh learns from this reception -
                 # the NodeDB entry, the relay byte, a next_hop - outlives the duct that carried it.
@@ -4609,10 +4715,11 @@ class Mesh:
                 trace["audience"][str(rx)] = outcome or "received"
 
         # Sense-only receivers charge the same busy time; they never decode.
-        for rx in self.sense_audience.get(tx.tx_node, ()):
-            floor = self._cad_floor_at(rx, tx.start, tx.end)
-            if tx_rssi[rx] + lift >= floor:
-                self.nodes[rx].sense_busy(tx.start, tx.end)
+        if not split:
+            for rx in self.sense_audience.get(tx.tx_node, ()):
+                floor = self._cad_floor_at(rx, tx.start, tx.end)
+                if tx_rssi[rx] + lift >= floor:
+                    self.nodes[rx].sense_busy(tx.start, tx.end)
 
         if trace is not None:
             self.frame_trace.write(json.dumps(trace, separators=(",", ":")) + "\n")
@@ -7280,6 +7387,8 @@ def build(
     availability_scale=1.0,
     availability_constant=None,
     availability_class_scale=None,
+    rx_busy_mode="legacy",
+    rx_crc_share=0.0,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7467,6 +7576,8 @@ def build(
         availability_scale=availability_scale,
         availability_constant=availability_constant,
         availability_class_scale=availability_class_scale,
+        rx_busy_mode=rx_busy_mode,
+        rx_crc_share=rx_crc_share,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,

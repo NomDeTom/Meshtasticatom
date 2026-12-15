@@ -282,3 +282,56 @@ class DedupShareSpecs(unittest.TestCase):
                 opts = parser.parse_args(spec["base"] + args)
                 self.assertTrue(opts.position_relay_dedup, cell)
                 self.assertEqual(opts.position_relay_dedup_share, int(cell[-2:]) / 100, cell)
+
+
+class RxBusySplitSpec(unittest.TestCase):
+    """The busy-time A/B: six fixed lead arms across two cells, legacy plus five dial steps."""
+
+    def _spec(self):
+        return json.loads(
+            (ROOT / "campaigns" / "v43m-rx-busy-split.json").read_text()
+        )
+
+    def test_cells_arms_and_job_count(self):
+        spec = self._spec()
+        self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(sorted(spec["cells"]), ["v43m-dd-r1", "v43m-r1"])
+        leads = ("presence-m200", "packet-m125", "packet-m150")
+        modes = ("legacy", "rx0", "rx25", "rx50", "rx75", "rx100")
+        want = {f"{lead}-{mode}" for lead in leads for mode in modes}
+        self.assertEqual(set(spec["arms"]), want)
+        self.assertEqual(len(want) * len(spec["cells"]) * len(SEEDS), 180)
+
+    def test_each_cell_and_arm_carries_the_lead_flags_and_dial(self):
+        spec = self._spec()
+        parser = campaign.build_parser()
+        expected_share = {"rx0": 0.0, "rx25": 0.25, "rx50": 0.5,
+                          "rx75": 0.75, "rx100": 1.0}
+        for cell, cflags in spec["cells"].items():
+            dedup = cell == "v43m-dd-r1"
+            for arm, aflags in spec["arms"].items():
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(opts.position_relay_dedup, dedup, arm)
+                topology = opts.topology_file
+                self.assertTrue(
+                    topology.endswith("topology-dedup.json" if dedup else "topology.json"),
+                    (cell, arm),
+                )
+                self.assertEqual(opts.availability_k, 1)
+                self.assertTrue(opts.availability_uniform_sources)
+                if arm.startswith("presence-m200"):
+                    self.assertEqual(opts.availability_field, "avail")
+                    self.assertEqual(opts.availability_scale, 2.0)
+                else:
+                    self.assertEqual(opts.availability_field, "avail_base")
+                    want_scale = 1.25 if arm.startswith("packet-m125") else 1.5
+                    self.assertEqual(opts.availability_scale, want_scale)
+                mode = arm.rsplit("-", 1)[-1]
+                if mode == "legacy":
+                    self.assertEqual(opts.rx_busy_mode, "legacy")
+                    self.assertNotIn("--rx-crc-share", aflags)
+                else:
+                    self.assertEqual(opts.rx_busy_mode, "firmware-split")
+                    self.assertEqual(opts.rx_crc_share, expected_share[mode])
