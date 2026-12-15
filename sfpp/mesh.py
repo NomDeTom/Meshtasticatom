@@ -5344,7 +5344,13 @@ class Mesh:
             node.pending.pop(packet.id, None)
             return
 
-        if self.on_heard is not None:
+        # A packet the node has already originated or heard goes down the history/dupe path
+        # and never reaches on_receive; on_heard is the pre-dedup hearing record, not a
+        # second count of a packet already in history (an originator's echo of its own
+        # transmission included).
+        if (self.on_heard is not None
+                and packet.id not in node.history
+                and packet.id not in node.seen):
             self.on_heard(node, packet, snr)
 
         if (
