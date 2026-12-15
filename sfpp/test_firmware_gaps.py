@@ -492,6 +492,16 @@ class PositionFloorAndDedup(unittest.TestCase):
         self.assertIn((relay, second.id), heard)
         self.assertNotIn((relay, second.id), received)
 
+    def test_the_originating_echo_is_not_a_hearing(self):
+        # on_heard is the pre-dedup hearing record, not a second count of a packet whose id
+        # is already in the node's history (an originator getting its own broadcast back).
+        mesh = _mesh(firmware_position_floor=False)
+        heard = []
+        mesh.on_heard = lambda node, packet, snr: heard.append((node.index, packet.id))
+        packet = mesh.originate(0, T.POSITION_APP, 20, kind="position")
+        mesh._receive(0, packet, -90.0)
+        self.assertNotIn((0, packet.id), heard)
+
     def test_the_measured_change_share_controls_repeats(self):
         for share, expected in ((0.0, 1), (1.0, 0)):
             mesh = _mesh(firmware_position_floor=False)
