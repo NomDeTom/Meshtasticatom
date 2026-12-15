@@ -218,6 +218,46 @@ class DedupSpecs(unittest.TestCase):
             self.assertEqual(sorted(round(o.availability_constant, 2) for o in glob.values()),
                              [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0])
 
+R1 = {
+    "v43m-r1-cmp-packet": (6, "v43m-r1", False),
+    "v43m-dd-r1-cmp-packet": (6, "v43m-dd-r1", True),
+    "v43m-r1-cmp-presence": (7, "v43m-r1", False),
+    "v43m-dd-r1-cmp-presence": (7, "v43m-dd-r1", True),
+}
+
+
+class RealRateReplaySpecs(unittest.TestCase):
+    """The real-rate replay cells: one slot's outside rate, dedup off and on."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_arm_counts_single_cell_and_seeds(self):
+        for name, (count, cell, _dedup) in R1.items():
+            spec = self._spec(name)
+            self.assertEqual(len(spec["arms"]), count, name)
+            self.assertEqual(list(spec["cells"]), [cell], name)
+            self.assertEqual(spec["seeds"], SEEDS, name)
+
+    def test_slot1_replay_is_the_source_fit_and_the_replay(self):
+        slot = "sfpp/replays/v4-3-pooled-0006-all44-slot1.json"
+        for name, (_count, cell, _dedup) in R1.items():
+            args = self._spec(name)["cells"][cell]
+            self.assertEqual(args[args.index("--replay") + 1], slot, name)
+            self.assertEqual(args[args.index("--source-fit") + 1], slot, name)
+            self.assertEqual(args[args.index("--traffic-profile") + 1],
+                             "westcoast-v4-3-relays-measured", name)
+
+    def test_dedup_flag_and_topology_per_cell(self):
+        for name, (_count, _cell, dedup) in R1.items():
+            spec = self._spec(name)
+            self.assertEqual("--position-relay-dedup" in spec["base"], dedup, name)
+            self.assertEqual("--no-position-relay-dedup" in spec["base"], not dedup, name)
+            args = spec["cells"][next(iter(spec["cells"]))]
+            topology = args[args.index("--topology-file") + 1]
+            self.assertTrue(topology.endswith("topology-dedup.json" if dedup else "topology.json"), name)
+            self.assertNotIn("--source-hop-map", spec["base"] + args, name)
+
 
 if __name__ == "__main__":
     unittest.main()
