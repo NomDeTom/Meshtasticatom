@@ -132,6 +132,34 @@ class GatedPeriodicRetry(unittest.TestCase):
     def test_a_refused_position_retries_after_five_seconds(self):
         self._sent(_mesh(), T.POSITION_APP, "position", 5_000.0)
 
+    def test_a_delayed_outside_send_keeps_its_replay_flags(self):
+        mesh = _mesh()
+        mesh.now = 0.0
+        mesh.nodes[1].role = "CLIENT"
+        sent = []
+        mesh.on_originate = lambda node, packet: sent.append(packet)
+        util = {"value": 30.0}
+        with self._gate(util), mock.patch.object(
+            M.Node, "utilization_tx_percent", lambda self, now: 0.0
+        ):
+            self.assertIsNone(
+                mesh.originate(
+                    1,
+                    T.POSITION_APP,
+                    20,
+                    kind="position",
+                    proxy=True,
+                    tail=True,
+                    synthetic=True,
+                )
+            )
+            util["value"] = 0.0
+            mesh.run(5_000.0)
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0].proxy)
+        self.assertTrue(sent[0].tail)
+        self.assertTrue(sent[0].synthetic)
+
     def test_a_refused_telemetry_send_retries_after_sixty_seconds(self):
         self._sent(_mesh(), T.TELEMETRY_APP, "telemetry", 60_000.0)
 

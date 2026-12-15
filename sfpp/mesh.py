@@ -1066,6 +1066,10 @@ class Packet:
         )
         clone.relay_index = self.relay_index
         clone.invisible = self.invisible
+        clone.proxy = self.proxy
+        clone.tail = self.tail
+        clone.synthetic = self.synthetic
+        clone.position_cell = self.position_cell
         return clone
 
 
@@ -6892,6 +6896,9 @@ class Mesh:
                             spoof_origin=spoof_origin,
                             gate_retry=True,
                             skip_hop_policy=skip_hop_policy,
+                            proxy=proxy,
+                            tail=tail,
+                            synthetic=synthetic,
                         ),
                     )
                 return None

@@ -74,6 +74,20 @@ class Count(unittest.TestCase):
         self.assertTrue(packet.proxy)
         self.assertTrue(packet.tail)
 
+    def test_a_relay_copy_keeps_the_replay_flags(self):
+        import random
+        from . import mesh as M
+
+        mesh = M.build(M.make_config(), 3, 1000.0, random.Random(1), hop_limit=3, profile="2.8")
+        packet = mesh.originate(
+            0, 3, 20, kind="position", proxy=True, tail=True, synthetic=True
+        )
+        clone = packet.copy()
+        self.assertTrue(clone.proxy)
+        self.assertTrue(clone.tail)
+        self.assertTrue(clone.synthetic)
+        self.assertEqual(clone.position_cell, packet.position_cell)
+
     def test_a_proxy_packet_is_tagged_proxy_and_tail(self):
         mesh = FakeMesh()
         generator = FakeGenerator(mesh, {})
