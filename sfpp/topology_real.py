@@ -2086,6 +2086,7 @@ def load_topology(path):
     position_change_share = [
         float(row.get("position_change_share") or 0.0) for row in rows
     ]
+    nobit = [bool(row.get("nobit")) for row in rows]
     links = {
         (int(row["a"]), int(row["b"])): float(row["snr"])
         for row in payload.get("links", [])
@@ -2197,6 +2198,7 @@ def load_topology(path):
         sense=sense,
         schema=schema,
         position_change_share=position_change_share,
+        nobit=nobit,
     )
 
 

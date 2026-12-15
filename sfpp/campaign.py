@@ -58,6 +58,84 @@ ENUM_TX_QUEUE_MAX = 256
 # SketchWire's class value is the portnum; archived_classes uses the fixed table's bit.
 CONTENT_CLASS = {"text": 1, "position": 3, "nodeinfo": 4, "telemetry": 67}
 ARCHIVED_CLASS_BIT = {1: 1, 3: 2, 4: 4, 67: 8}
+ORIGIN_ACCOUNTING_SCHEMA = "sfpp-origin-accounting-v1"
+ORIGIN_CLASSES = ("in_world", "no_bit", "proxy", "tail", "synthetic", "invisible")
+
+
+def _origin_bucket():
+    return {
+        "total": 0,
+        "by_origin": {},
+        "by_origin_kind": {},
+        "by_source": {},
+    }
+
+
+def _origin_add(bucket, origin_class, kind, source=None, amount=1):
+    bucket["total"] += amount
+    bucket["by_origin"][origin_class] = (
+        bucket["by_origin"].get(origin_class, 0) + amount
+    )
+    by_kind = bucket["by_origin_kind"].setdefault(origin_class, {})
+    by_kind[kind] = by_kind.get(kind, 0) + amount
+    if source is not None:
+        key = str(source)
+        bucket["by_source"][key] = bucket["by_source"].get(key, 0) + amount
+
+
+def _packet_origin_class(packet, mesh=None):
+    cls = getattr(packet, "origin_class", None)
+    if cls:
+        return cls
+    if getattr(packet, "invisible", False):
+        return "invisible"
+    if getattr(packet, "proxy", False):
+        return "proxy"
+    if getattr(packet, "tail", False):
+        return "tail"
+    if getattr(packet, "synthetic", False):
+        return "synthetic"
+    composer = getattr(packet, "composer", None)
+    if composer is None:
+        composer = getattr(packet, "origin", 0)
+    if mesh is not None and hasattr(mesh, "node_origin_class"):
+        return mesh.node_origin_class(composer)
+    return "in_world"
+
+
+def _round_numbers(value, digits=6):
+    if isinstance(value, float):
+        return round(value, digits)
+    if isinstance(value, dict):
+        return {key: _round_numbers(item, digits) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_round_numbers(item, digits) for item in value]
+    return value
+
+
+def _account_per_node(campaign, node_index, kind, packet):
+    buckets = getattr(campaign, "_oa_per_node", None)
+    if buckets is None:
+        return
+    bucket = buckets.setdefault(str(node_index), _origin_bucket())
+    _origin_add(
+        bucket,
+        _packet_origin_class(packet, getattr(campaign, "mesh", None)),
+        kind,
+        getattr(packet, "source_ref", None),
+    )
+
+
+def _account_gateway_heard(campaign, node_index, kind, packet):
+    heard = getattr(campaign, "_oa_heard", None)
+    gateways = getattr(campaign, "_oa_gateways", None)
+    if heard is None or gateways is None:
+        return
+    origin_class = _packet_origin_class(packet, getattr(campaign, "mesh", None))
+    source = getattr(packet, "source_ref", None)
+    _origin_add(heard, origin_class, kind, source)
+    gateway = gateways.setdefault(str(node_index), _origin_bucket())
+    _origin_add(gateway, origin_class, kind, source)
 
 
 def _xor(values):
@@ -419,6 +497,7 @@ def _central_body(scenario, mesh, mode):
         ignore_relays=remap_ignored(scenario.ignore_relays),
         link_samples_ignored=filtered_ignored,
         foreign=pick(scenario.foreign),
+        nobit=pick(scenario.nobit),
     )
     return filtered, meta
 
@@ -2219,6 +2298,32 @@ class Campaign:
         # Every class, not just the archived one: anything charged airtime needs its receptions
         # measured before an airtime share can be quoted against it.
         self.heard_by_class = {}
+        # Parallel provenance for every heard_by_class entry, keeping the old truthiness map.
+        self.heard_provenance = {}
+        # Exact origin accounting ledgers.
+        self._oa_offered = _origin_bucket()
+        self._oa_replay_offered = _origin_bucket()
+        self._oa_generated_offered = _origin_bucket()
+        self._oa_warmup = _origin_bucket()
+        self._oa_transmitted = _origin_bucket()
+        self._oa_rebroadcast = _origin_bucket()
+        self._oa_airtime = {
+            "total": 0.0,
+            "by_origin": {},
+            "by_origin_kind": {},
+            "by_source": {},
+            "by_role": {
+                "origination": _origin_bucket(),
+                "rebroadcast": _origin_bucket(),
+            },
+        }
+        self._oa_heard = _origin_bucket()
+        self._oa_gateways = {}
+        self._oa_per_node = {}
+        self._oa_replay_rows = {}
+        self._oa_offered_packets = {}
+        self._oa_origin_tx_ids = set()
+        self._oa_source_exact = True
         # The same receptions, kept only for the archive nodes: how many archives heard each
         # originated broadcast, the hops it had taken by then and the last-hop SNR there. The
         # calibration's hearing side reads this; an empty world with no archives reports None.
@@ -2322,7 +2427,9 @@ class Campaign:
         self.mesh.on_receive = self._on_receive
         self.mesh.on_heard = self._note_class_reception
         self.mesh.on_originate = self._on_originate
-        self.mesh.on_transmit = self._on_sr_transmit
+        self.mesh.on_transmit = self._on_transmit
+        if getattr(self, "generator", None) is not None:
+            self.generator.replay_attempt_callback = self._note_replay_attempt
         self._place_class_campaigns()
 
     # ---- setup ------------------------------------------------------------------------
@@ -2749,6 +2856,9 @@ class Campaign:
         kind = packet.kind or str(packet.portnum)
         # A direct copy can arrive after a relayed first copy; the direct set is updated
         # before the first-copy dedup so any 0-hop copy counts.
+        origin_class = _packet_origin_class(packet, getattr(self, "mesh", None))
+        source_ref = getattr(packet, "source_ref", None)
+        replay_row = getattr(packet, "replay_row", None)
         if node.index in self._target_observers:
             heard = self.observer_by_class.setdefault(kind, {})
             entry = heard.setdefault(
@@ -2758,9 +2868,15 @@ class Campaign:
                  "proxy": bool(getattr(packet, "proxy", False)),
                  "tail": bool(getattr(packet, "tail", False)),
                  "synthetic": bool(getattr(packet, "synthetic", False)),
+                 "origin_class": origin_class,
+                 "source_ref": source_ref,
+                 "replay_row": replay_row,
                  "sim_t": self.mesh.now, "at_hop": {}},
             )
             entry["sender"] = packet.origin
+            entry.setdefault("origin_class", origin_class)
+            entry.setdefault("source_ref", source_ref)
+            entry.setdefault("replay_row", replay_row)
             if packet.hops_taken() == 0:
                 entry["direct"].add(node.index)
         seen = self.heard_by_class.setdefault(kind, {})
@@ -2768,11 +2884,25 @@ class Campaign:
         if key in seen:
             return
         seen[key] = True
+        provenance = getattr(self, "heard_provenance", None)
+        if provenance is not None:
+            provenance.setdefault(kind, {})[key] = {
+                "origin_class": origin_class,
+                "source_ref": source_ref,
+                "replay_row": replay_row,
+            }
+        _account_per_node(self, node.index, kind, packet)
         if packet.destination == M.BROADCAST and node.index in self._archive_indexes():
             heard = self.archive_by_class.setdefault(kind, {})
             entry = heard.setdefault(
-                packet.id, {"nodes": 0, "hops": [], "snr": []}
+                packet.id, {"nodes": 0, "hops": [], "snr": [],
+                            "origin_class": origin_class,
+                            "source_ref": source_ref,
+                            "replay_row": replay_row}
             )
+            entry.setdefault("origin_class", origin_class)
+            entry.setdefault("source_ref", source_ref)
+            entry.setdefault("replay_row", replay_row)
             entry["nodes"] += 1
             entry["hops"].append(packet.hops_taken())
             if snr is not None:
@@ -2784,12 +2914,18 @@ class Campaign:
                 {"nodes": 0, "hops": [], "snr": [], "observers": set(),
                  "hearings": [], "direct": set(), "sender": packet.origin,
                  "synthetic": bool(getattr(packet, "synthetic", False)),
+                 "origin_class": origin_class,
+                 "source_ref": source_ref,
+                 "replay_row": replay_row,
+                 "proxy": bool(getattr(packet, "proxy", False)),
+                 "tail": bool(getattr(packet, "tail", False)),
                  "at_hop": {}},
             )
             if self.uptime_mask is not None and not reach_mod.up_at(
                 self.uptime_mask, self.uptime_window, node.index, entry["sim_t"]
             ):
                 return
+            _account_gateway_heard(self, node.index, kind, packet)
             entry["nodes"] += 1
             entry["observers"].add(node.index)
             hop = packet.hops_taken()
@@ -2824,6 +2960,88 @@ class Campaign:
                 self.dm_delivered.setdefault(
                     packet.id, (hops, self.mesh.now - sent[2])
                 )
+
+    def _origin_class_of(self, packet):
+        return _packet_origin_class(packet, getattr(self, "mesh", None))
+
+    def _note_replay_attempt(self, replay_row, kind, origin_class, source_ref,
+                             composed, reason):
+        entry = self._oa_replay_rows.get(replay_row)
+        if entry is None:
+            entry = {
+                "replay_row": replay_row,
+                "kind": kind,
+                "origin_class": origin_class,
+                "source_ref": source_ref,
+                "composed": bool(composed),
+                "refusal_reason": None if composed else (reason or "unknown"),
+            }
+            self._oa_replay_rows[replay_row] = entry
+        else:
+            entry["kind"] = kind
+            entry["origin_class"] = origin_class
+            entry["source_ref"] = source_ref
+            if composed:
+                entry["composed"] = True
+                entry["refusal_reason"] = None
+            elif not entry.get("composed") and reason:
+                entry["refusal_reason"] = reason
+        if (
+            origin_class in ("proxy", "tail", "synthetic")
+            and source_ref is None
+        ):
+            self._oa_source_exact = False
+
+    def _note_replay_composed(self, packet, kind, origin_class, source_ref):
+        row = getattr(packet, "replay_row", None)
+        if row is None:
+            return
+        entry = self._oa_replay_rows.get(row)
+        if entry is None:
+            self._oa_replay_rows[row] = {
+                "replay_row": row,
+                "kind": kind,
+                "origin_class": origin_class,
+                "source_ref": source_ref,
+                "composed": True,
+                "refusal_reason": None,
+            }
+        else:
+            entry["kind"] = kind
+            entry["origin_class"] = origin_class
+            entry["source_ref"] = source_ref
+            entry["composed"] = True
+            entry["refusal_reason"] = None
+
+    def _on_transmit(self, tx):
+        """Record every transmission by exact origin, role and airtime, then the SF++ hook."""
+        packet = tx.packet
+        origin_class = self._origin_class_of(packet)
+        kind = packet.kind or str(packet.portnum)
+        source = getattr(packet, "source_ref", None)
+        duration = max(0.0, tx.end - tx.start)
+        relay = bool(getattr(packet, "relay", False))
+        role = "rebroadcast" if relay else "origination"
+        target = self._oa_rebroadcast if relay else self._oa_transmitted
+        _origin_add(target, origin_class, kind, source)
+        airtime = self._oa_airtime
+        airtime["total"] += duration
+        airtime["by_origin"][origin_class] = (
+            airtime["by_origin"].get(origin_class, 0.0) + duration
+        )
+        by_kind = airtime["by_origin_kind"].setdefault(origin_class, {})
+        by_kind[kind] = by_kind.get(kind, 0.0) + duration
+        if source is not None:
+            key = str(source)
+            airtime["by_source"][key] = airtime["by_source"].get(key, 0.0) + duration
+        _origin_add(airtime["by_role"][role], origin_class, kind, source, duration)
+        if not relay:
+            self._oa_origin_tx_ids.add(packet.id)
+        elif not packet.rx_rssi:
+            # Hop-by-hop frames have relay=True without a received RSSI; keep the mesh counter
+            # equal to the accounting role.
+            self.mesh.stats["rebroadcasts"] += 1
+        self._on_sr_transmit(tx)
 
     def _on_sr_transmit(self, tx):
         """Record one SF++ transmission, before reception decides what it delivered.
@@ -5058,6 +5276,9 @@ class Campaign:
                 "proxy": bool(getattr(packet, "proxy", False)),
                 "tail": bool(getattr(packet, "tail", False)),
                 "synthetic": bool(getattr(packet, "synthetic", False)),
+                "origin_class": _packet_origin_class(packet, getattr(self, "mesh", None)),
+                "source_ref": getattr(packet, "source_ref", None),
+                "replay_row": getattr(packet, "replay_row", None),
                 "sim_t": self.mesh.now,
                 "at_hop": {},
             },
@@ -5068,6 +5289,20 @@ class Campaign:
 
         It is not a reception: the delivery and bystander counters are untouched.
         """
+        kind = packet.kind or str(packet.portnum)
+        origin_class = self._origin_class_of(packet)
+        source = getattr(packet, "source_ref", None)
+        warmup = bool(self.warmup_ms and self.mesh.now < self.warmup_ms)
+        if warmup:
+            _origin_add(self._oa_warmup, origin_class, kind, source)
+        else:
+            _origin_add(self._oa_offered, origin_class, kind, source)
+            if getattr(packet, "replay_row", None) is not None:
+                _origin_add(self._oa_replay_offered, origin_class, kind, source)
+                self._note_replay_composed(packet, kind, origin_class, source)
+            else:
+                _origin_add(self._oa_generated_offered, origin_class, kind, source)
+            self._oa_offered_packets[packet.id] = True
         if getattr(packet, "invisible", False):
             return
         self._note_replay_origination(node, packet)
@@ -5748,6 +5983,11 @@ class Campaign:
         )
         packet.channel = channel
         packet.preset = preset
+        packet.composer = path[0]
+        packet.origin_class = self.mesh.node_origin_class(path[0])
+        packet.source_ref = None
+        packet.replay_row = None
+        packet.relay = i > 0
         self.mesh.nodes[a].seen[packet.id] = self.mesh.now
         self.mesh.send(a, packet)
         # Reception on this hop is the transport's own draw, applied here because an addressed
@@ -10138,6 +10378,166 @@ class Campaign:
             "quarantined": quarantined,
         }
 
+    def _origin_accounting_report(self):
+        """The exact origin ledgers: offered, transmitted, rebroadcast, airtime and gateway heard."""
+        offered = self._oa_offered
+        replay_rows = [
+            dict(row) for _, row in sorted(self._oa_replay_rows.items())
+        ]
+        suppressed = {}
+        for row in replay_rows:
+            if not row.get("composed"):
+                reason = row.get("refusal_reason") or "unknown"
+                suppressed[reason] = suppressed.get(reason, 0) + 1
+        offered_out = {
+            "total": offered["total"],
+            "by_origin": dict(offered["by_origin"]),
+            "by_origin_kind": {
+                origin: dict(kinds)
+                for origin, kinds in offered["by_origin_kind"].items()
+            },
+            "by_source": dict(offered["by_source"]),
+            "attempted": len(replay_rows),
+            "composed": sum(1 for row in replay_rows if row.get("composed")),
+            "suppressed_by_reason": suppressed,
+            "replay_rows": replay_rows,
+            "replay": {
+                "total": self._oa_replay_offered["total"],
+                "by_origin": dict(self._oa_replay_offered["by_origin"]),
+                "by_origin_kind": {
+                    origin: dict(kinds)
+                    for origin, kinds in self._oa_replay_offered["by_origin_kind"].items()
+                },
+                "by_source": dict(self._oa_replay_offered["by_source"]),
+                "attempted": len(replay_rows),
+                "composed": sum(1 for row in replay_rows if row.get("composed")),
+                "suppressed": sum(1 for row in replay_rows if not row.get("composed")),
+                "suppressed_by_reason": suppressed,
+            },
+            "generated": {
+                "total": self._oa_generated_offered["total"],
+                "by_origin": dict(self._oa_generated_offered["by_origin"]),
+                "by_origin_kind": {
+                    origin: dict(kinds)
+                    for origin, kinds in self._oa_generated_offered["by_origin_kind"].items()
+                },
+                "by_source": dict(self._oa_generated_offered["by_source"]),
+            },
+            "warmup": {
+                "total": self._oa_warmup["total"],
+                "by_origin": dict(self._oa_warmup["by_origin"]),
+                "by_origin_kind": {
+                    origin: dict(kinds)
+                    for origin, kinds in self._oa_warmup["by_origin_kind"].items()
+                },
+                "by_source": dict(self._oa_warmup["by_source"]),
+            },
+        }
+        distinct_transmitted = sum(
+            1 for pid in self._oa_origin_tx_ids if pid in self._oa_offered_packets
+        )
+        offered_out["transmitted_distinct"] = distinct_transmitted
+        offered_out["offered_not_transmitted"] = (
+            offered["total"] - distinct_transmitted
+        )
+        offered_out["originator_retries"] = max(
+            0, self._oa_transmitted["total"] - distinct_transmitted
+        )
+        in_world = sorted(
+            i for i in range(len(self.mesh.nodes))
+            if i not in getattr(self.mesh, "no_bit_nodes", ())
+        )
+        no_bit = sorted(getattr(self.mesh, "no_bit_nodes", ()))
+        suffix = (
+            no_bit
+            and no_bit == list(range(no_bit[0], no_bit[-1] + 1))
+            and no_bit[0] == len(in_world)
+        )
+        header = {
+            "schema": ORIGIN_ACCOUNTING_SCHEMA,
+            "source_exact": bool(self._oa_source_exact),
+            "in_world_count": len(in_world),
+            "no_bit_start": no_bit[0] if suffix else None,
+            "warmup_policy": {
+                "offered": "excludes warmup; warmup recorded separately",
+                "heard": "excludes warmup and invisible; target gateways only",
+                "transmitted": "all transmissions including warmup",
+                "airtime_ms": "all transmissions including warmup",
+            },
+        }
+        if not suffix:
+            header["in_world_nodes"] = in_world
+            header["no_bit_nodes"] = no_bit
+        heard = self._oa_heard
+        return {
+            **header,
+            "offered": offered_out,
+            "transmitted": {
+                "total": self._oa_transmitted["total"],
+                "by_origin": dict(self._oa_transmitted["by_origin"]),
+                "by_origin_kind": {
+                    origin: dict(kinds)
+                    for origin, kinds in self._oa_transmitted["by_origin_kind"].items()
+                },
+                "by_source": dict(self._oa_transmitted["by_source"]),
+            },
+            "rebroadcast": {
+                "total": self._oa_rebroadcast["total"],
+                "by_origin": dict(self._oa_rebroadcast["by_origin"]),
+                "by_origin_kind": {
+                    origin: dict(kinds)
+                    for origin, kinds in self._oa_rebroadcast["by_origin_kind"].items()
+                },
+                "by_source": dict(self._oa_rebroadcast["by_source"]),
+            },
+            "airtime_ms": _round_numbers(self._oa_airtime),
+            "heard": {
+                "total": heard["total"],
+                "by_origin": dict(heard["by_origin"]),
+                "by_origin_kind": {
+                    origin: dict(kinds)
+                    for origin, kinds in heard["by_origin_kind"].items()
+                },
+                "by_source": dict(heard["by_source"]),
+                "by_gateway": {
+                    key: {
+                        "total": bucket["total"],
+                        "by_origin": dict(bucket["by_origin"]),
+                        "by_origin_kind": {
+                            origin: dict(kinds)
+                            for origin, kinds in bucket["by_origin_kind"].items()
+                        },
+                        "by_source": dict(bucket["by_source"]),
+                    }
+                    for key, bucket in sorted(
+                        (
+                            (str(gateway), self._oa_gateways.get(str(gateway))
+                             or _origin_bucket())
+                            for gateway in (
+                                set(int(key) for key in self._oa_gateways)
+                                | set(getattr(self, "_target_observers", ()))
+                            )
+                        ),
+                        key=lambda item: int(item[0]),
+                    )
+                },
+            },
+            "per_node_receptions": {
+                key: {
+                    "total": bucket["total"],
+                    "by_origin": dict(bucket["by_origin"]),
+                    "by_origin_kind": {
+                        origin: dict(kinds)
+                        for origin, kinds in bucket["by_origin_kind"].items()
+                    },
+                    "by_source": dict(bucket["by_source"]),
+                }
+                for key, bucket in sorted(
+                    self._oa_per_node.items(), key=lambda item: int(item[0])
+                )
+            },
+        }
+
     def run(self):
         started = time.time()
         started_cpu = time.process_time()
@@ -10558,6 +10958,7 @@ class Campaign:
             ),
             "admin": self._admin_report(),
             "by_class": self._class_report(),
+            "origin_accounting": self._origin_accounting_report(),
             # One row per observer-heard packet: kind, observers, the shallowest hop it was
             # heard at, and the sender index. The composition-by-gateway-count view reads this.
             "observer_packets": [
@@ -10569,6 +10970,9 @@ class Campaign:
                     "proxy": bool(entry.get("proxy", False)),
                     "tail": bool(entry.get("tail", False)),
                     "synthetic": bool(entry.get("synthetic", False)),
+                    "origin_class": entry.get("origin_class"),
+                    "source_ref": entry.get("source_ref"),
+                    "replay_row": entry.get("replay_row"),
                     "observers": sorted(entry.get("observers") or ()),
                 }
                 for kind, packets in self.observer_by_class.items()
@@ -11180,9 +11584,25 @@ class Campaign:
                 per_node[node_index] += 1
             shares = [c / sent for c in per_node] if sent else []
             air = self.mesh.airtime_by_kind.get(name, 0.0)
+            provenance = (getattr(self, "heard_provenance", None) or {}).get(name, {})
+            receptions_by_origin = {}
+            per_node_by_origin_counts = {}
+            for (node_index, _pid), info in provenance.items():
+                origin = info.get("origin_class") or "in_world"
+                receptions_by_origin[origin] = receptions_by_origin.get(origin, 0) + 1
+                vector = per_node_by_origin_counts.setdefault(
+                    origin, [0] * self.opts.nodes
+                )
+                if node_index < len(vector):
+                    vector[node_index] += 1
+            per_node_by_origin = {
+                origin: ([round(c / sent, 4) for c in vector] if sent else [])
+                for origin, vector in per_node_by_origin_counts.items()
+            }
             out[name] = {
                 "originated": sent,
                 "receptions": receipts,
+                "receptions_by_origin": receptions_by_origin,
                 # Mean nodes that heard each originated packet - the useful figure, since a broadcast
                 # has many intended receivers rather than one.
                 "mean_receivers_per_packet": round(receipts / sent, 2) if sent else 0,
@@ -11198,6 +11618,7 @@ class Campaign:
                 # Per-node share of this class each node received, as a distribution. A mean hides the
                 # node that heard almost none of it, which is the node the archive exists for.
                 "per_node_reception": self._dist(shares),
+                "per_node_by_origin": per_node_by_origin,
                 "nodes_receiving_none": sum(1 for c in per_node if c == 0),
                 "archived": name in self.archived_kinds,
             }
@@ -11210,8 +11631,19 @@ class Campaign:
                 receivers += [0] * max(0, sent - len(receivers))
                 hops = [hop for entry in heard.values() for hop in entry["hops"]]
                 snr = [value for entry in heard.values() for value in entry["snr"]]
+                archive_by_origin = {}
+                for entry in heard.values():
+                    origin = entry.get("origin_class") or "in_world"
+                    row = archive_by_origin.setdefault(
+                        origin, {"packets": 0, "nodes": 0}
+                    )
+                    row["packets"] += 1
+                    row["nodes"] += entry.get("nodes", 0)
+                for row in archive_by_origin.values():
+                    row["archive_heard_share"] = round(row["packets"] / sent, 4)
                 out[name].update(
                     {
+                        "archive_heard_by_origin": archive_by_origin,
                         "archive_heard_share": round(len(heard) / sent, 4),
                         "archive_receivers_per_packet": self._dist(receivers),
                         "archive_hops": self._dist(hops),

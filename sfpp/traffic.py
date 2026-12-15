@@ -755,6 +755,7 @@ class Generator:
                 want_ack=True,
                 pki=True,
                 payload=None if self.archive_dms else b"",
+                invisible=cls.invisible,
             )
             if packet is None:
                 # No key for the peer, so the firmware never composes it. Counted, because an
@@ -775,7 +776,9 @@ class Generator:
         if cls.name == "neighbourinfo":
             if dropped:
                 return
-            packet = self.mesh.originate(node, cls.portnum, size, kind=cls.name)
+            packet = self.mesh.originate(
+                node, cls.portnum, size, kind=cls.name, invisible=cls.invisible
+            )
             if packet is None:
                 return
             self._count(cls.name, node)
@@ -811,7 +814,7 @@ class Generator:
         else:
             packet = self.mesh.originate(
                 node, cls.portnum, size, kind=cls.name, destination=target,
-                no_lora=cls.nolora,
+                no_lora=cls.nolora, invisible=cls.invisible,
             )
         if packet is None:
             return
@@ -836,12 +839,11 @@ class Generator:
                     self.rng.randbytes(size)
                     return
                 packet = self.mesh.originate(
-                    node, cls.portnum, size, kind=cls.name, payload=None
+                    node, cls.portnum, size, kind=cls.name, payload=None,
+                    invisible=cls.invisible,
                 )
                 if packet is None:
                     return  # the node is offline; nothing was composed, so nothing is archived
-                if cls.invisible:
-                    packet.invisible = True
                 if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
                     self.warmup_ids.add(packet.id)
                 obj = self._make_object(
@@ -867,10 +869,8 @@ class Generator:
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, no_lora=cls.nolora,
                     hop_limit=0 if cls.hop_limit_zero else None,
-                    skip_hop_policy=cls.hop_limit_zero, **kwargs
+                    skip_hop_policy=cls.hop_limit_zero, invisible=cls.invisible, **kwargs
                 )
-                if packet is not None and cls.invisible:
-                    packet.invisible = True
                 if packet is not None and self.warmup_until_ms and (
                     self.mesh.now < self.warmup_until_ms
                 ):

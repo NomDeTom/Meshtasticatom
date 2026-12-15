@@ -372,6 +372,8 @@ class Scenario:
     # Per node, the measured share of consecutive 19-bit position cells that change (0-1).
     # Empty on an older file; the mesh then keeps every repeat in the same cell.
     position_change_share: list = field(default_factory=list)
+    # Per node, true for nodes outside the world's base in-world bit set.
+    nobit: list = field(default_factory=list)
 
     def __len__(self):
         return len(self.points)

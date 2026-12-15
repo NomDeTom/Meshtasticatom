@@ -944,6 +944,15 @@ class Packet:
         # The origin's current 19-bit position cell token (dedup), set at originate() from
         # the node's measured change share; relay copies carry the same value.
         "position_cell",
+        # NOT ON THE WIRE: exact origin accounting. composer is the node that offered the frame;
+        # origin_class is in_world/no_bit/proxy/tail/synthetic/invisible; source_ref is the
+        # anonymised outside source id; replay_row is the replay schedule row; relay marks a
+        # rebroadcast copy rather than an origination or originator retry.
+        "composer",
+        "origin_class",
+        "source_ref",
+        "replay_row",
+        "relay",
     )
 
     def __init__(
@@ -1020,6 +1029,11 @@ class Packet:
         self.synthetic = False
         # Invisible traffic: on air and relayed, but never uplinked or scored.
         self.invisible = False
+        self.composer = origin
+        self.origin_class = None
+        self.source_ref = None
+        self.replay_row = None
+        self.relay = False
 
     def hops_taken(self):
         return self.hop_start - self.hop_limit
@@ -1070,6 +1084,11 @@ class Packet:
         clone.tail = self.tail
         clone.synthetic = self.synthetic
         clone.position_cell = self.position_cell
+        clone.composer = self.composer
+        clone.origin_class = self.origin_class
+        clone.source_ref = self.source_ref
+        clone.replay_row = self.replay_row
+        clone.relay = self.relay
         return clone
 
 
@@ -3007,6 +3026,8 @@ class Mesh:
         # A hook the traffic-management arm sets: fn(packet) -> bool, forcing one relay at
         # hop_limit 0 (TrafficManagementModule::shouldExhaustHops).
         self.should_exhaust_hops = None
+        # Node indices outside the world's base in-world bit set; empty on generated worlds.
+        self.no_bit_nodes = frozenset()
         # Called for a packet this node composed, before it reaches the air. The campaign uses it
         # to archive a server's own text, which no receive path can deliver to its originator.
         self.on_originate = None
@@ -5881,6 +5902,7 @@ class Mesh:
             ):
                 return
         relay = packet.copy()
+        relay.relay = True
         if not (
             self.opaque_hop_cost == "pr12459"
             and not self.should_decrement_hop_limit(rx, packet)
@@ -5957,6 +5979,7 @@ class Mesh:
             return False
 
         relay = packet.copy()
+        relay.relay = True
         self._record_traceroute_hop(rx, relay)
         if exhaust:
             relay.hop_limit = 0
@@ -6885,6 +6908,10 @@ class Mesh:
             self._static_noise_cache[key] = value
         return value
 
+    def node_origin_class(self, node):
+        """The origin class of a packet composed by this node: no_bit or in_world."""
+        return "no_bit" if node in self.no_bit_nodes else "in_world"
+
     def originate(
         self,
         node,
@@ -6914,6 +6941,11 @@ class Mesh:
         proxy=False,
         tail=False,
         synthetic=False,
+        origin_class=None,
+        source_ref=None,
+        replay_row=None,
+        invisible=False,
+        refusal=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -6927,12 +6959,17 @@ class Mesh:
             refused_at = self._gate_retry_pending.pop((node, kind), None)
             if self.observe_gate_retry:
                 self.stats["retry_attempts"] += 1
+        def _refuse(reason):
+            if refusal is not None:
+                refusal["reason"] = reason
+            return None
+
         radio = self.nodes[node]
         if not radio.online:
             # The radio is off, so nothing is composed. Returning a packet anyway would let the
             # caller register a message that never existed.
             self.stats["sends_while_offline"] += 1
-            return None
+            return _refuse("offline")
         if (
             pki
             and destination != BROADCAST
@@ -6940,11 +6977,11 @@ class Mesh:
             and not radio.knows_key(destination)
         ):
             self.stats["dm_blocked_no_key"] += 1
-            return None
+            return _refuse("dm_no_key")
         if not self._duty_allows(node):
             self.stats["duty_blocked_sends"] += 1
             self.duty_blocked_by_node[node] += 1
-            return None
+            return _refuse("duty")
         # The firmware keeps one pending send per module: a later periodic occurrence while a
         # refused send is waiting is dropped, not queued behind it.
         if (
@@ -6953,7 +6990,7 @@ class Mesh:
             and (node, kind) in self._gate_retry_pending
         ):
             self.stats["firmware_gate_coalesced_sends"] += 1
-            return None
+            return _refuse("coalesced")
         if (
             getattr(self.conf, "CHANNEL_UTIL_TX_GATE_ENABLED", True)
             and kind not in ("position_request", "position_reply", "telemetry_reply")
@@ -7012,9 +7049,18 @@ class Mesh:
                             proxy=proxy,
                             tail=tail,
                             synthetic=synthetic,
+                            origin_class=origin_class,
+                            source_ref=source_ref,
+                            replay_row=replay_row,
+                            invisible=invisible,
+                            no_lora=no_lora,
+                            channel=channel,
+                            preset=preset,
+                            periodic_interval_s=periodic_interval_s,
+                            refusal=refusal,
                         ),
                     )
-                return None
+                return _refuse("gate")
         if (
             self.firmware_position_floor
             and portnum == POSITION_PORTNUM
@@ -7031,7 +7077,7 @@ class Mesh:
                 and (self.now - radio.position_sent_at) < interval_s * 1000.0
             ):
                 self.stats["position_floor_suppressed"] += 1
-                return None
+                return _refuse("position_floor")
         if priority is None:
             # MeshPacketQueue.cpp:43-67 fixPriority: an UNSET client packet becomes RELIABLE when
             # it asks for an ACK, then text/admin are raised to HIGH, a response to RESPONSE, and
@@ -7074,7 +7120,7 @@ class Mesh:
                     and destination == BROADCAST
                 ):
                     self.stats["packets_refused_too_large_strict"] += 1
-                    return None
+                    return _refuse("signature_size")
         packet = Packet(
             self.new_packet_id(),
             node,
@@ -7096,8 +7142,25 @@ class Mesh:
         packet.proxy = bool(proxy)
         packet.tail = bool(tail)
         packet.synthetic = bool(synthetic)
+        packet.invisible = bool(invisible)
         packet.channel = int(channel or 0)
         packet.preset = preset
+        packet.composer = node
+        packet.source_ref = source_ref
+        packet.replay_row = replay_row
+        packet.relay = False
+        if invisible:
+            packet.origin_class = "invisible"
+        elif origin_class is not None:
+            packet.origin_class = origin_class
+        elif proxy:
+            packet.origin_class = "proxy"
+        elif tail:
+            packet.origin_class = "tail"
+        elif synthetic:
+            packet.origin_class = "synthetic"
+        else:
+            packet.origin_class = self.node_origin_class(node)
         if portnum == POSITION_PORTNUM:
             packet.position_cell = self._position_cell_for(node, packet.id)
         if spoof_origin is not None:
@@ -7159,6 +7222,8 @@ class Mesh:
         ):
             radio.position_sent_at = self.now
             radio.position_sent_fp = position_fingerprint(radio.x, radio.y)
+        if refusal is not None:
+            refusal["reason"] = None
         if self.on_originate is not None:
             self.on_originate(node, packet)
         return packet
@@ -7609,6 +7674,9 @@ def build(
         mesh._lift_to_terrain()
         mesh._build_links()
     mesh.scenario = scenario
+    mesh.no_bit_nodes = frozenset(
+        i for i, flag in enumerate(getattr(scenario, "nobit", ()) or ()) if flag
+    )
     mesh.topology = resolved
     mesh.stretch = stretch
     mesh.sitings = sitings
