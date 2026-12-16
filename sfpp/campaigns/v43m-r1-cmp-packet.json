@@ -31,7 +31,11 @@
   "1.0",
   "--text-per-hour",
   "0.0335",
-  "--no-position-relay-dedup"
+  "--no-position-relay-dedup",
+  "--rx-busy-mode",
+  "firmware-split",
+  "--rx-crc-share",
+  "1.0"
  ],
  "cells": {
   "v43m-r1": [
