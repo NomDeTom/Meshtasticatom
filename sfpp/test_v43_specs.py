@@ -314,6 +314,56 @@ class RouterAirutilInvisibleSpecs(unittest.TestCase):
                 self.assertEqual(opts.rx_crc_share, 1.0, arm)
 
 
+
+STAGE4_OUTSIDE_VARIANTS = (
+    "v4-3-outside-unheard-low-reach-all44-slot1.json",
+    "v4-3-outside-unheard-drop-all44-slot1.json",
+    "v4-3-tail-hosts-k004-all44-slot1.json",
+    "v4-3-tail-hosts-k016-all44-slot1.json",
+    "v4-3-tail-hosts-k064-all44-slot1.json",
+    "v4-3-tail-hosts-k128-all44-slot1.json",
+    "v4-3-tail-hosts-k256-all44-slot1.json",
+)
+
+
+class Stage4SpecSet(unittest.TestCase):
+    """Stage 4 runs the invisible-traffic dial beside the fixed outside-reach sweeps."""
+
+    def test_stage4_specs_include_both_outside_sweeps_and_the_invisible_dial(self):
+        names = (
+            "v43m-load-invisible-replay",
+            "v43m-outside-unheard",
+            "v43m-outside-tail-hosts",
+        )
+        for name in names:
+            spec = json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1", name)
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertNotIn("commit", spec, name)
+            self.assertEqual(
+                spec["base"][-4:],
+                ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+                name,
+            )
+        for name in ("v43m-outside-unheard", "v43m-outside-tail-hosts"):
+            spec = json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+            for cell, flags in spec["cells"].items():
+                replay = flags[flags.index("--replay") + 1]
+                self.assertIn(replay.split("/")[-1], STAGE4_OUTSIDE_VARIANTS, cell)
+
+    def test_stage4_outside_variants_carry_bug7_position_fields(self):
+        for name in STAGE4_OUTSIDE_VARIANTS:
+            doc = json.loads((ROOT / "replays" / name).read_text())
+            outside = [row for row in doc["packets"]
+                       if row.get("proxy") or row.get("tail")]
+            self.assertTrue(outside, name)
+            for row in outside:
+                self.assertEqual(row.get("position_key"), row.get("source_id"), name)
+                self.assertIn("position_change_share", row, name)
+                share = row["position_change_share"]
+                self.assertTrue(0.0 <= float(share) <= 1.0, name)
+
+
 if __name__ == "__main__":
     unittest.main()
 
