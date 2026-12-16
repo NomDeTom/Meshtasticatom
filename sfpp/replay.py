@@ -70,6 +70,11 @@ def emit(generator, packet, replay_row=None):
     origin_class = row_origin_class(generator.mesh, packet)
     source_ref = packet.get("source_id")
     refusal = {}
+    position_fields = {}
+    if packet.get("position_key") is not None:
+        position_fields["position_key"] = packet.get("position_key")
+    if packet.get("position_change_share") is not None:
+        position_fields["position_change_share"] = packet.get("position_change_share")
     out = generator.mesh.originate(
         packet["src"], packet["portnum"], packet["length"], kind=kind,
         hop_limit=packet.get("hop_limit"),
@@ -85,6 +90,7 @@ def emit(generator, packet, replay_row=None):
         origin_class=origin_class,
         source_ref=source_ref,
         replay_row=replay_row,
+        **position_fields,
         refusal=refusal,
     )
     callback = getattr(generator, "replay_attempt_callback", None)
