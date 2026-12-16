@@ -2138,6 +2138,7 @@ def load_topology(path):
             0.0, (float(high) - float(low)) / JITTER_RANGE_TO_SD
         )
     radio = payload.get("radio_model") or {}
+    path_loss_fit = dict(radio.get("path_loss") or {}) if isinstance(radio.get("path_loss"), dict) else {}
     calibration = {}
     if "noise_median_db" in radio:
         calibration["noise_level"] = float(radio["noise_median_db"])
@@ -2199,6 +2200,7 @@ def load_topology(path):
         schema=schema,
         position_change_share=position_change_share,
         nobit=nobit,
+        path_loss_fit=path_loss_fit,
     )
 
 
