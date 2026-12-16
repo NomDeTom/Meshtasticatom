@@ -944,6 +944,10 @@ class Packet:
         # The origin's current 19-bit position cell token (dedup), set at originate() from
         # the node's measured change share; relay copies carry the same value.
         "position_cell",
+        # NOT ON THE WIRE: outside replay rows can name a stable source key and change share so
+        # position relay dedup is per source rather than per proxy/tail host; None is legacy.
+        "position_key",
+        "position_change_share",
         # NOT ON THE WIRE: exact origin accounting. composer is the node that offered the frame;
         # origin_class is in_world/no_bit/proxy/tail/synthetic/invisible; source_ref is the
         # anonymised outside source id; replay_row is the replay schedule row; relay marks a
@@ -1024,6 +1028,8 @@ class Packet:
         self.proxy = False
         self.tail = False
         self.position_cell = None
+        self.position_key = None
+        self.position_change_share = None
         # A synthetic emitter added to lift an under-heard gateway's volume; counts in volume and
         # busyness, never in the reach histogram.
         self.synthetic = False
@@ -1084,6 +1090,8 @@ class Packet:
         clone.tail = self.tail
         clone.synthetic = self.synthetic
         clone.position_cell = self.position_cell
+        clone.position_key = self.position_key
+        clone.position_change_share = self.position_change_share
         clone.composer = self.composer
         clone.origin_class = self.origin_class
         clone.source_ref = self.source_ref
@@ -5683,16 +5691,23 @@ class Mesh:
             self.stats["position_dedup_nodes"] = len(self._position_dedup_nodes)
         return self._position_dedup_nodes
 
-    def _position_cell_for(self, origin, packet_id):
+    def _position_cell_for(self, origin, packet_id, position_key=None,
+                           position_change_share=None):
         """The origin's current 19-bit cell token under the measured change share.
 
         A cell change is drawn deterministically from the packet id; a change always gets a
         token different from the last one, so the relay passes it and refreshes. Share 0 keeps
-        the physical fingerprint, which is the firmware's stationary case.
+        the physical fingerprint, which is the firmware's stationary case. A replay row's
+        position_key and position_change_share override the host node's identity and share.
         """
         node = self.nodes[origin]
-        share = float(getattr(node, "position_change_share", 0.0) or 0.0)
-        previous = self.position_cell.get(origin)
+        key = origin if position_key is None else position_key
+        share = (
+            float(getattr(node, "position_change_share", 0.0) or 0.0)
+            if position_change_share is None
+            else float(position_change_share)
+        )
+        previous = self.position_cell.get(key)
         if previous is None:
             cell = position_fingerprint(node.x, node.y)
         elif share > 0.0 and unit_interval(packet_id, "position-cell") < share:
@@ -5701,7 +5716,7 @@ class Mesh:
                 cell = 1 + (cell % 255)
         else:
             cell = previous
-        self.position_cell[origin] = cell
+        self.position_cell[key] = cell
         return cell
 
     def _receive(self, rx, packet, rssi):
@@ -5769,7 +5784,12 @@ class Mesh:
             # The firmware's cache is quantised to 6-minute ticks with a uint8 window.
             window_ticks = min(255, max(1, int(window_ms // FIRMWARE_POS_TICK_MS)))
             now_tick = int(self.now // FIRMWARE_POS_TICK_MS) & 0xFF
-            last = node.tm_position.get(packet.origin)
+            dedup_key = (
+                packet.position_key
+                if packet.position_key is not None
+                else packet.origin
+            )
+            last = node.tm_position.get(dedup_key)
             if last is not None and (
                 (now_tick - last[1]) & 0xFF
             ) >= FIRMWARE_POS_TTL_TICKS:
@@ -5785,7 +5805,7 @@ class Mesh:
                 self._cancel_sending(rx, packet.id)
                 node.pending.pop(packet.id, None)
                 return
-            node.tm_position[packet.origin] = (fingerprint, now_tick)
+            node.tm_position[dedup_key] = (fingerprint, now_tick)
 
         if self._tm_rate_limited(rx, heard):
             self.stats["tm_rate_limit_drops"] += 1
@@ -7211,6 +7231,8 @@ class Mesh:
         origin_class=None,
         source_ref=None,
         replay_row=None,
+        position_key=None,
+        position_change_share=None,
         invisible=False,
         refusal=None,
     ):
@@ -7218,6 +7240,18 @@ class Mesh:
 
         Router::send, plus what `assume_key` and `pki` mean here - TRANSPORT.md.
         """
+        if position_change_share is not None:
+            try:
+                share = float(position_change_share)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"position_change_share must be a number in 0..1, not {position_change_share!r}"
+                )
+            if not math.isfinite(share) or not 0.0 <= share <= 1.0:
+                raise ValueError(
+                    f"position_change_share must be in 0..1, not {position_change_share!r}"
+                )
+            position_change_share = share
         # A retry owns the one pending send for this (node, kind). Pop it before any early
         # return so the module is free to schedule again if this attempt is refused; keep the
         # first refusal time so a successful delayed send can report its wait.
@@ -7319,6 +7353,8 @@ class Mesh:
                             origin_class=origin_class,
                             source_ref=source_ref,
                             replay_row=replay_row,
+                            position_key=position_key,
+                            position_change_share=position_change_share,
                             invisible=invisible,
                             no_lora=no_lora,
                             channel=channel,
@@ -7415,6 +7451,8 @@ class Mesh:
         packet.composer = node
         packet.source_ref = source_ref
         packet.replay_row = replay_row
+        packet.position_key = position_key
+        packet.position_change_share = position_change_share
         packet.relay = False
         if invisible:
             packet.origin_class = "invisible"
@@ -7429,7 +7467,9 @@ class Mesh:
         else:
             packet.origin_class = self.node_origin_class(node)
         if portnum == POSITION_PORTNUM:
-            packet.position_cell = self._position_cell_for(node, packet.id)
+            packet.position_cell = self._position_cell_for(
+                node, packet.id, position_key, position_change_share
+            )
         if spoof_origin is not None:
             packet.origin = spoof_origin
         if not skip_hop_policy:
