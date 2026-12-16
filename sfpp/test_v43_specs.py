@@ -901,3 +901,57 @@ class InworldFixSpecs(unittest.TestCase):
             self.assertEqual(opts.traffic_profile, "westcoast-v4-3-relays-measured", arm)
             self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
             self.assertEqual(opts.rx_crc_share, 1.0, arm)
+
+
+NESTED_TAIL_HOST_K = (4, 16, 64, 80, 96, 112, 128, 256)
+
+
+class NestedTailHostSpec(unittest.TestCase):
+    """Nested reach-budget tail-host sweep: all eight K dials on the six lead arms."""
+
+    def _spec(self):
+        return json.loads(
+            (ROOT / "campaigns" / "v43m-outside-tail-hosts-nested.json").read_text()
+        )
+
+    def test_schema_seeds_base_and_no_pinned_commit(self):
+        spec = self._spec()
+        self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(set(spec["arms"]), set(LEADS))
+        for arm, flags in spec["arms"].items():
+            self.assertEqual(flags, LEAD_FLAGS[arm], arm)
+        self.assertEqual(spec["base"][-4:],
+                         ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"])
+        self.assertNotIn("commit", spec)
+        self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6")
+
+    def test_cells_cover_every_nested_k_on_both_dedup_cells(self):
+        spec = self._spec()
+        expected = {
+            f"{prefix}-tail-hosts-nested-k{k:03d}": (
+                f"v4-3-tail-hosts-nested-k{k:03d}-all44-slot1.json", dedup
+            )
+            for k in NESTED_TAIL_HOST_K
+            for prefix, dedup in (("v43m-r1", False), ("v43m-dd-r1", True))
+        }
+        self.assertEqual(set(spec["cells"]), set(expected))
+        self.assertEqual(len(spec["cells"]) * len(spec["arms"]) * len(spec["seeds"]), 240)
+        parser = campaign.build_parser()
+        for cell, (replay, dedup) in expected.items():
+            cflags = spec["cells"][cell]
+            self.assertEqual(cflags[cflags.index("--replay") + 1],
+                             f"sfpp/replays/{replay}", cell)
+            self.assertEqual(cflags[cflags.index("--source-fit") + 1],
+                             f"sfpp/replays/{replay}", cell)
+            self.assertTrue((ROOT / "replays" / replay).is_file(), replay)
+            for arm, aflags in spec["arms"].items():
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(opts.traffic_profile,
+                                 "westcoast-v4-3-relays-measured", (cell, arm))
+                self.assertEqual(opts.position_relay_dedup, dedup, (cell, arm))
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if dedup else "topology.json"), (cell, arm))
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", (cell, arm))
+                self.assertEqual(opts.rx_crc_share, 1.0, (cell, arm))
