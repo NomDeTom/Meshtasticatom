@@ -829,3 +829,75 @@ class CombinedLoadFitSpecs(unittest.TestCase):
         for name in COMBINED_SPECS:
             spec = self._spec(name)
             self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 50, name)
+
+
+INWORLD_AVAIL_SCALES = {"b125": 1.25, "b150": 1.5, "b200": 2.0}
+INWORLD_SHARES = {"sh25": 0.25, "sh50": 0.5, "sh75": 0.75}
+
+
+class InworldFixSpecs(unittest.TestCase):
+    """In-world proposals 1 (presence avail_base scale) and 2 (dedup share) specs."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_both_specs_schema_seeds_base_and_no_pinned_commit(self):
+        for name in ("v43m-inworld-avail-base", "v43m-inworld-dedup-share"):
+            spec = self._spec(name)
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+            self.assertEqual(spec["tool"], "campaign")
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertNotIn("commit", spec, name)
+            self.assertEqual(spec["base"][-4:],
+                             ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"], name)
+            self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6", name)
+
+    def test_presence_avail_base_scales_on_both_dedup_cells(self):
+        spec = self._spec("v43m-inworld-avail-base")
+        self.assertEqual(set(spec["arms"]),
+                         {"presence-m200-" + tag for tag in INWORLD_AVAIL_SCALES})
+        self.assertEqual(set(spec["cells"]), {"v43m-r1", "v43m-dd-r1"})
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 30)
+        parser = campaign.build_parser()
+        for cell, cflags in spec["cells"].items():
+            dedup = cell == "v43m-dd-r1"
+            self.assertEqual(cflags[cflags.index("--traffic-profile") + 1],
+                             "westcoast-v4-3-relays-measured", cell)
+            self.assertEqual(cflags[cflags.index("--replay") + 1],
+                             "sfpp/replays/v4-3-pooled-0006-all44-slot1.json", cell)
+            for arm, aflags in spec["arms"].items():
+                tag = arm.rsplit("-", 1)[-1]
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(opts.availability_field, "avail_base", arm)
+                self.assertEqual(opts.availability_k, 1, arm)
+                self.assertTrue(opts.availability_uniform_sources, arm)
+                self.assertEqual(opts.availability_scale, INWORLD_AVAIL_SCALES[tag], arm)
+                self.assertEqual(opts.position_relay_dedup, dedup, (cell, arm))
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if dedup else "topology.json"), (cell, arm))
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", (cell, arm))
+                self.assertEqual(opts.rx_crc_share, 1.0, (cell, arm))
+
+    def test_dedup_shares_on_the_three_dedup_on_lead_arms(self):
+        spec = self._spec("v43m-inworld-dedup-share")
+        want = {f"{lead}-{tag}" for lead in LEADS for tag in INWORLD_SHARES}
+        self.assertEqual(set(spec["arms"]), want)
+        self.assertEqual(list(spec["cells"]), ["v43m-dd-r1"])
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 45)
+        parser = campaign.build_parser()
+        cflags = spec["cells"]["v43m-dd-r1"]
+        self.assertIn("--position-relay-dedup", cflags)
+        self.assertNotIn("--position-relay-dedup-share", cflags)
+        for arm, aflags in spec["arms"].items():
+            lead = arm.rsplit("-", 1)[0]
+            tag = arm.rsplit("-", 1)[-1]
+            self.assertEqual(aflags[:len(LEAD_FLAGS[lead])], LEAD_FLAGS[lead], arm)
+            self.assertEqual(aflags[-2:], ["--position-relay-dedup-share",
+                                           str(INWORLD_SHARES[tag])], arm)
+            opts = parser.parse_args(spec["base"] + cflags + aflags)
+            self.assertTrue(opts.position_relay_dedup, arm)
+            self.assertEqual(opts.position_relay_dedup_share, INWORLD_SHARES[tag], arm)
+            self.assertTrue(opts.topology_file.endswith("topology-dedup.json"), arm)
+            self.assertEqual(opts.traffic_profile, "westcoast-v4-3-relays-measured", arm)
+            self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+            self.assertEqual(opts.rx_crc_share, 1.0, arm)
