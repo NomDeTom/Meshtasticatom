@@ -364,6 +364,81 @@ class Stage4SpecSet(unittest.TestCase):
                 self.assertTrue(0.0 <= float(share) <= 1.0, name)
 
 
+
+NEXT_FINE_K = (80, 96, 112)
+NEXT_COMBINED_K = (64, 96, 128, 256)
+NEXT_SPLITS = (2, 4, 8, 16, 32, 64)
+
+
+class OutsideReachNextSpecs(unittest.TestCase):
+    """Next outside-reach sweep: fine K, combined low-reach+K, dominant-source split."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_three_next_specs_schema_seeds_base_and_no_pinned_commit(self):
+        for name in ("v43m-outside-tail-hosts-fine",
+                     "v43m-outside-low-reach-tail-hosts",
+                     "v43m-outside-tail-source-split"):
+            spec = self._spec(name)
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1", name)
+            self.assertEqual(spec["tool"], "campaign", name)
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertEqual(set(spec["arms"]), set(LEADS), name)
+            for arm, flags in spec["arms"].items():
+                self.assertEqual(flags, LEAD_FLAGS[arm], (name, arm))
+            self.assertEqual(spec["base"][-4:],
+                             ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"])
+            self.assertNotIn("commit", spec, name)
+
+    def _check(self, name, expected, count):
+        spec = self._spec(name)
+        self.assertEqual(set(spec["cells"]), set(expected))
+        self.assertEqual(len(spec["cells"]) * len(spec["arms"]) * len(spec["seeds"]), count)
+        parser = campaign.build_parser()
+        for cell, cflags in spec["cells"].items():
+            dedup = "-dd-r1-" in cell or cell.startswith("v43m-dd-r1-")
+            replay = expected[cell]
+            self.assertEqual(cflags[cflags.index("--replay") + 1],
+                             f"sfpp/replays/{replay}", cell)
+            self.assertEqual(cflags[cflags.index("--source-fit") + 1],
+                             f"sfpp/replays/{replay}", cell)
+            self.assertTrue((ROOT / "replays" / replay).is_file(), replay)
+            for arm, aflags in spec["arms"].items():
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(opts.traffic_profile,
+                                 "westcoast-v4-3-relays-measured", (cell, arm))
+                self.assertEqual(opts.position_relay_dedup, dedup, (cell, arm))
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if dedup else "topology.json"))
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", (cell, arm))
+                self.assertEqual(opts.rx_crc_share, 1.0, (cell, arm))
+
+    def test_fine_k_spec(self):
+        expected = {}
+        for k in NEXT_FINE_K:
+            replay = f"v4-3-tail-hosts-k{k:03d}-all44-slot1.json"
+            for prefix in ("v43m-r1", "v43m-dd-r1"):
+                expected[f"{prefix}-tail-hosts-k{k:03d}"] = replay
+        self._check("v43m-outside-tail-hosts-fine", expected, 90)
+
+    def test_combined_low_reach_k_spec(self):
+        expected = {}
+        for k in NEXT_COMBINED_K:
+            replay = f"v4-3-low-reach-tail-hosts-k{k:03d}-all44-slot1.json"
+            for prefix in ("v43m-r1", "v43m-dd-r1"):
+                expected[f"{prefix}-low-reach-tail-hosts-k{k:03d}"] = replay
+        self._check("v43m-outside-low-reach-tail-hosts", expected, 120)
+
+    def test_split_source_spec(self):
+        expected = {}
+        for n in NEXT_SPLITS:
+            replay = f"v4-3-tail-hosts-k128-split{n:02d}-all44-slot1.json"
+            for prefix in ("v43m-r1", "v43m-dd-r1"):
+                expected[f"{prefix}-tail-source-split{n:02d}"] = replay
+        self._check("v43m-outside-tail-source-split", expected, 180)
+
+
 if __name__ == "__main__":
     unittest.main()
 
