@@ -93,6 +93,11 @@ class DefaultIsUnchanged(unittest.TestCase):
         # union and own TX / RX_ALL are not charged into it twice. Every chutil field in the
         # fixture therefore falls to the union value (archive channels 1.767, d19 p90 2.359);
         # the fixture is refreshed again for that intended fix, with no other field moving.
+        # Since the 2026-12-16 mid-bucket sampling fix (bug 8) the 6 x 10 s ring is sampled at
+        # tick + 5 s, matching firmware telemetry's 11/12 expectation instead of the boundary
+        # read's 5/6. Every chutil field in the fixture rises by 11/10 (archive channels 1.966,
+        # d19 p90 2.514), and the hourly TX ring's tiny tick-phase bias moves the airutil fields
+        # by at most ~0.001 pp; the fixture is refreshed again for these intended fix values.
         here = os.path.dirname(__file__)
         with open(
             os.path.join(here, "fixtures", "relaycost_default_2ba69c48.json"),
