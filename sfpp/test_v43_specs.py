@@ -366,3 +366,99 @@ class FirmwareSplitRerunSpecs(unittest.TestCase):
                     opts = parser.parse_args(base + cflags + aflags)
                     self.assertEqual(opts.rx_busy_mode, "firmware-split", (name, cell, arm))
                     self.assertEqual(opts.rx_crc_share, 1.0, (name, cell, arm))
+
+
+LEADS = ("presence-m200", "packet-m125", "packet-m150")
+LOAD_CELLS = ("v43m-dd-r1", "v43m-r1")
+LEAD_FLAGS = {
+    "presence-m200": ["--availability-field", "avail", "--availability-k", "1",
+                      "--availability-uniform-sources", "--availability-scale", "2.00"],
+    "packet-m125": ["--availability-field", "avail_base", "--availability-k", "1",
+                    "--availability-uniform-sources", "--availability-scale", "1.25"],
+    "packet-m150": ["--availability-field", "avail_base", "--availability-k", "1",
+                    "--availability-uniform-sources", "--availability-scale", "1.50"],
+}
+UNSEEN_STEPS = {"u000": 0.0, "u025": 0.25, "u050": 0.5, "u075": 0.75, "u100": 1.0}
+UNMEASURED_STEPS = {"f02": 2.0, "f04": 4.0, "f06": 6.0, "f08": 8.0}
+
+
+class LoadDialSpecs(unittest.TestCase):
+    """The load-first A/B on the six fixed lead arms: unseen scale and unmeasured fade."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_both_specs_have_the_six_lead_cells_and_five_seeds(self):
+        for name in ("v43m-load-unseen-scale", "v43m-load-unmeasured-links"):
+            spec = self._spec(name)
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+            self.assertEqual(spec["tool"], "campaign")
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertEqual(sorted(spec["cells"]), list(LOAD_CELLS), name)
+            self.assertEqual(
+                spec["base"][-4:],
+                ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+                name,
+            )
+            self.assertNotIn("commit", spec, name)
+            self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6", name)
+
+    def test_unseen_scale_arm_grid_and_dial(self):
+        spec = self._spec("v43m-load-unseen-scale")
+        want = {f"{lead}-{step}" for lead in LEADS for step in UNSEEN_STEPS}
+        self.assertEqual(set(spec["arms"]), want)
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(SEEDS), 150)
+        parser = campaign.build_parser()
+        target = "sfpp/targets/unseen-traffic-v43.json"
+        for cell, cflags in spec["cells"].items():
+            for arm, aflags in spec["arms"].items():
+                lead, step = arm.rsplit("-", 1)
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertIn("--unseen-traffic-scale", aflags)
+                self.assertEqual(opts.unseen_traffic_scale, UNSEEN_STEPS[step], arm)
+                if UNSEEN_STEPS[step] > 0:
+                    self.assertEqual(aflags[aflags.index("--unseen-traffic-target-file") + 1],
+                                     target, arm)
+                    self.assertEqual(opts.unseen_traffic_target_file, target, arm)
+                else:
+                    self.assertNotIn("--unseen-traffic-target-file", aflags, arm)
+                self.assertEqual(
+                    opts.availability_field,
+                    "avail" if lead.startswith("presence") else "avail_base",
+                    arm,
+                )
+                self.assertEqual(opts.availability_k, 1, arm)
+                self.assertTrue(opts.availability_uniform_sources, arm)
+                self.assertEqual(opts.position_relay_dedup, cell == "v43m-dd-r1", arm)
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if cell == "v43m-dd-r1" else "topology.json"
+                ), arm)
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+                self.assertEqual(opts.rx_crc_share, 1.0, arm)
+
+    def test_unmeasured_links_arm_grid_and_dial(self):
+        spec = self._spec("v43m-load-unmeasured-links")
+        want = {f"{lead}-{step}" for lead in LEADS for step in UNMEASURED_STEPS}
+        self.assertEqual(set(spec["arms"]), want)
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(SEEDS), 120)
+        parser = campaign.build_parser()
+        for cell, cflags in spec["cells"].items():
+            for arm, aflags in spec["arms"].items():
+                lead, step = arm.rsplit("-", 1)
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertIn("--unmeasured-links", aflags)
+                self.assertTrue(opts.unmeasured_links, arm)
+                self.assertEqual(opts.unmeasured_density, 1.0, arm)
+                self.assertEqual(opts.unmeasured_fade_db, UNMEASURED_STEPS[step], arm)
+                self.assertEqual(opts.unmeasured_shadow_db, 18.728, arm)
+                self.assertEqual(
+                    aflags[:len(LEAD_FLAGS[lead])], LEAD_FLAGS[lead], arm
+                )
+                self.assertEqual(opts.position_relay_dedup, cell == "v43m-dd-r1", arm)
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+                self.assertEqual(opts.rx_crc_share, 1.0, arm)
+
+    def test_the_unseen_target_file_is_present_and_named(self):
+        d = json.loads((ROOT / "targets" / "unseen-traffic-v43.json").read_text())
+        self.assertEqual(set(d["targets"]), {"14", "17", "73", "138", "150"})
+        self.assertAlmostEqual(sum(d["targets"].values()), 18.10, places=2)
