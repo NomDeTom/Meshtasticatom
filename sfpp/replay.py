@@ -5,7 +5,9 @@ comes from the port number, and a proxy packet keeps the hop limit it had left w
 it entered the world. The schedule is installed on the generator by the campaign.
 """
 
+import hashlib
 import json
+import math
 
 BROADCAST = 0xFFFFFFFF
 
@@ -43,15 +45,64 @@ def schedule(generator, duration_ms):
     _schedule(generator, duration_ms, lambda packet: True)
 
 
-def schedule_proxy_tail(generator, duration_ms):
+def _outside_row(packet):
+    return bool(packet.get("proxy") or packet.get("tail") or packet.get("synthetic"))
+
+
+def _invisible_clones(scale, row, packet):
+    """How many invisible copies of one replay row this scale asks for.
+
+    Deterministic per row, no shared RNG: integer part always, fractional part by a
+    hash draw from the row's identity. The copies keep the row's source and host.
+    """
+    if scale <= 0.0:
+        return 0
+    whole = int(math.floor(scale))
+    frac = scale - whole
+    count = whole
+    if frac > 0.0:
+        key = "invisible-replay|%d|%r|%r|%r" % (
+            row, packet.get("t"), packet.get("src"), packet.get("source_id"))
+        digest = hashlib.blake2b(key.encode("utf-8"), digest_size=8).digest()
+        draw = int.from_bytes(digest, "little") / float(1 << 64)
+        if draw < frac:
+            count += 1
+    return count
+
+
+def _schedule_invisible_outside(generator, duration_ms, scale):
+    if scale <= 0.0:
+        return
+    data = generator.replay
+    start = data["window"][0]
+    for row, packet in enumerate(data["packets"]):
+        if not _outside_row(packet):
+            continue
+        when = round((packet["t"] - start) * 1000.0, 6)
+        if when < 0.0 or when >= duration_ms:
+            continue
+        for _copy in range(_invisible_clones(scale, row, packet)):
+            generator.mesh.at(
+                when,
+                lambda packet=packet: emit(
+                    generator, packet, replay_row=None, invisible=True
+                ),
+            )
+
+
+def schedule_outside_invisible(generator, duration_ms, scale):
+    """Lay invisible copies of the replay's outside rows onto the mesh."""
+    _schedule_invisible_outside(generator, duration_ms, scale)
+
+
+def schedule_proxy_tail(generator, duration_ms, invisible_scale=0.0):
     """Inject the replay's outside rows and synthetic emitters on top of the generator."""
-    _schedule(
-        generator,
-        duration_ms,
-        lambda packet: bool(
-            packet.get("proxy") or packet.get("tail") or packet.get("synthetic")
-        ),
-    )
+    def keep(packet):
+        return _outside_row(packet)
+
+    _schedule(generator, duration_ms, keep)
+    if invisible_scale > 0.0:
+        _schedule_invisible_outside(generator, duration_ms, invisible_scale)
 
 
 def row_origin_class(mesh, packet):
@@ -65,9 +116,9 @@ def row_origin_class(mesh, packet):
     return mesh.node_origin_class(packet["src"])
 
 
-def emit(generator, packet, replay_row=None):
+def emit(generator, packet, replay_row=None, invisible=False):
     kind = packet.get("kind") or REPLAY_KIND.get(packet["portnum"], "other")
-    origin_class = row_origin_class(generator.mesh, packet)
+    origin_class = "invisible" if invisible else row_origin_class(generator.mesh, packet)
     source_ref = packet.get("source_id")
     refusal = {}
     position_fields = {}
@@ -90,9 +141,16 @@ def emit(generator, packet, replay_row=None):
         origin_class=origin_class,
         source_ref=source_ref,
         replay_row=replay_row,
+        invisible=invisible,
         **position_fields,
         refusal=refusal,
     )
+    if invisible:
+        if out is None:
+            return
+        if generator.warmup_until_ms and generator.mesh.now < generator.warmup_until_ms:
+            generator.warmup_ids.add(out.id)
+        return
     callback = getattr(generator, "replay_attempt_callback", None)
     if callback is not None and replay_row is not None:
         callback(

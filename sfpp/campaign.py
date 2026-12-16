@@ -2193,15 +2193,28 @@ class Campaign:
                 getattr(opts, "traffic_profile", None)
                 and getattr(opts, "source_fit", None)
             )
+            invisible_scale = float(
+                getattr(opts, "invisible_traffic_scale", 0.0) or 0.0
+            )
             if self.replay_injection:
                 generated = self.generator.schedule
 
-                def schedule_with_outside(generator, duration_ms, _generated=generated):
+                def schedule_with_outside(generator, duration_ms, _generated=generated,
+                                          _invisible_scale=invisible_scale):
                     _generated(duration_ms)
-                    replay_mod.schedule_proxy_tail(generator, duration_ms)
+                    replay_mod.schedule_proxy_tail(
+                        generator, duration_ms, invisible_scale=_invisible_scale)
 
                 self.generator.schedule = types.MethodType(
                     schedule_with_outside, self.generator)
+            elif invisible_scale > 0.0:
+                def schedule_with_invisible_outside(generator, duration_ms,
+                                                     _scale=invisible_scale):
+                    replay_mod.schedule(generator, duration_ms)
+                    replay_mod.schedule_outside_invisible(generator, duration_ms, _scale)
+
+                self.generator.schedule = types.MethodType(
+                    schedule_with_invisible_outside, self.generator)
             else:
                 self.generator.schedule = types.MethodType(
                     replay_mod.schedule, self.generator)
@@ -12887,7 +12900,8 @@ def build_parser():
         help="add an invisible twin of every broadcast class at this multiple of its visible "
         "rate: on air and relayed, counted in chutil/airutil, but never uplinked, so it never "
         "enters observer_packets or the Target 1/3 counts (private-channel / PKI / unflagged "
-        "traffic). 0 disables it",
+        "traffic). On replay runs it also clones the replay outside rows at the same scale, "
+        "keeping their source and host mix. 0 disables it",
     )
     ap.add_argument(
         "--source-fit",
