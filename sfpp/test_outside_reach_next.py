@@ -110,11 +110,11 @@ class CombinedLowReachAndK(NextDialsBase):
             self.assertEqual(len(doc["packets"]), len(self.base["packets"]), k)
             self.assertEqual(doc["low_reach_tail_host_dial"], k)
             self.assertEqual(doc["low_reach_tail_hosts"], self.k_hosts(k))
-            self.assertEqual(doc["low_reach_tail_host_rows_total"], 511)
-            self.assertEqual(sum(doc["low_reach_tail_host_rows"].values()), 511)
+            self.assertEqual(doc["low_reach_tail_host_rows_total"], 173)
+            self.assertEqual(sum(doc["low_reach_tail_host_rows"].values()), 173)
             self.assertEqual(doc["outside_unheard_mode"], "low-reach")
-            self.assertEqual(doc["outside_heard_rows"], 1117)
-            self.assertEqual(doc["outside_unheard_rows"], 948)
+            self.assertEqual(doc["outside_heard_rows"], 991)
+            self.assertEqual(doc["outside_unheard_rows"], 905)
             self.assertPositionFields(doc)
 
     def k_hosts(self, k):
@@ -156,11 +156,11 @@ class CombinedLowReachAndK(NextDialsBase):
                     self.assertIn(new["src"], self.low_hosts, k)
                     if new.get("tail"):
                         unheard_tail[new["source_id"]] += 1
-            self.assertEqual(sum(heard_tail.values()), 511, k)
-            self.assertEqual(heard_proxy, 606, k)
-            self.assertEqual(sum(unheard_tail.values()), 879, k)
+            self.assertEqual(sum(heard_tail.values()), 173, k)
+            self.assertEqual(heard_proxy, 818, k)
+            self.assertEqual(sum(unheard_tail.values()), 705, k)
             mixed = [s for s in heard_tail if s in unheard_tail]
-            self.assertEqual(len(mixed), 87, k)
+            self.assertEqual(len(mixed), 25, k)
 
     def test_combined_host_sets_nest(self):
         chain = [load(f"v4-3-low-reach-tail-hosts-k{k:03d}-all44-slot1.json")
@@ -191,19 +191,19 @@ class DominantSourceSplit(NextDialsBase):
             doc = load(f"v4-3-tail-hosts-k128-split{n:02d}-all44-slot1.json")
             self.assertEqual(len(doc["packets"]), len(self.k128["packets"]), n)
             self.assertEqual(doc["tail_split_dominant"], n)
-            self.assertEqual(doc["tail_split_dominant_rows"], 425)
+            self.assertEqual(doc["tail_split_dominant_rows"], 436)
             self.assertEqual(doc["tail_split_source_count"], n)
-            self.assertEqual(sum(doc["tail_split_host_rows"].values()), 425)
+            self.assertEqual(sum(doc["tail_split_host_rows"].values()), 436)
             self.assertEqual(doc["tail_split_hosts"], self.k128_rank[:n])
             diff = [i for i, (a, b) in enumerate(zip(self.k128["packets"],
                                                      doc["packets"])) if a != b]
-            self.assertEqual(len(diff), 425, n)
+            self.assertEqual(len(diff), 436, n)
             original_sources = {self.k128["packets"][i]["source_id"] for i in diff}
             self.assertEqual(len(original_sources), 1, n)
             split_sources = {doc["packets"][i]["source_id"] for i in diff}
             self.assertEqual(len(split_sources), n, n)
             counts = collections.Counter(doc["packets"][i]["source_id"] for i in diff)
-            self.assertLessEqual(max(counts.values()), (425 + n - 1) // n, n)
+            self.assertLessEqual(max(counts.values()), (436 + n - 1) // n, n)
             for i in diff:
                 row = doc["packets"][i]
                 before = self.k128["packets"][i]

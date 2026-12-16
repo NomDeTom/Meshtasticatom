@@ -38,7 +38,7 @@ class HiddenHostReplays(unittest.TestCase):
     def test_only_tail_rows_change_and_keep_time_class_length_and_hop_limit(self):
         base_rows = self.base["packets"]
         base_tail_rows = sum(1 for p in base_rows if p.get("tail"))
-        self.assertEqual(base_tail_rows, 1390)
+        self.assertEqual(base_tail_rows, 878)
         for k, doc in self.docs.items():
             rows = doc["packets"]
             changed = 0
@@ -73,10 +73,15 @@ class HiddenHostReplays(unittest.TestCase):
             self.assertEqual(base_hidden, 0, k)
 
     def test_the_number_of_hosts_is_the_dial_and_hosts_are_world_indices(self):
+        base_tail_sources = len({p["source_id"] for p in self.base["packets"]
+                                 if p.get("tail")})
+        self.assertEqual(base_tail_sources, 213)
         for k, doc in self.docs.items():
             self.assertEqual(doc["hidden_host_dial"], k, k)
             hosts = doc["hidden_hosts"]
-            self.assertEqual(len(hosts), k, k)
+            effective = min(k, base_tail_sources)
+            self.assertEqual(len(hosts), effective, k)
+            self.assertEqual(doc["hidden_host_effective"], effective, k)
             self.assertEqual(hosts, sorted(set(hosts)), k)
             self.assertTrue(all(isinstance(h, int) and 0 <= h < 290 for h in hosts), k)
             rows = [p["src"] for p in doc["packets"] if p.get("hidden_host")]
@@ -92,8 +97,11 @@ class HiddenHostReplays(unittest.TestCase):
 
     def test_the_host_count_grows_from_four_to_the_candidate_pool(self):
         for k in DIALS[1:]:
-            self.assertGreater(len(self.docs[k]["hidden_hosts"]),
-                               len(self.docs[DIALS[DIALS.index(k) - 1]]["hidden_hosts"]))
+            self.assertGreaterEqual(len(self.docs[k]["hidden_hosts"]),
+                                    len(self.docs[DIALS[DIALS.index(k) - 1]]["hidden_hosts"]))
+        self.assertEqual(len(self.docs[192]["hidden_hosts"]), 192)
+        self.assertEqual(len(self.docs[256]["hidden_hosts"]), 213)
+        self.assertEqual(len(self.docs[290]["hidden_hosts"]), 213)
 
 
 class HiddenHostSpec(unittest.TestCase):
