@@ -1,0 +1,130 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "v43m-inworld-fitpool-profile",
+ "question": "In-world proposal 4 A/B: on the six fixed real-rate lead arms and both dedup cells, does the fit-pool profile (nodes 0-249 node_rates regenerated from the 48 h v4-3 fit pool for every on-air class, measured relay rates unchanged at 250-289, source-fit active set aligned to the 262 capture senders) bring per-sender offered rates, unique delivered packets and gateway pairs closer to the capture than the existing westcoast-v4-3-relays-measured profile, at 6 h and firmware-split CRC share 1.0?",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "seeds": [
+  7,
+  11,
+  13,
+  17,
+  19
+ ],
+ "base": [
+  "--hours",
+  "6",
+  "--warmup-hours",
+  "0",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--no-position-floor",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--rx-busy-mode",
+  "firmware-split",
+  "--rx-crc-share",
+  "1.0"
+ ],
+ "cells": {
+  "v43m-r1": [
+   "--topology-file",
+   "sfpp/worlds/290_westcoast-v4-3-relays/topology.json",
+   "--source-fit",
+   "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
+   "--replay",
+   "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
+   "--no-position-relay-dedup"
+  ],
+  "v43m-dd-r1": [
+   "--topology-file",
+   "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json",
+   "--source-fit",
+   "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
+   "--replay",
+   "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
+   "--position-relay-dedup"
+  ]
+ },
+ "arms": {
+  "presence-m200-measured": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00"
+  ],
+  "presence-m200-fitpool": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured-fitpool"
+  ],
+  "packet-m125-measured": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.25"
+  ],
+  "packet-m125-fitpool": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.25",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured-fitpool"
+  ],
+  "packet-m150-measured": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50"
+  ],
+  "packet-m150-fitpool": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50",
+   "--traffic-profile",
+   "westcoast-v4-3-relays-measured-fitpool"
+  ]
+ },
+ "decision": "Proposal 4 treated as a defect: all on-air node_rates for nodes 0-249 from the v4-3 48 h fit pool and source-fit active set aligned to the capture senders, as new profile westcoast-v4-3-relays-measured-fitpool beside the old measured profile. A/B has measured and fitpool arms for the six fixed lead arms on both dedup cells, five seeds, 6 h; ref left for dispatch after the c863c37 chain; no pinned commit; report per-sender offered/capture error, unique packets, gateway pairs, extreme sender gateways per packet, relayed copies, router A/C, chutil and hearings; decide after A/B whether fitpool replaces measured; no arm is judged here."
+}

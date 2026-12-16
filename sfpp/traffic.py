@@ -1121,6 +1121,8 @@ for _lp in sorted((Path(__file__).resolve().parent / "profiles").glob("*nobit-fi
     _PROFILES[_lp.stem] = load_profile(_lp.stem)
 for _lp in sorted((Path(__file__).resolve().parent / "profiles").glob("*relays-measured.json")):
     _PROFILES[_lp.stem] = load_profile(_lp.stem)
+for _lp in sorted((Path(__file__).resolve().parent / "profiles").glob("*fitpool.json")):
+    _PROFILES[_lp.stem] = load_profile(_lp.stem)
 PROFILES = tuple(_PROFILES)
 
 
@@ -1129,13 +1131,17 @@ def observed_mix(name):
     return mix_for_profile(name)
 
 
-def apply_source_fit(mesh, path, in_world=None, hop_map=None):
+def apply_source_fit(mesh, path, in_world=None, hop_map=None, profile=None):
     """Use the fit window's measured per-source hop_start and active-source set.
 
     The fit window is the only source: a held-out replay is refused. Sources absent from the
     window originate nothing (relay-only), and each active source's configured hop limit is the
     mode of its measured hop_limit. A dense-world index map translates the replay's old src
     indices and drops removed senders; `in_world` then defaults to the map's new in-world count.
+    A profile may declare `source_fit_active_senders` (the capture sender set that the profile's
+    per-node rates cover); when present it replaces the replay-derived active set so senders
+    with only non-broadcast capture traffic are not made relay-only. Profiles without that key
+    keep the legacy replay-derived set byte-identical.
     """
     path = Path(path)
     if path.name.endswith("heldout-replay.json"):
@@ -1185,6 +1191,17 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None):
         for src, values in by_source.items()
     }
     active = set(by_source)
+    declared = None if profile is None else profile.get("source_fit_active_senders")
+    if declared is not None:
+        active = set()
+        for value in declared:
+            index = int(value)
+            if index < 0 or index >= len(mesh.nodes):
+                raise ValueError(
+                    "source_fit_active_senders entry outside this world: "
+                    f"{index} of {len(mesh.nodes)} nodes"
+                )
+            active.add(index)
     if mesh.node_hop_limit is None:
         mesh.node_hop_limit = [3] * len(mesh.nodes)
     for src, hop in hops.items():
@@ -1198,6 +1215,8 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None):
         "active_sources": len(active),
         "source_hop_start": {str(src): hop for src, hop in sorted(hops.items())},
     }
+    if declared is not None:
+        mesh.source_fit_setup["active_senders_from_profile"] = True
     return mesh.source_fit_setup
 
 
