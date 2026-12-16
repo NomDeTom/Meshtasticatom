@@ -627,6 +627,62 @@ def validate_rx_busy_options(opts):
     )
 
 
+def _unseen_traffic_scale(text):
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from exc
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"must be in 0..1, not {text!r}")
+    return value
+
+
+def load_unseen_traffic_targets(path):
+    """Load the per-node unseen-traffic target map (channel-time points at scale 1)."""
+    if not path:
+        raise ValueError("--unseen-traffic-scale > 0 needs --unseen-traffic-target-file")
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"cannot read unseen-traffic target file {path}: {exc}") from exc
+    except ValueError as exc:
+        raise ValueError(f"invalid unseen-traffic target file {path}: {exc}") from exc
+    raw = data.get("targets") if isinstance(data, dict) and "targets" in data else data
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("unseen-traffic target file must carry a non-empty targets map")
+    targets = {}
+    for key, value in raw.items():
+        try:
+            index = int(key)
+        except (TypeError, ValueError):
+            raise ValueError(f"unseen-traffic target node index is not an integer: {key!r}")
+        try:
+            val = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"unseen-traffic target for node {index} is not a number")
+        if not math.isfinite(val) or not 0.0 <= val <= 100.0:
+            raise ValueError(
+                f"unseen-traffic target for node {index} must be in 0..100, not {value!r}"
+            )
+        targets[index] = val
+    return targets
+
+
+def _unseen_targets_for(opts):
+    scale = float(getattr(opts, "unseen_traffic_scale", 0.0) or 0.0)
+    if scale <= 0.0:
+        return M.validate_unseen_traffic(scale, {})
+    targets = load_unseen_traffic_targets(
+        getattr(opts, "unseen_traffic_target_file", None)
+    )
+    return M.validate_unseen_traffic(scale, targets)
+
+
+def validate_unseen_traffic_options(opts):
+    """Validate the load-only unseen-traffic dial before a run starts."""
+    _unseen_targets_for(opts)
+
+
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
@@ -730,9 +786,12 @@ BREAKDOWN_KEYS = ("own_tx", "rx_first", "rx_dup", "rx_all", "background")
 def mean_breakdown(samples):
     """Average each channel-utilisation category over the run's samples for one node."""
     n = len(samples)
+    keys = list(BREAKDOWN_KEYS)
+    if any("rx_unseen" in s for s in samples):
+        keys.append("rx_unseen")
     if not n:
-        return {k: None for k in BREAKDOWN_KEYS}
-    return {k: round(sum(s.get(k, 0.0) for s in samples) / n, 4) for k in BREAKDOWN_KEYS}
+        return {k: None for k in keys}
+    return {k: round(sum(s.get(k, 0.0) for s in samples) / n, 4) for k in keys}
 
 
 def router_trace_rows(nodes, util_samples, breakdown_samples, gate_blocks=None):
@@ -1801,6 +1860,7 @@ class Campaign:
             role_placement = "degree"
         availability_values, availability_sources = _availability_field_pair(
             self.scenario, getattr(opts, "availability_field", "avail"))
+        unseen_scale, unseen_targets = _unseen_targets_for(opts)
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -1873,6 +1933,8 @@ class Campaign:
             availability_class_scale=_availability_class_scale(opts),
             rx_busy_mode=getattr(opts, "rx_busy_mode", "legacy"),
             rx_crc_share=float(getattr(opts, "rx_crc_share", 0.0) or 0.0),
+            unseen_traffic_scale=unseen_scale,
+            unseen_traffic_targets=unseen_targets,
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -1927,6 +1989,7 @@ class Campaign:
             duty_cycle_percent=duty_cycle_percent,
             region_name=self.region,
         )
+        self.mesh.unseen_traffic_horizon_ms = float(opts.hours) * 3600_000.0
         noise_db = float(getattr(opts, "receiver_noise_db", 0.0) or 0.0)
         if noise_db:
             which = getattr(opts, "receiver_noise_roles", "routers")
@@ -12602,6 +12665,21 @@ def build_parser():
         "Default 0",
     )
     ap.add_argument(
+        "--unseen-traffic-scale",
+        dest="unseen_traffic_scale",
+        type=_unseen_traffic_scale,
+        default=0.0,
+        help="scale (0-1) of load-only external frames charged as rx_unseen busy time from a "
+        "per-node target map; 0 is off and leaves every other path unchanged. Default 0",
+    )
+    ap.add_argument(
+        "--unseen-traffic-target-file",
+        dest="unseen_traffic_target_file",
+        default=None,
+        help="JSON mapping world node indices to target channel-time points at scale 1; "
+        "required when --unseen-traffic-scale > 0",
+    )
+    ap.add_argument(
         "--position-floor",
         dest="position_floor",
         action=argparse.BooleanOptionalAction,
@@ -14278,6 +14356,7 @@ def main(argv=None):
     try:
         validate_availability_options(opts)
         validate_rx_busy_options(opts)
+        validate_unseen_traffic_options(opts)
     except ValueError as exc:
         parser.error(str(exc))
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran

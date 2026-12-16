@@ -1,0 +1,13 @@
+{
+ "schema": "sfpp-unseen-traffic-targets-v1",
+ "world": "290_westcoast-v4-3-relays",
+ "units": "channel-time points at scale 1 (percent of wall time)",
+ "basis": "central other-channel/undecodable residual after duplicate and no-bit terms at the five panel gateways, 2026-12-16",
+ "targets": {
+  "14": 2.45,
+  "17": 8.52,
+  "73": 1.66,
+  "138": 2.05,
+  "150": 3.42
+ }
+}

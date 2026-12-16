@@ -680,6 +680,8 @@ rather than what it simulates:
 | `--reception-bin-s` | 0 | bin reception and load into windows of this many **simulated** seconds and keep the series, so a diurnal cycle is readable rather than averaged away. 3600 suits a multi-day run; 0 disables it |
 | `--mesh-map`  | off     | draw an SVG map of this run's mesh beside the JSON. **Off by default because it is one file per run** - a Batumi map is about 250 kB, and a swept round is hundreds of runs. Needs `--out` |
 | `--frame-trace` | -   | write one ndjson line per transmission from the delivery model: `tx_node`, packet id, kind, length, start/end and each audience node's outcome (`received`, `ignored_relay`, `collision`, `half_duplex`, `phy`, `noise_floor`, `offline`). Off by default |
+| `--unseen-traffic-scale` | 0 | load-only external frames charged as the `rx_unseen` breakdown category from a per-node target map, in deterministic hash order and without using the shared RNG; 0 is off and leaves the channel rings and report keys unchanged |
+| `--unseen-traffic-target-file` | - | JSON mapping world node indices to target channel-time points at scale 1; required when `--unseen-traffic-scale` is above 0 |
 
 ---
 
