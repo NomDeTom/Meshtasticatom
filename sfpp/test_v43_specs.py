@@ -335,3 +335,34 @@ class RxBusySplitSpec(unittest.TestCase):
                 else:
                     self.assertEqual(opts.rx_busy_mode, "firmware-split")
                     self.assertEqual(opts.rx_crc_share, expected_share[mode])
+
+
+class FirmwareSplitRerunSpecs(unittest.TestCase):
+    """The 17 v4-3 re-run specs use firmware-split accounting with full CRC share."""
+
+    NAMES = (
+        "v43m-r1-cmp-packet", "v43m-r1-cmp-presence",
+        "v43m-dd-r1-cmp-packet", "v43m-dd-r1-cmp-presence",
+        "v43m-cmp-global", "v43m-cmp-packet", "v43m-cmp-presence",
+        "v43m-dd-cmp-global", "v43m-dd-cmp-packet", "v43m-dd-cmp-presence",
+        "v43m-dds-cmp-global", "v43m-dds-cmp-packet", "v43m-dds-cmp-presence",
+        "v43-cmp-global", "v43-cmp-packet", "v43-cmp-presence",
+        "v43-hidden-hosts-r1",
+    )
+
+    def test_every_rerun_spec_parses_to_firmware_split_with_share_one(self):
+        parser = campaign.build_parser()
+        self.assertEqual(len(self.NAMES), 17)
+        for name in self.NAMES:
+            spec = json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+            base = spec["base"]
+            self.assertEqual(
+                base[-4:],
+                ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+                name,
+            )
+            for cell, cflags in spec["cells"].items():
+                for arm, aflags in spec["arms"].items():
+                    opts = parser.parse_args(base + cflags + aflags)
+                    self.assertEqual(opts.rx_busy_mode, "firmware-split", (name, cell, arm))
+                    self.assertEqual(opts.rx_crc_share, 1.0, (name, cell, arm))
