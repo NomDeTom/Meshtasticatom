@@ -259,6 +259,111 @@ class RealRateReplaySpecs(unittest.TestCase):
             self.assertNotIn("--source-hop-map", spec["base"] + args, name)
 
 
+
+INVISIBLE_REPLAY_STEPS = {
+    "s050": 0.5, "s100": 1.0, "s150": 1.5,
+    "s200": 2.0, "s250": 2.5, "s300": 3.0,
+}
+
+
+class RouterAirutilInvisibleSpecs(unittest.TestCase):
+    """Stage-4 load dial: invisible twins plus cloned replay outside rows."""
+
+    def _spec(self):
+        return json.loads((ROOT / "campaigns" / "v43m-load-invisible-replay.json").read_text())
+
+    def test_spec_schema_seeds_base_and_cells(self):
+        spec = self._spec()
+        self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(sorted(spec["cells"]), ["v43m-dd-r1", "v43m-r1"])
+        self.assertEqual(
+            spec["base"][-4:],
+            ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+        )
+        self.assertNotIn("commit", spec)
+        self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6")
+
+    def test_arm_grid_and_scale_dial(self):
+        spec = self._spec()
+        want = {f"{lead}-{step}" for lead in LEADS for step in INVISIBLE_REPLAY_STEPS}
+        self.assertEqual(set(spec["arms"]), want)
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(SEEDS), 180)
+        parser = campaign.build_parser()
+        for cell, cflags in spec["cells"].items():
+            self.assertEqual(cflags[cflags.index("--replay") + 1],
+                             "sfpp/replays/v4-3-pooled-0006-all44-slot1.json", cell)
+            for arm, aflags in spec["arms"].items():
+                lead, step = arm.rsplit("-", 1)
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertIn("--invisible-traffic-scale", aflags)
+                self.assertEqual(opts.invisible_traffic_scale,
+                                 INVISIBLE_REPLAY_STEPS[step], arm)
+                self.assertEqual(opts.availability_field,
+                                 "avail" if lead.startswith("presence") else "avail_base",
+                                 arm)
+                self.assertEqual(aflags[:len(LEAD_FLAGS[lead])],
+                                 LEAD_FLAGS[lead], arm)
+                self.assertEqual(opts.position_relay_dedup,
+                                 cell == "v43m-dd-r1", arm)
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if cell == "v43m-dd-r1" else "topology.json"
+                ), arm)
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+                self.assertEqual(opts.rx_crc_share, 1.0, arm)
+
+
+
+STAGE4_OUTSIDE_VARIANTS = (
+    "v4-3-outside-unheard-low-reach-all44-slot1.json",
+    "v4-3-outside-unheard-drop-all44-slot1.json",
+    "v4-3-tail-hosts-k004-all44-slot1.json",
+    "v4-3-tail-hosts-k016-all44-slot1.json",
+    "v4-3-tail-hosts-k064-all44-slot1.json",
+    "v4-3-tail-hosts-k128-all44-slot1.json",
+    "v4-3-tail-hosts-k256-all44-slot1.json",
+)
+
+
+class Stage4SpecSet(unittest.TestCase):
+    """Stage 4 runs the invisible-traffic dial beside the fixed outside-reach sweeps."""
+
+    def test_stage4_specs_include_both_outside_sweeps_and_the_invisible_dial(self):
+        names = (
+            "v43m-load-invisible-replay",
+            "v43m-outside-unheard",
+            "v43m-outside-tail-hosts",
+        )
+        for name in names:
+            spec = json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1", name)
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertNotIn("commit", spec, name)
+            self.assertEqual(
+                spec["base"][-4:],
+                ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+                name,
+            )
+        for name in ("v43m-outside-unheard", "v43m-outside-tail-hosts"):
+            spec = json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+            for cell, flags in spec["cells"].items():
+                replay = flags[flags.index("--replay") + 1]
+                self.assertIn(replay.split("/")[-1], STAGE4_OUTSIDE_VARIANTS, cell)
+
+    def test_stage4_outside_variants_carry_bug7_position_fields(self):
+        for name in STAGE4_OUTSIDE_VARIANTS:
+            doc = json.loads((ROOT / "replays" / name).read_text())
+            outside = [row for row in doc["packets"]
+                       if row.get("proxy") or row.get("tail")]
+            self.assertTrue(outside, name)
+            for row in outside:
+                self.assertEqual(row.get("position_key"), row.get("source_id"), name)
+                self.assertIn("position_change_share", row, name)
+                share = row["position_change_share"]
+                self.assertTrue(0.0 <= float(share) <= 1.0, name)
+
+
 if __name__ == "__main__":
     unittest.main()
 
