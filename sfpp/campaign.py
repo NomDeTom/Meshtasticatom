@@ -10330,6 +10330,12 @@ class Campaign:
         """Every node's channel utilisation, on a cadence, for the run's own mean.
 
         Half the firmware's window, and air-util-TX beside it as a different measurement - MODEL.md.
+        Sample in the middle of each 10 s bucket, not on its boundary. AirTime::channelUtilizationPercent
+        reads the raw sum of the six-bucket ring including the partly filled current bucket (firmware
+        airtime.cpp:163-169; telemetry arrives at an arbitrary phase), so a steady busy fraction reads
+        11/12 of the true 60 s mean on average; a boundary read after rotation sees only 5/6. The same
+        phase also gives utilizationTXPercent its firmware average: current partial minute plus 59 full
+        minutes = 119/120 of the hour instead of sampling every minute boundary at 59/60.
         """
         self._util_samples = [[] for _ in self.mesh.nodes]
         self._tx_util_samples = [[] for _ in self.mesh.nodes]
@@ -10350,7 +10356,7 @@ class Campaign:
                 )
             self.mesh.at(self.mesh.now + interval_ms, tick)
 
-        self.mesh.at(interval_ms, tick)
+        self.mesh.at(interval_ms / 2.0, tick)
 
     def _start_counter_sampling(self):
         """Read the cumulative counters at each bin boundary, so a per-bin figure is a difference.
