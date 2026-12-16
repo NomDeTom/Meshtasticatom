@@ -2480,6 +2480,38 @@ def _rx_crc_uniform(tx_node, rx, packet_id, start, end, channel=0):
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
+UNSEEN_TRAFFIC_FRAME_BYTES = 40
+
+
+def validate_unseen_traffic(unseen_traffic_scale=0.0, unseen_traffic_targets=None):
+    """Validate the unseen-traffic dial and its per-node target map (channel-time points)."""
+    scale = float(unseen_traffic_scale)
+    if not 0.0 <= scale <= 1.0:
+        raise ValueError(f"unseen-traffic-scale must be in 0..1, not {unseen_traffic_scale!r}")
+    targets = {}
+    for key, value in (unseen_traffic_targets or {}).items():
+        try:
+            index = int(key)
+        except (TypeError, ValueError):
+            raise ValueError(f"unseen-traffic target node index is not an integer: {key!r}")
+        val = float(value)
+        if not math.isfinite(val) or not 0.0 <= val <= 100.0:
+            raise ValueError(
+                f"unseen-traffic target for node {index} must be in 0..100, not {value!r}"
+            )
+        targets[index] = val
+    if scale > 0.0 and not targets:
+        raise ValueError("unseen-traffic-scale > 0 needs a non-empty per-node target map")
+    return scale, targets
+
+
+def _unseen_uniform(node, frame_index):
+    """A deterministic schedule draw for one receiver; consumes no shared RNG."""
+    key = f"unseen-traffic|{int(node)}|{int(frame_index)}"
+    digest = hashlib.sha256(key.encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
 def _phy():
     """lib.phy, imported lazily as everything else in this module does."""
     import lib.phy as phy
@@ -2849,12 +2881,26 @@ class Mesh:
         availability_class_scale=None,
         rx_busy_mode="legacy",
         rx_crc_share=0.0,
+        unseen_traffic_scale=0.0,
+        unseen_traffic_targets=None,
     ):
         self.conf = conf
         self.nodes = nodes
         self.rx_busy_mode, self.rx_crc_share = validate_rx_busy(
             rx_busy_mode, rx_crc_share
         )
+        self.unseen_traffic_scale, self.unseen_traffic_targets = validate_unseen_traffic(
+            unseen_traffic_scale, unseen_traffic_targets
+        )
+        for index in self.unseen_traffic_targets:
+            if not 0 <= index < len(nodes):
+                raise ValueError(
+                    f"unseen-traffic target node index {index} outside 0..{len(nodes) - 1}"
+                )
+        self._unseen_rates = {}
+        self.unseen_traffic_frame_ms = 0.0
+        self._unseen_charged_ms = []
+        self.unseen_traffic_horizon_ms = None
         # TrafficManagement dedups only on a well-known (public/default-PSK) channel. The v4
         # worlds run one MediumFast channel; the flag keeps the firmware rule testable.
         self.well_known_channel = True
@@ -3262,8 +3308,61 @@ class Mesh:
         # Per-node samples of every adaptive quantity, filled by start_adaptive_trace().
         self.adaptive_trace = []
         self._build_links()
+        self._init_unseen_traffic()
 
     # ---- link layer -------------------------------------------------------------------
+
+    def _init_unseen_traffic(self):
+        """Schedule load-only external busy frames at receivers with an unseen target."""
+        if self.unseen_traffic_scale <= 0.0:
+            return
+        if not any(value > 0.0 for value in self.unseen_traffic_targets.values()):
+            return
+        for node in self.nodes:
+            node.util_cat["rx_unseen"] = [0.0] * len(node.util_ring)
+        self.stats["unseen_traffic_frames"] = 0
+        self.stats["unseen_traffic_charged_ms"] = 0.0
+        self._unseen_charged_ms = [0.0] * len(self.nodes)
+        self.unseen_traffic_frame_ms = float(self.airtime_ms(UNSEEN_TRAFFIC_FRAME_BYTES))
+        for index, target in sorted(self.unseen_traffic_targets.items()):
+            rate = self.unseen_traffic_scale * target / 100.0
+            if rate <= 0.0:
+                continue
+            self._unseen_rates[index] = rate
+            self._unseen_schedule(index, 0, 0.0, rate)
+
+    def _unseen_schedule(self, node, frame_index, last_end, rate):
+        """Schedule the next external frame so counted busy time tracks rate x time."""
+        frame_ms = self.unseen_traffic_frame_ms
+        charged = self._unseen_charged_ms[node]
+        base_end = (charged + frame_ms) / rate
+        jitter = (_unseen_uniform(node, frame_index) - 0.5) * 0.5 * frame_ms
+        end = max(last_end + frame_ms, base_end + jitter)
+        start = end - frame_ms
+        if (
+            self.unseen_traffic_horizon_ms is not None
+            and end > self.unseen_traffic_horizon_ms
+        ):
+            return
+        self.at(
+            end,
+            lambda n=node, f=frame_index, s=start, e=end, r=rate: self._unseen_frame(
+                n, f, s, e, r
+            ),
+        )
+
+    def _unseen_frame(self, node, frame_index, start, end, rate):
+        """Charge one external frame as load only; it never enters the receive path."""
+        if (
+            self.unseen_traffic_horizon_ms is not None
+            and end > self.unseen_traffic_horizon_ms
+        ):
+            return
+        charged = self.nodes[node].sense_busy(start, end, kind="rx_unseen")
+        self._unseen_charged_ms[node] += charged
+        self.stats["unseen_traffic_frames"] += 1
+        self.stats["unseen_traffic_charged_ms"] += charged
+        self._unseen_schedule(node, frame_index + 1, end, rate)
 
     def _lift_to_terrain(self):
         """Put every node on the ground, and its antenna above that ground.
@@ -7454,6 +7553,8 @@ def build(
     availability_class_scale=None,
     rx_busy_mode="legacy",
     rx_crc_share=0.0,
+    unseen_traffic_scale=0.0,
+    unseen_traffic_targets=None,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7643,6 +7744,8 @@ def build(
         availability_class_scale=availability_class_scale,
         rx_busy_mode=rx_busy_mode,
         rx_crc_share=rx_crc_share,
+        unseen_traffic_scale=unseen_traffic_scale,
+        unseen_traffic_targets=unseen_traffic_targets,
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,
