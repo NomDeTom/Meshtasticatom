@@ -462,3 +462,93 @@ class LoadDialSpecs(unittest.TestCase):
         d = json.loads((ROOT / "targets" / "unseen-traffic-v43.json").read_text())
         self.assertEqual(set(d["targets"]), {"14", "17", "73", "138", "150"})
         self.assertAlmostEqual(sum(d["targets"].values()), 18.10, places=2)
+
+
+UNHEARD_VARIANTS = {
+    "unheard-low-reach": "v4-3-outside-unheard-low-reach-all44-slot1.json",
+    "unheard-drop": "v4-3-outside-unheard-drop-all44-slot1.json",
+}
+TAIL_HOST_STEPS = (4, 16, 64, 128, 256)
+
+
+class OutsideReachDialSpecs(unittest.TestCase):
+    """Outside-reach proposals 2 and 4 dial sweeps on the six fixed lead arms."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_both_specs_schema_seeds_base_and_no_pinned_commit(self):
+        for name in ("v43m-outside-unheard", "v43m-outside-tail-hosts"):
+            spec = self._spec(name)
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+            self.assertEqual(spec["tool"], "campaign")
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertEqual(spec["seeds"], [7, 11, 13, 17, 19], name)
+            self.assertEqual(set(spec["arms"]), set(LEADS), name)
+            for arm, flags in spec["arms"].items():
+                self.assertEqual(flags, LEAD_FLAGS[arm], (name, arm))
+            self.assertEqual(
+                spec["base"][-4:],
+                ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+                name,
+            )
+            self.assertNotIn("commit", spec, name)
+            self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6", name)
+
+    def _check_cells(self, spec, variants, expected_cells):
+        parser = campaign.build_parser()
+        self.assertEqual(set(spec["cells"]), expected_cells)
+        self.assertEqual(
+            len(spec["cells"]) * len(spec["arms"]) * len(spec["seeds"]),
+            len(expected_cells) * 3 * 5,
+        )
+        for cell, cflags in spec["cells"].items():
+            dedup = cell.startswith("v43m-dd-r1-")
+            prefix = "v43m-dd-r1-" if dedup else "v43m-r1-"
+            variant = cell[len(prefix):]
+            replay = "sfpp/replays/" + variants[variant]
+            self.assertEqual(cflags[cflags.index("--replay") + 1], replay, cell)
+            self.assertEqual(cflags[cflags.index("--source-fit") + 1], replay, cell)
+            for arm, aflags in spec["arms"].items():
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(opts.replay, replay, (cell, arm))
+                self.assertEqual(opts.source_fit, replay, (cell, arm))
+                self.assertEqual(opts.traffic_profile,
+                                 "westcoast-v4-3-relays-measured", (cell, arm))
+                self.assertEqual(opts.position_relay_dedup, dedup, (cell, arm))
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if dedup else "topology.json"
+                ), (cell, arm))
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", (cell, arm))
+                self.assertEqual(opts.rx_crc_share, 1.0, (cell, arm))
+
+    def test_outside_unheard_spec_covers_both_new_modes_on_six_lead_arms(self):
+        spec = self._spec("v43m-outside-unheard")
+        expected = {
+            f"{prefix}-{variant}"
+            for variant in UNHEARD_VARIANTS
+            for prefix in ("v43m-r1", "v43m-dd-r1")
+        }
+        self._check_cells(spec, UNHEARD_VARIANTS, expected)
+
+    def test_outside_tail_hosts_spec_covers_all_k_on_six_lead_arms(self):
+        spec = self._spec("v43m-outside-tail-hosts")
+        variants = {
+            f"tail-hosts-k{k:03d}": f"v4-3-tail-hosts-k{k:03d}-all44-slot1.json"
+            for k in TAIL_HOST_STEPS
+        }
+        expected = {
+            f"{prefix}-{variant}"
+            for variant in variants
+            for prefix in ("v43m-r1", "v43m-dd-r1")
+        }
+        self._check_cells(spec, variants, expected)
+
+    def test_the_seven_new_variant_files_are_present_and_distinct(self):
+        variants = list(UNHEARD_VARIANTS.values()) + [
+            f"v4-3-tail-hosts-k{k:03d}-all44-slot1.json" for k in TAIL_HOST_STEPS
+        ]
+        self.assertEqual(len(variants), 7)
+        self.assertEqual(len(set(variants)), 7)
+        for name in variants:
+            self.assertTrue((ROOT / "replays" / name).is_file(), name)
