@@ -20,7 +20,7 @@ LOW_REACH = REPLAYS / "v4-3-outside-unheard-low-reach-all44-slot1.json"
 DROP = REPLAYS / "v4-3-outside-unheard-drop-all44-slot1.json"
 TAIL_HOST_DIALS = (4, 16, 64, 128, 256)
 TAIL_PREFIX = "v4-3-tail-hosts-k%03d-all44-slot1.json"
-BASE_SHA256 = "620a25dd2fa9eae8907f7f967f0c77c0f3d77bac960222d6ce647f0ade397290"
+BASE_SHA256 = "74a4aa6e6a6d9a9905bbe99e72353f030901dc21decf23a7e1eade20a19bddf4"
 TOPOLOGY = ROOT / "worlds/290_westcoast-v4-3-relays/topology.json"
 MASK = ROOT / "worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json"
 
@@ -60,13 +60,13 @@ class OutsideUnheardVariants(unittest.TestCase):
 
     def test_base_replay_is_untouched_and_counts_are_marked(self):
         self.assertEqual(hashlib.sha256(BASE.read_bytes()).hexdigest(), BASE_SHA256)
-        self.assertEqual(len(self.base_outside), 2065)
+        self.assertEqual(len(self.base_outside), 1896)
         self.assertEqual(len(self.low["packets"]), len(self.base["packets"]))
-        self.assertEqual(self.low["outside_heard_rows"], 1117)
-        self.assertEqual(self.low["outside_unheard_rows"], 948)
+        self.assertEqual(self.low["outside_heard_rows"], 991)
+        self.assertEqual(self.low["outside_unheard_rows"], 905)
         self.assertEqual(self.low["outside_unheard_dropped"], 0)
-        self.assertEqual(self.drop["outside_unheard_dropped"], 948)
-        self.assertEqual(len(self.drop["packets"]), 8914)
+        self.assertEqual(self.drop["outside_unheard_dropped"], 905)
+        self.assertEqual(len(self.drop["packets"]), 8788)
         self.assertEqual(self.low["outside_unheard_low_reach_hosts"], self.low_hosts)
 
     def test_low_reach_keeps_offered_rows_and_moves_only_unheard(self):
@@ -92,15 +92,15 @@ class OutsideUnheardVariants(unittest.TestCase):
                 self.assertIn(low_row["src"], self.low_hosts)
                 self.assertEqual(low_row["hop_limit"], 0)
                 self.assertNotIn("cosine", low_row)
-        self.assertEqual(dropped, 948)
-        self.assertEqual(sum(self.low["outside_unheard_host_rows"].values()), 948)
+        self.assertEqual(dropped, 905)
+        self.assertEqual(sum(self.low["outside_unheard_host_rows"].values()), 905)
         self.assertTrue(
             set(map(int, self.low["outside_unheard_host_rows"])) <= set(self.low_hosts)
         )
 
     def test_drop_removes_only_observer_unheard_rows(self):
         drop_out = [p for p in self.drop["packets"] if outside(p)]
-        self.assertEqual(len(drop_out), 1117)
+        self.assertEqual(len(drop_out), 991)
         self.assertTrue(all(p.get("observer_heard") is True for p in drop_out))
         self.assertEqual(
             [p for p in self.drop["packets"] if not outside(p)],
@@ -117,7 +117,7 @@ class OutsideUnheardVariants(unittest.TestCase):
             if k in by_key:
                 self.assertEqual(by_key[k], p)
                 matched += 1
-        self.assertEqual(matched, 1117)
+        self.assertEqual(matched, 991)
 
 
 class TailHostVariants(unittest.TestCase):
@@ -129,8 +129,8 @@ class TailHostVariants(unittest.TestCase):
         cls.tail_sources = {p["source_id"] for p in cls.base_tail}
 
     def test_tail_host_steps_exist_and_keep_replay_shape(self):
-        self.assertEqual(len(self.base_tail), 1390)
-        self.assertEqual(len(self.tail_sources), 313)
+        self.assertEqual(len(self.base_tail), 878)
+        self.assertEqual(len(self.tail_sources), 213)
         for k, doc in self.docs.items():
             self.assertEqual(len(doc["packets"]), len(self.base["packets"]), k)
             self.assertEqual(doc["window"], self.base["window"], k)
@@ -166,13 +166,16 @@ class TailHostVariants(unittest.TestCase):
                 rows_per_host[new_row["src"]] += 1
             self.assertEqual(len(source_host), len(self.tail_sources), k)
             self.assertEqual(set(source_host), self.tail_sources, k)
-            self.assertEqual(set(rows_per_host), hosts, k)
-            self.assertEqual(sum(rows_per_host.values()), 1390, k)
-            self.assertEqual(doc["tail_host_rows_total"], 1390, k)
+            effective = min(k, len(self.tail_sources))
+            self.assertEqual(len(rows_per_host), effective, k)
+            self.assertTrue(set(rows_per_host) <= hosts, k)
+            self.assertEqual(doc["tail_host_effective"], effective, k)
+            self.assertEqual(sum(rows_per_host.values()), 878, k)
+            self.assertEqual(doc["tail_host_rows_total"], 878, k)
             self.assertEqual(doc["tail_packets"], 0, k)
             self.assertEqual(doc["tail_emitters"], [], k)
             self.assertEqual(
-                {str(h): rows_per_host[h] for h in sorted(hosts)},
+                {str(h): rows_per_host.get(h, 0) for h in sorted(hosts)},
                 doc["tail_host_rows"], k)
 
     def test_tail_hosts_are_nested_low_reach_steps(self):
