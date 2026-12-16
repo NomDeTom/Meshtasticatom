@@ -2146,7 +2146,10 @@ class Campaign:
             hop_map = None
             if getattr(opts, "source_hop_map", None):
                 hop_map = json.loads(open(opts.source_hop_map, encoding="utf-8").read())
-            T.apply_source_fit(self.mesh, opts.source_fit, hop_map=hop_map)
+            T.apply_source_fit(
+                self.mesh, opts.source_fit, hop_map=hop_map,
+                profile=(profile_doc if (profile_doc is not None and not scenario_world) else None),
+            )
         self.generator = T.Generator(
             self.mesh,
             self.rng,
