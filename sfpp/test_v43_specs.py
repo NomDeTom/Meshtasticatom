@@ -732,3 +732,100 @@ class OutsideReachDialSpecs(unittest.TestCase):
         self.assertEqual(len(set(variants)), 7)
         for name in variants:
             self.assertTrue((ROOT / "replays" / name).is_file(), name)
+
+
+COMBINED_OFF = {
+    "presence-m200-s075-f2d100-u019": (0.75, 0.19, 1.0),
+    "presence-m200-s100-f2d039": (1.0, 0.0, 0.39),
+    "presence-m200-s125": (1.25, 0.0, 0.0),
+    "presence-m200-s275": (2.75, 0.0, 0.0),
+    "packet-m125-s075-f2d100-u003": (0.75, 0.03, 1.0),
+    "packet-m125-s085-f2d083": (0.85, 0.0, 0.83),
+    "packet-m125-s095-f2d060": (0.95, 0.0, 0.60),
+    "packet-m150-s050-f2d046": (0.50, 0.0, 0.46),
+    "packet-m150-s060-f2d021": (0.60, 0.0, 0.21),
+    "packet-m150-s070": (0.70, 0.0, 0.0),
+}
+COMBINED_ON = {
+    "presence-m200-s150-f2d100-u018": (1.50, 0.18, 1.0),
+    "presence-m200-s175-f2d067": (1.75, 0.0, 0.67),
+    "presence-m200-s200": (2.0, 0.0, 0.0),
+    "presence-m200-s300": (3.0, 0.0, 0.0),
+    "packet-m125-s140-f2d100-u017": (1.40, 0.17, 1.0),
+    "packet-m125-s155-f2d100-u003": (1.55, 0.03, 1.0),
+    "packet-m125-s170-f2d078": (1.70, 0.0, 0.78),
+    "packet-m150-s115-f2d058": (1.15, 0.0, 0.58),
+    "packet-m150-s129-f2d020": (1.29, 0.0, 0.20),
+    "packet-m150-s143": (1.43, 0.0, 0.0),
+}
+COMBINED_SPECS = {
+    "v43m-load-combined-fit-off": ("v43m-r1", COMBINED_OFF),
+    "v43m-load-combined-fit-on": ("v43m-dd-r1", COMBINED_ON),
+}
+
+
+class CombinedLoadFitSpecs(unittest.TestCase):
+    """The combined load-fit grid on the six fixed lead arms at the fixed sampler tag."""
+
+    def _spec(self, name):
+        return json.loads((ROOT / "campaigns" / f"{name}.json").read_text())
+
+    def test_both_specs_schema_seeds_base_and_single_dedup_cell(self):
+        for name, (cell, grid) in COMBINED_SPECS.items():
+            spec = self._spec(name)
+            self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+            self.assertEqual(spec["tool"], "campaign")
+            self.assertEqual(spec["seeds"], SEEDS, name)
+            self.assertEqual(list(spec["cells"]), [cell], name)
+            self.assertEqual(set(spec["arms"]), set(grid), name)
+            self.assertNotIn("commit", spec, name)
+            self.assertEqual(spec["base"][-4:],
+                             ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"], name)
+            self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6", name)
+
+    def test_the_three_dials_and_lead_flags(self):
+        parser = campaign.build_parser()
+        target = "sfpp/targets/unseen-traffic-v43.json"
+        for name, (cell, grid) in COMBINED_SPECS.items():
+            spec = self._spec(name)
+            dedup = cell == "v43m-dd-r1"
+            cflags = spec["cells"][cell]
+            self.assertTrue(cflags[cflags.index("--topology-file") + 1].endswith(
+                "topology-dedup.json" if dedup else "topology.json"), name)
+            replay = "sfpp/replays/v4-3-pooled-0006-all44-slot1.json"
+            self.assertEqual(cflags[cflags.index("--replay") + 1], replay, name)
+            self.assertEqual(cflags[cflags.index("--source-fit") + 1], replay, name)
+            self.assertEqual(cflags[cflags.index("--traffic-profile") + 1],
+                             "westcoast-v4-3-relays-measured", name)
+            for arm, (scale, unseen, density) in grid.items():
+                lead = arm.split("-s", 1)[0]
+                aflags = spec["arms"][arm]
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(aflags[:len(LEAD_FLAGS[lead])], LEAD_FLAGS[lead], arm)
+                self.assertEqual(opts.invisible_traffic_scale, scale, arm)
+                self.assertEqual(opts.availability_field,
+                                 "avail" if lead.startswith("presence") else "avail_base", arm)
+                self.assertEqual(opts.position_relay_dedup, dedup, arm)
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+                self.assertEqual(opts.rx_crc_share, 1.0, arm)
+                if unseen > 0:
+                    self.assertEqual(opts.unseen_traffic_scale, unseen, arm)
+                    self.assertEqual(aflags[aflags.index("--unseen-traffic-target-file") + 1],
+                                     target, arm)
+                    self.assertEqual(opts.unseen_traffic_target_file, target, arm)
+                else:
+                    self.assertNotIn("--unseen-traffic-scale", aflags, arm)
+                    self.assertNotIn("--unseen-traffic-target-file", aflags, arm)
+                if density > 0:
+                    self.assertTrue(opts.unmeasured_links, arm)
+                    self.assertEqual(opts.unmeasured_density, density, arm)
+                    self.assertEqual(opts.unmeasured_fade_db, 2.0, arm)
+                    self.assertEqual(opts.unmeasured_shadow_db, 18.728, arm)
+                else:
+                    self.assertNotIn("--unmeasured-links", aflags, arm)
+                    self.assertNotIn("--unmeasured-density", aflags, arm)
+
+    def test_grid_size_is_ten_arms_per_spec(self):
+        for name in COMBINED_SPECS:
+            spec = self._spec(name)
+            self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 50, name)
