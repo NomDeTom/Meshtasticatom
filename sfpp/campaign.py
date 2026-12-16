@@ -558,17 +558,49 @@ def _availability_class_scale(opts):
     return parsed
 
 
-def _availability_field_pair(scenario, field="avail"):
+def _apply_forward_avail_factor(values, kinds, factor):
+    """Directional dial for synthesised-forward rows: factor times the reverse pair's value.
+
+    `factor` None is the legacy behaviour and returns the topology mapping untouched. Explicit
+    steps 0..1 replace every pair whose basis label is `synthesised-forward` with
+    `factor * values[(b, a)]` (the reverse pair's value in the selected field), leaving all other
+    rows unchanged. A missing reverse row is refused rather than silently inventing a value.
+    """
+    if factor is None:
+        return values
+    factor = float(factor)
+    if not 0.0 <= factor <= 1.0:
+        raise ValueError("--forward-avail-factor must be between 0 and 1")
+    out = dict(values)
+    for pair in values:
+        if kinds.get(pair) != "synthesised-forward":
+            continue
+        reverse = values.get((pair[1], pair[0]))
+        if reverse is None:
+            raise ValueError(
+                "--forward-avail-factor needs a reverse availability value for "
+                f"synthesised-forward link {pair}"
+            )
+        out[pair] = factor * float(reverse)
+    return out
+
+
+def _availability_field_pair(scenario, field="avail", forward_factor=None):
     """The per-pair values and source labels for the requested availability field.
 
     `avail` is the presence-model value every v4 world carries. `avail_base` is the optional
     three-step value (`avail_base` / `avail_base_kind`) beside it. The class label stays the
     presence `avail_source` on both fields, so the table exemption and the class scale see the
-    same links; `avail_base_kind` is carried for reporting only.
+    same links; `avail_base_kind` is carried for reporting only. `forward_factor`, when not
+    None, scales synthesised-forward rows to that factor of their reverse pair's value in the
+    selected field; the default leaves the legacy topology values byte-identical.
     """
     sources = getattr(scenario, "link_availability_source", None) or {}
     if field != "avail_base":
-        return (getattr(scenario, "link_availability", None) or {}), sources
+        values = getattr(scenario, "link_availability", None) or {}
+        if forward_factor is not None:
+            values = _apply_forward_avail_factor(values, sources, forward_factor)
+        return values, sources
     values = getattr(scenario, "link_availability_base", None) or {}
     present = getattr(scenario, "link_availability", None) or {}
     if not values:
@@ -584,11 +616,17 @@ def _availability_field_pair(scenario, field="avail"):
             f"--availability-field avail_base needs avail_base on every link: {name} has "
             f"{len(missing)} of {len(present)} links without it"
         )
+    if forward_factor is not None:
+        kinds = getattr(scenario, "link_availability_base_kind", None) or sources
+        values = _apply_forward_avail_factor(values, kinds, forward_factor)
     return values, sources
 
 
 def validate_availability_options(opts):
     """The availability flags a plain parser cannot check against each other."""
+    forward = getattr(opts, "forward_avail_factor", None)
+    if forward is not None and not 0.0 <= float(forward) <= 1.0:
+        raise ValueError("--forward-avail-factor must be between 0 and 1")
     M.validate_availability(
         availability_k=getattr(opts, "availability_k", None),
         availability_k_by_role=_availability_k_by_role(opts),
@@ -1879,7 +1917,8 @@ class Campaign:
             role_mix = {M.ROUTER: share, M.CLIENT: 1.0 - share}
             role_placement = "degree"
         availability_values, availability_sources = _availability_field_pair(
-            self.scenario, getattr(opts, "availability_field", "avail"))
+            self.scenario, getattr(opts, "availability_field", "avail"),
+            getattr(opts, "forward_avail_factor", None))
         unseen_scale, unseen_targets = _unseen_targets_for(opts)
         if getattr(opts, "unmeasured_links", False) and not getattr(
             self.scenario, "path_loss_fit", None
@@ -13708,6 +13747,13 @@ def build_parser():
         help="v4 worlds only: which per-link availability field the presence gate uses. "
              "avail_base is the three-step value where the world carries one; the source "
              "labels stay the presence avail_source either way",
+    )
+    ap.add_argument(
+        "--forward-avail-factor", type=float, default=None,
+        help="v4 worlds only: direction dial for synthesised-forward links; each such row "
+             "takes this factor (0-1) times its reverse pair's value in the selected "
+             "--availability-field (avail_base rows use the reverse avail_base). Unset keeps "
+             "the topology's legacy values byte-identical",
     )
     ap.add_argument(
         "--availability-uniform-sources", action="store_true",
