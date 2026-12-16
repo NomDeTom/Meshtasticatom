@@ -2512,6 +2512,59 @@ def _unseen_uniform(node, frame_index):
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
+UNMEASURED_SHADOW_SD_DB = 18.728
+
+
+def validate_unmeasured_links(
+    unmeasured_links=False,
+    unmeasured_density=1.0,
+    unmeasured_fade_db=2.0,
+    unmeasured_shadow_db=UNMEASURED_SHADOW_SD_DB,
+):
+    """Validate the load-only unmeasured-link dials."""
+    density = float(unmeasured_density)
+    if not 0.0 <= density <= 1.0:
+        raise ValueError(f"unmeasured-density must be in 0..1, not {unmeasured_density!r}")
+    fade = float(unmeasured_fade_db)
+    shadow = float(unmeasured_shadow_db)
+    for name, value in (("unmeasured-fade-db", fade), ("unmeasured-shadow-db", shadow)):
+        if not math.isfinite(value) or value < 0.0:
+            raise ValueError(f"{name} must be a non-negative finite number, not {value!r}")
+    return bool(unmeasured_links), density, fade, shadow
+
+
+def validate_path_loss_fit(fit):
+    """Check that a topology carried the four parameters the unmeasured-link model needs."""
+    if not isinstance(fit, dict):
+        raise ValueError("unmeasured-links needs a topology with radio_model.path_loss")
+    out = {}
+    for key in ("n", "intercept"):
+        if key not in fit:
+            raise ValueError(f"radio_model.path_loss is missing {key}")
+        try:
+            value = float(fit[key])
+        except (TypeError, ValueError):
+            raise ValueError(f"radio_model.path_loss.{key} is not a number")
+        if not math.isfinite(value):
+            raise ValueError(f"radio_model.path_loss.{key} is not finite")
+        out[key] = value
+    if out["n"] <= 0.0:
+        raise ValueError("radio_model.path_loss.n must be positive")
+    for key in ("height_a", "height_b"):
+        value = float(fit.get(key, 0.0) or 0.0)
+        if not math.isfinite(value):
+            raise ValueError(f"radio_model.path_loss.{key} is not finite")
+        out[key] = value
+    return out
+
+
+def _unmeasured_unit(kind, tx_node, rx):
+    """A deterministic per-pair draw; consumes no shared RNG."""
+    digest = hashlib.sha256(f"unmeasured|{kind}|{int(tx_node)}|{int(rx)}".encode()).digest()
+    u = int.from_bytes(digest[:8], "big") / 2**64
+    return min(max(u, 2.0**-53), 1.0 - 2.0**-53)
+
+
 def _phy():
     """lib.phy, imported lazily as everything else in this module does."""
     import lib.phy as phy
@@ -2883,6 +2936,11 @@ class Mesh:
         rx_crc_share=0.0,
         unseen_traffic_scale=0.0,
         unseen_traffic_targets=None,
+        unmeasured_links=False,
+        unmeasured_density=1.0,
+        unmeasured_fade_db=2.0,
+        unmeasured_shadow_db=UNMEASURED_SHADOW_SD_DB,
+        unmeasured_path_loss_fit=None,
     ):
         self.conf = conf
         self.nodes = nodes
@@ -2901,6 +2959,24 @@ class Mesh:
         self.unseen_traffic_frame_ms = 0.0
         self._unseen_charged_ms = []
         self.unseen_traffic_horizon_ms = None
+        (
+            self.unmeasured_links,
+            self.unmeasured_density,
+            self.unmeasured_fade_db,
+            self.unmeasured_shadow_db,
+        ) = validate_unmeasured_links(
+            unmeasured_links,
+            unmeasured_density,
+            unmeasured_fade_db,
+            unmeasured_shadow_db,
+        )
+        self.unmeasured_path_loss_fit = (
+            validate_path_loss_fit(unmeasured_path_loss_fit)
+            if self.unmeasured_links
+            else None
+        )
+        self._unmeasured_by_tx = [[] for _ in range(len(nodes))]
+        self._unmeasured_charged_ms = []
         # TrafficManagement dedups only on a well-known (public/default-PSK) channel. The v4
         # worlds run one MediumFast channel; the flag keeps the firmware rule testable.
         self.well_known_channel = True
@@ -3309,6 +3385,7 @@ class Mesh:
         self.adaptive_trace = []
         self._build_links()
         self._init_unseen_traffic()
+        self._init_unmeasured_links()
 
     # ---- link layer -------------------------------------------------------------------
 
@@ -3363,6 +3440,87 @@ class Mesh:
         self.stats["unseen_traffic_frames"] += 1
         self.stats["unseen_traffic_charged_ms"] += charged
         self._unseen_schedule(node, frame_index + 1, end, rate)
+
+    def _init_unmeasured_links(self):
+        """Build the deterministic load-only sub-noise pair population from the path-loss fit."""
+        self._unmeasured_by_tx = [[] for _ in range(len(self.nodes))]
+        self._unmeasured_charged_ms = [0.0] * len(self.nodes)
+        if not self.unmeasured_links:
+            return
+        self.stats["unmeasured_link_frames"] = 0
+        self.stats["unmeasured_link_charged_ms"] = 0.0
+        density = self.unmeasured_density
+        fade_db = self.unmeasured_fade_db
+        if density <= 0.0 or fade_db <= 0.0:
+            return
+        conf = self.conf
+        reference_floor = float(conf.NOISE_LEVEL)
+        if self.link_reference_preset:
+            reference = conf.MODEM_PRESETS.get(self.link_reference_preset)
+            if reference:
+                reference_floor -= (
+                    thermal_noise_floor(conf.current_preset["bw"])
+                    - thermal_noise_floor(reference["bw"])
+                )
+        threshold_snr = _phy().effective_sensitivity(conf) - reference_floor
+        fit = self.unmeasured_path_loss_fit
+        exponent = fit["n"]
+        intercept = fit["intercept"]
+        height_a = fit["height_a"]
+        height_b = fit["height_b"]
+        shadow_db = self.unmeasured_shadow_db
+        normal = NormalDist()
+        fixed = set(self.fixed_links or ())
+        sense = set(self.sense_only)
+        default_height = getattr(conf, "HM", 1.5)
+        for tx_node in range(len(self.nodes)):
+            a_node = self.nodes[tx_node]
+            ax = float(a_node.x)
+            ay = float(a_node.y)
+            ha = max(
+                0.1,
+                a_node.antenna_height_m
+                if a_node.antenna_height_m is not None
+                else default_height,
+            )
+            for rx in range(len(self.nodes)):
+                if tx_node == rx or (tx_node, rx) in fixed or (tx_node, rx) in sense:
+                    continue
+                if density < 1.0 and _unmeasured_unit("pair", tx_node, rx) >= density:
+                    continue
+                b_node = self.nodes[rx]
+                hb = max(
+                    0.1,
+                    b_node.antenna_height_m
+                    if b_node.antenna_height_m is not None
+                    else default_height,
+                )
+                d_km = max(
+                    0.05,
+                    math.hypot(ax - float(b_node.x), ay - float(b_node.y)) / 1000.0,
+                )
+                mu = (
+                    intercept
+                    - 10.0 * exponent * math.log10(d_km)
+                    + height_a * math.log10(ha / 1.5)
+                    + height_b * math.log10(hb / 1.5)
+                )
+                if shadow_db > 0.0:
+                    mu += shadow_db * normal.inv_cdf(_unmeasured_unit("shadow", tx_node, rx))
+                if mu >= threshold_snr:
+                    continue
+                margin = threshold_snr - mu
+                p_cross = 0.5 * math.erfc(margin / (fade_db * math.sqrt(2.0)))
+                if p_cross <= 1e-12:
+                    continue
+                seed = int.from_bytes(
+                    hashlib.sha256(
+                        f"unmeasured-fade|{tx_node}|{rx}".encode()
+                    ).digest()[:8],
+                    "big",
+                )
+                rng = random.Random(seed)
+                self._unmeasured_by_tx[tx_node].append((rx, rng.random, p_cross))
 
     def _lift_to_terrain(self):
         """Put every node on the ground, and its antenna above that ground.
@@ -4840,6 +4998,16 @@ class Mesh:
                 floor = self._cad_floor_at(rx, tx.start, tx.end)
                 if tx_rssi[rx] + lift >= floor:
                     self.nodes[rx].sense_busy(tx.start, tx.end)
+
+        if self.unmeasured_links:
+            for rx, draw, p_cross in self._unmeasured_by_tx[tx.tx_node]:
+                if draw() < p_cross:
+                    charged = self.nodes[rx].sense_busy(
+                        tx.start, tx.end, kind="rx_all"
+                    )
+                    self._unmeasured_charged_ms[rx] += charged
+                    self.stats["unmeasured_link_frames"] += 1
+                    self.stats["unmeasured_link_charged_ms"] += charged
 
         if trace is not None:
             self.frame_trace.write(json.dumps(trace, separators=(",", ":")) + "\n")
@@ -7555,6 +7723,11 @@ def build(
     rx_crc_share=0.0,
     unseen_traffic_scale=0.0,
     unseen_traffic_targets=None,
+    unmeasured_links=False,
+    unmeasured_density=1.0,
+    unmeasured_fade_db=2.0,
+    unmeasured_shadow_db=UNMEASURED_SHADOW_SD_DB,
+    unmeasured_path_loss_fit=None,
     background_busy_percent=0.0,
     background_collision=False,
     background_busy_by_node=None,
@@ -7746,6 +7919,15 @@ def build(
         rx_crc_share=rx_crc_share,
         unseen_traffic_scale=unseen_traffic_scale,
         unseen_traffic_targets=unseen_traffic_targets,
+        unmeasured_links=unmeasured_links,
+        unmeasured_density=unmeasured_density,
+        unmeasured_fade_db=unmeasured_fade_db,
+        unmeasured_shadow_db=unmeasured_shadow_db,
+        unmeasured_path_loss_fit=(
+            unmeasured_path_loss_fit
+            if unmeasured_path_loss_fit is not None
+            else (getattr(scenario, "path_loss_fit", None) if scenario is not None else None)
+        ),
         background_busy_percent=background_busy_percent,
         background_collision=background_collision,
         background_busy_by_node=background_busy_by_node,
@@ -7776,6 +7958,8 @@ def build(
                 node.antenna_height_m = float(height)
         mesh._lift_to_terrain()
         mesh._build_links()
+    if mesh.unmeasured_links:
+        mesh._init_unmeasured_links()
     mesh.scenario = scenario
     mesh.no_bit_nodes = frozenset(
         i for i, flag in enumerate(getattr(scenario, "nobit", ()) or ()) if flag

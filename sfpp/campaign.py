@@ -683,6 +683,26 @@ def validate_unseen_traffic_options(opts):
     _unseen_targets_for(opts)
 
 
+def _nonnegative_float(text):
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from exc
+    if not math.isfinite(value) or value < 0.0:
+        raise argparse.ArgumentTypeError(f"must be a non-negative finite number, not {text!r}")
+    return value
+
+
+def validate_unmeasured_options(opts):
+    """Validate the load-only unmeasured-link dials before a run starts."""
+    M.validate_unmeasured_links(
+        getattr(opts, "unmeasured_links", False),
+        getattr(opts, "unmeasured_density", 1.0),
+        getattr(opts, "unmeasured_fade_db", 2.0),
+        getattr(opts, "unmeasured_shadow_db", M.UNMEASURED_SHADOW_SD_DB),
+    )
+
+
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
@@ -1861,6 +1881,12 @@ class Campaign:
         availability_values, availability_sources = _availability_field_pair(
             self.scenario, getattr(opts, "availability_field", "avail"))
         unseen_scale, unseen_targets = _unseen_targets_for(opts)
+        if getattr(opts, "unmeasured_links", False) and not getattr(
+            self.scenario, "path_loss_fit", None
+        ):
+            raise SystemExit(
+                "--unmeasured-links needs a topology with radio_model.path_loss"
+            )
         self.mesh = M.build(
             self.conf,
             opts.nodes,
@@ -1935,6 +1961,12 @@ class Campaign:
             rx_crc_share=float(getattr(opts, "rx_crc_share", 0.0) or 0.0),
             unseen_traffic_scale=unseen_scale,
             unseen_traffic_targets=unseen_targets,
+            unmeasured_links=bool(getattr(opts, "unmeasured_links", False)),
+            unmeasured_density=float(getattr(opts, "unmeasured_density", 1.0)),
+            unmeasured_fade_db=float(getattr(opts, "unmeasured_fade_db", 2.0)),
+            unmeasured_shadow_db=float(
+                getattr(opts, "unmeasured_shadow_db", M.UNMEASURED_SHADOW_SD_DB)
+            ),
             background_busy_percent=getattr(opts, "background_busy_percent", 0.0),
             background_busy_by_node=T.profile_external_busy(
                 getattr(opts, "traffic_profile", None) or "default"),
@@ -12680,6 +12712,37 @@ def build_parser():
         "required when --unseen-traffic-scale > 0",
     )
     ap.add_argument(
+        "--unmeasured-links",
+        action="store_true",
+        default=False,
+        help="add the deterministic load-only sub-noise pair population from the topology's "
+        "radio_model.path_loss fit; crossing frames charge rx_all and never deliver or hear. "
+        "Off by default",
+    )
+    ap.add_argument(
+        "--unmeasured-density",
+        dest="unmeasured_density",
+        type=_unseen_traffic_scale,
+        default=1.0,
+        help="share (0-1) of unlinked ordered pairs selected by deterministic pair hash; "
+        "default 1.0",
+    )
+    ap.add_argument(
+        "--unmeasured-fade-db",
+        dest="unmeasured_fade_db",
+        type=_nonnegative_float,
+        default=2.0,
+        help="per-frame fading spread in dB for the unmeasured population; default 2.0",
+    )
+    ap.add_argument(
+        "--unmeasured-shadow-db",
+        dest="unmeasured_shadow_db",
+        type=_nonnegative_float,
+        default=M.UNMEASURED_SHADOW_SD_DB,
+        help="per-pair static shadowing spread in dB around the path-loss median; "
+        "default 18.728",
+    )
+    ap.add_argument(
         "--position-floor",
         dest="position_floor",
         action=argparse.BooleanOptionalAction,
@@ -14357,6 +14420,7 @@ def main(argv=None):
         validate_availability_options(opts)
         validate_rx_busy_options(opts)
         validate_unseen_traffic_options(opts)
+        validate_unmeasured_options(opts)
     except ValueError as exc:
         parser.error(str(exc))
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran

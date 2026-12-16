@@ -374,6 +374,8 @@ class Scenario:
     position_change_share: list = field(default_factory=list)
     # Per node, true for nodes outside the world's base in-world bit set.
     nobit: list = field(default_factory=list)
+    # Censored path-loss fit carried by a v4 topology's radio_model.path_loss.
+    path_loss_fit: dict = field(default_factory=dict)
 
     def __len__(self):
         return len(self.points)

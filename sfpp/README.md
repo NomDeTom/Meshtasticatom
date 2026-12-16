@@ -682,6 +682,10 @@ rather than what it simulates:
 | `--frame-trace` | -   | write one ndjson line per transmission from the delivery model: `tx_node`, packet id, kind, length, start/end and each audience node's outcome (`received`, `ignored_relay`, `collision`, `half_duplex`, `phy`, `noise_floor`, `offline`). Off by default |
 | `--unseen-traffic-scale` | 0 | load-only external frames charged as the `rx_unseen` breakdown category from a per-node target map, in deterministic hash order and without using the shared RNG; 0 is off and leaves the channel rings and report keys unchanged |
 | `--unseen-traffic-target-file` | - | JSON mapping world node indices to target channel-time points at scale 1; required when `--unseen-traffic-scale` is above 0 |
+| `--unmeasured-links` | off | add the deterministic load-only sub-noise pair population from the topology's `radio_model.path_loss` fit: frames crossing decode sensitivity charge `rx_all`, never deliver or change hearings |
+| `--unmeasured-density` | 1 | share (0-1) of unlinked ordered pairs kept by deterministic pair hash |
+| `--unmeasured-fade-db` | 2 | per-frame fading spread in dB for the unmeasured population |
+| `--unmeasured-shadow-db` | 18.728 | per-pair static shadowing spread in dB around the path-loss median |
 
 ---
 
