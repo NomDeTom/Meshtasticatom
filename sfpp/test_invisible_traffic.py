@@ -26,6 +26,14 @@ class Invisible(unittest.TestCase):
         base = T.Class("position", 3, 1.0, 20, 4, 1.0)
         self.assertEqual(campaign._add_invisible((base,), 0.0), (base,))
 
+    def test_the_default_scale_is_off_and_accepts_a_replay_clone_scale(self):
+        opts = campaign.build_parser().parse_args([])
+        self.assertEqual(opts.invisible_traffic_scale, 0.0)
+        opts = campaign.build_parser().parse_args(
+            ["--invisible-traffic-scale", "1.5"]
+        )
+        self.assertEqual(opts.invisible_traffic_scale, 1.5)
+
     def _dummy(self):
         return SimpleNamespace(
             warmup_ms=0.0,
