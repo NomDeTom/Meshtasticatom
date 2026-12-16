@@ -259,6 +259,61 @@ class RealRateReplaySpecs(unittest.TestCase):
             self.assertNotIn("--source-hop-map", spec["base"] + args, name)
 
 
+
+INVISIBLE_REPLAY_STEPS = {
+    "s050": 0.5, "s100": 1.0, "s150": 1.5,
+    "s200": 2.0, "s250": 2.5, "s300": 3.0,
+}
+
+
+class RouterAirutilInvisibleSpecs(unittest.TestCase):
+    """Stage-4 load dial: invisible twins plus cloned replay outside rows."""
+
+    def _spec(self):
+        return json.loads((ROOT / "campaigns" / "v43m-load-invisible-replay.json").read_text())
+
+    def test_spec_schema_seeds_base_and_cells(self):
+        spec = self._spec()
+        self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(sorted(spec["cells"]), ["v43m-dd-r1", "v43m-r1"])
+        self.assertEqual(
+            spec["base"][-4:],
+            ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"],
+        )
+        self.assertNotIn("commit", spec)
+        self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6")
+
+    def test_arm_grid_and_scale_dial(self):
+        spec = self._spec()
+        want = {f"{lead}-{step}" for lead in LEADS for step in INVISIBLE_REPLAY_STEPS}
+        self.assertEqual(set(spec["arms"]), want)
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(SEEDS), 180)
+        parser = campaign.build_parser()
+        for cell, cflags in spec["cells"].items():
+            self.assertEqual(cflags[cflags.index("--replay") + 1],
+                             "sfpp/replays/v4-3-pooled-0006-all44-slot1.json", cell)
+            for arm, aflags in spec["arms"].items():
+                lead, step = arm.rsplit("-", 1)
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertIn("--invisible-traffic-scale", aflags)
+                self.assertEqual(opts.invisible_traffic_scale,
+                                 INVISIBLE_REPLAY_STEPS[step], arm)
+                self.assertEqual(opts.availability_field,
+                                 "avail" if lead.startswith("presence") else "avail_base",
+                                 arm)
+                self.assertEqual(aflags[:len(LEAD_FLAGS[lead])],
+                                 LEAD_FLAGS[lead], arm)
+                self.assertEqual(opts.position_relay_dedup,
+                                 cell == "v43m-dd-r1", arm)
+                self.assertTrue(opts.topology_file.endswith(
+                    "topology-dedup.json" if cell == "v43m-dd-r1" else "topology.json"
+                ), arm)
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+                self.assertEqual(opts.rx_crc_share, 1.0, arm)
+
+
 if __name__ == "__main__":
     unittest.main()
 
