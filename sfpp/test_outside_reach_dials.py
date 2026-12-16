@@ -20,7 +20,7 @@ LOW_REACH = REPLAYS / "v4-3-outside-unheard-low-reach-all44-slot1.json"
 DROP = REPLAYS / "v4-3-outside-unheard-drop-all44-slot1.json"
 TAIL_HOST_DIALS = (4, 16, 64, 128, 256)
 TAIL_PREFIX = "v4-3-tail-hosts-k%03d-all44-slot1.json"
-BASE_SHA256 = "3db149667af46a52dfd67a9885b16ea8c1b1b51335997f338df10d63b263f4bd"
+BASE_SHA256 = "620a25dd2fa9eae8907f7f967f0c77c0f3d77bac960222d6ce647f0ade397290"
 TOPOLOGY = ROOT / "worlds/290_westcoast-v4-3-relays/topology.json"
 MASK = ROOT / "worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json"
 
