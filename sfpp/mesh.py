@@ -3170,6 +3170,9 @@ class Mesh:
         self.should_exhaust_hops = None
         # Node indices outside the world's base in-world bit set; empty on generated worlds.
         self.no_bit_nodes = frozenset()
+        # Hidden-population overlay nodes, appended after the base in-world nodes.
+        self.hidden_nodes = frozenset()
+        self.hidden_node_start = None
         # Called for a packet this node composed, before it reaches the air. The campaign uses it
         # to archive a server's own text, which no receive path can deliver to its originator.
         self.on_originate = None
@@ -7208,7 +7211,9 @@ class Mesh:
         return value
 
     def node_origin_class(self, node):
-        """The origin class of a packet composed by this node: no_bit or in_world."""
+        """The origin class of a packet composed by this node: hidden, no_bit or in_world."""
+        if node in getattr(self, "hidden_nodes", ()):
+            return "hidden"
         return "no_bit" if node in self.no_bit_nodes else "in_world"
 
     def originate(
@@ -7827,16 +7832,33 @@ def build(
     else:
         points, resolved = place(topology, node_count, area, rng, min_dist, conf=conf)
         points = stretch_points(points, stretch)
+    hidden_start = (
+        int(getattr(scenario, "hidden_node_start", 0) or 0)
+        if scenario is not None else 0)
+    if hidden_start < 0 or hidden_start > node_count:
+        raise ValueError(f"scenario hidden_node_start {hidden_start} outside 0..{node_count}")
+    base_count = hidden_start if 0 < hidden_start < node_count else node_count
+    hidden_count = node_count - base_count
+    hidden_rng = (
+        random.Random("hidden-population-v1|build") if hidden_count else None)
     # Real node numbers, so two nodes can share a last byte as they do on a real mesh; sequential
-    # ids would hide the ambiguity path entirely.
-    node_nums = [rng.randrange(1, 1 << 32) for _ in range(node_count)]
+    # ids would hide the ambiguity path entirely. Hidden nodes use their own stream.
+    node_nums = [rng.randrange(1, 1 << 32) for _ in range(base_count)]
+    if hidden_count:
+        node_nums += [hidden_rng.randrange(1, 1 << 32) for _ in range(hidden_count)]
     # A node's hot store is a property of the board, not of where it sits. `max_num_nodes` overrides
     # the mix outright, so a sweep can hold the store fixed and vary something else.
-    platforms = assign_platforms(node_count, platform_mix, rng)
+    platforms = assign_platforms(base_count, platform_mix, rng)
+    if hidden_count:
+        platforms += assign_platforms(hidden_count, platform_mix, hidden_rng)
     # Where each node physically is, as a gain offset on every link it takes part in. Drawn before
     # positions for the same reason boards are: a roof or a basement is a property of the node.
-    sitings = assign_sitings(node_count, siting_mix, rng)
-    amplifiers = assign_amplifiers(node_count, amplifier_mix, rng)
+    sitings = assign_sitings(base_count, siting_mix, rng)
+    if hidden_count:
+        sitings += assign_sitings(hidden_count, siting_mix, hidden_rng)
+    amplifiers = assign_amplifiers(base_count, amplifier_mix, rng)
+    if hidden_count:
+        amplifiers += assign_amplifiers(hidden_count, amplifier_mix, hidden_rng)
     siting_gain = [SITINGS[name] for name in sitings]
     # Measured antenna gain, when the place carries it, adds to the siting gain. Empty keeps the
     # generated-mesh population exactly as it was.
@@ -7861,8 +7883,11 @@ def build(
     )
     stale = set()
     if legacy_fraction > 0:
-        want = max(1, int(round(node_count * legacy_fraction)))
-        stale = set(rng.sample(range(node_count), min(want, node_count)))
+        want = max(1, int(round(base_count * legacy_fraction)))
+        stale = set(rng.sample(range(base_count), min(want, base_count)))
+        if hidden_count:
+            hwant = min(hidden_count, max(1, int(round(hidden_count * legacy_fraction))))
+            stale |= {base_count + i for i in hidden_rng.sample(range(hidden_count), hwant)}
     nodes = []
     for i, (x, y) in enumerate(points):
         node_profile = older_profile if i in stale else default_profile
@@ -7911,8 +7936,9 @@ def build(
         if node.profile.hop_scaling:
             # A per-node hash seed, so two nodes do not collide on the same pair of peers. The
             # firmware seeds it randomly at first boot and persists it.
+            draw = rng if i < base_count else hidden_rng
             node.hop_scaling = HopScaling(
-                hash_seed=rng.randrange(0, 1 << 16),
+                hash_seed=draw.randrange(0, 1 << 16),
                 target_nodes=hop_target_nodes,
             )
     mesh = Mesh(
@@ -8016,6 +8042,8 @@ def build(
     mesh.no_bit_nodes = frozenset(
         i for i, flag in enumerate(getattr(scenario, "nobit", ()) or ()) if flag
     )
+    mesh.hidden_node_start = base_count if hidden_count else None
+    mesh.hidden_nodes = frozenset(range(base_count, node_count)) if hidden_count else frozenset()
     mesh.topology = resolved
     mesh.stretch = stretch
     mesh.sitings = sitings
@@ -8027,17 +8055,21 @@ def build(
         # `centrality` reproduces how operators actually set this, and so confounds hop limit
         # with position; `random` breaks that correlation as a control. TRANSPORT.md.
         if hop_assign == "random":
-            order = list(range(node_count))
+            order = list(range(base_count))
             rng.shuffle(order)
         else:
-            order = sorted(range(node_count), key=lambda i: -len(mesh.neighbours[i]))
+            order = sorted(
+                range(base_count),
+                key=lambda i: -sum(1 for j in mesh.neighbours[i] if j < base_count))
         rank = {
-            node: position / max(1, node_count - 1)
+            node: position / max(1, base_count - 1)
             for position, node in enumerate(order)
         }
         mesh.node_hop_limit = [
-            min(7, 3 + int(rank[i] * 4 + rng.random() * 1.5)) for i in range(node_count)
+            min(7, 3 + int(rank[i] * 4 + rng.random() * 1.5)) for i in range(base_count)
         ]
+        if hidden_count:
+            mesh.node_hop_limit += [3] * hidden_count
 
     # `degree` is what an operator does, `inverse` is the adversarial control, `random` separates
     # the role from the siting that usually comes with it. TRANSPORT.md.

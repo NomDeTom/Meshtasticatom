@@ -59,7 +59,14 @@ ENUM_TX_QUEUE_MAX = 256
 CONTENT_CLASS = {"text": 1, "position": 3, "nodeinfo": 4, "telemetry": 67}
 ARCHIVED_CLASS_BIT = {1: 1, 3: 2, 4: 4, 67: 8}
 ORIGIN_ACCOUNTING_SCHEMA = "sfpp-origin-accounting-v1"
-ORIGIN_CLASSES = ("in_world", "no_bit", "proxy", "tail", "synthetic", "invisible")
+ORIGIN_CLASSES = ("in_world", "no_bit", "proxy", "tail", "synthetic", "invisible",
+                  "hidden")
+HIDDEN_POPULATION_SCALE = 0.56
+HIDDEN_POPULATION_CENSUS_GAP = 834
+HIDDEN_POPULATION_OLD_OFFSET = 314 - 290
+HIDDEN_OVERLAY_PATH = (
+    Path(__file__).resolve().parent / "fixtures" / "hidden-population-v43.json"
+)
 
 
 def _origin_bucket():
@@ -663,6 +670,184 @@ def validate_outside_entry_options(opts):
             f"--outside-entry-mode must be replay, hop0 or direct, not {mode!r}")
 
 
+def _hidden_population_scale_value(opts):
+    """The validated hidden-population scale; absent is None and 0 is the explicit identity."""
+    value = getattr(opts, "hidden_population_scale", None)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(
+            f"--hidden-population-scale must be a finite number >= 0, not {value!r}")
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"--hidden-population-scale must be a finite number >= 0, not {value!r}") from None
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError(
+            f"--hidden-population-scale must be a finite number >= 0, not {value!r}")
+    return value
+
+
+def validate_hidden_population_options(opts):
+    """The hidden-population scale is non-negative; H=0 is the explicit identity control."""
+    _hidden_population_scale_value(opts)
+
+
+def load_hidden_population_overlay(path=None):
+    """Load the frozen hidden overlay and return (document, file sha256)."""
+    overlay_path = Path(path) if path is not None else HIDDEN_OVERLAY_PATH
+    raw = overlay_path.read_bytes()
+    doc = json.loads(raw)
+    if doc.get("schema") != "sfpp-hidden-population-v1":
+        raise ValueError(f"not a hidden-population overlay: {overlay_path}")
+    nodes = doc.get("nodes") or []
+    links = doc.get("links") or []
+    if len(nodes) != int(doc.get("hidden_node_count") or -1):
+        raise ValueError("hidden-population overlay node count mismatch")
+    if len(links) != int(doc.get("hidden_link_count") or -1):
+        raise ValueError("hidden-population overlay link count mismatch")
+    return doc, hashlib.sha256(raw).hexdigest()
+
+
+def select_hidden_active_nodes(indices, scale):
+    """Nested active hidden senders: lowest SHA-256 digest of hidden-population-v1|<index>."""
+    ordered = sorted({int(index) for index in indices})
+    count = min(
+        len(ordered),
+        int(round(HIDDEN_POPULATION_SCALE * HIDDEN_POPULATION_CENSUS_GAP * float(scale))),
+    )
+    if count <= 0:
+        return []
+    ranked = sorted(ordered, key=lambda index: (
+        hashlib.sha256(f"hidden-population-v1|{index}".encode("utf-8")).digest(),
+        index,
+    ))
+    return sorted(ranked[:count])
+
+
+def _hidden_base_table(scenario):
+    return T.node_table_hash(
+        [{"index": index, "role": role}
+         for index, role in enumerate(scenario.roles)])
+
+
+def apply_hidden_population(scenario, scale, overlay_path=None):
+    """Apply the frozen hidden-node overlay at scale H; off/H=0 returns the scenario untouched."""
+    if scale is None:
+        return scenario, None
+    if isinstance(scale, bool):
+        raise ValueError(
+            f"--hidden-population-scale must be a finite number >= 0, not {scale!r}")
+    value = float(scale)
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError(
+            f"--hidden-population-scale must be a finite number >= 0, not {scale!r}")
+    if value == 0.0:
+        return scenario, None
+    if scenario is None or not getattr(scenario, "points", None):
+        raise ValueError("--hidden-population-scale needs a topology world")
+    if getattr(scenario, "hidden_node_start", 0):
+        raise ValueError("hidden-population overlay is already applied")
+    doc, digest = load_hidden_population_overlay(overlay_path)
+    base_count = len(scenario.points)
+    if (base_count != int(doc["base_node_count"])
+            or _hidden_base_table(scenario) != doc["base_node_table"]):
+        raise ValueError(
+            "--hidden-population-scale overlay is for "
+            f"{doc['base_world']} ({doc['base_node_count']} nodes, "
+            f"table {doc['base_node_table']})")
+    hidden_nodes = sorted(doc["nodes"], key=lambda row: int(row["index"]))
+    start = int(doc["hidden_node_start"])
+    if start != base_count or [int(row["index"]) for row in hidden_nodes] != list(
+            range(start, start + len(hidden_nodes))):
+        raise ValueError("hidden-population overlay node indices are not contiguous from base")
+    indices = [int(row["index"]) for row in hidden_nodes]
+    active_list = select_hidden_active_nodes(indices, value)
+    active = set(active_list)
+    points = list(scenario.points) + [
+        (float(row["x"]), float(row["y"])) for row in hidden_nodes]
+    roles = list(scenario.roles) + [str(row["role"]) for row in hidden_nodes]
+    relay_only = list(scenario.relay_only) + [
+        int(row["index"]) not in active for row in hidden_nodes]
+    antenna_height = list(scenario.antenna_height) + [
+        float(row.get("height_m") or 0.0) for row in hidden_nodes]
+    antenna_gain = list(scenario.antenna_gain) + [
+        float(row.get("gain_db") or 0.0) for row in hidden_nodes]
+    noise_level = list(scenario.noise_level) + [
+        float(row.get("noise_dbm") if row.get("noise_dbm") is not None else -109.5)
+        for row in hidden_nodes]
+    links = dict(scenario.links)
+    availability = dict(scenario.link_availability)
+    availability_source = dict(scenario.link_availability_source)
+    availability_base = dict(scenario.link_availability_base)
+    availability_base_kind = dict(scenario.link_availability_base_kind)
+    evidence = dict(scenario.link_evidence_class)
+    for row in doc["links"]:
+        pair = (int(row["a"]), int(row["b"]))
+        if pair in links:
+            raise ValueError(f"hidden-population overlay duplicates link {pair}")
+        links[pair] = float(row["snr"])
+        if row.get("avail") is not None:
+            avail = float(row["avail"])
+            availability[pair] = avail
+            availability_source[pair] = str(row.get("avail_source") or "")
+            availability_base[pair] = float(row.get("avail_base", avail))
+            availability_base_kind[pair] = str(
+                row.get("avail_base_kind") or "hidden-frozen")
+        if row.get("evidence_class") is not None:
+            evidence[pair] = str(row["evidence_class"])
+    added = len(hidden_nodes)
+    out = replace(
+        scenario,
+        points=points,
+        antenna_height=antenna_height,
+        absolute_altitude=(
+            list(scenario.absolute_altitude) + [None] * added
+            if scenario.absolute_altitude else scenario.absolute_altitude),
+        roles=roles,
+        relay_only=relay_only,
+        antenna_gain=antenna_gain,
+        noise_level=noise_level,
+        links=links,
+        link_availability=availability,
+        link_availability_source=availability_source,
+        link_availability_base=availability_base,
+        link_availability_base_kind=availability_base_kind,
+        link_evidence_class=evidence,
+        rebroadcast_modes=(
+            list(scenario.rebroadcast_modes) + [None] * added
+            if scenario.rebroadcast_modes else scenario.rebroadcast_modes),
+        position_change_share=(
+            list(scenario.position_change_share) + [0.0] * added
+            if scenario.position_change_share else scenario.position_change_share),
+        nobit=list(scenario.nobit) + [False] * added if scenario.nobit else scenario.nobit,
+        ignore_relays=(
+            list(scenario.ignore_relays) + [[] for _ in range(added)]
+            if scenario.ignore_relays else scenario.ignore_relays),
+        foreign=(
+            list(scenario.foreign) + [{} for _ in range(added)]
+            if scenario.foreign else scenario.foreign),
+        hidden_node_start=start,
+    )
+    meta = {
+        "scale": value,
+        "active_count": len(active_list),
+        "active_nodes_sha256": hashlib.sha256(
+            ",".join(str(index) for index in active_list).encode("utf-8")
+        ).hexdigest(),
+        "hidden_node_start": start,
+        "hidden_node_count": added,
+        "hidden_link_count": len(doc["links"]),
+        "hidden_links_with_availability": int(
+            doc.get("hidden_links_with_availability") or 0),
+        "overlay": "sfpp/fixtures/hidden-population-v43.json",
+        "overlay_sha256": digest,
+        "origin_class": "hidden",
+    }
+    return out, meta
+
+
 def _snr_stretch_links(links, stretch=None, pivot=-12.0):
     """Scale every directed link's SNR about `pivot`; default off returns `links` untouched."""
     if stretch is None:
@@ -901,6 +1086,24 @@ def validate_unmeasured_options(opts):
         getattr(opts, "unmeasured_fade_db", 2.0),
         getattr(opts, "unmeasured_shadow_db", M.UNMEASURED_SHADOW_SD_DB),
     )
+
+
+def _hidden_population_mix():
+    """The outside census profile's classes with per-node rates on hidden indices 290..1047."""
+    doc = T.profile_document("westcoast-capture-outside")
+    out = []
+    for row in doc.get("classes") or []:
+        row = dict(row)
+        rates = row.get("node_rates") or {}
+        if rates:
+            remapped = {}
+            for key, rate in rates.items():
+                old = int(key)
+                if old >= 314:
+                    remapped[str(old - HIDDEN_POPULATION_OLD_OFFSET)] = float(rate)
+            row["node_rates"] = remapped
+        out.append(T._class_from_json(row))
+    return tuple(out)
 
 
 def _traffic_class(opts, cls):
@@ -1733,6 +1936,10 @@ class Campaign:
         if snr_stretch_s is not None:
             opts.snr_stretch_s = snr_stretch_s
             opts.snr_stretch_pivot = snr_stretch_pivot
+        hidden_scale = _hidden_population_scale_value(opts)
+        self.hidden_population_meta = None
+        self.hidden_generator = None
+        self._base_node_count = None
         self.frame_trace = None
         trace_path = getattr(opts, "frame_trace", None)
         if trace_path:
@@ -2051,6 +2258,13 @@ class Campaign:
             self.scenario, self.topology_inclusion = _central_body(
                 self.scenario, None, getattr(opts, "topology_inclusion", "central")
             )
+        if self.scenario is not None and hidden_scale:
+            self.scenario, self.hidden_population_meta = apply_hidden_population(
+                self.scenario, hidden_scale)
+            self._base_node_count = self.hidden_population_meta["hidden_node_start"]
+            if self.scenario.fixed_geometry:
+                opts.nodes = self.scenario.node_count
+                self.area = max(self.area, 2.0 * self.scenario.extent())
         # Two signing policies, because an archive is the sender whose adverts and replays D2 is
         # about and the rest of the mesh is not. `--signature-policy` is the mesh default (and the
         # receive policy everywhere); `--signed`/`--archive-signature-policy` changes the archives
@@ -2334,8 +2548,11 @@ class Campaign:
             T.profile_document(profile_name) if T.profile_exists(profile_name) else None
         )
         scenario_world = not world and getattr(opts, "scenario", None) is not None
+        profile_nodes = (
+            self.mesh.nodes[:self._base_node_count]
+            if self._base_node_count else self.mesh.nodes)
         if profile_doc is not None and not scenario_world:
-            fitted = T.fit_profile_to_world(profile_doc, self.mesh.nodes, world=world)
+            fitted = T.fit_profile_to_world(profile_doc, profile_nodes, world=world)
             busy = {
                 int(key): float(value)
                 for key, value in (fitted.get("external_busy") or {}).items()
@@ -2354,7 +2571,7 @@ class Campaign:
         )
         if profile_doc is not None and not scenario_world:
             mix = T.apply_profile_to_mix(
-                mix, profile_doc, self.mesh.nodes, world=world
+                mix, profile_doc, profile_nodes, world=world
             )
         if getattr(opts, "source_fit", None):
             hop_map = None
@@ -2367,6 +2584,7 @@ class Campaign:
                         f"cannot read source hop map {opts.source_hop_map}: {exc}") from exc
             T.apply_source_fit(
                 self.mesh, opts.source_fit, hop_map=hop_map,
+                in_world=(self._base_node_count if self._base_node_count else None),
                 profile=(profile_doc if (profile_doc is not None and not scenario_world) else None),
             )
         self.generator = T.Generator(
@@ -2374,6 +2592,7 @@ class Campaign:
             self.rng,
             self.root_hash,
             mix=mix,
+            traffic_node_count=self._base_node_count,
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
@@ -2397,6 +2616,42 @@ class Campaign:
                 getattr(opts, "no_time_reference_fraction", 0.0) or 0.0
             ),
         )
+        if self.hidden_population_meta:
+            start = self.hidden_population_meta["hidden_node_start"]
+            active_hidden = [
+                index for index in range(start, len(self.mesh.nodes))
+                if not self.mesh.nodes[index].relay_only
+            ]
+            hidden_rng = random.Random(int.from_bytes(hashlib.sha256(
+                f"hidden-population-init|{seed}".encode("utf-8")).digest()[:16],
+                "little"))
+            self.hidden_generator = T.Generator(
+                self.mesh,
+                hidden_rng,
+                self.root_hash,
+                mix=_hidden_population_mix(),
+                seed=seed,
+                density=float(getattr(opts, "density", 1.0)),
+                congestion_scaling=not opts.no_congestion_scaling,
+                congestion_mode=getattr(opts, "congestion_mode", "adaptive"),
+                online_cap=opts.max_num_nodes,
+                congestion_input=opts.congestion_input,
+                broadcast_interval_s=opts.broadcast_interval_s,
+                diurnal=opts.diurnal,
+                start_hour=opts.start_hour,
+                archive_dms=getattr(opts, "archive_dms", False),
+                position_throttle=opts.position_throttle,
+                telemetry_throttle=opts.telemetry_throttle,
+                congestion_pivot=getattr(opts, "congestion_pivot", T.CONGESTION_PIVOT),
+                row_age_uncertainty_ms=int(
+                    float(getattr(opts, "row_age_uncertainty_s", 0.0) or 0.0) * 1000.0
+                ),
+                no_time_reference_fraction=float(
+                    getattr(opts, "no_time_reference_fraction", 0.0) or 0.0
+                ),
+                origin_class="hidden",
+                emitter_nodes=active_hidden,
+            )
         self.observer_mask = None
         self.replay_window_start = None
         self.replay_injection = False
@@ -2687,6 +2942,8 @@ class Campaign:
         self.warmup_ms = float(getattr(opts, "warmup_hours", 0.0) or 0.0) * 3600_000.0
         if self.warmup_ms:
             self.generator.warmup_until_ms = self.warmup_ms
+            if self.hidden_generator is not None:
+                self.hidden_generator.warmup_until_ms = self.warmup_ms
         if (
             getattr(opts, "availability_k", None) is not None
             and self.scenario is not None
@@ -3191,6 +3448,8 @@ class Campaign:
         if self.warmup_ms and packet.id in getattr(self.generator, "warmup_ids", ()):
             return
         if getattr(packet, "invisible", False):
+            return
+        if _packet_origin_class(packet, getattr(self, "mesh", None)) == "hidden":
             return
         kind = packet.kind or str(packet.portnum)
         # A direct copy can arrive after a relayed first copy; the direct set is updated
@@ -4498,6 +4757,8 @@ class Campaign:
             self._peer_prune(observer)
 
     def _on_receive(self, node, packet, rssi, snr):
+        if getattr(packet, "origin_class", None) == "hidden":
+            return
         # The second class has its own proxy campaign; route its live packets and its SF++ frames
         # there so a class sketch, hole or advert is never compared with text's.
         if self.class_campaigns:
@@ -5642,7 +5903,7 @@ class Campaign:
             else:
                 _origin_add(self._oa_generated_offered, origin_class, kind, source)
             self._oa_offered_packets[packet.id] = True
-        if getattr(packet, "invisible", False):
+        if getattr(packet, "invisible", False) or origin_class == "hidden":
             return
         self._note_replay_origination(node, packet)
         self.originated_hop_start[packet.hop_start] = (
@@ -10788,11 +11049,10 @@ class Campaign:
         offered_out["originator_retries"] = max(
             0, self._oa_transmitted["total"] - distinct_transmitted
         )
-        in_world = sorted(
-            i for i in range(len(self.mesh.nodes))
-            if i not in getattr(self.mesh, "no_bit_nodes", ())
-        )
         no_bit = sorted(getattr(self.mesh, "no_bit_nodes", ()))
+        hidden_start = getattr(self.mesh, "hidden_node_start", None)
+        limit = hidden_start if hidden_start else len(self.mesh.nodes)
+        in_world = sorted(i for i in range(limit) if i not in set(no_bit))
         suffix = (
             no_bit
             and no_bit == list(range(no_bit[0], no_bit[-1] + 1))
@@ -10890,6 +11150,8 @@ class Campaign:
             self._enable_trace(os.environ["SFPP_TRACE_OUT"])
         self.generator.bin_ms = self.bin_ms
         self.generator.schedule(self.duration_ms)
+        if self.hidden_generator is not None:
+            self.hidden_generator.schedule(self.duration_ms)
         self._schedule_traceroutes()
         self._schedule_admin_sessions()
         self._schedule_client_requests()
@@ -11251,6 +11513,8 @@ class Campaign:
                         and getattr(self.opts, k, None) is None)
                     or (k == "outside_entry_mode"
                         and getattr(self.opts, k, "replay") == "replay")
+                    or (k == "hidden_population_scale"
+                        and not getattr(self.opts, k, None))
                 )
             },
             "mesh": {
@@ -11314,6 +11578,10 @@ class Campaign:
             "origin_accounting": self._origin_accounting_report(),
             **({"outside_entry": self.outside_entry_report}
                if self.outside_entry_report else {}),
+            **({"hidden_population": {
+                **self.hidden_population_meta,
+                "originated_by_class": dict(self.hidden_generator.originated),
+            }} if self.hidden_population_meta else {}),
             # One row per observer-heard packet: kind, observers, the shallowest hop it was
             # heard at, and the sender index. The composition-by-gateway-count view reads this.
             "observer_packets": [
@@ -13988,6 +14256,12 @@ def build_parser():
              "without --snr-stretch",
     )
     ap.add_argument(
+        "--hidden-population-scale", type=float, default=None,
+        help="290_westcoast-v4-3-relays only: activate the frozen hidden-node overlay and "
+             "the nested active hidden sender subset at this scale (0 = off identity, "
+             "0.5/1.0/2.0 = 234/467/758 active); unset leaves the world byte-identical",
+    )
+    ap.add_argument(
         "--forward-avail-factor", type=float, default=None,
         help="v4 worlds only: direction dial for synthesised-forward links; each such row "
              "takes this factor (0-1) times its reverse pair's value in the selected "
@@ -14743,6 +15017,7 @@ def main(argv=None):
         validate_rx_busy_options(opts)
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
+        validate_hidden_population_options(opts)
     except ValueError as exc:
         parser.error(str(exc))
     # Native decoding where this tree can build it, the transcription where it cannot. Which one ran

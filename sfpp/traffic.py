@@ -312,6 +312,9 @@ class Generator:
         no_time_reference_fraction=0.0,
         drop_classes=(),
         seed=None,
+        traffic_node_count=None,
+        origin_class=None,
+        emitter_nodes=None,
     ):
         self.mesh = mesh
         self.rng = rng
@@ -323,6 +326,12 @@ class Generator:
         else:
             seed_token = str(int(seed))
         self._invisible_seed_token = seed_token
+        self.traffic_node_count = (
+            len(mesh.nodes) if traffic_node_count is None else int(traffic_node_count))
+        self.origin_class = origin_class
+        self._emitter_nodes = (
+            None if emitter_nodes is None
+            else frozenset(int(index) for index in emitter_nodes))
         self.root_hash = root_hash
         self.mix = mix
         self.text_scale = text_scale
@@ -427,19 +436,20 @@ class Generator:
         self.dm_no_key = 0
         self.dm_no_addressable = 0
 
-        node_count = len(mesh.nodes)
+        node_count = self.traffic_node_count
+        traffic_nodes = list(mesh.nodes[:node_count])
         # Every node that is not router-like: nobody chats from a mast, and CLIENT_MUTE still
         # has a user even though it does not rebroadcast. MODEL.md.
         self.dm_pool = [
             i
-            for i, node in enumerate(mesh.nodes)
+            for i, node in enumerate(traffic_nodes)
             if node.role in (CLIENT, CLIENT_MUTE) and node.originates_dm
         ]
         # A node that receives but never starts one: an unattended sensor, a node whose owner reads
         # and never writes. It still relays, and it is still a destination.
         self.dm_targets = [
             i
-            for i, node in enumerate(mesh.nodes)
+            for i, node in enumerate(traffic_nodes)
             if node.role in (CLIENT, CLIENT_MUTE)
         ]
         for cls in mix:
@@ -471,6 +481,9 @@ class Generator:
             else:
                 chosen = rng.sample(range(node_count), count)
             self.emitters[cls.name] = set(chosen)
+        if self._emitter_nodes is not None:
+            for cls in mix:
+                self.emitters[cls.name] = set(self._emitter_nodes)
         # The measured per-sender spread is laid onto the role's nodes once, deterministically,
         # so every seed sees the same per-node rates and the population quantiles are fixed.
         self.rate_by_node = {}
@@ -484,6 +497,15 @@ class Generator:
     def _invisible_stream(self, purpose, class_name, node=None):
         """The hidden class's own deterministic stream, keyed by seed, class and node."""
         key = "invisible-generated-v1|%s|%s|%s" % (
+            self._invisible_seed_token, purpose, class_name)
+        if node is not None:
+            key += "|%d" % int(node)
+        digest = hashlib.sha256(key.encode("utf-8")).digest()
+        return random.Random(int.from_bytes(digest[:16], "little"))
+
+    def _hidden_stream(self, purpose, class_name, node=None):
+        """Hidden-population traffic's own stream, keyed by seed, class and node."""
+        key = "hidden-population-traffic-v1|%s|%s|%s" % (
             self._invisible_seed_token, purpose, class_name)
         if node is not None:
             key += "|%d" % int(node)
@@ -731,7 +753,8 @@ class Generator:
             # Non-homogeneous Poisson by thinning: generate at peak, keep with weight(t)/peak.
             # The right arrival process, rather than a rescaled uniform one.
             dropped = cls.name in self.drop_classes
-            emitters = (sorted(self.emitters[cls.name]) if cls.invisible
+            emitters = (sorted(self.emitters[cls.name])
+                        if cls.invisible or self.origin_class
                         else self.emitters[cls.name])
             for node in emitters:
                 node_base = self.class_rate(cls.name, node)
@@ -748,8 +771,12 @@ class Generator:
                         1.0 if self._unscaled_role(node) else self.congestion
                     )
                 mean_gap_ms = 3600_000.0 / (node_rate * peak)
-                stream = (self._invisible_stream("schedule", cls.name, node)
-                          if cls.invisible else None)
+                if cls.invisible:
+                    stream = self._invisible_stream("schedule", cls.name, node)
+                elif self.origin_class:
+                    stream = self._hidden_stream("schedule", cls.name, node)
+                else:
+                    stream = None
                 draw = self.rng if stream is None else stream
                 t = draw.expovariate(1.0 / mean_gap_ms)
                 while t < duration_ms:
@@ -794,6 +821,7 @@ class Generator:
                 pki=True,
                 payload=None if self.archive_dms else b"",
                 invisible=cls.invisible,
+                origin_class=self.origin_class,
             )
             if packet is None:
                 # No key for the peer, so the firmware never composes it. Counted, because an
@@ -816,7 +844,8 @@ class Generator:
             if dropped:
                 return
             packet = self.mesh.originate(
-                node, cls.portnum, size, kind=cls.name, invisible=cls.invisible
+                node, cls.portnum, size, kind=cls.name, invisible=cls.invisible,
+                origin_class=self.origin_class,
             )
             if packet is None:
                 return
@@ -839,6 +868,7 @@ class Generator:
                 destination=target,
                 want_response=True,
                 hop_limit=3,
+                origin_class=self.origin_class,
             )
         elif cls.name == "position_request":
             packet = self.mesh.originate(
@@ -849,11 +879,13 @@ class Generator:
                 destination=target,
                 want_response=True,
                 hop_limit=3,
+                origin_class=self.origin_class,
             )
         else:
             packet = self.mesh.originate(
                 node, cls.portnum, size, kind=cls.name, destination=target,
                 no_lora=cls.nolora, invisible=cls.invisible,
+                origin_class=self.origin_class,
             )
         if packet is None:
             return
@@ -881,7 +913,7 @@ class Generator:
                     return
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, payload=None,
-                    invisible=cls.invisible,
+                    invisible=cls.invisible, origin_class=self.origin_class,
                 )
                 if packet is None:
                     return  # the node is offline; nothing was composed, so nothing is archived
@@ -910,7 +942,8 @@ class Generator:
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, no_lora=cls.nolora,
                     hop_limit=0 if cls.hop_limit_zero else None,
-                    skip_hop_policy=cls.hop_limit_zero, invisible=cls.invisible, **kwargs
+                    skip_hop_policy=cls.hop_limit_zero, invisible=cls.invisible,
+                    origin_class=self.origin_class, **kwargs
                 )
                 if packet is not None and self.warmup_until_ms and (
                     self.mesh.now < self.warmup_until_ms
