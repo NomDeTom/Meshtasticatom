@@ -907,3 +907,48 @@ class NestedTailHostSpec(unittest.TestCase):
                     "topology-dedup.json" if dedup else "topology.json"), (cell, arm))
                 self.assertEqual(opts.rx_busy_mode, "firmware-split", (cell, arm))
                 self.assertEqual(opts.rx_crc_share, 1.0, (cell, arm))
+
+
+class GoalseekConfirmSpec(unittest.TestCase):
+    """Confirmation campaign for the proposed invisible-traffic load setting."""
+
+    def _spec(self):
+        return json.loads(
+            (ROOT / "campaigns" / "v43m-load-goalseek-confirm.json").read_text()
+        )
+
+    def test_schema_seeds_base_and_six_lead_arms(self):
+        spec = self._spec()
+        self.assertEqual(spec["schema"], "sfpp-campaign-spec-v1")
+        self.assertEqual(spec["tool"], "campaign")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(set(spec["arms"]), {f"{lead}-s100" for lead in LEADS})
+        self.assertEqual(sorted(spec["cells"]), list(LOAD_CELLS))
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(SEEDS), 30)
+        self.assertEqual(spec["base"][-4:],
+                         ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"])
+        self.assertEqual(spec["base"][spec["base"].index("--hours") + 1], "6")
+        self.assertNotIn("commit", spec)
+
+    def test_arms_carry_the_proposed_invisible_scale_and_cell_inputs(self):
+        spec = self._spec()
+        parser = campaign.build_parser()
+        replay = "sfpp/replays/v4-3-pooled-0006-all44-slot1.json"
+        for cell, cflags in spec["cells"].items():
+            dedup = cell == "v43m-dd-r1"
+            self.assertEqual(cflags[cflags.index("--replay") + 1], replay, cell)
+            self.assertEqual(cflags[cflags.index("--source-fit") + 1], replay, cell)
+            self.assertTrue(cflags[cflags.index("--topology-file") + 1].endswith(
+                "topology-dedup.json" if dedup else "topology.json"), cell)
+            for arm, aflags in spec["arms"].items():
+                lead = arm.rsplit("-", 1)[0]
+                opts = parser.parse_args(spec["base"] + cflags + aflags)
+                self.assertEqual(aflags[:len(LEAD_FLAGS[lead])], LEAD_FLAGS[lead], arm)
+                self.assertIn("--invisible-traffic-scale", aflags, arm)
+                self.assertEqual(opts.invisible_traffic_scale, 1.0, arm)
+                self.assertEqual(opts.availability_field,
+                                 "avail" if lead.startswith("presence") else "avail_base", arm)
+                self.assertEqual(opts.position_relay_dedup, dedup, (cell, arm))
+                self.assertEqual(opts.traffic_profile, "westcoast-v4-3-relays-measured", arm)
+                self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
+                self.assertEqual(opts.rx_crc_share, 1.0, arm)
