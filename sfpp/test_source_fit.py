@@ -4,6 +4,7 @@ import types
 import unittest
 from pathlib import Path
 
+from sfpp import campaign
 from sfpp import traffic as T
 
 
@@ -65,6 +66,64 @@ class SourceFit(unittest.TestCase):
                          [False, False, False, False, False])
         self.assertEqual(setup["active_sources"], 3)
         self.assertEqual(setup["source_hop_start"], {"0": 7, "1": 4, "2": 3})
+
+    def test_default_in_world_uses_the_world_node_count(self):
+        mesh = self._mesh(count=400)
+        path = self._replay([
+            {"src": 0, "hop_limit": 7, "proxy": False, "tail": False},
+        ])
+        setup = T.apply_source_fit(mesh, path)
+        self.assertEqual(setup["active_sources"], 1)
+        self.assertFalse(mesh.nodes[0].relay_only)
+        self.assertTrue(all(node.relay_only for node in mesh.nodes[1:]))
+
+    def test_hop_mode_tie_breaks_on_lowest_hop_not_row_order(self):
+        mesh = self._mesh(count=4)
+        path = self._replay([
+            {"src": 1, "hop_limit": 7, "proxy": False, "tail": False},
+            {"src": 1, "hop_limit": 5, "proxy": False, "tail": False},
+            {"src": 2, "hop_limit": 5, "proxy": False, "tail": False},
+            {"src": 2, "hop_limit": 7, "proxy": False, "tail": False},
+        ])
+        setup = T.apply_source_fit(mesh, path, in_world=4)
+        self.assertEqual(setup["source_hop_start"], {"1": 5, "2": 5})
+
+    def test_hop_map_structure_is_validated_and_hashed(self):
+        mesh = self._mesh(count=5)
+        path = self._replay([
+            {"src": 0, "hop_limit": 7, "proxy": False, "tail": False},
+            {"src": 1, "hop_limit": 3, "proxy": False, "tail": False},
+            {"src": 3, "hop_limit": 4, "proxy": False, "tail": False},
+        ])
+        good = {
+            "schema": "sfpp-index-map-v1",
+            "in_world_old": 4,
+            "in_world_new": 3,
+            "old_to_new": {"0": 0, "1": 2, "3": 1},
+            "removed_nobit_old": [2],
+        }
+        setup = T.apply_source_fit(mesh, path, hop_map=good)
+        self.assertEqual(len(setup.get("source_hop_map_sha256", "")), 64)
+        self.assertEqual(setup["active_sources"], 3)
+        bad_maps = [
+            {"in_world_new": 6, "old_to_new": {"0": 0}},
+            {"in_world_new": 3, "old_to_new": {"0": 0, "1": 0}},
+            {"in_world_new": 3, "old_to_new": {"0": 9}},
+            {"in_world_new": 3, "old_to_new": {"x": 0}},
+            {"schema": "sfpp-index-map-v2", "in_world_new": 3,
+             "old_to_new": {"0": 0}},
+            {"in_world_new": 3, "old_to_new": []},
+        ]
+        for bad in bad_maps:
+            with self.assertRaises(ValueError, msg=bad):
+                T.apply_source_fit(self._mesh(count=5), path, hop_map=bad)
+
+    def test_source_hop_map_without_source_fit_is_refused(self):
+        opts = types.SimpleNamespace(source_hop_map="map.json", source_fit=None)
+        with self.assertRaisesRegex(ValueError, "source-fit"):
+            campaign.validate_source_fit_options(opts)
+        opts.source_fit = "fit-replay.json"
+        campaign.validate_source_fit_options(opts)
 
     def test_a_world_indexed_replay_with_a_matching_hop_map_is_refused(self):
         mesh = self._mesh(count=4)
