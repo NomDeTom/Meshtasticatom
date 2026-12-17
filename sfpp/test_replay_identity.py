@@ -14,6 +14,8 @@ import json
 import unittest
 from pathlib import Path
 
+from . import replay
+
 REPLAYS = Path(__file__).resolve().parent / "replays"
 BASE = "v4-3-pooled-0006-all44.json"
 SLOT1 = "v4-3-pooled-0006-all44-slot1.json"
@@ -116,6 +118,29 @@ class StableThinning(unittest.TestCase):
                 )
             else:
                 self.assertEqual(got, self.base_ids, path.name)
+
+    def test_variants_keep_the_canonical_proxy_tail_origin_class(self):
+        class Mesh:
+            def node_origin_class(self, node):
+                return "in_world"
+
+        def base_class(row):
+            return "tail" if row.get("tail") else "proxy"
+
+        slot1 = load(SLOT1)
+        base_rows = [row for row in slot1["packets"] if is_outside(row)]
+        base_by_pair = {capture_identity_pair(row): base_class(row) for row in base_rows}
+        mesh = Mesh()
+        for path in sorted(REPLAYS.glob("v4-3-*.json")):
+            if path.name in (SLOT1, BASE) or not path.name.endswith("-slot1.json"):
+                continue
+            doc = load(path.name)
+            rows = [row for row in doc["packets"] if is_outside(row)]
+            for row in rows:
+                pair = capture_identity_pair(row)
+                self.assertIsInstance(row.get("capture_packet_id"), int, path.name)
+                self.assertEqual(
+                    replay.row_origin_class(mesh, row), base_by_pair[pair], path.name)
 
     def test_slot1_identity_sequence_and_file_hash_are_pinned(self):
         import hashlib as H

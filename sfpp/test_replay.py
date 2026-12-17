@@ -113,6 +113,29 @@ class Count(unittest.TestCase):
         self.assertTrue(returned[0].proxy)
         self.assertFalse(returned[0].tail)
 
+    def test_a_rehomed_tail_row_keeps_the_canonical_tail_class(self):
+        mesh = FakeMesh()
+        generator = FakeGenerator(mesh, {})
+        returned = []
+        original = mesh.originate
+
+        def cap(*args, **kwargs):
+            packet = original(*args, **kwargs)
+            returned.append(packet)
+            return packet
+
+        mesh.originate = cap
+        row = {"t": 0.0, "src": 7, "portnum": 3, "length": 20,
+               "proxy": True, "tail": False, "hidden_host": True,
+               "hop_limit": 3}
+        self.assertEqual(replay.row_origin_class(mesh, row), "tail")
+        replay.emit(generator, row)
+        self.assertEqual(returned[0].origin_class, "tail")
+        self.assertFalse(returned[0].proxy)
+        self.assertTrue(returned[0].tail)
+        explicit = dict(row, origin_class="proxy")
+        self.assertEqual(replay.row_origin_class(mesh, explicit), "proxy")
+
     def test_an_unlisted_kind_is_counted_not_a_key_error(self):
         gen = SimpleNamespace(
             originated={}, originated_by_role={}, originated_by_sender={},
