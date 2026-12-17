@@ -82,7 +82,7 @@ class NestedTailHostVariants(unittest.TestCase):
 
     def test_files_exist_shape_and_metadata(self):
         self.assertEqual(len(self.base_tail), 878)
-        self.assertEqual(len(self.tail_sources), 213)
+        self.assertEqual(len(self.tail_sources), 220)
         for k, doc in self.docs.items():
             effective = min(k, len(self.tail_sources))
             self.assertEqual(len(doc["packets"]), len(self.base["packets"]), k)
@@ -95,8 +95,8 @@ class NestedTailHostVariants(unittest.TestCase):
             self.assertEqual(doc["tail_host_dial"], k, k)
             self.assertEqual(doc["tail_host_effective"], effective, k)
             self.assertEqual(doc["tail_host_mode"], "nested-reach-budget", k)
-            self.assertEqual(doc["tail_host_zero_branch_sources"], 45, k)
-            self.assertEqual(doc["tail_host_zero_branch_rows"], 576, k)
+            self.assertEqual(doc["tail_host_zero_branch_sources"], 48, k)
+            self.assertEqual(doc["tail_host_zero_branch_rows"], 581, k)
             self.assertEqual(len(doc["tail_hosts"]), effective, k)
             self.assertEqual(len(set(doc["tail_hosts"])), effective, k)
             self.assertEqual(doc["tail_hosts"], sorted(doc["tail_hosts"]), k)
@@ -105,7 +105,7 @@ class NestedTailHostVariants(unittest.TestCase):
             self.assertEqual(doc["tail_emitters"], [], k)
             self.assertEqual(doc["tail_host_rows_total"], 878, k)
             self.assertEqual(sum(doc["tail_host_rows"].values()), 878, k)
-            self.assertEqual(sum(doc["tail_host_sources"].values()), 213, k)
+            self.assertEqual(sum(doc["tail_host_sources"].values()), 220, k)
             self.assertIn("nested reach-budget", doc["tail_host_method"], k)
             self.assertIn("tail_host_row_weighted_reach", doc, k)
 
@@ -181,8 +181,8 @@ class NestedTailHostVariants(unittest.TestCase):
             dominant_reach.append(self.reach[source_hosts[DOMINANT_SOURCE]])
         for a, b in zip(dominant_reach, dominant_reach[1:]):
             self.assertGreaterEqual(b, a - 1e-9)
-        # K above the source count saturates at the full 213-host assignment.
-        self.assertEqual(self.docs[256]["tail_host_effective"], 213)
+        # K above the source count saturates at the full 220-host assignment.
+        self.assertEqual(self.docs[256]["tail_host_effective"], 220)
 
     def test_nested_variants_have_pinned_deterministic_hashes(self):
         expected = {
@@ -197,14 +197,14 @@ class NestedTailHostVariants(unittest.TestCase):
 
 # Filled from the deterministic rebuild; a changed byte is a changed variant.
 EXPECTED_SHA256 = {
-    4: "293e296039daaa1c7c7a89179c1ba65d7f65a24672995c90968b4ddfc6839e8f",
-    16: "6aec9bbd686f42d5ce9efba57815eccc3aef0a0f01d5934784103bc9497208e2",
-    64: "fedd00d2c3299dd2fbf9de36a37290bc9b01c0dbb7470116f559f41b98f921f9",
-    80: "6b9a80634c479a3a9eb62d0be94bf87822e7c354631ac4d01f017c6efd430422",
-    96: "b1757e3a2c58766f13944b04c3649ece33db1e60a6870a3f7a1bdb4f8d7e95be",
-    112: "b42017090f70f6b3ad5164c64137ade56ed8ac398f3924161bc878198b210208",
-    128: "49584384db9918951d31489684a81059765ae492c6501056be0580bf01052a7e",
-    256: "c7eef0c99a5e988ab4916b9ed5ce9ce1d815ae5c655e74c4efddc27d7c48662e",
+    4: "34df78ffb56c8b71e121a0ef60ef8f94abf4d15b96591442c43159f2a0498435",
+    16: "56898fd4b70e3e9efd2a0f57824c015c4ffdc9264ead0703291cd6a9aad18c28",
+    64: "2ecd35502c4ea84cc6516013edca244e449e3582d205eac9dba0a4dc659ef628",
+    80: "212df9b7a4fc9645ab7873a08ac78f6810c923c034898998cda90b0eb82f4973",
+    96: "15769cb9896ba10de1e748f2a1a8e5e529e91daa6effd51dc2cb4f11cdb35fde",
+    112: "e87ae94e7699924101d937ec6802e6bcd9b68cf47e2646b3d173d832ec44db57",
+    128: "13a51bde637aa0b9a53e3da2ce0760dcdfde379c8fa9a24e3d7224e429d91f80",
+    256: "51a99a570f281d19390fea2ee4e6c3e564f1eef82e2e6a2aafbcea6a411a968e",
 }
 
 
