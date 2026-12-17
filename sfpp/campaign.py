@@ -558,6 +558,61 @@ def _availability_class_scale(opts):
     return parsed
 
 
+class _SnrStretchPivotAction(argparse.Action):
+    """Store the pivot and mark it explicit so a pivot without a stretch is refused."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, "_snr_stretch_pivot_given", True)
+
+
+def _snr_stretch_values(opts):
+    """The validated (stretch, pivot) pair; default off returns (None, None)."""
+    stretch = getattr(opts, "snr_stretch_s", None)
+    pivot = getattr(opts, "snr_stretch_pivot", -12.0)
+    if stretch is None:
+        if getattr(opts, "_snr_stretch_pivot_given", False):
+            raise ValueError("--snr-stretch-pivot needs --snr-stretch")
+        if pivot is not None and float(pivot) != -12.0:
+            raise ValueError("--snr-stretch-pivot needs --snr-stretch")
+        return None, None
+    try:
+        stretch = float(stretch)
+    except (TypeError, ValueError):
+        raise ValueError(f"--snr-stretch must be a number, not {stretch!r}") from None
+    if not math.isfinite(stretch) or stretch <= 0.0:
+        raise ValueError(
+            f"--snr-stretch must be a finite number greater than 0, not {stretch!r}")
+    pivot = -12.0 if pivot is None else float(pivot)
+    if not math.isfinite(pivot):
+        raise ValueError(f"--snr-stretch-pivot must be finite, not {pivot!r}")
+    return stretch, pivot
+
+
+def validate_snr_stretch_options(opts):
+    """SNR stretch is a positive factor; a pivot without the stretch is refused."""
+    _snr_stretch_values(opts)
+
+
+def _snr_stretch_links(links, stretch=None, pivot=-12.0):
+    """Scale every directed link's SNR about `pivot`; default off returns `links` untouched."""
+    if stretch is None:
+        return links
+    if links is None:
+        return None
+    stretch = float(stretch)
+    if not math.isfinite(stretch) or stretch <= 0.0:
+        raise ValueError(
+            f"--snr-stretch must be a finite number greater than 0, not {stretch!r}")
+    pivot = float(pivot)
+    if not math.isfinite(pivot):
+        raise ValueError(f"--snr-stretch-pivot must be finite, not {pivot!r}")
+    return {
+        pair: round(pivot + stretch * (float(snr) - pivot), 3)
+        for pair, snr in links.items()
+    }
+
+
 def _apply_forward_avail_factor(values, kinds, factor):
     """Directional dial for synthesised-forward rows: factor times the reverse pair's value.
 
@@ -1576,6 +1631,10 @@ class Campaign:
             profile_name = T.default_profile_for_world(world)
             opts.traffic_profile = profile_name
         self.opts = opts
+        snr_stretch_s, snr_stretch_pivot = _snr_stretch_values(opts)
+        if snr_stretch_s is not None:
+            opts.snr_stretch_s = snr_stretch_s
+            opts.snr_stretch_pivot = snr_stretch_pivot
         self.frame_trace = None
         trace_path = getattr(opts, "frame_trace", None)
         if trace_path:
@@ -1866,6 +1925,10 @@ class Campaign:
         # run's random stream; synthetic and landform worlds have no fixed link table and are
         # recorded without filtering rather than refused.
         if self.scenario is not None and self.scenario.links:
+            fixed_links = _snr_stretch_links(
+                self.scenario.links, snr_stretch_s,
+                snr_stretch_pivot if snr_stretch_s is not None else -12.0,
+            )
             probe_rng = random.Random()
             probe_rng.setstate(self.rng.getstate())
             probe = M.build(
@@ -1875,7 +1938,7 @@ class Campaign:
                 probe_rng,
                 scenario=self.scenario,
                 terrain=self.terrain,
-                fixed_links=self.scenario.links,
+                fixed_links=fixed_links,
                 link_reference_preset=self.scenario.link_reference_preset,
                 link_spread=self.scenario.link_spread,
                 ignore_relays=self.scenario.ignore_relays,
@@ -1981,7 +2044,10 @@ class Campaign:
             scenario=self.scenario,
             terrain=self.terrain,
             fixed_links=(
-                self.scenario.links
+                _snr_stretch_links(
+                    self.scenario.links, snr_stretch_s,
+                    snr_stretch_pivot if snr_stretch_s is not None else -12.0,
+                )
                 if self.scenario is not None and self.scenario.links
                 else None
             ),
@@ -11070,6 +11136,10 @@ class Campaign:
                 k: v
                 for k, v in vars(self.opts).items()
                 if not k.startswith("_") and k not in ("func",)
+                and not (
+                    k in ("snr_stretch_s", "snr_stretch_pivot")
+                    and getattr(self.opts, "snr_stretch_s", None) is None
+                )
             },
             "mesh": {
                 **self.mesh.link_stats(),
@@ -13780,6 +13850,18 @@ def build_parser():
              "labels stay the presence avail_source either way",
     )
     ap.add_argument(
+        "--snr-stretch", dest="snr_stretch_s", type=float, default=None,
+        help="topology worlds only: scale every directed link's stored SNR about "
+             "--snr-stretch-pivot at load time: snr' = round(pivot + S*(snr-pivot), 3); "
+             "S must be greater than 0. Unset leaves topology links untouched and draws nothing",
+    )
+    ap.add_argument(
+        "--snr-stretch-pivot", dest="snr_stretch_pivot", type=float, default=-12.0,
+        action=_SnrStretchPivotAction,
+        help="topology worlds only: pivot in dB for --snr-stretch, default -12.0; refused "
+             "without --snr-stretch",
+    )
+    ap.add_argument(
         "--forward-avail-factor", type=float, default=None,
         help="v4 worlds only: direction dial for synthesised-forward links; each such row "
              "takes this factor (0-1) times its reverse pair's value in the selected "
@@ -14516,6 +14598,7 @@ def main(argv=None):
     opts = resolve_defaults(parser.parse_args(argv))
     try:
         validate_availability_options(opts)
+        validate_snr_stretch_options(opts)
         validate_source_fit_options(opts)
         validate_rx_busy_options(opts)
         validate_unseen_traffic_options(opts)
