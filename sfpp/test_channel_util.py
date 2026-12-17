@@ -83,6 +83,17 @@ class RxBusyOptions(unittest.TestCase):
             C.build_parser().parse_args(["--rx-crc-share", "1.5"])
         with self.assertRaises(ValueError):
             _pair(rx_busy_mode="firmware-split", rx_crc_share=1.5)
+        for argv in (["--rx-busy-mode", "legacy", "--rx-crc-share", "1.0"],
+                     ["--rx-crc-share", "0.5"]):
+            opts = C.build_parser().parse_args(argv)
+            with self.assertRaisesRegex(ValueError, "inert.*legacy"):
+                C.validate_rx_busy_options(opts)
+        with self.assertRaisesRegex(ValueError, "inert.*legacy"):
+            _pair(rx_busy_mode="legacy", rx_crc_share=0.5)
+        C.validate_rx_busy_options(C.build_parser().parse_args(
+            ["--rx-busy-mode", "legacy"]))
+        C.validate_rx_busy_options(C.build_parser().parse_args(
+            ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"]))
 
 
 class FirmwareSplitBusy(unittest.TestCase):
