@@ -80,6 +80,28 @@ class UnmeasuredOptions(unittest.TestCase):
         with self.assertRaises(ValueError):
             _mesh(enabled=True, fit=None)
 
+    def test_enabled_dial_refuses_dead_density_and_fade_and_records_mode(self):
+        parser = C.build_parser()
+        for flag, value in (("--unmeasured-density", "0"),
+                            ("--unmeasured-fade-db", "0")):
+            opts = parser.parse_args(["--unmeasured-links", flag, value])
+            with self.assertRaisesRegex(ValueError, "greater than 0"):
+                C.validate_unmeasured_options(opts)
+        ok = parser.parse_args([
+            "--unmeasured-links", "--unmeasured-density", "1",
+            "--unmeasured-fade-db", "2", "--unmeasured-shadow-db", "0"])
+        C.validate_unmeasured_options(ok)
+        mesh = _mesh(enabled=True)
+        self.assertEqual(mesh.unmeasured_mode, "load-only")
+        self.assertEqual(mesh.unmeasured_reach_mode, "unimplemented")
+        action = next(a for a in parser._actions if a.dest == "unmeasured_links")
+        self.assertIn("reach mode is not implemented", action.help.lower())
+        spec = json.loads(
+            (Path(__file__).resolve().parent / "campaigns" /
+             "v43m-load-unmeasured-links.json").read_text())
+        self.assertIn("reach mode", spec["decision"].lower())
+        self.assertIn("unimplemented", spec["decision"].lower())
+
     def test_the_topology_path_loss_fit_is_loaded(self):
         world = Path(__file__).resolve().parent / "worlds" / "290_westcoast-v4-3-relays"
         scenario = TR.load_topology(world / "topology.json")

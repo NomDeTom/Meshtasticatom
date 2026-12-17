@@ -258,5 +258,5 @@
    "18.728"
   ]
  },
- "decision": "Load-only A/B for unmeasured sub-noise links at six lead arms, seeds 7/11/13/17/19 and 6 h; run at the replay-fix sim-snap tag via workflow ref/commit input (commit is not pinned here); report gateway chutil, hearings and the rx_all breakdown; no arm is judged here."
+ "decision": "Load-only A/B for unmeasured sub-noise links at six lead arms, seeds 7/11/13/17/19 and 6 h; run at the replay-fix sim-snap tag via workflow ref/commit input (commit is not pinned here); report gateway chutil, hearings and the rx_all breakdown; no arm is judged here. Load-only mode; the reach mode is unimplemented and not offered."
 }

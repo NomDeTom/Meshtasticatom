@@ -11140,6 +11140,19 @@ class Campaign:
             "hops_away": self._hops_away_report(),
             "hop_scaling": self._hop_scaling_report(),
             "adaptive": self._adaptive_report(),
+            **(
+                {
+                    "unmeasured_links": {
+                        "mode": self.mesh.unmeasured_mode,
+                        "reach_mode": self.mesh.unmeasured_reach_mode,
+                        "density": self.mesh.unmeasured_density,
+                        "fade_db": self.mesh.unmeasured_fade_db,
+                        "shadow_db": self.mesh.unmeasured_shadow_db,
+                    }
+                }
+                if getattr(self.mesh, "unmeasured_links", False)
+                else {}
+            ),
             "traffic": {
                 "originated": dict(self.generator.originated),
                 # The same counts split by the emitting role, and the role population, so the
@@ -12779,7 +12792,7 @@ def build_parser():
         default=False,
         help="add the deterministic load-only sub-noise pair population from the topology's "
         "radio_model.path_loss fit; crossing frames charge rx_all and never deliver or hear. "
-        "Off by default",
+        "The reach mode is not implemented. Off by default",
     )
     ap.add_argument(
         "--unmeasured-density",
