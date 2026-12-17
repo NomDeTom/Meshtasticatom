@@ -8,8 +8,12 @@ it entered the world. The schedule is installed on the generator by the campaign
 import hashlib
 import json
 import math
+from pathlib import Path
 
 BROADCAST = 0xFFFFFFFF
+OUTSIDE_ENTRY_MODES = ("replay", "hop0")
+HOP0_HOSTS_PATH = (Path(__file__).resolve().parent / "fixtures" /
+                   "outside-entry-hop0-v43.json")
 
 REPLAY_KIND = {1: "text", 3: "position", 4: "nodeinfo", 67: "telemetry",
                71: "neighbourinfo"}
@@ -47,6 +51,72 @@ def schedule(generator, duration_ms):
 
 def _outside_row(packet):
     return bool(packet.get("proxy") or packet.get("tail") or packet.get("synthetic"))
+
+
+def _capture_identity(packet):
+    return (packet.get("source_id"), packet.get("capture_packet_id"), packet.get("t"))
+
+
+def _capture_identity_key(packet):
+    return "|".join(str(part) for part in _capture_identity(packet))
+
+
+def _hop0_digest(packet, host):
+    key = "outside-entry-hop0|%s|%d" % (_capture_identity_key(packet), int(host))
+    return hashlib.sha256(key.encode("utf-8")).digest()
+
+
+def choose_hop0_host(packet, hosts):
+    """Lowest SHA-256 digest over the row identity and host; tie by host index."""
+    candidates = sorted({int(host) for host in (hosts or ())})
+    if not candidates:
+        return None
+    return min(candidates, key=lambda host: (_hop0_digest(packet, host), host))
+
+
+def load_hop0_hosts(path=None):
+    """Load the frozen hop-0 host map and return (hosts_by_identity, file sha256)."""
+    map_path = Path(path) if path is not None else HOP0_HOSTS_PATH
+    data = map_path.read_bytes()
+    doc = json.loads(data)
+    if doc.get("schema") != "sfpp-outside-entry-hop0-hosts-v1":
+        raise ValueError("not an outside-entry hop-0 host map: %s" % map_path)
+    return doc["hosts"], hashlib.sha256(data).hexdigest()
+
+
+def apply_outside_entry_hop0(replay_doc, hosts_by_identity):
+    """Move each outside row to its deterministic hop-0 host and drop rows without one."""
+    packets, dropped, host_rows = [], [], {}
+    kept = 0
+    for packet in replay_doc["packets"]:
+        if not _outside_row(packet):
+            packets.append(packet)
+            continue
+        hosts = hosts_by_identity.get(_capture_identity_key(packet)) or ()
+        host = choose_hop0_host(packet, hosts)
+        if host is None:
+            source_id, capture_id, when = _capture_identity(packet)
+            dropped.append({"source_id": source_id,
+                            "capture_packet_id": capture_id, "t": when})
+            continue
+        row = dict(packet)
+        row["src"] = host
+        entry = packet.get("hop_limit")
+        row["hop_limit"] = max(0, (0 if entry is None else int(entry)) - 1)
+        packets.append(row)
+        kept += 1
+        host_rows[str(host)] = host_rows.get(str(host), 0) + 1
+    out = dict(replay_doc)
+    out["packets"] = packets
+    report = {
+        "mode": "hop0",
+        "rows_kept": kept,
+        "hop0_rows_dropped": len(dropped),
+        "hop0_rows_dropped_identities": dropped,
+        "hop0_host_rows": {k: host_rows[k]
+                           for k in sorted(host_rows, key=int)},
+    }
+    return out, report
 
 
 def _invisible_clone_key(packet):

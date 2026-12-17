@@ -655,6 +655,14 @@ def validate_snr_stretch_options(opts):
     _snr_stretch_values(opts)
 
 
+def validate_outside_entry_options(opts):
+    """Outside entry mode is replay (default off) or hop0."""
+    mode = getattr(opts, "outside_entry_mode", "replay")
+    if mode not in ("replay", "hop0"):
+        raise ValueError(
+            f"--outside-entry-mode must be replay or hop0, not {mode!r}")
+
+
 def _snr_stretch_links(links, stretch=None, pivot=-12.0):
     """Scale every directed link's SNR about `pivot`; default off returns `links` untouched."""
     if stretch is None:
@@ -2392,9 +2400,16 @@ class Campaign:
         self.observer_mask = None
         self.replay_window_start = None
         self.replay_injection = False
+        self.outside_entry_report = None
         if getattr(opts, "replay", None):
             from . import replay as replay_mod
             self.generator.replay = replay_mod.load(opts.replay)
+            if getattr(opts, "outside_entry_mode", "replay") == "hop0":
+                hosts, map_hash = replay_mod.load_hop0_hosts()
+                (self.generator.replay,
+                 self.outside_entry_report) = replay_mod.apply_outside_entry_hop0(
+                    self.generator.replay, hosts)
+                self.outside_entry_report["map_sha256"] = map_hash
             self.replay_window_start = self.generator.replay["window"][0]
             self.observer_mask = self.generator.replay.get("mask") or {}
             # The pass line is on the observers present in the replay's mask (the two worlds'
@@ -11233,6 +11248,8 @@ class Campaign:
                      and getattr(self.opts, "snr_stretch_s", None) is None)
                     or (k in ("relay_presence_base", "availability_evidence_scale")
                         and getattr(self.opts, k, None) is None)
+                    or (k == "outside_entry_mode"
+                        and getattr(self.opts, k, "replay") == "replay")
                 )
             },
             "mesh": {
@@ -11294,6 +11311,8 @@ class Campaign:
             "admin": self._admin_report(),
             "by_class": self._class_report(),
             "origin_accounting": self._origin_accounting_report(),
+            **({"outside_entry": self.outside_entry_report}
+               if self.outside_entry_report else {}),
             # One row per observer-heard packet: kind, observers, the shallowest hop it was
             # heard at, and the sender index. The composition-by-gateway-count view reads this.
             "observer_packets": [
@@ -13144,6 +13163,16 @@ def build_parser():
         "keeping their source and host mix. 0 disables it",
     )
     ap.add_argument(
+        "--outside-entry-mode",
+        dest="outside_entry_mode",
+        default="replay",
+        choices=("replay", "hop0"),
+        help="where replay outside rows enter the mesh. replay keeps each row's stored host "
+        "and hop_limit (default, byte-identical); hop0 emits each row from one deterministic "
+        "host among its frozen capture hop-0 hearing gateways with hop_limit - 1 and drops "
+        "rows with none",
+    )
+    ap.add_argument(
         "--source-fit",
         default=None,
         help="fit-window replay whose measured per-source hop_start and active-source set "
@@ -14706,6 +14735,7 @@ def main(argv=None):
     try:
         validate_availability_options(opts)
         validate_snr_stretch_options(opts)
+        validate_outside_entry_options(opts)
         validate_source_fit_options(opts)
         validate_rx_busy_options(opts)
         validate_unseen_traffic_options(opts)
