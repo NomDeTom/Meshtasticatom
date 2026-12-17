@@ -558,6 +558,62 @@ def _availability_class_scale(opts):
     return parsed
 
 
+def _availability_evidence_scale(opts):
+    """Per-evidence-class availability multipliers from repeatable `EVIDENCE=M` arguments."""
+    entries = getattr(opts, "availability_evidence_scale", None)
+    return _parse_evidence_scale(entries)
+
+
+def _parse_evidence_scale(entries):
+    """Parse and validate repeatable `EVIDENCE=M` entries (or an already parsed mapping)."""
+    if not entries:
+        return None
+    if isinstance(entries, dict):
+        items = list(entries.items())
+    else:
+        items = []
+        for entry in entries:
+            label, sep, value = str(entry).partition("=")
+            if not sep or not label or not value:
+                raise ValueError(
+                    f"--availability-evidence-scale wants EVIDENCE=M, not {entry!r}")
+            items.append((label, value))
+    parsed = {}
+    for label, value in items:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "--availability-evidence-scale wants a number for "
+                f"{label!r}, not {value!r}") from None
+        if not math.isfinite(number) or number <= 0.0:
+            raise ValueError(
+                "--availability-evidence-scale must be a finite number greater than 0, "
+                f"not {value!r} for {label!r}")
+        parsed[str(label)] = number
+    return parsed
+
+
+def _relay_presence_base_value(opts):
+    """The validated relay-presence base factor; default off returns None."""
+    value = getattr(opts, "relay_presence_base", None)
+    if value is None:
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"--relay-presence-base must be a number, not {value!r}") from None
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError(
+            f"--relay-presence-base must be a finite number greater than 0, not {value!r}")
+    return value
+
+
+def _clamp_presence(value):
+    return min(0.98, max(0.02, value))
+
+
 class _SnrStretchPivotAction(argparse.Action):
     """Store the pivot and mark it explicit so a pivot without a stretch is refused."""
 
@@ -643,7 +699,8 @@ def _apply_forward_avail_factor(values, kinds, factor):
     return out
 
 
-def _availability_field_pair(scenario, field="avail", forward_factor=None):
+def _availability_field_pair(scenario, field="avail", forward_factor=None,
+                             relay_presence_base=None, evidence_scale=None):
     """The per-pair values and source labels for the requested availability field.
 
     `avail` is the presence-model value every v4 world carries. `avail_base` is the optional
@@ -651,32 +708,58 @@ def _availability_field_pair(scenario, field="avail", forward_factor=None):
     presence `avail_source` on both fields, so the table exemption and the class scale see the
     same links; `avail_base_kind` is carried for reporting only. `forward_factor`, when not
     None, scales synthesised-forward rows to that factor of their reverse pair's value in the
-    selected field; the default leaves the legacy topology values byte-identical.
+    selected field; `relay_presence_base` scales router-touching links; `evidence_scale` scales
+    links of matching topology evidence class. The default leaves the topology values untouched.
     """
     sources = getattr(scenario, "link_availability_source", None) or {}
     if field != "avail_base":
         values = getattr(scenario, "link_availability", None) or {}
         if forward_factor is not None:
             values = _apply_forward_avail_factor(values, sources, forward_factor)
-        return values, sources
-    values = getattr(scenario, "link_availability_base", None) or {}
-    present = getattr(scenario, "link_availability", None) or {}
-    if not values:
-        name = getattr(scenario, "name", None) or "the world"
-        raise ValueError(
-            f"--availability-field avail_base needs a world that carries avail_base; {name} "
-            "has none"
-        )
-    missing = [pair for pair in present if pair not in values]
-    if missing:
-        name = getattr(scenario, "name", None) or "the world"
-        raise ValueError(
-            f"--availability-field avail_base needs avail_base on every link: {name} has "
-            f"{len(missing)} of {len(present)} links without it"
-        )
-    if forward_factor is not None:
-        kinds = getattr(scenario, "link_availability_base_kind", None) or sources
-        values = _apply_forward_avail_factor(values, kinds, forward_factor)
+    else:
+        values = getattr(scenario, "link_availability_base", None) or {}
+        present = getattr(scenario, "link_availability", None) or {}
+        if not values:
+            name = getattr(scenario, "name", None) or "the world"
+            raise ValueError(
+                f"--availability-field avail_base needs a world that carries avail_base; "
+                f"{name} has none"
+            )
+        missing = [pair for pair in present if pair not in values]
+        if missing:
+            name = getattr(scenario, "name", None) or "the world"
+            raise ValueError(
+                f"--availability-field avail_base needs avail_base on every link: {name} has "
+                f"{len(missing)} of {len(present)} links without it"
+            )
+        if forward_factor is not None:
+            kinds = getattr(scenario, "link_availability_base_kind", None) or sources
+            values = _apply_forward_avail_factor(values, kinds, forward_factor)
+    if relay_presence_base is not None:
+        base = _relay_presence_base_value(
+            argparse.Namespace(relay_presence_base=relay_presence_base))
+        roles = getattr(scenario, "roles", None) or ()
+        router_roles = ("ROUTER", "ROUTER_LATE")
+
+        def touches_router(pair):
+            return any(
+                0 <= int(node) < len(roles) and roles[int(node)] in router_roles
+                for node in pair
+            )
+
+        values = {
+            pair: _clamp_presence(float(value) * base) if touches_router(pair) else value
+            for pair, value in values.items()
+        }
+    if evidence_scale is not None:
+        scales = _parse_evidence_scale(evidence_scale)
+        classes = getattr(scenario, "link_evidence_class", None) or {}
+
+        values = {
+            pair: _clamp_presence(float(value) * scales[classes[pair]])
+            if classes.get(pair) in scales else value
+            for pair, value in values.items()
+        }
     return values, sources
 
 
@@ -685,6 +768,8 @@ def validate_availability_options(opts):
     forward = getattr(opts, "forward_avail_factor", None)
     if forward is not None and not 0.0 <= float(forward) <= 1.0:
         raise ValueError("--forward-avail-factor must be between 0 and 1")
+    _relay_presence_base_value(opts)
+    _availability_evidence_scale(opts)
     M.validate_availability(
         availability_k=getattr(opts, "availability_k", None),
         availability_k_by_role=_availability_k_by_role(opts),
@@ -1990,7 +2075,9 @@ class Campaign:
             role_placement = "degree"
         availability_values, availability_sources = _availability_field_pair(
             self.scenario, getattr(opts, "availability_field", "avail"),
-            getattr(opts, "forward_avail_factor", None))
+            getattr(opts, "forward_avail_factor", None),
+            relay_presence_base=getattr(opts, "relay_presence_base", None),
+            evidence_scale=_availability_evidence_scale(opts))
         unseen_scale, unseen_targets = _unseen_targets_for(opts)
         if getattr(opts, "unmeasured_links", False) and not getattr(
             self.scenario, "path_loss_fit", None
@@ -11137,8 +11224,10 @@ class Campaign:
                 for k, v in vars(self.opts).items()
                 if not k.startswith("_") and k not in ("func",)
                 and not (
-                    k in ("snr_stretch_s", "snr_stretch_pivot")
-                    and getattr(self.opts, "snr_stretch_s", None) is None
+                    (k in ("snr_stretch_s", "snr_stretch_pivot")
+                     and getattr(self.opts, "snr_stretch_s", None) is None)
+                    or (k in ("relay_presence_base", "availability_evidence_scale")
+                        and getattr(self.opts, k, None) is None)
                 )
             },
             "mesh": {
@@ -13888,6 +13977,19 @@ def build_parser():
         "--availability-class-scale", action="append", default=None, metavar="SOURCE=M",
         help="v4 worlds only: multiply one availability source label's value before the "
              "exponent; repeat for more labels",
+    )
+    ap.add_argument(
+        "--relay-presence-base", type=float, default=None,
+        help="v4 worlds only: multiply the selected availability on links touching a "
+             "ROUTER/ROUTER_LATE endpoint by this factor, clamped to 0.02-0.98; "
+             "1.0 is explicit identity, unset leaves the maps untouched",
+    )
+    ap.add_argument(
+        "--availability-evidence-scale", action="append", default=None,
+        metavar="EVIDENCE=M",
+        help="v4 worlds only: multiply the selected availability on links whose topology "
+             "evidence_class is EVIDENCE by M before the exponent, clamped to 0.02-0.98; "
+             "repeat for more classes",
     )
     ap.add_argument(
         "--extra-loss-sensitivity",
