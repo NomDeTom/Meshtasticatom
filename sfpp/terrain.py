@@ -369,6 +369,8 @@ class Scenario:
     # --availability-field. Appended so no existing positional construction shifts.
     link_availability_base: dict = field(default_factory=dict)
     link_availability_base_kind: dict = field(default_factory=dict)
+    # Per directed pair, the topology's evidence class (direct/traceroute/neighborinfo).
+    link_evidence_class: dict = field(default_factory=dict)
     # Per node, the measured share of consecutive 19-bit position cells that change (0-1).
     # Empty on an older file; the mesh then keeps every repeat in the same cell.
     position_change_share: list = field(default_factory=list)
