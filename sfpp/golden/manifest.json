@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-golden-runs-v1",
-  "tag": "sim-snap-55b9601",
-  "commit": "55b96011a371ea89a8b321ce9c96cc49c59b9070",
+  "tag": "sim-link-base",
+  "commit": "3d133058fc095c37abd4a0aa36bdaf2cf9d5c701",
   "spec": {
     "path": "sfpp/campaigns/v43m-r1-cmp-packet.json",
     "sha256": "a6495d6bbf190f51da6543af73a7ea9e74de3253b4431aa2bac43a84db102f5e"
@@ -23,13 +23,13 @@
   "runs": {
     "7": {
       "path": "sfpp/golden/v43m-r1__s07.json",
-      "sha256": "263f35cb28a2375931433715da7098cc12ef3cfa6cfc0e7bc2112d95cde2e6b7",
-      "bytes": 13372878
+      "sha256": "fb7a1e87cf741d8eb499674d68af76d94882a91ad6abbd28acb85f9cb552adf6",
+      "bytes": 13415086
     },
     "11": {
       "path": "sfpp/golden/v43m-r1__s11.json",
-      "sha256": "db856562b78ab9fbdc0ff1d786a9f03eeec4019f40c83ffb66842eff63fa0464",
-      "bytes": 13392329
+      "sha256": "76727b48b526de97371fc4f394c721fffa13f2e147185192b187258858f767ec",
+      "bytes": 13315840
     }
   },
   "ignored_fields": [
@@ -40,5 +40,12 @@
     "stamp_end",
     "opts.out"
   ],
-  "update_policy": "A golden change is deliberate: a named bug fix updates these documents in the same merge, with a dated notice and the re-run decision; an accidental change is reverted."
+  "update_policy": "A golden change is deliberate: a named bug fix updates these documents in the same merge, with a dated notice and the re-run decision; an accidental change is reverted.",
+  "updates": [
+    {
+      "date": "2026-12-17",
+      "reason": "the measured traffic profile now carries the 262-sender capture active set for --source-fit; 32 senders that were relay-only now originate",
+      "rerun": "seeds 7 and 11 re-run from commit 3d133058fc095c37abd4a0aa36bdaf2cf9d5c701; deliberate golden update"
+    }
+  ]
 }
