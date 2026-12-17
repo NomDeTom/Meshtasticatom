@@ -111,7 +111,16 @@ def schedule_proxy_tail(generator, duration_ms, invisible_scale=0.0):
 
 
 def row_origin_class(mesh, packet):
-    """The origin class of a replay row: outside flags first, else the sender's world class."""
+    """The origin class of a replay row: explicit label, canonical proxy/tail, else world class.
+
+    Tail-host variants move tail rows to a hidden host and set proxy so the row stays an
+    outside emitter; `hidden_host` keeps its canonical origin class as tail.
+    """
+    explicit = packet.get("origin_class")
+    if explicit:
+        return explicit
+    if packet.get("hidden_host"):
+        return "tail"
     if packet.get("proxy"):
         return "proxy"
     if packet.get("tail"):
@@ -131,6 +140,12 @@ def emit(generator, packet, replay_row=None, invisible=False):
         position_fields["position_key"] = packet.get("position_key")
     if packet.get("position_change_share") is not None:
         position_fields["position_change_share"] = packet.get("position_change_share")
+    proxy_flag = bool(packet.get("proxy", False))
+    tail_flag = bool(packet.get("tail", False))
+    if origin_class == "proxy":
+        proxy_flag, tail_flag = True, False
+    elif origin_class == "tail":
+        proxy_flag, tail_flag = False, True
     out = generator.mesh.originate(
         packet["src"], packet["portnum"], packet["length"], kind=kind,
         hop_limit=packet.get("hop_limit"),
@@ -140,8 +155,8 @@ def emit(generator, packet, replay_row=None, invisible=False):
         no_lora=packet.get("nolora", False),
         reply_id=packet.get("reply_id", 0),
         skip_hop_policy=True,
-        proxy=bool(packet.get("proxy", False)),
-        tail=bool(packet.get("tail", False)),
+        proxy=proxy_flag,
+        tail=tail_flag,
         synthetic=bool(packet.get("synthetic", False)),
         origin_class=origin_class,
         source_ref=source_ref,
