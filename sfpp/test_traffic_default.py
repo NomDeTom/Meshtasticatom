@@ -100,9 +100,8 @@ class NeutralDefault(unittest.TestCase):
 
     def test_default_profile_follows_the_world_it_fits(self):
         root = Path(__file__).resolve().parents[1]
-        westcoast = root / "sfpp" / "worlds" / "314_westcoast-v4-1" / \
-            "314_westcoast-v4-1-topology.json"
-        self.assertEqual(traffic.default_profile_for_world(str(westcoast)), "default")
+        v43 = root / "sfpp" / "worlds" / "290_westcoast-v4-3-relays" / "topology.json"
+        self.assertEqual(traffic.default_profile_for_world(str(v43)), "neutral")
         reference = root / "sfpp" / "worlds" / "reference" / "ne-reference-topology.json"
         self.assertEqual(traffic.default_profile_for_world(str(reference)), "neutral")
         # The parsed option is still `default`; only the fit changes it.

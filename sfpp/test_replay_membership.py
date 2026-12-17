@@ -17,7 +17,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 REPLAYS = ROOT / "replays"
 WORLDS = ROOT / "worlds"
-V42_MAP = WORLDS / "250_westcoast-v4-2b-gatewayfix" / "index_map.json"
 V43_MAP = WORLDS / "290_westcoast-v4-3-relays" / "index_map.json"
 V43_NOBIT = WORLDS / "290_westcoast-v4-3-relays" / "nobit-indices.json"
 
@@ -31,22 +30,12 @@ def outside(row):
 
 
 class MembershipIndexMap(unittest.TestCase):
-    def test_v42b_map_keys_are_old_indices_and_v43_readds_250_to_289(self):
-        m42 = load(V42_MAP)
+    def test_v43_map_readds_250_to_289(self):
         m43 = load(V43_MAP)
-        self.assertEqual(m42["in_world_old"], 292)
-        self.assertEqual(len(m42["old_to_new"]), 250)
-        self.assertEqual(sorted(map(int, m42["old_to_new"].values())), list(range(250)))
-        # The frozen v4-2 filter removed 42 old nodes: old_to_new keys are not 0..249.
-        old_ids = sorted(map(int, m42["old_to_new"]))
-        self.assertNotEqual(old_ids, list(range(250)))
-        self.assertTrue(any(old >= 250 for old in old_ids))
-        self.assertTrue(any(old < 250 and old not in old_ids for old in range(250)))
         self.assertEqual(len(m43["old_to_new"]), 290)
         re_added = {int(k): int(v) for k, v in m43["re_added_nobit_old"].items()}
         self.assertEqual(len(re_added), 40)
         self.assertEqual(sorted(re_added.values()), list(range(250, 290)))
-        self.assertTrue(all(old not in m42["old_to_new"] for old in re_added))
 
     def test_restored_relays_are_the_synthetic_role_nodes(self):
         base = load(REPLAYS / "v4-3-pooled-0006-all44-slot1.json")

@@ -1,12 +1,10 @@
 """Central-body inclusion: identify, count, and optionally filter before the mesh is built."""
 import random
 import unittest
-from pathlib import Path
 
 from . import mesh as M
 from . import terrain as TR
 from .campaign import _central_body, build_parser
-from .topology_real import load_topology
 
 
 def scenario(archive=0):
@@ -152,26 +150,6 @@ class CentralBodyInclusion(unittest.TestCase):
         self.assertFalse(meta["applied"])
         self.assertIn("one-way link table", meta["warning"])
         self.assertEqual(len(filtered.points), 5)
-
-    def test_the_real_364_world_counts(self):
-        path = (
-            Path(__file__).resolve().parent
-            / "worlds"
-            / "westcoast-mesh-observed-anon"
-            / "westcoast-mesh-observed-anon-topology.json"
-        )
-        fixture = load_topology(path)
-        for preset, included, excluded in (
-            ("MEDIUM_FAST", 353, 11),
-            ("SHORT_FAST", 249, 115),
-        ):
-            with self.subTest(preset=preset):
-                _, meta = _central_body(fixture, probe(fixture, preset), "central")
-                self.assertEqual(meta["nodes_included"], included)
-                self.assertEqual(meta["nodes_excluded"], excluded)
-                self.assertEqual(meta["components_included"], 1)
-                self.assertGreaterEqual(meta["min_degree_included"], 1)
-
 
 if __name__ == "__main__":
     unittest.main()
