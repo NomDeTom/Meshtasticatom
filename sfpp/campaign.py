@@ -610,8 +610,13 @@ def _relay_presence_base_value(opts):
     return value
 
 
-def _clamp_presence(value):
-    return min(0.98, max(0.02, value))
+def _scale_presence(value, factor):
+    """Scale a stored availability, clamping to 0.02-0.98 inside that range only."""
+    original = float(value)
+    scaled = original * float(factor)
+    low = 0.02 if original >= 0.02 else 0.0
+    high = max(0.98, original)
+    return min(high, max(low, scaled))
 
 
 class _SnrStretchPivotAction(argparse.Action):
@@ -748,7 +753,7 @@ def _availability_field_pair(scenario, field="avail", forward_factor=None,
             )
 
         values = {
-            pair: _clamp_presence(float(value) * base) if touches_router(pair) else value
+            pair: _scale_presence(value, base) if touches_router(pair) else value
             for pair, value in values.items()
         }
     if evidence_scale is not None:
@@ -756,7 +761,7 @@ def _availability_field_pair(scenario, field="avail", forward_factor=None,
         classes = getattr(scenario, "link_evidence_class", None) or {}
 
         values = {
-            pair: _clamp_presence(float(value) * scales[classes[pair]])
+            pair: _scale_presence(value, scales[classes[pair]])
             if classes.get(pair) in scales else value
             for pair, value in values.items()
         }

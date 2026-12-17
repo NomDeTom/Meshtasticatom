@@ -175,6 +175,24 @@ class RelayPresenceDial(unittest.TestCase):
             self.assertEqual(same, stored)
             self.assertIsNot(same, stored)
 
+    def test_clamp_keeps_out_of_range_stored_values_and_exact_identity(self):
+        world = _world()
+        world["links"][0]["avail_base"] = 0.0013
+        world["links"][2]["avail_base"] = 1.0
+        scenario = _scenario(world)
+        one, _ = C._availability_field_pair(
+            scenario, "avail_base", relay_presence_base=1.0)
+        self.assertEqual(one, scenario.link_availability_base)
+        low, _ = C._availability_field_pair(
+            scenario, "avail_base", relay_presence_base=0.8)
+        self.assertAlmostEqual(low[(0, 1)], 0.0013 * 0.8, places=12)
+        hi, _ = C._availability_field_pair(
+            scenario, "avail_base", relay_presence_base=1.2)
+        self.assertAlmostEqual(hi[(0, 1)], 0.0013 * 1.2, places=12)
+        self.assertEqual(hi[(1, 2)], 1.0)
+        self.assertEqual(hi[(0, 2)], 0.98)
+        self.assertAlmostEqual(hi[(1, 0)], 0.20 * 1.2, places=12)
+
     def test_refusals(self):
         parser = C.build_parser()
         for value in ("0", "-0.5", "nan", "inf"):
