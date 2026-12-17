@@ -2530,6 +2530,7 @@ def validate_unmeasured_links(
     unmeasured_shadow_db=UNMEASURED_SHADOW_SD_DB,
 ):
     """Validate the load-only unmeasured-link dials."""
+    enabled = bool(unmeasured_links)
     density = float(unmeasured_density)
     if not 0.0 <= density <= 1.0:
         raise ValueError(f"unmeasured-density must be in 0..1, not {unmeasured_density!r}")
@@ -2538,7 +2539,13 @@ def validate_unmeasured_links(
     for name, value in (("unmeasured-fade-db", fade), ("unmeasured-shadow-db", shadow)):
         if not math.isfinite(value) or value < 0.0:
             raise ValueError(f"{name} must be a non-negative finite number, not {value!r}")
-    return bool(unmeasured_links), density, fade, shadow
+    if enabled and density <= 0.0:
+        raise ValueError(
+            "unmeasured-density must be greater than 0 when --unmeasured-links is on")
+    if enabled and fade <= 0.0:
+        raise ValueError(
+            "unmeasured-fade-db must be greater than 0 when --unmeasured-links is on")
+    return enabled, density, fade, shadow
 
 
 def validate_path_loss_fit(fit):
@@ -2983,6 +2990,8 @@ class Mesh:
             if self.unmeasured_links
             else None
         )
+        self.unmeasured_mode = "load-only" if self.unmeasured_links else None
+        self.unmeasured_reach_mode = "unimplemented" if self.unmeasured_links else None
         self._unmeasured_by_tx = [[] for _ in range(len(nodes))]
         self._unmeasured_charged_ms = []
         # TrafficManagement dedups only on a well-known (public/default-PSK) channel. The v4
