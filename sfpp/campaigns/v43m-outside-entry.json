@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "v43m-outside-entry",
- "question": "Outside entry mode on the load base: on the six fixed real-rate lead arms and both dedup cells, does emitting replay outside rows only from deterministic capture hop-0 hearing target-gateway hosts with hop_limit - 1 (and dropping rows without one) reduce the outside-reach excess toward the real targets without collapsing outside unique or pairs, at 6 h, five seeds, firmware-split CRC share 1.0 and uniform --invisible-traffic-scale 1.0? The replay-mode arms are the identity controls.",
+ "question": "Outside entry mode on the load base: on the six fixed real-rate lead arms and both dedup cells, does entering replay outside rows at one deterministic in-world capture hearer with the highest remaining hop_limit (and that observed remaining value as hop_limit), keeping replay entry when there is no in-world hearing, reduce the outside reach excess toward the real targets without collapsing outside unique or pairs, at 6 h, five seeds, firmware-split CRC share 1.0 and uniform --invisible-traffic-scale 1.0? Replay is the identity control; strict direct-only hop-0 target-gateway entry is a labelled sensitivity arm.",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -91,6 +91,19 @@
    "--outside-entry-mode",
    "hop0"
   ],
+  "presence-m200-s100-direct": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--outside-entry-mode",
+   "direct"
+  ],
   "packet-m125-s100-replay": [
    "--availability-field",
    "avail_base",
@@ -117,6 +130,19 @@
    "--outside-entry-mode",
    "hop0"
   ],
+  "packet-m125-s100-direct": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.25",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--outside-entry-mode",
+   "direct"
+  ],
   "packet-m150-s100-replay": [
    "--availability-field",
    "avail_base",
@@ -142,7 +168,20 @@
    "1.0",
    "--outside-entry-mode",
    "hop0"
+  ],
+  "packet-m150-s100-direct": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--outside-entry-mode",
+   "direct"
   ]
  },
- "decision": "Outside entry mode comparison on the selected load base: replay keeps each outside row's stored host and hop_limit (identity control, must match v43m-load-base seed-for-seed); hop0 emits each kept outside row from one deterministic target-gateway host among its frozen capture direct hop-0 hearers with hop_limit - 1 and drops rows with no hop-0 hearer. Record dropped row identities and kept-host counts; score against both the held-out and 2026-12-16 references."
+ "decision": "Outside entry mode comparison on the selected load base. replay keeps each outside row's stored host and hop_limit (identity control, must match v43m-load-base seed-for-seed). hop0 places each outside row at one deterministic in-world capture hearer with the highest remaining hop_limit for that packet, sets hop_limit to that observed remaining value, and keeps replay entry for rows with no in-world hearing. direct is the strict sensitivity arm: one deterministic target-gateway direct hop-0 hearer with hop_limit - 1, dropping rows without one. Record coverage of each mode (placed / kept on replay / dropped) and score against both the held-out and 2026-12-16 references."
 }

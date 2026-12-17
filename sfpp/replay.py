@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 
 BROADCAST = 0xFFFFFFFF
-OUTSIDE_ENTRY_MODES = ("replay", "hop0")
+OUTSIDE_ENTRY_MODES = ("replay", "hop0", "direct")
 HOP0_HOSTS_PATH = (Path(__file__).resolve().parent / "fixtures" /
                    "outside-entry-hop0-v43.json")
 
@@ -74,51 +74,67 @@ def choose_hop0_host(packet, hosts):
     return min(candidates, key=lambda host: (_hop0_digest(packet, host), host))
 
 
-def load_hop0_hosts(path=None):
-    """Load the frozen hop-0 host map and return (hosts_by_identity, file sha256)."""
+def load_outside_entry_map(path=None):
+    """Load the frozen outside-entry host map and return (doc, file sha256)."""
     map_path = Path(path) if path is not None else HOP0_HOSTS_PATH
     data = map_path.read_bytes()
     doc = json.loads(data)
-    if doc.get("schema") != "sfpp-outside-entry-hop0-hosts-v1":
-        raise ValueError("not an outside-entry hop-0 host map: %s" % map_path)
-    return doc["hosts"], hashlib.sha256(data).hexdigest()
+    if doc.get("schema") != "sfpp-outside-entry-hosts-v2":
+        raise ValueError("not an outside-entry host map: %s" % map_path)
+    return doc, hashlib.sha256(data).hexdigest()
 
 
-def apply_outside_entry_hop0(replay_doc, hosts_by_identity):
-    """Move each outside row to its deterministic hop-0 host and drop rows without one."""
-    packets, dropped, host_rows = [], [], {}
-    kept = 0
+def _outside_identity(packet):
+    source_id, capture_id, when = _capture_identity(packet)
+    return {"source_id": source_id, "capture_packet_id": capture_id, "t": when}
+
+
+def apply_outside_entry(replay_doc, mode, entry_map):
+    """Apply hop0 (first in-world hearer) or direct (strict hop-0) entry placement."""
+    if mode not in ("hop0", "direct"):
+        raise ValueError("unknown outside entry mode %r" % (mode,))
+    table = entry_map[mode]
+    hosts_by_identity = table["hosts"]
+    entry_hop = table.get("entry_hop_limit") or {}
+    packets, dropped, replay_rows, host_rows = [], [], [], {}
+    placed = 0
     for packet in replay_doc["packets"]:
         if not _outside_row(packet):
             packets.append(packet)
             continue
-        hosts = hosts_by_identity.get(_capture_identity_key(packet)) or ()
+        key = _capture_identity_key(packet)
+        hosts = hosts_by_identity.get(key) or ()
         host = choose_hop0_host(packet, hosts)
         if host is None:
-            source_id, capture_id, when = _capture_identity(packet)
-            dropped.append({"source_id": source_id,
-                            "capture_packet_id": capture_id, "t": when})
+            if mode == "hop0":
+                packets.append(packet)
+                replay_rows.append(_outside_identity(packet))
+            else:
+                dropped.append(_outside_identity(packet))
             continue
         row = dict(packet)
         row["src"] = host
-        entry = packet.get("hop_limit")
-        row["hop_limit"] = max(0, (0 if entry is None else int(entry)) - 1)
+        if mode == "hop0":
+            row["hop_limit"] = int(entry_hop[key])
+        else:
+            stored = packet.get("hop_limit")
+            row["hop_limit"] = max(0, (0 if stored is None else int(stored)) - 1)
         packets.append(row)
-        kept += 1
+        placed += 1
         host_rows[str(host)] = host_rows.get(str(host), 0) + 1
     out = dict(replay_doc)
     out["packets"] = packets
     report = {
-        "mode": "hop0",
-        "rows_kept": kept,
+        "mode": mode,
+        "rows_placed": placed,
+        "hop0_rows_replay_entry": len(replay_rows),
         "hop0_rows_dropped": len(dropped),
+        "hop0_rows_replay_entry_identities": replay_rows,
         "hop0_rows_dropped_identities": dropped,
         "hop0_host_rows": {k: host_rows[k]
                            for k in sorted(host_rows, key=int)},
     }
     return out, report
-
-
 def _invisible_clone_key(packet):
     """Stable capture identity for a replay row, independent of mutable row fields and order."""
     return "invisible-replay-v1|%s|%s|%s" % (

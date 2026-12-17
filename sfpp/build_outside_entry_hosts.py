@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Freeze each v4-3 outside replay row's direct hop-0 target-gateway hosts.
+"""Freeze each v4-3 outside replay row's capture entry hosts.
 
-A hop-0 host is a target-gateway world index (the all44 mask observers) whose capture
-hearing of the row's packet was direct: MediumFast, hop_start == hop_limit and a
-non-null rx_snr. Rows are keyed by the stable capture identity
-(source_id, capture_packet_id, t); only world indices and anonymised ids are written.
+Two modes are frozen, keyed by the stable capture identity
+(source_id, capture_packet_id, t):
+
+- hop0: the in-world capture hearer(s) with the highest remaining hop_limit for
+  the packet (the bug-11 per-packet maximum over in-world hearings); the entry
+  hop_limit is that observed remaining value; rows with no in-world hearing keep
+  their replay host and hop_limit.
+- direct: the 44 target-gateway world indices whose hearing of the packet was
+  direct (MediumFast, hop_start == hop_limit, non-null rx_snr); rows without one
+  are dropped and emitted at stored hop_limit - 1.
+
+Only world indices and anonymised ids are written.
 """
 
 import argparse
@@ -32,44 +40,85 @@ def build(db_path, replay_path, index_path, map_path, mask_path):
     doc = json.loads(Path(replay_path).read_text())
     rows = [row for row in doc["packets"] if outside(row)]
     packet_ids = sorted({int(row["capture_packet_id"]) for row in rows})
-    hosts_by_packet = collections.defaultdict(set)
+    max_hop = {}
+    entry_hosts = collections.defaultdict(set)
+    direct_hosts = collections.defaultdict(set)
     db = sqlite3.connect(db_path)
     for start in range(0, len(packet_ids), 500):
         chunk = packet_ids[start:start + 500]
         marks = ",".join("?" * len(chunk))
         query = (
-            "SELECT packet_id, node_id FROM hearing WHERE channel='MediumFast' "
-            "AND hop_start IS NOT NULL AND hop_limit IS NOT NULL "
-            "AND hop_start = hop_limit AND rx_snr IS NOT NULL "
-            "AND packet_id IN (%s)" % marks
+            "SELECT packet_id, node_id, hop_limit, hop_start, rx_snr FROM hearing "
+            "WHERE channel='MediumFast' AND packet_id IN (%s)" % marks
         )
-        for packet_id, node_id in db.execute(query, chunk):
+        for packet_id, node_id, hop_limit, hop_start, rx_snr in db.execute(query, chunk):
             old = inverse.get(int(node_id))
-            new = old_to_new.get(old) if old is not None else None
-            if new in targets:
-                hosts_by_packet[int(packet_id)].add(int(new))
+            host = old_to_new.get(old) if old is not None else None
+            if host is None:
+                continue
+            packet_id = int(packet_id)
+            if hop_limit is not None:
+                hop = int(hop_limit)
+                if packet_id not in max_hop or hop > max_hop[packet_id]:
+                    max_hop[packet_id] = hop
+                    entry_hosts[packet_id] = {int(host)}
+                elif hop == max_hop[packet_id]:
+                    entry_hosts[packet_id].add(int(host))
+            if (hop_limit is not None and hop_start is not None
+                    and rx_snr is not None and int(hop_start) == int(hop_limit)
+                    and int(host) in targets):
+                direct_hosts[packet_id].add(int(host))
     db.close()
-    hosts = {}
-    for row in rows:
-        hosts[identity(row)] = sorted(
-            hosts_by_packet.get(int(row["capture_packet_id"]), ()))
+    ids = [identity(row) for row in rows]
+    hop0_hosts, hop0_hop = {}, {}
+    direct = {}
+    for row, key in zip(rows, ids):
+        packet_id = int(row["capture_packet_id"])
+        hop0_hosts[key] = sorted(entry_hosts.get(packet_id, ()))
+        hop0_hop[key] = max_hop.get(packet_id)
+        direct[key] = sorted(direct_hosts.get(packet_id, ()))
     host_rows = collections.Counter()
-    for values in hosts.values():
+    for values in hop0_hosts.values():
         for host in values:
             host_rows[str(host)] += 1
+    direct_rows = collections.Counter()
+    for values in direct.values():
+        for host in values:
+            direct_rows[str(host)] += 1
+    hist = collections.Counter(
+        str(value) for value in max_hop.values() if value is not None)
+    placed = sum(1 for values in hop0_hosts.values() if values)
+    direct_placed = sum(1 for values in direct.values() if values)
     return {
-        "schema": "sfpp-outside-entry-hop0-hosts-v1",
+        "schema": "sfpp-outside-entry-hosts-v2",
         "world": "290_westcoast-v4-3-relays",
         "replay": Path(replay_path).name,
-        "rule": ("target-gateway world indices with a MediumFast direct hop-0 capture "
-                 "hearing (hop_start == hop_limit, rx_snr present) of the row's packet"),
         "identity": "source_id|capture_packet_id|t",
         "row_count": len(rows),
-        "rows_with_hosts": sum(1 for values in hosts.values() if values),
-        "rows_without_hosts": sum(1 for values in hosts.values() if not values),
-        "host_count": len(host_rows),
-        "host_rows": {k: host_rows[k] for k in sorted(host_rows, key=int)},
-        "hosts": {key: hosts[key] for key in sorted(hosts)},
+        "hop0": {
+            "rule": ("in-world capture hearers with the highest remaining hop_limit "
+                     "(bug-11 per-packet maximum); entry hop_limit is that observed "
+                     "remaining value; rows without an in-world hearing keep replay entry"),
+            "rows_placed": placed,
+            "rows_replay_entry": len(rows) - placed,
+            "rows_dropped": 0,
+            "host_count": len(host_rows),
+            "host_rows": {k: host_rows[k] for k in sorted(host_rows, key=int)},
+            "entry_hop_hist": {k: hist[k] for k in sorted(hist, key=int)},
+            "entry_hop_limit": {key: hop0_hop[key] for key in sorted(hop0_hop)},
+            "hosts": {key: hop0_hosts[key] for key in sorted(hop0_hosts)},
+        },
+        "direct": {
+            "rule": ("target-gateway world indices with a MediumFast direct hop-0 "
+                     "capture hearing (hop_start == hop_limit, rx_snr present); rows "
+                     "without one are dropped and emitted at stored hop_limit - 1"),
+            "rows_placed": direct_placed,
+            "rows_replay_entry": 0,
+            "rows_dropped": len(rows) - direct_placed,
+            "host_count": len(direct_rows),
+            "host_rows": {k: direct_rows[k] for k in sorted(direct_rows, key=int)},
+            "hosts": {key: direct[key] for key in sorted(direct)},
+        },
     }
 
 
@@ -85,8 +134,13 @@ def main(argv=None):
     data = build(args.db, args.replay, args.index, args.map, args.mask)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(data, separators=(",", ":")) + "\n")
-    print(json.dumps({k: data[k] for k in (
-        "row_count", "rows_with_hosts", "rows_without_hosts", "host_count")}))
+    print(json.dumps({
+        "row_count": data["row_count"],
+        "hop0": {k: data["hop0"][k] for k in (
+            "rows_placed", "rows_replay_entry", "rows_dropped", "host_count")},
+        "direct": {k: data["direct"][k] for k in (
+            "rows_placed", "rows_dropped", "host_count")},
+    }))
 
 
 if __name__ == "__main__":
