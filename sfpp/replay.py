@@ -8,8 +8,12 @@ it entered the world. The schedule is installed on the generator by the campaign
 import hashlib
 import json
 import math
+from pathlib import Path
 
 BROADCAST = 0xFFFFFFFF
+OUTSIDE_ENTRY_MODES = ("replay", "hop0", "direct")
+HOP0_HOSTS_PATH = (Path(__file__).resolve().parent / "fixtures" /
+                   "outside-entry-hop0-v43.json")
 
 REPLAY_KIND = {1: "text", 3: "position", 4: "nodeinfo", 67: "telemetry",
                71: "neighbourinfo"}
@@ -49,6 +53,88 @@ def _outside_row(packet):
     return bool(packet.get("proxy") or packet.get("tail") or packet.get("synthetic"))
 
 
+def _capture_identity(packet):
+    return (packet.get("source_id"), packet.get("capture_packet_id"), packet.get("t"))
+
+
+def _capture_identity_key(packet):
+    return "|".join(str(part) for part in _capture_identity(packet))
+
+
+def _hop0_digest(packet, host):
+    key = "outside-entry-hop0|%s|%d" % (_capture_identity_key(packet), int(host))
+    return hashlib.sha256(key.encode("utf-8")).digest()
+
+
+def choose_hop0_host(packet, hosts):
+    """Lowest SHA-256 digest over the row identity and host; tie by host index."""
+    candidates = sorted({int(host) for host in (hosts or ())})
+    if not candidates:
+        return None
+    return min(candidates, key=lambda host: (_hop0_digest(packet, host), host))
+
+
+def load_outside_entry_map(path=None):
+    """Load the frozen outside-entry host map and return (doc, file sha256)."""
+    map_path = Path(path) if path is not None else HOP0_HOSTS_PATH
+    data = map_path.read_bytes()
+    doc = json.loads(data)
+    if doc.get("schema") != "sfpp-outside-entry-hosts-v2":
+        raise ValueError("not an outside-entry host map: %s" % map_path)
+    return doc, hashlib.sha256(data).hexdigest()
+
+
+def _outside_identity(packet):
+    source_id, capture_id, when = _capture_identity(packet)
+    return {"source_id": source_id, "capture_packet_id": capture_id, "t": when}
+
+
+def apply_outside_entry(replay_doc, mode, entry_map):
+    """Apply hop0 (first in-world hearer) or direct (strict hop-0) entry placement."""
+    if mode not in ("hop0", "direct"):
+        raise ValueError("unknown outside entry mode %r" % (mode,))
+    table = entry_map[mode]
+    hosts_by_identity = table["hosts"]
+    entry_hop = table.get("entry_hop_limit") or {}
+    packets, dropped, replay_rows, host_rows = [], [], [], {}
+    placed = 0
+    for packet in replay_doc["packets"]:
+        if not _outside_row(packet):
+            packets.append(packet)
+            continue
+        key = _capture_identity_key(packet)
+        hosts = hosts_by_identity.get(key) or ()
+        host = choose_hop0_host(packet, hosts)
+        if host is None:
+            if mode == "hop0":
+                packets.append(packet)
+                replay_rows.append(_outside_identity(packet))
+            else:
+                dropped.append(_outside_identity(packet))
+            continue
+        row = dict(packet)
+        row["src"] = host
+        if mode == "hop0":
+            row["hop_limit"] = int(entry_hop[key])
+        else:
+            stored = packet.get("hop_limit")
+            row["hop_limit"] = max(0, (0 if stored is None else int(stored)) - 1)
+        packets.append(row)
+        placed += 1
+        host_rows[str(host)] = host_rows.get(str(host), 0) + 1
+    out = dict(replay_doc)
+    out["packets"] = packets
+    report = {
+        "mode": mode,
+        "rows_placed": placed,
+        "hop0_rows_replay_entry": len(replay_rows),
+        "hop0_rows_dropped": len(dropped),
+        "hop0_rows_replay_entry_identities": replay_rows,
+        "hop0_rows_dropped_identities": dropped,
+        "hop0_host_rows": {k: host_rows[k]
+                           for k in sorted(host_rows, key=int)},
+    }
+    return out, report
 def _invisible_clone_key(packet):
     """Stable capture identity for a replay row, independent of mutable row fields and order."""
     return "invisible-replay-v1|%s|%s|%s" % (
