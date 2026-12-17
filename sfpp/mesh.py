@@ -2475,6 +2475,9 @@ def validate_rx_busy(rx_busy_mode="legacy", rx_crc_share=0.0):
     share = float(rx_crc_share)
     if not 0.0 <= share <= 1.0:
         raise ValueError(f"rx-crc-share must be in 0..1, not {rx_crc_share!r}")
+    if rx_busy_mode == "legacy" and share != 0.0:
+        raise ValueError(
+            "--rx-crc-share is inert under --rx-busy-mode legacy; use firmware-split")
     return rx_busy_mode, share
 
 

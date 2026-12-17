@@ -12783,7 +12783,7 @@ def build_parser():
         default=0.0,
         help="share (0-1) of above-sensitivity interference/PHY/capture failures charged as "
         "payload-CRC busy time under --rx-busy-mode firmware-split; 0 drops them, 1 keeps all. "
-        "Default 0",
+        "A non-zero share is refused under legacy because the dial is inert there. Default 0",
     )
     ap.add_argument(
         "--unseen-traffic-scale",
