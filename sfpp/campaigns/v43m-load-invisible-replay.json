@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "v43m-load-invisible-replay",
- "question": "Stage-4 load dial A/B on the six fixed real-rate lead arms: does invisible traffic at 0.5, 1, 1.5, 2, 2.5 and 3 times the visible generated broadcasts plus cloned replay outside rows (same source and host mix, on air and relayed, never uploaded) lift panel-router TX and gateway channel utilisation toward real, with hearings unchanged from the scale-0 lead arm, under firmware-split CRC share 1.0?",
+ "question": "Stage-4 load dial A/B on the six fixed real-rate lead arms, re-centred on the clean 55b9601 baseline: does invisible traffic at 0.25, 0.5, 0.75, 1, 1.25 and 1.5 times the visible generated broadcasts plus cloned replay outside rows (same source and host mix, on air and relayed, never uploaded) lift panel-router TX and gateway channel utilisation toward real, with contention-loss cuts in hearings, pairs and unique packets rather than unchanged hearings, under firmware-split CRC share 1.0?",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -65,6 +65,17 @@
   ]
  },
  "arms": {
+  "presence-m200-s025": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--invisible-traffic-scale",
+   "0.25"
+  ],
   "presence-m200-s050": [
    "--availability-field",
    "avail",
@@ -76,6 +87,17 @@
    "--invisible-traffic-scale",
    "0.5"
   ],
+  "presence-m200-s075": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--invisible-traffic-scale",
+   "0.75"
+  ],
   "presence-m200-s100": [
    "--availability-field",
    "avail",
@@ -85,7 +107,18 @@
    "--availability-scale",
    "2.00",
    "--invisible-traffic-scale",
-   "1"
+   "1.0"
+  ],
+  "presence-m200-s125": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--invisible-traffic-scale",
+   "1.25"
   ],
   "presence-m200-s150": [
    "--availability-field",
@@ -98,38 +131,16 @@
    "--invisible-traffic-scale",
    "1.5"
   ],
-  "presence-m200-s200": [
+  "packet-m125-s025": [
    "--availability-field",
-   "avail",
+   "avail_base",
    "--availability-k",
    "1",
    "--availability-uniform-sources",
    "--availability-scale",
-   "2.00",
+   "1.25",
    "--invisible-traffic-scale",
-   "2"
-  ],
-  "presence-m200-s250": [
-   "--availability-field",
-   "avail",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "2.00",
-   "--invisible-traffic-scale",
-   "2.5"
-  ],
-  "presence-m200-s300": [
-   "--availability-field",
-   "avail",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "2.00",
-   "--invisible-traffic-scale",
-   "3"
+   "0.25"
   ],
   "packet-m125-s050": [
    "--availability-field",
@@ -142,6 +153,17 @@
    "--invisible-traffic-scale",
    "0.5"
   ],
+  "packet-m125-s075": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.25",
+   "--invisible-traffic-scale",
+   "0.75"
+  ],
   "packet-m125-s100": [
    "--availability-field",
    "avail_base",
@@ -151,7 +173,18 @@
    "--availability-scale",
    "1.25",
    "--invisible-traffic-scale",
-   "1"
+   "1.0"
+  ],
+  "packet-m125-s125": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.25",
+   "--invisible-traffic-scale",
+   "1.25"
   ],
   "packet-m125-s150": [
    "--availability-field",
@@ -164,38 +197,16 @@
    "--invisible-traffic-scale",
    "1.5"
   ],
-  "packet-m125-s200": [
+  "packet-m150-s025": [
    "--availability-field",
    "avail_base",
    "--availability-k",
    "1",
    "--availability-uniform-sources",
    "--availability-scale",
-   "1.25",
+   "1.50",
    "--invisible-traffic-scale",
-   "2"
-  ],
-  "packet-m125-s250": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.25",
-   "--invisible-traffic-scale",
-   "2.5"
-  ],
-  "packet-m125-s300": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.25",
-   "--invisible-traffic-scale",
-   "3"
+   "0.25"
   ],
   "packet-m150-s050": [
    "--availability-field",
@@ -208,6 +219,17 @@
    "--invisible-traffic-scale",
    "0.5"
   ],
+  "packet-m150-s075": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50",
+   "--invisible-traffic-scale",
+   "0.75"
+  ],
   "packet-m150-s100": [
    "--availability-field",
    "avail_base",
@@ -217,7 +239,18 @@
    "--availability-scale",
    "1.50",
    "--invisible-traffic-scale",
-   "1"
+   "1.0"
+  ],
+  "packet-m150-s125": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50",
+   "--invisible-traffic-scale",
+   "1.25"
   ],
   "packet-m150-s150": [
    "--availability-field",
@@ -229,40 +262,7 @@
    "1.50",
    "--invisible-traffic-scale",
    "1.5"
-  ],
-  "packet-m150-s200": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.50",
-   "--invisible-traffic-scale",
-   "2"
-  ],
-  "packet-m150-s250": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.50",
-   "--invisible-traffic-scale",
-   "2.5"
-  ],
-  "packet-m150-s300": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.50",
-   "--invisible-traffic-scale",
-   "3"
   ]
  },
- "decision": "Stage-4 router-airutil load dial at six fixed real-rate lead arms, seeds 7/11/13/17/19 and 6 h; arms scale --invisible-traffic-scale 0.5/1/1.5/2/2.5/3, which clones generated broadcast classes and the replay outside rows (same source and host mix); dedup-off and dedup-on cells get their own scales; run at the stage-4 tag via workflow ref/commit input (commit is not pinned here); report panel-router TX/A, gated and plain router C/A, gateway channel utilisation, hearings and invisible origin accounting; no arm is judged here."
+ "decision": "Stage-4 router-airutil load dial at six fixed real-rate lead arms, seeds 7/11/13/17/19 and 6 h; arms scale --invisible-traffic-scale 0.25/0.5/0.75/1/1.25/1.5 (re-centred lower and shortened on the clean 55b9601 baseline where 1.25 already exceeded the 65.4 % chutil ceiling; >1.5 is diagnostic only); it clones generated broadcast classes and the replay outside rows (same source and host mix); dedup-off and dedup-on cells get their own scales; run at the stage-4 tag via workflow ref/commit input; report panel-router TX/A, gated and plain router C/A, gateway channel utilisation, hearings, contention-loss pairs/unique and invisible origin accounting; no arm is judged here."
 }

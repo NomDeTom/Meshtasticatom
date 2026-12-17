@@ -252,8 +252,8 @@ class RealRateReplaySpecs(unittest.TestCase):
 
 
 INVISIBLE_REPLAY_STEPS = {
-    "s050": 0.5, "s100": 1.0, "s150": 1.5,
-    "s200": 2.0, "s250": 2.5, "s300": 3.0,
+    "s025": 0.25, "s050": 0.5, "s075": 0.75,
+    "s100": 1.0, "s125": 1.25, "s150": 1.5,
 }
 
 
@@ -822,8 +822,8 @@ class CombinedLoadFitSpecs(unittest.TestCase):
             self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 50, name)
 
 
-INWORLD_AVAIL_SCALES = {"b125": 1.25, "b150": 1.5, "b200": 2.0}
-INWORLD_SHARES = {"sh25": 0.25, "sh50": 0.5, "sh75": 0.75}
+INWORLD_AVAIL_SCALES = {"b075": 0.75, "b100": 1.0, "b125": 1.25}
+INWORLD_SHARES = {"sh10": 0.10, "sh25": 0.25, "sh50": 0.5, "sh75": 0.75}
 
 
 class InworldFixSpecs(unittest.TestCase):
@@ -869,29 +869,40 @@ class InworldFixSpecs(unittest.TestCase):
                 self.assertEqual(opts.rx_busy_mode, "firmware-split", (cell, arm))
                 self.assertEqual(opts.rx_crc_share, 1.0, (cell, arm))
 
-    def test_dedup_shares_on_the_three_dedup_on_lead_arms(self):
+    def test_dedup_shares_and_presence_combinations_on_the_clean_baseline(self):
         spec = self._spec("v43m-inworld-dedup-share")
-        want = {f"{lead}-{tag}" for lead in LEADS for tag in INWORLD_SHARES}
+        want = {
+            "packet-m125-sh10", "packet-m125-sh25", "packet-m125-sh50",
+            "packet-m150-sh25", "packet-m150-sh50", "packet-m150-sh75",
+            "presence-m200-b125-sh25", "presence-m200-b150-sh25",
+        }
         self.assertEqual(set(spec["arms"]), want)
         self.assertEqual(list(spec["cells"]), ["v43m-dd-r1"])
-        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 45)
+        self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]), 40)
         parser = campaign.build_parser()
         cflags = spec["cells"]["v43m-dd-r1"]
         self.assertIn("--position-relay-dedup", cflags)
         self.assertNotIn("--position-relay-dedup-share", cflags)
         for arm, aflags in spec["arms"].items():
-            lead = arm.rsplit("-", 1)[0]
-            tag = arm.rsplit("-", 1)[-1]
-            self.assertEqual(aflags[:len(LEAD_FLAGS[lead])], LEAD_FLAGS[lead], arm)
             self.assertEqual(aflags[-2:], ["--position-relay-dedup-share",
-                                           str(INWORLD_SHARES[tag])], arm)
+                                           str(INWORLD_SHARES[arm.rsplit("-", 1)[-1]])],
+                             arm)
             opts = parser.parse_args(spec["base"] + cflags + aflags)
             self.assertTrue(opts.position_relay_dedup, arm)
-            self.assertEqual(opts.position_relay_dedup_share, INWORLD_SHARES[tag], arm)
+            self.assertEqual(opts.position_relay_dedup_share,
+                             INWORLD_SHARES[arm.rsplit("-", 1)[-1]], arm)
             self.assertTrue(opts.topology_file.endswith("topology-dedup.json"), arm)
             self.assertEqual(opts.traffic_profile, "westcoast-v4-3-relays-measured", arm)
             self.assertEqual(opts.rx_busy_mode, "firmware-split", arm)
             self.assertEqual(opts.rx_crc_share, 1.0, arm)
+            if arm.startswith("presence-m200-b"):
+                scale = float(arm.split("-")[2][1:]) / 100.0
+                self.assertEqual(opts.availability_field, "avail_base", arm)
+                self.assertEqual(opts.availability_scale, scale, arm)
+                self.assertTrue(opts.availability_uniform_sources, arm)
+            else:
+                lead = arm.rsplit("-", 1)[0]
+                self.assertEqual(aflags[:len(LEAD_FLAGS[lead])], LEAD_FLAGS[lead], arm)
 
 
 NESTED_TAIL_HOST_K = (4, 16, 64, 80, 96, 112, 128, 256)

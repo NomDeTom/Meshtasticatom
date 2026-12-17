@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "v43m-inworld-avail-base",
- "question": "In-world proposal 1: does the presence lead arm on both dedup cells, with --availability-field avail_base at scale 1.25/1.5/2.0, lift relayed copies and in-world gateway hearings toward the capture's 3677 gateway pairs/h and 156.2 unique packets/h without overshooting, at 6 h and firmware-split CRC share 1.0?",
+ "question": "In-world proposal 1 re-centred on the clean 55b9601 baseline: does the presence lead arm on both dedup cells, with --availability-field avail_base at scale 0.75/1.0/1.25, lift relayed copies and in-world gateway hearings toward the capture's 3677 gateway pairs/h and 156.2 unique packets/h without overshooting, at 6 h and firmware-split CRC share 1.0?",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -65,6 +65,24 @@
   ]
  },
  "arms": {
+  "presence-m200-b075": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "0.75"
+  ],
+  "presence-m200-b100": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.0"
+  ],
   "presence-m200-b125": [
    "--availability-field",
    "avail_base",
@@ -73,25 +91,7 @@
    "--availability-uniform-sources",
    "--availability-scale",
    "1.25"
-  ],
-  "presence-m200-b150": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.5"
-  ],
-  "presence-m200-b200": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "2.0"
   ]
  },
- "decision": "Presence availability field and scale dial on the Flood m2.00 lead arm, dedup off and on; arms use avail_base with the same exponent K and uniform sources, scale 1.25/1.5/2.0; no pinned commit; ref left for dispatch after the c863c37 chain; report relayed copies, per-node receptions, gateway pairs and unique packets, router A/C, gateway chutil and hearings; no arm is judged here."
+ "decision": "Presence availability field and scale dial on the Flood m2.00 lead arm, dedup off and on; arms use avail_base with the same exponent K and uniform sources, scale ladder re-centred on the clean 55b9601 baseline at 0.75/1.0/1.25 (b125 is the top and b150/b200 are retired because dedup-off b150/b200 overshoot the pair band; the dedup-on availability plus dedup-share combination is in v43m-inworld-dedup-share); no pinned commit; ref left for dispatch; report relayed copies, per-node receptions, gateway pairs and unique packets, router A/C, gateway chutil and hearings; no arm is judged here."
 }
