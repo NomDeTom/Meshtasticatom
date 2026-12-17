@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "v43m-inworld-dedup-share",
- "question": "In-world proposal 2: does position relay dedup at 25/50/75 % of relays on the three dedup-on lead arms raise in-world position gateway pairs from ~705-728/h toward the capture's 1444.6/h and total gateway pairs toward 3677/h without overshooting, at 6 h and firmware-split CRC share 1.0?",
+ "question": "In-world proposal 2 re-centred on the clean 55b9601 baseline: do position relay dedup shares around 0.25/0.50 on packet m125/m150 and avail_base 1.25/1.50 with share 0.25 on the presence arm raise in-world position gateway pairs toward the capture's 1444.6/h and total gateway pairs toward 3677/h without overshooting, at 6 h and firmware-split CRC share 1.0?",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -52,38 +52,16 @@
   ]
  },
  "arms": {
-  "presence-m200-sh25": [
+  "packet-m125-sh10": [
    "--availability-field",
-   "avail",
+   "avail_base",
    "--availability-k",
    "1",
    "--availability-uniform-sources",
    "--availability-scale",
-   "2.00",
+   "1.25",
    "--position-relay-dedup-share",
-   "0.25"
-  ],
-  "presence-m200-sh50": [
-   "--availability-field",
-   "avail",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "2.00",
-   "--position-relay-dedup-share",
-   "0.5"
-  ],
-  "presence-m200-sh75": [
-   "--availability-field",
-   "avail",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "2.00",
-   "--position-relay-dedup-share",
-   "0.75"
+   "0.1"
   ],
   "packet-m125-sh25": [
    "--availability-field",
@@ -106,17 +84,6 @@
    "1.25",
    "--position-relay-dedup-share",
    "0.5"
-  ],
-  "packet-m125-sh75": [
-   "--availability-field",
-   "avail_base",
-   "--availability-k",
-   "1",
-   "--availability-uniform-sources",
-   "--availability-scale",
-   "1.25",
-   "--position-relay-dedup-share",
-   "0.75"
   ],
   "packet-m150-sh25": [
    "--availability-field",
@@ -150,7 +117,29 @@
    "1.50",
    "--position-relay-dedup-share",
    "0.75"
+  ],
+  "presence-m200-b125-sh25": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.25",
+   "--position-relay-dedup-share",
+   "0.25"
+  ],
+  "presence-m200-b150-sh25": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.5",
+   "--position-relay-dedup-share",
+   "0.25"
   ]
  },
- "decision": "Calibrated position-dedup share dial on the three dedup-on fixed lead arms; arm flags keep the lead availability flags and add --position-relay-dedup-share 0.25/0.50/0.75; no pinned commit; ref left for dispatch after the c863c37 chain; report position class pairs, dedup drops, total gateway pairs and unique packets, router A/C, gateway chutil and hearings; no arm is judged here."
+ "decision": "Calibrated position-dedup share dial on the dedup-on lead arms, re-centred on the clean 55b9601 baseline: packet m125 shares 0.10/0.25/0.50, packet m150 shares 0.25/0.50/0.75, and presence combination arms avail_base 1.25/1.50 with share 0.25; no pinned commit; ref left for dispatch; report position class pairs, dedup drops, total gateway pairs and unique packets, router A/C, gateway chutil and hearings; no arm is judged here."
 }
