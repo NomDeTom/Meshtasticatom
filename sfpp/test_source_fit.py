@@ -66,6 +66,26 @@ class SourceFit(unittest.TestCase):
         self.assertEqual(setup["active_sources"], 3)
         self.assertEqual(setup["source_hop_start"], {"0": 7, "1": 4, "2": 3})
 
+    def test_measured_profile_declares_the_capture_active_senders(self):
+        measured = T.profile_document("westcoast-v4-3-relays-measured")
+        fitpool = T.profile_document("westcoast-v4-3-relays-measured-fitpool")
+        active = measured.get("source_fit_active_senders")
+        self.assertEqual(active, fitpool["source_fit_active_senders"])
+        self.assertEqual(len(set(active)), 262)
+        mesh = self._mesh(count=290)
+        path = self._replay([
+            {"src": 0, "hop_limit": 7, "proxy": False, "tail": False},
+            {"src": 2, "hop_limit": 3, "proxy": False, "tail": False},
+        ])
+        setup = T.apply_source_fit(mesh, path, profile=measured)
+        self.assertEqual(setup["active_sources"], 262)
+        self.assertTrue(setup.get("active_senders_from_profile"))
+        self.assertEqual(
+            [i for i, n in enumerate(mesh.nodes) if not n.relay_only],
+            sorted(active))
+        self.assertFalse(mesh.nodes[36].relay_only)
+        self.assertTrue(mesh.nodes[271].relay_only)
+
     def test_a_world_indexed_replay_with_a_matching_hop_map_is_refused(self):
         mesh = self._mesh(count=4)
         path = self._replay([

@@ -117,11 +117,13 @@ class FitPoolProfile(unittest.TestCase):
                 sorted(active))
             self.assertTrue(mesh.nodes[271].relay_only)
             self.assertFalse(mesh.nodes[36].relay_only)
-            # The old measured profile has no declaration, so legacy replay membership stays.
+            # A profile without a declaration keeps the legacy replay membership.
+            undeclared = {k: v for k, v in self.old.items()
+                          if k != "source_fit_active_senders"}
             mesh2 = types.SimpleNamespace(
                 nodes=[types.SimpleNamespace(relay_only=False) for _ in range(290)],
                 node_hop_limit=None)
-            setup2 = T.apply_source_fit(mesh2, path, profile=self.old)
+            setup2 = T.apply_source_fit(mesh2, path, profile=undeclared)
             self.assertEqual(setup2["active_sources"], 2)
             self.assertNotIn("active_senders_from_profile", setup2)
             self.assertEqual([i for i, n in enumerate(mesh2.nodes) if not n.relay_only],
