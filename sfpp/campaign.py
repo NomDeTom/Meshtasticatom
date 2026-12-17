@@ -564,7 +564,10 @@ def _apply_forward_avail_factor(values, kinds, factor):
     `factor` None is the legacy behaviour and returns the topology mapping untouched. Explicit
     steps 0..1 replace every pair whose basis label is `synthesised-forward` with
     `factor * values[(b, a)]` (the reverse pair's value in the selected field), leaving all other
-    rows unchanged. A missing reverse row is refused rather than silently inventing a value.
+    rows unchanged. Factor 1.0 equals the reverse value (the cap to the reverse pair), which is
+    not the legacy identity unless the topology already carried that value; only leaving the
+    flag unset keeps the legacy topology values byte-identical. A missing reverse row is
+    refused rather than silently inventing a value.
     """
     if factor is None:
         return values
@@ -13756,8 +13759,9 @@ def build_parser():
         "--forward-avail-factor", type=float, default=None,
         help="v4 worlds only: direction dial for synthesised-forward links; each such row "
              "takes this factor (0-1) times its reverse pair's value in the selected "
-             "--availability-field (avail_base rows use the reverse avail_base). Unset keeps "
-             "the topology's legacy values byte-identical",
+             "--availability-field (avail_base rows use the reverse avail_base). Factor 1.0 "
+             "is the reverse pair's value (cap to reverse), not the legacy identity; unset "
+             "keeps the topology's legacy values byte-identical",
     )
     ap.add_argument(
         "--availability-uniform-sources", action="store_true",

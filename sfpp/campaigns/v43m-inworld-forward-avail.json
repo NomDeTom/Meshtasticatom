@@ -231,5 +231,5 @@
    "1.0"
   ]
  },
- "decision": "Directional forward-link availability dial on synthesised-forward topology rows, steps 0/0.25/0.5/0.75/1 of the reverse pair's value in the selected availability field (avail_base for packet arms, avail for presence arms); unset default keeps legacy topology values byte-identical. Six fixed real-rate lead arms, dedup off/on cells, five seeds, 6 h; ref left for dispatch after the c863c37 chain; no pinned commit; report extreme sender gateways per packet, in-world gateway pairs, unique packets, relayed copies, router A/C, chutil and hearings; no arm is judged here."
+ "decision": "Directional forward-link availability dial on synthesised-forward topology rows, steps 0/0.25/0.5/0.75/1 of the reverse pair's value in the selected availability field (avail_base for packet arms, avail for presence arms); factor 1.0 is the reverse pair's value (cap to reverse), not the legacy identity, and only unset keeps legacy topology values byte-identical. Six fixed real-rate lead arms, dedup off/on cells, five seeds, 6 h; ref left for dispatch after the c863c37 chain; no pinned commit; report extreme sender gateways per packet, in-world gateway pairs, unique packets, relayed copies, router A/C, chutil and hearings; no arm is judged here."
 }

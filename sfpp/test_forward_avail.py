@@ -100,6 +100,29 @@ class ForwardAvailDial(unittest.TestCase):
             campaign._availability_field_pair(
                 scenario, "avail_base", forward_factor=0.5)
 
+    def test_help_and_steps_say_one_is_the_reverse_value_not_identity(self):
+        parser = campaign.build_parser()
+        action = next(a for a in parser._actions
+                      if a.dest == "forward_avail_factor")
+        text = (action.help or "").lower()
+        self.assertIn("reverse", text)
+        self.assertIn("not the legacy identity", text)
+        self.assertIn("unset", text)
+        root = Path(__file__).resolve().parent
+        topo = root / "worlds/290_westcoast-v4-3-relays/topology.json"
+        if not topo.is_file():
+            self.skipTest("v4-3 topology not present")
+        scenario = TR.load_topology(topo)
+        synth = [pair for pair, kind in scenario.link_availability_source.items()
+                 if kind == "synthesised-forward"]
+        one, _ = campaign._availability_field_pair(
+            scenario, "avail", forward_factor=1.0)
+        changed = [pair for pair in synth
+                   if one[pair] != scenario.link_availability[pair]]
+        self.assertTrue(changed)
+        self.assertTrue(all(one[pair] == scenario.link_availability[(pair[1], pair[0])]
+                            for pair in synth))
+
     def test_cli_parses_the_dial_steps(self):
         parser = campaign.build_parser()
         self.assertEqual(
