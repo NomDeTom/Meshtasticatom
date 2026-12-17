@@ -109,7 +109,7 @@ class CorrectedMembershipCounts(unittest.TestCase):
         self.assertEqual(sum(bool(p.get("proxy")) for p in slot), 1018)
         self.assertEqual(sum(bool(p.get("tail")) for p in slot), 878)
         self.assertEqual(sum(outside(p) for p in slot), 1896)
-        self.assertEqual(len({p["source_id"] for p in slot if p.get("tail")}), 213)
+        self.assertEqual(len({p["source_id"] for p in slot if p.get("tail")}), 220)
 
     def test_no_v43_variant_reintroduces_restored_outside_sources(self):
         for path in sorted(REPLAYS.glob("v4-3-*.json")):

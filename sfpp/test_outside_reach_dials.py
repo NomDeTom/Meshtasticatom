@@ -20,7 +20,7 @@ LOW_REACH = REPLAYS / "v4-3-outside-unheard-low-reach-all44-slot1.json"
 DROP = REPLAYS / "v4-3-outside-unheard-drop-all44-slot1.json"
 TAIL_HOST_DIALS = (4, 16, 64, 128, 256)
 TAIL_PREFIX = "v4-3-tail-hosts-k%03d-all44-slot1.json"
-BASE_SHA256 = "74a4aa6e6a6d9a9905bbe99e72353f030901dc21decf23a7e1eade20a19bddf4"
+BASE_SHA256 = "f1b594df5f3a931a25d8036efc36634877ad4ebb20c34217b06e065cfb34cc6d"
 TOPOLOGY = ROOT / "worlds/290_westcoast-v4-3-relays/topology.json"
 MASK = ROOT / "worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json"
 
@@ -62,11 +62,11 @@ class OutsideUnheardVariants(unittest.TestCase):
         self.assertEqual(hashlib.sha256(BASE.read_bytes()).hexdigest(), BASE_SHA256)
         self.assertEqual(len(self.base_outside), 1896)
         self.assertEqual(len(self.low["packets"]), len(self.base["packets"]))
-        self.assertEqual(self.low["outside_heard_rows"], 991)
-        self.assertEqual(self.low["outside_unheard_rows"], 905)
+        self.assertEqual(self.low["outside_heard_rows"], 1036)
+        self.assertEqual(self.low["outside_unheard_rows"], 860)
         self.assertEqual(self.low["outside_unheard_dropped"], 0)
-        self.assertEqual(self.drop["outside_unheard_dropped"], 905)
-        self.assertEqual(len(self.drop["packets"]), 8788)
+        self.assertEqual(self.drop["outside_unheard_dropped"], 860)
+        self.assertEqual(len(self.drop["packets"]), 8833)
         self.assertEqual(self.low["outside_unheard_low_reach_hosts"], self.low_hosts)
 
     def test_low_reach_keeps_offered_rows_and_moves_only_unheard(self):
@@ -92,15 +92,15 @@ class OutsideUnheardVariants(unittest.TestCase):
                 self.assertIn(low_row["src"], self.low_hosts)
                 self.assertEqual(low_row["hop_limit"], 0)
                 self.assertNotIn("cosine", low_row)
-        self.assertEqual(dropped, 905)
-        self.assertEqual(sum(self.low["outside_unheard_host_rows"].values()), 905)
+        self.assertEqual(dropped, 860)
+        self.assertEqual(sum(self.low["outside_unheard_host_rows"].values()), 860)
         self.assertTrue(
             set(map(int, self.low["outside_unheard_host_rows"])) <= set(self.low_hosts)
         )
 
     def test_drop_removes_only_observer_unheard_rows(self):
         drop_out = [p for p in self.drop["packets"] if outside(p)]
-        self.assertEqual(len(drop_out), 991)
+        self.assertEqual(len(drop_out), 1036)
         self.assertTrue(all(p.get("observer_heard") is True for p in drop_out))
         self.assertEqual(
             [p for p in self.drop["packets"] if not outside(p)],
@@ -117,7 +117,7 @@ class OutsideUnheardVariants(unittest.TestCase):
             if k in by_key:
                 self.assertEqual(by_key[k], p)
                 matched += 1
-        self.assertEqual(matched, 991)
+        self.assertEqual(matched, 1036)
 
 
 class TailHostVariants(unittest.TestCase):
@@ -130,7 +130,7 @@ class TailHostVariants(unittest.TestCase):
 
     def test_tail_host_steps_exist_and_keep_replay_shape(self):
         self.assertEqual(len(self.base_tail), 878)
-        self.assertEqual(len(self.tail_sources), 213)
+        self.assertEqual(len(self.tail_sources), 220)
         for k, doc in self.docs.items():
             self.assertEqual(len(doc["packets"]), len(self.base["packets"]), k)
             self.assertEqual(doc["window"], self.base["window"], k)

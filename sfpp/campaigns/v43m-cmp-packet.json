@@ -1,7 +1,7 @@
 {
  "schema": "sfpp-campaign-spec-v1",
  "name": "v43m-cmp-packet",
- "question": "Measured relay rates: Does the measured packet-based availability (avail_base) beat a single global availability at its fit-window best multiplier on v4-3 and the v4-2b control, on per-sender reach as well as shape?",
+ "question": "Measured relay rates: Does the measured packet-based availability (avail_base) beat a single global availability at its fit-window best multiplier on v4-3, on per-sender reach as well as shape?",
  "tool": "campaign",
  "world": "none",
  "schedule": false,
@@ -49,18 +49,6 @@
    "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
    "--replay",
    "sfpp/replays/v4-3-pooled-0006-all44.json"
-  ],
-  "v42b": [
-   "--topology-file",
-   "sfpp/worlds/250_westcoast-v4-2b-gatewayfix/topology.json",
-   "--source-fit",
-   "sfpp/replays/v4-2b-pooled-0006-all44.json",
-   "--traffic-profile",
-   "westcoast-v4-2-nobit-filtered",
-   "--observer-uptime-mask",
-   "sfpp/worlds/250_westcoast-v4-2b-gatewayfix/250_westcoast-v4-2b-gatewayfix-mask-all44.json",
-   "--replay",
-   "sfpp/replays/v4-2b-pooled-0006-all44.json"
   ]
  },
  "arms": {

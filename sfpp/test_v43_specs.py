@@ -21,12 +21,6 @@ CELLS = {
         "replay": "sfpp/replays/v4-3-pooled-0006-all44.json",
         "mask": "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
     },
-    "v42b": {
-        "topology": "sfpp/worlds/250_westcoast-v4-2b-gatewayfix/topology.json",
-        "profile": "westcoast-v4-2-nobit-filtered",
-        "replay": "sfpp/replays/v4-2b-pooled-0006-all44.json",
-        "mask": "sfpp/worlds/250_westcoast-v4-2b-gatewayfix/250_westcoast-v4-2b-gatewayfix-mask-all44.json",
-    },
 }
 
 
@@ -51,11 +45,11 @@ class WorldComparisonSpecs(unittest.TestCase):
             for arm in spec["arms"]:
                 self.assertTrue(arm.startswith("v43-cmp-"), arm)
 
-    def test_five_seeds_and_both_world_cells(self):
+    def test_five_seeds_and_v43_cell(self):
         for name in FAMILIES:
             spec = self._spec(name)
             self.assertEqual(spec["seeds"], SEEDS, name)
-            self.assertEqual(sorted(spec["cells"]), ["v42b", "v43"], name)
+            self.assertEqual(sorted(spec["cells"]), ["v43"], name)
 
     def test_no_source_hop_map_with_a_world_indexed_replay(self):
         for name in FAMILIES:
@@ -66,7 +60,8 @@ class WorldComparisonSpecs(unittest.TestCase):
     def test_each_cell_names_its_world_all44_inputs(self):
         for name in FAMILIES:
             spec = self._spec(name)
-            for cell, want in CELLS.items():
+            for cell in spec["cells"]:
+                want = CELLS[cell]
                 args = spec["cells"][cell]
                 self.assertEqual(args[args.index("--topology-file") + 1], want["topology"], cell)
                 self.assertEqual(args[args.index("--traffic-profile") + 1], want["profile"], cell)
@@ -120,11 +115,11 @@ class MeasuredRelayCellSpecs(unittest.TestCase):
             for arm in spec["arms"]:
                 self.assertTrue(arm.startswith("v43m-cmp-"), arm)
 
-    def test_two_cells_and_five_seeds(self):
+    def test_one_cell_and_five_seeds(self):
         for name in MEASURED:
             spec = self._spec(name)
             self.assertEqual(spec["seeds"], SEEDS, name)
-            self.assertEqual(sorted(spec["cells"]), ["v42b", "v43m"], name)
+            self.assertEqual(sorted(spec["cells"]), ["v43m"], name)
 
     def test_the_measured_cell_uses_the_measured_profile_and_all44_inputs(self):
         for name in MEASURED:
@@ -137,8 +132,6 @@ class MeasuredRelayCellSpecs(unittest.TestCase):
             self.assertEqual(args[args.index("--source-fit") + 1], CELLS["v43"]["replay"])
             self.assertEqual(args[args.index("--observer-uptime-mask") + 1],
                              CELLS["v43"]["mask"])
-            self.assertEqual(spec["cells"]["v42b"], CELLS.get("v42b") and
-                             json.loads((ROOT / "campaigns" / "v43-cmp-global.json").read_text())["cells"]["v42b"])
 
     def test_no_source_hop_map(self):
         for name in MEASURED:
@@ -160,8 +153,6 @@ DD_CELLS = {
              "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json"),
     "v43": ("westcoast-v4-3-relays-nobit-filtered",
             "sfpp/worlds/290_westcoast-v4-3-relays/topology-dedup.json"),
-    "v42b": ("westcoast-v4-2-nobit-filtered",
-             "sfpp/worlds/250_westcoast-v4-2b-gatewayfix/topology-dedup.json"),
 }
 
 
@@ -178,7 +169,7 @@ class DedupSpecs(unittest.TestCase):
             self.assertEqual(spec["seeds"], SEEDS, name)
             for arm in spec["arms"]:
                 self.assertTrue(arm.startswith("v43m-dd-cmp-"), arm)
-            self.assertEqual(sorted(spec["cells"]), ["v42b", "v43", "v43m"], name)
+            self.assertEqual(sorted(spec["cells"]), ["v43", "v43m"], name)
 
     def test_dedup_is_on_mesh_wide(self):
         for name in DD:
@@ -200,7 +191,7 @@ class DedupSpecs(unittest.TestCase):
                 self.assertNotIn("--source-hop-map", args, cell)
 
     def test_the_dedup_topologies_carry_the_measured_share(self):
-        for cell in ("v43", "v42b"):
+        for cell in ("v43",):
             topo = json.loads((ROOT.parent / DD_CELLS[cell][1]).read_text())
             self.assertTrue(all("position_change_share" in n for n in topo["nodes"]), cell)
         topo = json.loads((ROOT.parent / DD_CELLS["v43"][1]).read_text())
