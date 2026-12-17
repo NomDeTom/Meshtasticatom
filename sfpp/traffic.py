@@ -1173,32 +1173,108 @@ def observed_mix(name):
     return mix_for_profile(name)
 
 
+def _hop_map_index(value, label):
+    if isinstance(value, bool):
+        raise ValueError(f"source hop map {label} is not an integer: {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"source hop map {label} is not an integer: {value!r}") from exc
+
+
+def validate_source_hop_map(mapping, node_count):
+    """Validate a dense-world index map and return (old_to_new, removed, in_world_new)."""
+    if not isinstance(mapping, dict):
+        raise ValueError("source hop map must be a JSON object")
+    schema = mapping.get("schema")
+    if schema is not None and schema != "sfpp-index-map-v1":
+        raise ValueError(f"source hop map schema {schema!r} is not sfpp-index-map-v1")
+    raw = mapping.get("old_to_new")
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("source hop map needs a non-empty old_to_new object")
+    old_to_new = {}
+    targets = set()
+    for key, value in raw.items():
+        old = _hop_map_index(key, "old index")
+        new = _hop_map_index(value, f"new index for {old}")
+        if old < 0:
+            raise ValueError(f"source hop map old index {old} is negative")
+        if new < 0 or new >= node_count:
+            raise ValueError(
+                f"source hop map new index {new} outside this world's {node_count} nodes")
+        if old in old_to_new:
+            raise ValueError(f"source hop map has duplicate old index {old}")
+        if new in targets:
+            raise ValueError(f"source hop map maps two old indices to new index {new}")
+        old_to_new[old] = new
+        targets.add(new)
+    if "in_world_new" not in mapping:
+        raise ValueError("source hop map needs in_world_new")
+    in_world_new = _hop_map_index(mapping["in_world_new"], "in_world_new")
+    if in_world_new <= 0 or in_world_new > node_count:
+        raise ValueError(
+            f"source hop map in_world_new {in_world_new} outside 1..{node_count}")
+    raw_removed = mapping.get("removed_nobit_old") or []
+    if not isinstance(raw_removed, list):
+        raise ValueError("source hop map removed_nobit_old must be a list")
+    removed = {_hop_map_index(x, "removed index") for x in raw_removed}
+    if in_world_new != len(targets) or targets != set(range(in_world_new)):
+        raise ValueError(
+            "source hop map old_to_new does not cover 0..in_world_new-1 exactly once")
+    if "in_world_old" in mapping:
+        in_world_old = _hop_map_index(mapping["in_world_old"], "in_world_old")
+        if in_world_old <= 0:
+            raise ValueError(f"source hop map in_world_old {in_world_old} is not positive")
+        if any(old >= in_world_old for old in old_to_new):
+            raise ValueError(
+                "source hop map maps an old index outside in_world_old")
+        if any(old >= in_world_old for old in removed):
+            raise ValueError(
+                "source hop map removes an old index outside in_world_old")
+        if removed & set(old_to_new):
+            raise ValueError("source hop map both maps and removes an old index")
+        mapped_in = {old for old in old_to_new if old < in_world_old}
+        if len(mapped_in) != in_world_new:
+            raise ValueError(
+                f"source hop map in_world_new {in_world_new} does not match "
+                f"{len(mapped_in)} mapped in-world old indices")
+    return old_to_new, removed, in_world_new
+
+
 def apply_source_fit(mesh, path, in_world=None, hop_map=None, profile=None):
     """Use the fit window's measured per-source hop_start and active-source set.
 
     The fit window is the only source: a held-out replay is refused. Sources absent from the
     window originate nothing (relay-only), and each active source's configured hop limit is the
-    mode of its measured hop_limit. A dense-world index map translates the replay's old src
-    indices and drops removed senders; `in_world` then defaults to the map's new in-world count.
-    A profile may declare `source_fit_active_senders` (the capture sender set that the profile's
-    per-node rates cover); when present it replaces the replay-derived active set so senders
-    with only non-broadcast capture traffic are not made relay-only. Profiles without that key
-    keep the legacy replay-derived set byte-identical.
+    mode of its measured hop_limit (ties choose the lowest hop). A dense-world index map
+    translates the replay's old src indices and drops removed senders; `in_world` then defaults
+    to the map's new in-world count, else to the world's node count. A profile may declare
+    `source_fit_active_senders` (the capture sender set that the profile's per-node rates
+    cover); when present it replaces the replay-derived active set so senders with only
+    non-broadcast capture traffic are not made relay-only. Profiles without that key keep the
+    legacy replay-derived set byte-identical.
     """
     path = Path(path)
     if path.name.endswith("heldout-replay.json"):
         raise ValueError("source-fit must be the fit window, not the held-out replay")
     mapping = None
+    map_hash = None
     old_to_new = {}
     removed = set()
     if hop_map is not None:
         mapping = hop_map
-        old_to_new = {int(k): int(v) for k, v in (mapping.get("old_to_new") or {}).items()}
-        removed = {int(x) for x in mapping.get("removed_nobit_old") or []}
+        old_to_new, removed, map_in_world = validate_source_hop_map(
+            mapping, len(mesh.nodes))
+        map_hash = hashlib.sha256(
+            json.dumps(mapping, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         if in_world is None:
-            in_world = int(mapping.get("in_world_new", 314))
+            in_world = map_in_world
     if in_world is None:
-        in_world = 314
+        in_world = len(mesh.nodes)
+    if isinstance(in_world, bool) or not isinstance(in_world, int) or not 0 < in_world <= len(mesh.nodes):
+        raise ValueError(
+            f"source-fit in_world {in_world!r} outside 1..{len(mesh.nodes)}")
     data = json.loads(path.read_text())
     if mapping is not None:
         declared = int(mapping.get("in_world_new") or 0)
@@ -1228,10 +1304,10 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None, profile=None):
         if src >= in_world:
             continue
         by_source[src].append(int(hop))
-    hops = {
-        src: collections.Counter(values).most_common(1)[0][0]
-        for src, values in by_source.items()
-    }
+    hops = {}
+    for src, values in by_source.items():
+        counts = collections.Counter(values)
+        hops[src] = min(counts, key=lambda hop: (-counts[hop], hop))
     active = set(by_source)
     declared = None if profile is None else profile.get("source_fit_active_senders")
     if declared is not None:
@@ -1257,6 +1333,8 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None, profile=None):
         "active_sources": len(active),
         "source_hop_start": {str(src): hop for src, hop in sorted(hops.items())},
     }
+    if map_hash is not None:
+        mesh.source_fit_setup["source_hop_map_sha256"] = map_hash
     if declared is not None:
         mesh.source_fit_setup["active_senders_from_profile"] = True
     return mesh.source_fit_setup

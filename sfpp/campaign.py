@@ -657,6 +657,12 @@ def _rx_crc_share(text):
     return value
 
 
+def validate_source_fit_options(opts):
+    """A source hop map only means something together with --source-fit."""
+    if getattr(opts, "source_hop_map", None) and not getattr(opts, "source_fit", None):
+        raise ValueError("--source-hop-map needs --source-fit")
+
+
 def validate_rx_busy_options(opts):
     """Validate the receive busy-mode switches before a run starts."""
     M.validate_rx_busy(
@@ -2184,7 +2190,12 @@ class Campaign:
         if getattr(opts, "source_fit", None):
             hop_map = None
             if getattr(opts, "source_hop_map", None):
-                hop_map = json.loads(open(opts.source_hop_map, encoding="utf-8").read())
+                try:
+                    hop_map = json.loads(
+                        Path(opts.source_hop_map).read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    raise ValueError(
+                        f"cannot read source hop map {opts.source_hop_map}: {exc}") from exc
             T.apply_source_fit(
                 self.mesh, opts.source_fit, hop_map=hop_map,
                 profile=(profile_doc if (profile_doc is not None and not scenario_world) else None),
@@ -14488,6 +14499,7 @@ def main(argv=None):
     opts = resolve_defaults(parser.parse_args(argv))
     try:
         validate_availability_options(opts)
+        validate_source_fit_options(opts)
         validate_rx_busy_options(opts)
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
