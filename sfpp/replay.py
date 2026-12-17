@@ -49,11 +49,18 @@ def _outside_row(packet):
     return bool(packet.get("proxy") or packet.get("tail") or packet.get("synthetic"))
 
 
-def _invisible_clones(scale, row, packet):
+def _invisible_clone_key(packet):
+    """Stable capture identity for a replay row, independent of mutable row fields and order."""
+    return "invisible-replay-v1|%s|%s|%s" % (
+        packet.get("source_id"), packet.get("capture_packet_id"), packet.get("t"))
+
+
+def _invisible_clones(scale, packet):
     """How many invisible copies of one replay row this scale asks for.
 
-    Deterministic per row, no shared RNG: integer part always, fractional part by a
-    hash draw from the row's identity. The copies keep the row's source and host.
+    Deterministic per row on its own SHA-256 stream over the stable capture identity
+    (source_id, capture_packet_id, t), no shared RNG: integer part always, fractional part by
+    the row's identity draw. The copies keep the row's source and host.
     """
     if scale <= 0.0:
         return 0
@@ -61,10 +68,8 @@ def _invisible_clones(scale, row, packet):
     frac = scale - whole
     count = whole
     if frac > 0.0:
-        key = "invisible-replay|%d|%r|%r|%r" % (
-            row, packet.get("t"), packet.get("src"), packet.get("source_id"))
-        digest = hashlib.blake2b(key.encode("utf-8"), digest_size=8).digest()
-        draw = int.from_bytes(digest, "little") / float(1 << 64)
+        digest = hashlib.sha256(_invisible_clone_key(packet).encode("utf-8")).digest()
+        draw = int.from_bytes(digest[:8], "little") / float(1 << 64)
         if draw < frac:
             count += 1
     return count
@@ -81,7 +86,7 @@ def _schedule_invisible_outside(generator, duration_ms, scale):
         when = round((packet["t"] - start) * 1000.0, 6)
         if when < 0.0 or when >= duration_ms:
             continue
-        for _copy in range(_invisible_clones(scale, row, packet)):
+        for _copy in range(_invisible_clones(scale, packet)):
             generator.mesh.at(
                 when,
                 lambda packet=packet: emit(

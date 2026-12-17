@@ -2197,6 +2197,7 @@ class Campaign:
             drop_classes=frozenset(
                 name for names in (getattr(opts, "drop_class", None) or []) for name in names
             ),
+            seed=seed,
             density=float(getattr(opts, "density", 1.0)),
             congestion_scaling=not opts.no_congestion_scaling,
             congestion_mode=getattr(opts, "congestion_mode", "adaptive"),
