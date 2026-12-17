@@ -219,6 +219,7 @@ class OutsideInvisibleClones(unittest.TestCase):
                 "length": 26, "hop_limit": 2,
                 "proxy": i % 2 == 0, "tail": i % 2 == 1,
                 "source_id": "src-%d" % (i % 5),
+                "capture_packet_id": 500 + i,
             })
         first, _ = self._run(scale=0.5, packets=packets)
         second, _ = self._run(scale=0.5, packets=packets)
@@ -230,6 +231,40 @@ class OutsideInvisibleClones(unittest.TestCase):
         clones15 = [c for c in one_half.mesh.calls if c["invisible"]]
         self.assertGreater(len(clones15), 20)
         self.assertLessEqual(len(clones15), 40)
+
+    def test_fractional_clones_key_on_stable_capture_identity_only(self):
+        def packets(reverse=False, mutate=False):
+            rows = []
+            for i in range(24):
+                row = {
+                    "t": 2000.0 + i * 0.25, "src": 2 + (i % 4),
+                    "portnum": 3, "length": 26, "hop_limit": 2,
+                    "proxy": True, "source_id": "src-%d" % (i % 4),
+                    "capture_packet_id": 100 + i,
+                }
+                if mutate:
+                    row.update({
+                        "src": 30 + (i % 7), "length": 70 + i,
+                        "hop_limit": 1 + (i % 4), "tail": True, "proxy": False,
+                        "position_key": "field-%d" % i,
+                        "position_change_share": 0.1 * (i % 5),
+                    })
+                rows.append(row)
+            if reverse:
+                rows.reverse()
+            return rows
+
+        def clone_count(rows, scale):
+            generator = _CloneGenerator(rows)
+            R.schedule_proxy_tail(generator, 3_600_000.0, invisible_scale=scale)
+            for _when, callback in list(generator.mesh.events):
+                callback()
+            return sum(1 for call in generator.mesh.calls if call["invisible"])
+
+        base = clone_count(packets(), 0.5)
+        self.assertGreater(base, 0)
+        self.assertLess(base, 24)
+        self.assertEqual(clone_count(packets(reverse=True, mutate=True), 0.5), base)
 
     def test_the_shared_rng_is_never_touched(self):
         generator = _CloneGenerator(_outside_data())

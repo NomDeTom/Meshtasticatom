@@ -14,6 +14,7 @@ import collections
 import hashlib
 import json
 import math
+import random
 import statistics
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -310,9 +311,18 @@ class Generator:
         row_age_uncertainty_ms=0,
         no_time_reference_fraction=0.0,
         drop_classes=(),
+        seed=None,
     ):
         self.mesh = mesh
         self.rng = rng
+        # The generated invisible classes draw from their own hash-seeded streams so
+        # changing --invisible-traffic-scale leaves the visible traffic draws untouched.
+        # Nothing here consumes the shared RNG.
+        if seed is None:
+            seed_token = hashlib.sha256(repr(rng.getstate()).encode("utf-8")).hexdigest()
+        else:
+            seed_token = str(int(seed))
+        self._invisible_seed_token = seed_token
         self.root_hash = root_hash
         self.mix = mix
         self.text_scale = text_scale
@@ -447,10 +457,19 @@ class Generator:
                     self.emitters[cls.name] = set()
                     continue
                 count = min(len(pool), max(1, int(round(len(pool) * cls.node_fraction))))
-                self.emitters[cls.name] = set(rng.sample(pool, count))
+                if cls.invisible:
+                    chosen = self._invisible_stream("emitters", cls.name).sample(pool, count)
+                else:
+                    chosen = rng.sample(pool, count)
+                self.emitters[cls.name] = set(chosen)
                 continue
             count = max(1, int(round(node_count * cls.node_fraction)))
-            chosen = rng.sample(range(node_count), count)
+            if cls.invisible:
+                chosen = self._invisible_stream("emitters", cls.name).sample(
+                    range(node_count), count
+                )
+            else:
+                chosen = rng.sample(range(node_count), count)
             self.emitters[cls.name] = set(chosen)
         # The measured per-sender spread is laid onto the role's nodes once, deterministically,
         # so every seed sees the same per-node rates and the population quantiles are fixed.
@@ -461,6 +480,15 @@ class Generator:
                 by_node, setup = self._assign_role_spread(cls.name, cls.role_spread)
                 self.rate_by_node[cls.name] = by_node
                 self.role_rate_setup[cls.name] = setup
+
+    def _invisible_stream(self, purpose, class_name, node=None):
+        """The hidden class's own deterministic stream, keyed by seed, class and node."""
+        key = "invisible-generated-v1|%s|%s|%s" % (
+            self._invisible_seed_token, purpose, class_name)
+        if node is not None:
+            key += "|%d" % int(node)
+        digest = hashlib.sha256(key.encode("utf-8")).digest()
+        return random.Random(int.from_bytes(digest[:16], "little"))
 
     def _assign_role_spread(self, class_name, spread):
         """One deterministic rate per node, matching the measured share and quantiles.
@@ -583,18 +611,19 @@ class Generator:
             event_mode=node.profile.event_relay_hop_limit is not None,
         )
 
-    def _size(self, cls):
+    def _size(self, cls, stream=None):
+        rng = self.rng if stream is None else stream
         if cls.name in ("text", "dm"):
             # One empirical draw, not a normal: the 168-byte frame cap makes the tail decide how
             # many frames a message takes, and a normal centred on 53 B never reaches it.
-            pick = self.rng.randrange(_TEXT_TOTAL)
+            pick = rng.randrange(_TEXT_TOTAL)
             cumulative = 0
             for length, count in enumerate(TEXT_LENGTH_COUNTS, start=1):
                 cumulative += count
                 if pick < cumulative:
                     return length
             return len(TEXT_LENGTH_COUNTS)
-        return max(8, int(self.rng.gauss(cls.mean_bytes, cls.sigma_bytes)))
+        return max(8, int(rng.gauss(cls.mean_bytes, cls.sigma_bytes)))
 
     def position_interval_s(self, node_index):
         """The configured interval for one node's position, before density and throttle.
@@ -702,7 +731,9 @@ class Generator:
             # Non-homogeneous Poisson by thinning: generate at peak, keep with weight(t)/peak.
             # The right arrival process, rather than a rescaled uniform one.
             dropped = cls.name in self.drop_classes
-            for node in self.emitters[cls.name]:
+            emitters = (sorted(self.emitters[cls.name]) if cls.invisible
+                        else self.emitters[cls.name])
+            for node in emitters:
                 node_base = self.class_rate(cls.name, node)
                 if node_base <= 0:
                     continue
@@ -717,17 +748,23 @@ class Generator:
                         1.0 if self._unscaled_role(node) else self.congestion
                     )
                 mean_gap_ms = 3600_000.0 / (node_rate * peak)
-                t = self.rng.expovariate(1.0 / mean_gap_ms)
+                stream = (self._invisible_stream("schedule", cls.name, node)
+                          if cls.invisible else None)
+                draw = self.rng if stream is None else stream
+                t = draw.expovariate(1.0 / mean_gap_ms)
                 while t < duration_ms:
                     keep = True
                     if diurnal:
                         hour = (self.start_hour + t / 3600_000.0) % 24
-                        keep = self.rng.random() < diurnal_weight(self.diurnal, hour) / peak
+                        keep = draw.random() < diurnal_weight(self.diurnal, hour) / peak
                     if keep:
-                        self._schedule_one(node, cls, t, adaptive=adaptive, dropped=dropped)
-                    t += self.rng.expovariate(1.0 / mean_gap_ms)
+                        self._schedule_one(
+                            node, cls, t, adaptive=adaptive, dropped=dropped,
+                            stream=stream,
+                        )
+                    t += draw.expovariate(1.0 / mean_gap_ms)
 
-    def _emit_directed(self, node, cls, size, dropped):
+    def _emit_directed(self, node, cls, size, dropped, stream=None):
         """The trigger a directed class carries: a DM, a request, a probe or a broadcast.
 
         A reply class (nodeinfo_reply, routing_ack) is not emitted here - a request goes out and
@@ -735,6 +772,7 @@ class Generator:
         """
         if cls.name == "routing_ack":
             return
+        rng = self.rng if stream is None else stream
         radio = self.mesh.nodes[node]
         if cls.name in ("dm", "pki_dm"):
             peers = [p for p in self.dm_targets if p != node and radio.knows_key(p)]
@@ -743,7 +781,7 @@ class Generator:
                 # outcome, and the reason an operator's first DM on a fresh node fails.
                 self.dm_no_addressable += 1
                 return
-            target = self.rng.choice(peers)
+            target = rng.choice(peers)
             if dropped:
                 return
             packet = self.mesh.originate(
@@ -765,7 +803,8 @@ class Generator:
             self.dm_sent[packet.id] = (node, target, self.mesh.now)
             if self.archive_dms:
                 obj = self._make_object(
-                    node, packet.id, size, destination=target, packet=packet
+                    node, packet.id, size, destination=target, packet=packet,
+                    stream=stream,
                 )
                 packet.payload = obj.message_hash
                 self.objects[obj.message_hash] = obj
@@ -786,7 +825,7 @@ class Generator:
         peers = [p for p in radio.nodedb if p != node and self.mesh.nodes[p].online]
         if not peers:
             return
-        target = self.rng.choice(peers)
+        target = rng.choice(peers)
         if dropped:
             return
         if cls.name == "traceroute":
@@ -820,23 +859,25 @@ class Generator:
             return
         self._count(cls.name, node)
 
-    def _schedule_one(self, node, cls, when, adaptive=False, dropped=False):
-        size = self._size(cls)
+    def _schedule_one(self, node, cls, when, adaptive=False, dropped=False,
+                      stream=None):
+        size = self._size(cls, stream)
 
         def emit(node=node, cls=cls, size=size):
+            rng = self.rng if stream is None else stream
             if adaptive:
                 # A candidate survives with probability floor/coefficient, so a node whose store
                 # says the mesh is large sends proportionally less often.
-                if self.rng.random() > self.congestion_floor / self.node_congestion(node):
+                if rng.random() > self.congestion_floor / self.node_congestion(node):
                     return
             if cls.directed:
-                self._emit_directed(node, cls, size, dropped)
+                self._emit_directed(node, cls, size, dropped, stream=stream)
                 return
             if cls.archived:
                 if dropped:
                     # The object entropy is drawn here too, so a dropped class leaves the stream
                     # where it would have been for every class after it.
-                    self.rng.randbytes(size)
+                    rng.randbytes(size)
                     return
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, payload=None,
@@ -847,7 +888,7 @@ class Generator:
                 if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
                     self.warmup_ids.add(packet.id)
                 obj = self._make_object(
-                    node, packet.id, size, packet=packet, kind=cls.name
+                    node, packet.id, size, packet=packet, kind=cls.name, stream=stream
                 )
                 packet.payload = obj.message_hash
                 self.objects[obj.message_hash] = obj
@@ -925,13 +966,14 @@ class Generator:
         return int(margin), has_reference
 
     def _make_object(
-        self, node, packet_id, size, destination=BROADCAST, packet=None, kind="text"
+        self, node, packet_id, size, destination=BROADCAST, packet=None, kind="text",
+        stream=None,
     ):
         """The object the archive would hold: ciphertext stands in at the same length.
 
         Length and uniqueness are all the hash needs, and the derivation is the firmware's.
         """
-        encrypted = self.rng.randbytes(size)
+        encrypted = (self.rng if stream is None else stream).randbytes(size)
         message_hash = message_hash_of(encrypted, destination, node, packet_id)
         margin, has_reference = self._row_time_fields(message_hash)
         aead = bool(getattr(packet, "aead_channel", False))
