@@ -235,6 +235,28 @@ class ProfileWorldFit(unittest.TestCase):
         )
         self.assertEqual(out["classes"][0]["node_rates"], {"1": 1.0})
 
+    def test_role_mean_profile_is_sensitivity_only_with_relay_exclusion(self):
+        doc = T.profile_document("westcoast-v4-3-relays-nobit-filtered")
+        self.assertEqual(doc.get("profile_role"), "sensitivity")
+        self.assertIs(doc.get("headline"), False)
+        self.assertEqual(doc.get("exclude_nodes"), list(range(250, 290)))
+        root = Path(__file__).resolve().parent
+        role_mean = "westcoast-v4-3-relays-nobit-filtered"
+        for path in sorted((root / "campaigns").glob("*.json")):
+            spec = json.loads(path.read_text(encoding="utf-8"))
+            for cell, flags in (spec.get("cells") or {}).items():
+                if "--traffic-profile" not in flags:
+                    continue
+                profile = flags[flags.index("--traffic-profile") + 1]
+                if profile == role_mean:
+                    self.assertIn(cell, ("v43", "v43-dd"), path.name)
+        for family in ("global", "packet", "presence"):
+            spec = json.loads(
+                (root / "campaigns" / f"v43-cmp-{family}.json").read_text(
+                    encoding="utf-8"))
+            self.assertIn("role-mean sensitivity", spec["decision"].lower())
+            self.assertIn("relays excluded", spec["decision"])
+
     def test_a_checked_in_filtered_profile_fits_its_world(self):
         root = Path(__file__).resolve().parents[1]
         topology = root / "sfpp" / "worlds" / "290_westcoast-v4-3-relays" / "topology.json"

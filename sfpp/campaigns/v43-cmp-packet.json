@@ -107,5 +107,5 @@
    "2.00"
   ]
  },
- "decision": "Calibration and comparison runs use measured traffic: the pooled replay at its measured rate, proxies and tail at 1.0, invisible traffic 0. Later real (SF++) runs need only the basic metrics - gateway volume, router C/A and reach-histogram shape - not exact reproduction of the capture."
+ "decision": "Role-mean sensitivity run only, not the headline: the 40 restored relays 250-289 are excluded from headline scoring (relays excluded). Calibration and comparison runs use measured traffic: the pooled replay at its measured rate, proxies and tail at 1.0, invisible traffic 0. Later real (SF++) runs need only the basic metrics - gateway volume, router C/A and reach-histogram shape - not exact reproduction of the capture."
 }
