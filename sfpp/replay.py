@@ -135,6 +135,39 @@ def apply_outside_entry(replay_doc, mode, entry_map):
                            for k in sorted(host_rows, key=int)},
     }
     return out, report
+def apply_orphan_tail_hop(replay_doc, hop_limit, entry_map):
+    """Give tail rows with no in-world capture hearing one explicit hop_limit.
+
+    The frozen entry map's hop0 hosts list is empty exactly when the packet had no
+    in-world capture hearing; those rows keep a stored source-median budget that
+    came only from non-world gateways.
+    """
+    table = ((entry_map or {}).get("hop0") or {}).get("hosts") or {}
+    packets = []
+    selected = changed = 0
+    for packet in replay_doc["packets"]:
+        if packet.get("tail") and _outside_row(packet):
+            hosts = table.get(_capture_identity_key(packet))
+            if hosts is not None and not hosts:
+                selected += 1
+                row = dict(packet)
+                value = int(hop_limit)
+                if row.get("hop_limit") != value:
+                    changed += 1
+                row["hop_limit"] = value
+                packets.append(row)
+                continue
+        packets.append(packet)
+    out = dict(replay_doc)
+    out["packets"] = packets
+    report = {
+        "outside_orphan_tail_hop": int(hop_limit),
+        "rows_selected": selected,
+        "rows_changed": changed,
+    }
+    return out, report
+
+
 def _invisible_clone_key(packet):
     """Stable capture identity for a replay row, independent of mutable row fields and order."""
     return "invisible-replay-v1|%s|%s|%s" % (

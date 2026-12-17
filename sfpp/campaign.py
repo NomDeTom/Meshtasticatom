@@ -668,6 +668,11 @@ def validate_outside_entry_options(opts):
     if mode not in ("replay", "hop0", "direct"):
         raise ValueError(
             f"--outside-entry-mode must be replay, hop0 or direct, not {mode!r}")
+    orphan = getattr(opts, "outside_orphan_tail_hop", None)
+    if orphan is not None:
+        if isinstance(orphan, bool) or not isinstance(orphan, int) or orphan < 0:
+            raise ValueError(
+                f"--outside-orphan-tail-hop must be an integer >= 0, not {orphan!r}")
 
 
 def _hidden_population_scale_value(opts):
@@ -2656,6 +2661,7 @@ class Campaign:
         self.replay_window_start = None
         self.replay_injection = False
         self.outside_entry_report = None
+        self.outside_orphan_tail_report = None
         if getattr(opts, "replay", None):
             from . import replay as replay_mod
             self.generator.replay = replay_mod.load(opts.replay)
@@ -2666,6 +2672,13 @@ class Campaign:
                  self.outside_entry_report) = replay_mod.apply_outside_entry(
                     self.generator.replay, entry_mode, entry_map)
                 self.outside_entry_report["map_sha256"] = map_hash
+            orphan_hop = getattr(opts, "outside_orphan_tail_hop", None)
+            if orphan_hop is not None:
+                entry_map, map_hash = replay_mod.load_outside_entry_map()
+                (self.generator.replay,
+                 self.outside_orphan_tail_report) = replay_mod.apply_orphan_tail_hop(
+                    self.generator.replay, orphan_hop, entry_map)
+                self.outside_orphan_tail_report["map_sha256"] = map_hash
             self.replay_window_start = self.generator.replay["window"][0]
             self.observer_mask = self.generator.replay.get("mask") or {}
             # The pass line is on the observers present in the replay's mask (the two worlds'
@@ -11513,6 +11526,8 @@ class Campaign:
                         and getattr(self.opts, k, None) is None)
                     or (k == "outside_entry_mode"
                         and getattr(self.opts, k, "replay") == "replay")
+                    or (k == "outside_orphan_tail_hop"
+                        and getattr(self.opts, k, None) is None)
                     or (k == "hidden_population_scale"
                         and not getattr(self.opts, k, None))
                 )
@@ -11578,6 +11593,8 @@ class Campaign:
             "origin_accounting": self._origin_accounting_report(),
             **({"outside_entry": self.outside_entry_report}
                if self.outside_entry_report else {}),
+            **({"outside_orphan_tail": self.outside_orphan_tail_report}
+               if self.outside_orphan_tail_report else {}),
             **({"hidden_population": {
                 **self.hidden_population_meta,
                 "originated_by_class": dict(self.hidden_generator.originated),
@@ -13442,6 +13459,15 @@ def build_parser():
         "remaining value as hop_limit, keeping replay entry for rows with no in-world "
         "hearing; direct is the strict direct-hop-0 target-gateway sensitivity arm "
         "(hop_limit - 1, rows without a direct hearing dropped)",
+    )
+    ap.add_argument(
+        "--outside-orphan-tail-hop",
+        dest="outside_orphan_tail_hop",
+        type=int,
+        default=None,
+        help="emit replay tail rows with no in-world capture hearing (frozen hop0 entry "
+        "map has no host) at this hop_limit instead of the stored source median; absent "
+        "keeps the stored hop_limit (default, byte-identical)",
     )
     ap.add_argument(
         "--source-fit",
