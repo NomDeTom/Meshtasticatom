@@ -4,13 +4,15 @@ Two stored run documents for the lead real-rate cell, packet m 1.25 with every d
 
 - cell `v43m-r1`, arm `v43m-r1-cmp-packet-m125`, seeds 7 and 11
 - spec `sfpp/campaigns/v43m-r1-cmp-packet.json`
-- sim tag `sim-snap-55b9601` (`55b96011a371ea89a8b321ce9c96cc49c59b9070`)
+- golden updated 2026-12-17 from commit `3d133058fc095c37abd4a0aa36bdaf2cf9d5c701`
+  on `sim-link-base` (base tag `sim-snap-55b9601`, `55b96011a371ea89a8b321ce9c96cc49c59b9070`,
+  plus the measured-profile active-sender list; see the notices below)
 - world `sfpp/worlds/290_westcoast-v4-3-relays/topology.json`,
   sha256 `abfc44ff404e59c9809bfdb44f91d82b04c50cfff9345c7856afd522482ba7aa`
 
-`manifest.json` records the tag, commit, spec sha256, world and replay sha256 and each
+`manifest.json` records the base tag, commit, spec sha256, world and replay sha256 and each
 document's sha256. `v43m-r1__s07.json` and `v43m-r1__s11.json` are the complete run
-documents from tag `sim-snap-55b9601`.
+documents from the 2026-12-17 update commit.
 
 The `Golden runs` CI workflow re-runs that cell on every push to a branch, using the
 native decoder, and compares each result with its stored document. Only fields that name
@@ -35,3 +37,13 @@ in the same merge, with a dated notice and the re-run decision recorded beside t
 change. An accidental change is reverted rather than accepted. When updating, regenerate
 the documents with `check_golden.py run`, refresh the sha256/byte entries in
 `manifest.json`, and keep the tag/world/spec anchors accurate.
+
+## Golden change notices
+
+- **2026-12-17 — deliberate update (measured profile active-sender list).** The measured
+  v4-3 traffic profile now declares the 262-sender capture active set for `--source-fit`
+  (previously it fell back to the 258 replay sources and marked 32 senders relay-only).
+  Both golden seeds were re-run from `sim-link-base` commit
+  `3d133058fc095c37abd4a0aa36bdaf2cf9d5c701` and the documents and manifest hashes
+  refreshed. Re-run decision: the lead results at tag `sim-snap-55b9601` used the old
+  258-sender set; this and later runs use the 262-sender set.
