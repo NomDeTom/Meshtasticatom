@@ -863778,7 +863778,7 @@
         "breakdown": {
           "own_tx": 1.0628,
           "rx_first": 1.7015,
-          "rx_dup": 3.46,
+          "rx_dup": 3.4601,
           "rx_all": 1.8983,
           "background": 0.0
         },

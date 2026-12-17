@@ -28,8 +28,8 @@
     },
     "11": {
       "path": "sfpp/golden/v43m-r1__s11.json",
-      "sha256": "6651b1e60e6dcd6ffdd7bb63c904f10b165afb34777ce5d487c318ee1b39e584",
-      "bytes": 13315837
+      "sha256": "76727b48b526de97371fc4f394c721fffa13f2e147185192b187258858f767ec",
+      "bytes": 13315840
     }
   },
   "ignored_fields": [
