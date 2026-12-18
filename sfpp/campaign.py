@@ -2612,6 +2612,7 @@ class Campaign:
             online_cap=opts.max_num_nodes,
             congestion_input=opts.congestion_input,
             broadcast_interval_s=opts.broadcast_interval_s,
+            interval_units=getattr(opts, "interval_units", "off"),
             diurnal=opts.diurnal,
             start_hour=opts.start_hour,
             archive_dms=getattr(opts, "archive_dms", False),
@@ -2646,6 +2647,7 @@ class Campaign:
                 online_cap=opts.max_num_nodes,
                 congestion_input=opts.congestion_input,
                 broadcast_interval_s=opts.broadcast_interval_s,
+                interval_units=getattr(opts, "interval_units", "off"),
                 diurnal=opts.diurnal,
                 start_hour=opts.start_hour,
                 archive_dms=getattr(opts, "archive_dms", False),
@@ -11540,6 +11542,8 @@ class Campaign:
                         and getattr(self.opts, k, "off") == "off")
                     or (k == "position_dedup_order"
                         and getattr(self.opts, k, "off") == "off")
+                    or (k == "interval_units"
+                        and getattr(self.opts, k, "off") == "off")
                 )
             },
             "mesh": {
@@ -13327,6 +13331,14 @@ def build_parser():
         "`consistent` resolves lock across all audible overlapping frames. Default off",
     )
     ap.add_argument(
+        "--interval-units",
+        dest="interval_units",
+        default="off",
+        choices=T.INTERVAL_UNITS_MODES,
+        help="periodic interval helpers. `firmware` returns 3600/rate seconds and checks an "
+        "explicit interval before role defaults; `off` keeps the legacy helper. Default off",
+    )
+    ap.add_argument(
         "--position-floor",
         dest="position_floor",
         action=argparse.BooleanOptionalAction,
@@ -15078,6 +15090,7 @@ def main(argv=None):
         validate_rx_busy_options(opts)
         M.validate_capture_lock(getattr(opts, "capture_lock", "off"))
         M.validate_position_dedup_order(getattr(opts, "position_dedup_order", "off"))
+        T.validate_interval_units(getattr(opts, "interval_units", "off"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
         validate_hidden_population_options(opts)
