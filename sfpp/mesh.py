@@ -630,6 +630,19 @@ def validate_capture_lock(capture_lock="off"):
     return capture_lock
 
 
+RETRY_DEFER_QUEUED_MODES = ("off", "firmware")
+
+
+def validate_retry_defer_queued(mode="off"):
+    """Reject an unknown retry-while-queued mode."""
+    if mode not in RETRY_DEFER_QUEUED_MODES:
+        raise ValueError(
+            f"retry-defer-queued must be one of {', '.join(RETRY_DEFER_QUEUED_MODES)}, "
+            f"not {mode!r}"
+        )
+    return mode
+
+
 PRUNE_OVERLAP_MODES = ("off", "firmware")
 
 
@@ -3051,6 +3064,7 @@ class Mesh:
         firmware_position_relay_dedup_share=1.0,
         position_dedup_order="off",
         prune_overlap="off",
+        retry_defer_queued="off",
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -3279,6 +3293,7 @@ class Mesh:
         )
         self.position_dedup_order = validate_position_dedup_order(position_dedup_order)
         self.prune_overlap = validate_prune_overlap(prune_overlap)
+        self.retry_defer_queued = validate_retry_defer_queued(retry_defer_queued)
         self._position_dedup_nodes = None
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.firmware_reply_construction = bool(firmware_reply_construction)
@@ -7068,6 +7083,16 @@ class Mesh:
             radio.reliable.pop(packet_id, None)
             self.stats["reliable_failures"] += 1
             return
+        if self.retry_defer_queued == "firmware" and any(
+            e.packet.id == packet_id and e.packet.origin == packet.origin
+            for e in radio.queue
+        ):
+            # NextHopRouter::doRetransmissions: original still queued, defer the timer.
+            record["token"] = self.at(
+                self.now + self.retransmission_msec(node, packet),
+                lambda: self._do_retransmission(node, packet_id),
+            )
+            return
 
         retry = packet.copy()
         attempt = record["initial"] - record["left"] + 1
@@ -8027,6 +8052,7 @@ def build(
     firmware_position_relay_dedup_share=1.0,
     position_dedup_order="off",
     prune_overlap="off",
+    retry_defer_queued="off",
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -8197,6 +8223,7 @@ def build(
         firmware_position_relay_dedup_share=firmware_position_relay_dedup_share,
         position_dedup_order=position_dedup_order,
         prune_overlap=prune_overlap,
+        retry_defer_queued=retry_defer_queued,
         firmware_relay_retx=firmware_relay_retx,
         firmware_reply_construction=firmware_reply_construction,
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
