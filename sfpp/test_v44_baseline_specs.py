@@ -56,5 +56,51 @@ class V44BaselineSpecs(unittest.TestCase):
             self.assertIn(f"{lead}-s100", spec["arms"])
         self.assertLessEqual(len(spec["cells"]) * len(spec["arms"]) * 5, 256)
 
+    def test_fixbatch_a_paired_spec(self):
+        """Each arm differs from its lead's corrected arm only by the legacy values it names."""
+        spec = self.load("v44m-fixbatch-a-paired")
+        base = self.load("v44m-load-base")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(spec["base"], base["base"])
+        self.assertEqual(spec["cells"], base["cells"])
+        self.assertLessEqual(len(spec["cells"]) * len(spec["arms"]) * 5, 256)
+        fixes = ("position_dedup_order", "interval_units", "prune_overlap",
+                 "retry_defer_queued", "dupe_reack", "payload_free_texts")
+        parser = campaign.build_parser()
+        cell = spec["cells"]["v44m-r1"]
+        for lead in ("packet-m150", "presence-m200"):
+            corrected = parser.parse_args(spec["base"] + cell + spec["arms"][f"{lead}-s100-corrected"])
+            self.assertEqual(spec["arms"][f"{lead}-s100-corrected"], base["arms"][f"{lead}-s100"])
+            self.assertEqual(corrected.capture_lock, "consistent")
+            self.assertEqual(corrected.busy_union, "exact")
+            for fix in fixes:
+                self.assertNotEqual(getattr(corrected, fix), "legacy", fix)
+            every = vars(parser.parse_args(spec["base"] + cell + spec["arms"][f"{lead}-s100-legacy-all"]))
+            for fix in fixes:
+                arm = f"{lead}-s100-legacy-{fix.replace('_', '-')}"
+                one = vars(parser.parse_args(spec["base"] + cell + spec["arms"][arm]))
+                changed = {k for k in one if one[k] != vars(corrected)[k]}
+                self.assertEqual(changed, {fix}, arm)
+                self.assertEqual(one[fix], "legacy")
+                self.assertEqual(every[fix], "legacy")
+        self.assertEqual(len(spec["arms"]), 16)
+
+    def test_invisible_dial_spec(self):
+        spec = self.load("v44m-invisible-dial")
+        base = self.load("v44m-load-base")
+        self.assertEqual(spec["seeds"], SEEDS)
+        self.assertEqual(spec["base"], base["base"])
+        self.assertEqual(spec["cells"], base["cells"])
+        self.assertLessEqual(len(spec["cells"]) * len(spec["arms"]) * 5, 256)
+        parser = campaign.build_parser()
+        for lead, (field, scale) in LEADS.items():
+            self.assertEqual(spec["arms"][f"{lead}-s100"], base["arms"][f"{lead}-s100"])
+            for tag, invis in (("s050", 0.5), ("s100", 1.0), ("s150", 1.5), ("s200", 2.0), ("s300", 3.0)):
+                ao = parser.parse_args(spec["base"] + spec["cells"]["v44m-r1"] + spec["arms"][f"{lead}-{tag}"])
+                self.assertEqual(ao.availability_field, field)
+                self.assertEqual(ao.availability_scale, scale)
+                self.assertEqual(ao.invisible_traffic_scale, invis)
+        self.assertEqual(len(spec["arms"]), 15)
+
 if __name__ == "__main__":
     unittest.main()
