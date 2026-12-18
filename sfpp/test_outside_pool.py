@@ -16,27 +16,27 @@ LOAD_BASE = ROOT / "campaigns" / "v43m-load-base.json"
 SEEDS = [7, 11, 13, 17, 19]
 NIGHTS = 8
 INPUT_SHA = {
-    "stacked_replay_sha256": "983773867df4f89182b60844dacdc4b8ec911714d91cb9722e841f8c25ed1045",
+    "stacked_replay_sha256": "e0e95e83be8ba048445dd96679e12a3ef78335f84512a49e90dcecd18287eb04",
     "capture_db_sha256": "cc5d0480e17a6526ce1802b0afaa5911c393f1df0041703296879c08436c64c3",
 }
 # night: (file, outside rows, proxy, tail, sources, sha256)
 PINNED = {
-    1: ("v4-3-outside-pool-n1-all44.json", 1445, 864, 581, 390,
-        "68b728ba1029e1038e22d404e5c4a16d0a7aa8705f9b71597b1cc62836c242c1"),
-    2: ("v4-3-outside-pool-n2-all44.json", 1920, 990, 930, 386,
-        "766eec2dcc6bb31c97de05fa653b5a625daa5d7930967add50f1b1c603241ecc"),
-    3: ("v4-3-outside-pool-n3-all44.json", 1820, 983, 837, 397,
-        "3d637e64a496f06292038790bc99536f4968daf347c073e065ab191395346285"),
-    4: ("v4-3-outside-pool-n4-all44.json", 1481, 976, 505, 383,
-        "25b10c5974307fb807cd9a391c6253d5e502a3cbac2555abcfc12394c49eff37"),
-    5: ("v4-3-outside-pool-n5-all44.json", 1532, 959, 573, 384,
-        "7f4a5fa7ad30b559556555139f89e69f071dc9e050d0b7584ca17d886dcd9d21"),
-    6: ("v4-3-outside-pool-n6-all44.json", 2241, 1093, 1148, 362,
-        "bd1841a27734ddce67181cbbc2a289e29543530423ed9517e219a59b92a2ba49"),
-    7: ("v4-3-outside-pool-n7-all44.json", 2309, 1112, 1197, 383,
-        "7bc168caf591b53c2c4678cb668f00a1e10a4bd328d068452b94804b619dbf00"),
-    8: ("v4-3-outside-pool-n8-all44.json", 2420, 1171, 1249, 394,
-        "e09cee6c727d942365b251c7b2edc48e3e2144fcf455b351e10d9e256caefef7"),
+    1: ("v4-3-outside-pool-n1-all44.json", 1250, 864, 386, 363,
+        "8cb3f8342716d8956f463c5a72058d37c50443a042c10547bac2e903621cbb7e"),
+    2: ("v4-3-outside-pool-n2-all44.json", 1327, 990, 337, 357,
+        "6f3a9471e7e196d330de21f3f3de478130a8595284f91c834a83606353e0e219"),
+    3: ("v4-3-outside-pool-n3-all44.json", 1304, 983, 321, 363,
+        "bc3ff2acf193d095a1c1dd50243ff6dad952693b590fce521a5095760405428e"),
+    4: ("v4-3-outside-pool-n4-all44.json", 1272, 976, 296, 347,
+        "6877ed603f2a78cd334a530715328b36819892f4aa66d092149d47b4ea07018d"),
+    5: ("v4-3-outside-pool-n5-all44.json", 1245, 959, 286, 346,
+        "45da946af66899263e9e25c3fbb7e6eaf7054a1991405a1aa384cc469b95280e"),
+    6: ("v4-3-outside-pool-n6-all44.json", 1368, 1093, 275, 323,
+        "bf4491a0ef24aae41c2d391972e4b17e51d11cc8e81b937abbd590d28ca946aa"),
+    7: ("v4-3-outside-pool-n7-all44.json", 1387, 1112, 275, 346,
+        "c9a33147e219747b431c7622ca1e1f6f6202d472aad5790f8fef9b5485deded1"),
+    8: ("v4-3-outside-pool-n8-all44.json", 1488, 1171, 317, 351,
+        "9eb2e822bf066db7ecfd1542a68f00d2867c8072b539888d8a132a97c0897f29"),
 }
 
 
@@ -102,9 +102,9 @@ class OutsidePoolReplays(unittest.TestCase):
 
     def test_rates_average_one_pooled_slot_and_sources_are_complete_sets(self):
         rates = [PINNED[n][1] / 6.0 for n in sorted(PINNED)]
-        self.assertAlmostEqual(sum(PINNED[n][1] for n in PINNED) / 48.0, 316.0, places=3)
-        self.assertAlmostEqual(sum(rates) / len(rates), 316.0, places=3)
-        self.assertEqual(len({r["source_id"] for r in self.base_outside}), 691)
+        self.assertAlmostEqual(sum(PINNED[n][1] for n in PINNED) / 48.0, 221.6875, places=3)
+        self.assertAlmostEqual(sum(rates) / len(rates), 221.6875, places=3)
+        self.assertEqual(len({r["source_id"] for r in self.base_outside}), 628)
         union = set()
         for night in sorted(PINNED):
             out = [r for r in self.docs[night]["packets"] if outside(r)]

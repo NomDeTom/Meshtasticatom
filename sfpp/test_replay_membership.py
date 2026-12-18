@@ -61,12 +61,12 @@ class CorrectedMembershipCounts(unittest.TestCase):
         # 7,100 tail rows (old wrong membership: 5,400 proxy / 11,117 tail).
         for doc, name in ((self.v42, "v4-2 stacked"), (self.v42b, "v4-2b all44")):
             rows = doc["packets"]
-            self.assertEqual(len(rows), 24170, name)
+            self.assertEqual(len(rows), 19643, name)
             proxy = sum(bool(p.get("proxy")) for p in rows)
             tail = sum(bool(p.get("tail")) for p in rows)
             self.assertEqual(proxy, 9417, name)
-            self.assertEqual(tail, 7100, name)
-            self.assertEqual(proxy + tail, 9417 + 7100, name)
+            self.assertEqual(tail, 2573, name)
+            self.assertEqual(proxy + tail, 9417 + 2573, name)
             self.assertLessEqual({p["src"] for p in rows if p.get("proxy")},
                                  set(range(250)), name)
 
@@ -89,16 +89,16 @@ class CorrectedMembershipCounts(unittest.TestCase):
 
     def test_v43_replay_counts_after_once_assignment_and_thinning(self):
         rows = self.stacked["packets"]
-        self.assertEqual(len(rows), 22965)
+        self.assertEqual(len(rows), 18438)
         self.assertEqual(sum(bool(p.get("proxy")) for p in rows), 8148)
-        self.assertEqual(sum(bool(p.get("tail")) for p in rows), 7020)
+        self.assertEqual(sum(bool(p.get("tail")) for p in rows), 2493)
         self.assertEqual(sum(bool(p.get("synthetic_role")) for p in rows), 144)
         slot = self.base["packets"]
-        self.assertEqual(len(slot), 9693)
+        self.assertEqual(len(slot), 9127)
         self.assertEqual(sum(bool(p.get("proxy")) for p in slot), 1018)
-        self.assertEqual(sum(bool(p.get("tail")) for p in slot), 878)
-        self.assertEqual(sum(outside(p) for p in slot), 1896)
-        self.assertEqual(len({p["source_id"] for p in slot if p.get("tail")}), 220)
+        self.assertEqual(sum(bool(p.get("tail")) for p in slot), 312)
+        self.assertEqual(sum(outside(p) for p in slot), 1330)
+        self.assertEqual(len({p["source_id"] for p in slot if p.get("tail")}), 180)
 
     def test_no_v43_variant_reintroduces_restored_outside_sources(self):
         for path in sorted(REPLAYS.glob("v4-3-*.json")):

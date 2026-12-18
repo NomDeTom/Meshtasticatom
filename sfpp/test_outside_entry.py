@@ -166,17 +166,17 @@ class OutsideEntryMode(unittest.TestCase):
         fixture = json.loads(FIXTURE.read_text())
         doc = json.loads(REPLAY.read_text())
         self.assertEqual(fixture["schema"], "sfpp-outside-entry-hosts-v2")
-        self.assertEqual(fixture["row_count"], 1896)
+        self.assertEqual(fixture["row_count"], 1330)
         hop0, direct = fixture["hop0"], fixture["direct"]
         self.assertEqual((hop0["rows_placed"], hop0["rows_replay_entry"],
                           hop0["rows_dropped"], hop0["host_count"]),
-                         (1149, 747, 0, 50))
+                         (1147, 183, 0, 50))
         self.assertEqual((direct["rows_placed"], direct["rows_dropped"],
-                          direct["host_count"]), (38, 1858, 17))
+                          direct["host_count"]), (38, 1292, 17))
         outside = [row for row in doc["packets"] if R._outside_row(row)]
-        self.assertEqual(len(outside), 1896)
+        self.assertEqual(len(outside), 1330)
         for table in (hop0, direct):
-            self.assertEqual(len(table["hosts"]), 1896)
+            self.assertEqual(len(table["hosts"]), 1330)
             for row in outside:
                 key = identity(row)
                 self.assertIn(key, table["hosts"])
@@ -191,12 +191,12 @@ class OutsideEntryMode(unittest.TestCase):
             if hop0["hosts"][key]:
                 self.assertIsInstance(hop0["entry_hop_limit"][key], int)
         hop_out, hop_report = R.apply_outside_entry(doc, "hop0", fixture)
-        self.assertEqual(hop_report["rows_placed"], 1149)
-        self.assertEqual(hop_report["hop0_rows_replay_entry"], 747)
+        self.assertEqual(hop_report["rows_placed"], 1147)
+        self.assertEqual(hop_report["hop0_rows_replay_entry"], 183)
         self.assertEqual(hop_report["hop0_rows_dropped"], 0)
         direct_out, direct_report = R.apply_outside_entry(doc, "direct", fixture)
         self.assertEqual(direct_report["rows_placed"], 38)
-        self.assertEqual(direct_report["hop0_rows_dropped"], 1858)
+        self.assertEqual(direct_report["hop0_rows_dropped"], 1292)
         kept_direct = [r for r in direct_out["packets"] if R._outside_row(r)]
         self.assertEqual(len(kept_direct), 38)
         original_ids = [identity(r) for r in outside]
