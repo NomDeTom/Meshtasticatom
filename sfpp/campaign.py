@@ -1015,7 +1015,7 @@ def validate_rx_busy_options(opts):
         getattr(opts, "rx_busy_mode", "legacy"),
         getattr(opts, "rx_crc_share", 0.0),
     )
-    M.validate_busy_union(getattr(opts, "busy_union", "off"))
+    M.validate_busy_union(getattr(opts, "busy_union", "exact"))
 
 
 def _unseen_traffic_scale(text):
@@ -2395,7 +2395,7 @@ class Campaign:
             availability_seed=seed,
             rx_busy_mode=getattr(opts, "rx_busy_mode", "legacy"),
             rx_crc_share=float(getattr(opts, "rx_crc_share", 0.0) or 0.0),
-            busy_union=getattr(opts, "busy_union", "off"),
+            busy_union=getattr(opts, "busy_union", "exact"),
             unseen_traffic_scale=unseen_scale,
             unseen_traffic_targets=unseen_targets,
             unmeasured_links=bool(getattr(opts, "unmeasured_links", False)),
@@ -2428,7 +2428,7 @@ class Campaign:
                 getattr(opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB)
             ),
             jitter_seed=seed,
-            capture_lock=getattr(opts, "capture_lock", "off"),
+            capture_lock=getattr(opts, "capture_lock", "consistent"),
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
             firmware_position_floor=bool(
@@ -2440,10 +2440,10 @@ class Campaign:
             firmware_position_relay_dedup_share=float(
                 getattr(opts, "position_relay_dedup_share", 1.0)
             ),
-            position_dedup_order=getattr(opts, "position_dedup_order", "off"),
-            prune_overlap=getattr(opts, "prune_overlap", "off"),
-            retry_defer_queued=getattr(opts, "retry_defer_queued", "off"),
-            dupe_reack=getattr(opts, "dupe_reack", "off"),
+            position_dedup_order=getattr(opts, "position_dedup_order", "firmware"),
+            prune_overlap=getattr(opts, "prune_overlap", "firmware"),
+            retry_defer_queued=getattr(opts, "retry_defer_queued", "firmware"),
+            dupe_reack=getattr(opts, "dupe_reack", "firmware"),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             firmware_reply_construction=bool(
                 getattr(opts, "firmware_reply_construction", False)
@@ -2617,7 +2617,7 @@ class Campaign:
             online_cap=opts.max_num_nodes,
             congestion_input=opts.congestion_input,
             broadcast_interval_s=opts.broadcast_interval_s,
-            interval_units=getattr(opts, "interval_units", "off"),
+            interval_units=getattr(opts, "interval_units", "firmware"),
             diurnal=opts.diurnal,
             start_hour=opts.start_hour,
             archive_dms=getattr(opts, "archive_dms", False),
@@ -2652,7 +2652,7 @@ class Campaign:
                 online_cap=opts.max_num_nodes,
                 congestion_input=opts.congestion_input,
                 broadcast_interval_s=opts.broadcast_interval_s,
-                interval_units=getattr(opts, "interval_units", "off"),
+                interval_units=getattr(opts, "interval_units", "firmware"),
                 diurnal=opts.diurnal,
                 start_hour=opts.start_hour,
                 archive_dms=getattr(opts, "archive_dms", False),
@@ -2910,7 +2910,7 @@ class Campaign:
             else int(getattr(opts, "client_lane"))
         )
         self.client_sessions = []
-        self.payload_free_texts = str(getattr(opts, "payload_free_texts", "off"))
+        self.payload_free_texts = str(getattr(opts, "payload_free_texts", "ignore"))
         self.payload_free_text_seen = set()
         self.payload_free_text_receptions = 0
         self.payload_free_text_deliveries = 0
@@ -3482,7 +3482,7 @@ class Campaign:
             return
         kind = packet.kind or str(packet.portnum)
         if (
-            getattr(self, "payload_free_texts", "off") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") == "ignore"
             and packet.payload is None
             and kind == "text"
         ):
@@ -5902,7 +5902,7 @@ class Campaign:
             return
         kind = packet.kind or str(packet.portnum)
         if (
-            getattr(self, "payload_free_texts", "off") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") == "ignore"
             and packet.payload is None
             and kind == "text"
         ):
@@ -5936,7 +5936,7 @@ class Campaign:
         """
         kind = packet.kind or str(packet.portnum)
         if (
-            getattr(self, "payload_free_texts", "off") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") == "ignore"
             and packet.payload is None
             and kind == "text"
             and getattr(packet, "replay_row", None) is not None
@@ -5979,7 +5979,7 @@ class Campaign:
     def _on_text(self, node, packet):
         message_hash = packet.payload
         if (
-            getattr(self, "payload_free_texts", "off") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") == "ignore"
             and message_hash is None
             and packet.kind == "text"
         ):
@@ -11618,9 +11618,7 @@ class Campaign:
                 for k, v in vars(self.opts).items()
                 if not k.startswith("_") and k not in ("func",)
                 and not (
-                    (k == "capture_lock"
-                     and getattr(self.opts, k, "off") == "off")
-                    or (k in ("snr_stretch_s", "snr_stretch_pivot")
+                    (k in ("snr_stretch_s", "snr_stretch_pivot")
                      and getattr(self.opts, "snr_stretch_s", None) is None)
                     or (k in ("relay_presence_base", "availability_evidence_scale")
                         and getattr(self.opts, k, None) is None)
@@ -11630,22 +11628,6 @@ class Campaign:
                         and getattr(self.opts, k, None) is None)
                     or (k == "hidden_population_scale"
                         and not getattr(self.opts, k, None))
-                    or (k == "busy_union"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "position_dedup_order"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "interval_units"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "prune_overlap"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "retry_defer_queued"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "dupe_reack"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "payload_free_texts"
-                        and getattr(self.opts, k, "off") == "off")
-                    or (k == "availability_key"
-                        and getattr(self.opts, k, "fixed") == "fixed")
                     or (k == "availability_seed")
                 )
             },
@@ -11902,7 +11884,7 @@ class Campaign:
                     "payload_free_text_offered": self.payload_free_text_offered,
                     "payload_free_text_receptions": self.payload_free_text_receptions,
                     "payload_free_text_deliveries": self.payload_free_text_deliveries,
-                } if getattr(self, "payload_free_texts", "off") == "ignore" else {}),
+                } if getattr(self, "payload_free_texts", "ignore") == "ignore" else {}),
                 "text_reception_mean": round(statistics.mean(rates), 4) if rates else 0,
                 "text_reception_median": (
                     round(statistics.median(rates), 4) if rates else 0
@@ -13371,10 +13353,10 @@ def build_parser():
     ap.add_argument(
         "--busy-union",
         dest="busy_union",
-        default="off",
+        default="exact",
         choices=M.BUSY_UNION_MODES,
-        help="channel-busy interval merging. `off` keeps the latest-end rule; `exact` merges "
-        "overlapping frames with bounded history and per-bucket credit. Default off",
+        help="channel-busy interval merging. `exact` merges overlapping frames with bounded "
+        "history and per-bucket credit; `legacy` keeps the latest-end rule. Default exact",
     )
     ap.add_argument(
         "--rx-crc-share",
@@ -13434,18 +13416,18 @@ def build_parser():
     ap.add_argument(
         "--capture-lock",
         dest="capture_lock",
-        default="off",
+        default="consistent",
         choices=M.CAPTURE_LOCK_MODES,
-        help="receiver-lock capture model. `off` keeps the earliest-interferer comparison; "
-        "`consistent` resolves lock across all audible overlapping frames. Default off",
+        help="receiver-lock capture model. `consistent` resolves lock across all audible "
+        "overlapping frames; `legacy` keeps the earliest-interferer comparison. Default consistent",
     )
     ap.add_argument(
         "--interval-units",
         dest="interval_units",
-        default="off",
+        default="firmware",
         choices=T.INTERVAL_UNITS_MODES,
         help="periodic interval helpers. `firmware` returns 3600/rate seconds and checks an "
-        "explicit interval before role defaults; `off` keeps the legacy helper. Default off",
+        "explicit interval before role defaults; `legacy` keeps the old helper. Default firmware",
     )
     ap.add_argument(
         "--position-floor",
@@ -13476,47 +13458,46 @@ def build_parser():
     ap.add_argument(
         "--payload-free-texts",
         dest="payload_free_texts",
-        default="off",
-        choices=("off", "ignore"),
+        default="ignore",
+        choices=("legacy", "ignore"),
         help="payload-free replay text rows. `ignore` excludes them from received-text "
-        "metrics and labels the ignored counts; `off` keeps their legacy None reception. "
-        "Default off",
+        "metrics and labels the ignored counts; `legacy` keeps their old None reception. "
+        "Default ignore",
     )
     ap.add_argument(
         "--dupe-reack",
         dest="dupe_reack",
-        default="off",
+        default="firmware",
         choices=M.DUPE_REACK_MODES,
         help="re-acknowledge a repeated addressed want_ack message. `firmware` re-sends the "
-        "ACK when no ACK for that message is still queued; `off` keeps the legacy silence. "
-        "Default off",
+        "ACK when no ACK for that message is still queued; `legacy` keeps the old silence. "
+        "Default firmware",
     )
     ap.add_argument(
         "--retry-defer-queued",
         dest="retry_defer_queued",
-        default="off",
+        default="firmware",
         choices=M.RETRY_DEFER_QUEUED_MODES,
         help="retransmission timer when the original is still in the TX queue. `firmware` "
-        "defers without consuming an attempt or enqueuing a duplicate copy; `off` keeps the "
-        "legacy duplicate retry. Default off",
+        "defers without consuming an attempt or enqueuing a duplicate copy; `legacy` keeps the "
+        "old duplicate retry. Default firmware",
     )
     ap.add_argument(
         "--prune-overlap",
         dest="prune_overlap",
-        default="off",
+        default="firmware",
         choices=M.PRUNE_OVERLAP_MODES,
         help="transmission prune filter. `firmware` retains entries by end time back to the "
-        "earliest outstanding start, so in-flight frames keep overlapping interferers; `off` "
-        "keeps the legacy start-time filter. Default off",
+        "earliest outstanding start, so in-flight frames keep overlapping interferers; `legacy` "
+        "keeps the old start-time filter. Default firmware",
     )
     ap.add_argument(
         "--position-dedup-order",
         dest="position_dedup_order",
-        default="off",
+        default="firmware",
         choices=M.POSITION_DEDUP_ORDER_MODES,
-        help="position dedup ordering. `off` keeps the position filter before duplicate/role "
-        "handling; `firmware` runs duplicate and role handling first and filters fresh IDs only. "
-        "Default off",
+        help="position dedup ordering. `firmware` runs duplicate and role handling first and "
+        "filters fresh IDs only; `legacy` keeps the position filter first. Default firmware",
     )
     ap.add_argument(
         "--firmware-relay-retx",
@@ -15242,13 +15223,13 @@ def main(argv=None):
         validate_outside_entry_options(opts)
         validate_source_fit_options(opts)
         validate_rx_busy_options(opts)
-        M.validate_capture_lock(getattr(opts, "capture_lock", "off"))
-        M.validate_position_dedup_order(getattr(opts, "position_dedup_order", "off"))
-        M.validate_prune_overlap(getattr(opts, "prune_overlap", "off"))
-        M.validate_retry_defer_queued(getattr(opts, "retry_defer_queued", "off"))
-        M.validate_dupe_reack(getattr(opts, "dupe_reack", "off"))
+        M.validate_capture_lock(getattr(opts, "capture_lock", "consistent"))
+        M.validate_position_dedup_order(getattr(opts, "position_dedup_order", "firmware"))
+        M.validate_prune_overlap(getattr(opts, "prune_overlap", "firmware"))
+        M.validate_retry_defer_queued(getattr(opts, "retry_defer_queued", "firmware"))
+        M.validate_dupe_reack(getattr(opts, "dupe_reack", "firmware"))
         M.validate_availability_key(getattr(opts, "availability_key", "fixed"))
-        T.validate_interval_units(getattr(opts, "interval_units", "off"))
+        T.validate_interval_units(getattr(opts, "interval_units", "firmware"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
         validate_hidden_population_options(opts)

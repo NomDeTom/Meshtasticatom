@@ -50,8 +50,8 @@ class RetryQueued(unittest.TestCase):
         self.assertEqual(mesh.stats["reliable_retx"], 1)
         self.assertEqual(len(mesh.nodes[0].queue), 1)
 
-    def test_default_off_keeps_the_duplicate_queue_entry(self):
-        mesh = _mesh("off")
+    def test_legacy_keeps_the_duplicate_queue_entry(self):
+        mesh = _mesh("legacy")
         p, retry_t = _originate(mesh)
         mesh.now = retry_t
         mesh._do_retransmission(0, p.id)

@@ -526,21 +526,11 @@ audible = [o for o in interferers
 `cad_floor` is **this receiver's own** energy-detection threshold for this frame, band included. It
 used to be a mesh-wide constant of sensitivity minus three.
 
-Then the capture rule, which is a **preamble lock**:
-
-```python
-if not audible:              return True     # nothing to collide with
-earliest = min(audible, key=start)
-if earliest.start < tx.start:
-    return rssi >= rssi[earliest.tx_node][rx] + lift + CAPTURE_DB
-return all(rssi >= rssi[o.tx_node][rx] + lift + CAPTURE_DB for o in audible)
-```
-
-Whichever preamble arrived **first** holds the receiver. A packet arriving into an already-locked
-receiver needs `CAPTURE_DB` (6 dB) over the incumbent to break the lock. A packet that arrived first
-keeps the receiver unless something much louder arrives. Interferers carry the same duct lift, so the
-margin comparison is unchanged by ducting - and leaving them unlifted would have a duct deliver
-distant packets into a channel that had gone magically quiet.
+Then the capture rule, which is a **consistent receiver lock** (`--capture-lock consistent`,
+the default): the earliest audible frame acquires the lock and a later frame captures only at
+`CAPTURE_DB` (6 dB) over the current incumbent; equal-start starters need that margin over every
+other starter, else they collide. `--capture-lock legacy` keeps the old earliest-interferer-only
+comparison. Interferers carry the same duct lift, so the margin is unchanged by ducting.
 
 ### 6.4 Channel-busy time, which is not the collision model
 
@@ -552,7 +542,9 @@ evening it appears to get bigger.
 A receiver has **one energy detector and one channel**. Two overlapping signals are one busy stretch
 to it, not two: it cannot count transmitters, and when a packet fails it learns only that an Rx
 failed - not why, and not how many were talking. So `sense_busy(start, end)` charges only the part of
-a stretch not already covered, and the ring accumulates the *union*. Charging each overlapping
+a stretch not already covered, and the ring accumulates the *union*. `--busy-union exact` (the
+default) merges overlapping intervals with bounded history and charges each bucket its own
+milliseconds; `--busy-union legacy` keeps the latest-end undercount. Charging each overlapping
 transmission its full airtime attributes knowledge no radio has and took the figure to 184% of
 wall-clock (TRAPS 5). `node_channel_util_percent.max <= 100` is asserted on every scheduled run for
 exactly this reason.

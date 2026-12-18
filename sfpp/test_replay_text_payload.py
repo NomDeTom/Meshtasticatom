@@ -81,16 +81,16 @@ class ReplayTextPayload(unittest.TestCase):
         self.assertIn(h, c.live_text[0])
         self.assertEqual(c.payload_free_text_deliveries, 0)
 
-    def test_default_off_keeps_legacy_none_reception(self):
-        c = Dummy(mode="off")
+    def test_legacy_keeps_none_reception(self):
+        c = Dummy(mode="legacy")
         c._on_text(_node(), _text_packet())
         self.assertIn(None, c.heard_text[0])
 
-    def test_cli_flag_selects_ignore(self):
+    def test_cli_flag_defaults_to_ignore_and_accepts_legacy(self):
         parser = C.build_parser()
-        opts = parser.parse_args(["--payload-free-texts", "ignore"])
-        self.assertEqual(opts.payload_free_texts, "ignore")
-        self.assertEqual(parser.parse_args([]).payload_free_texts, "off")
+        opts = parser.parse_args(["--payload-free-texts", "legacy"])
+        self.assertEqual(opts.payload_free_texts, "legacy")
+        self.assertEqual(parser.parse_args([]).payload_free_texts, "ignore")
 
 
 if __name__ == "__main__":

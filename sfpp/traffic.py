@@ -37,10 +37,10 @@ ROUTER_LATE = "ROUTER_LATE"
 HASH_SIZE = 16  # SFPP_HASH_SIZE
 BROADCAST = 0xFFFFFFFF
 
-INTERVAL_UNITS_MODES = ("off", "firmware")
+INTERVAL_UNITS_MODES = ("legacy", "firmware")
 
 
-def validate_interval_units(mode="off"):
+def validate_interval_units(mode="firmware"):
     """Reject an unknown periodic interval helper mode."""
     if mode not in INTERVAL_UNITS_MODES:
         raise ValueError(
@@ -315,7 +315,7 @@ class Generator:
         online_cap=120,
         congestion_input="hotstore",
         broadcast_interval_s=None,
-        interval_units="off",
+        interval_units="firmware",
         diurnal="flat",
         archive_dms=False,
         start_hour=8.0,

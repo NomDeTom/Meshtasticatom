@@ -546,17 +546,21 @@ doing nothing.
 | `--burst-loss` | 0.0     | chance a node is deaf for a whole window                                                                              |
 | `--burst-ms`   | 60000   | length of that window. A 60 s outage is nothing to a bucket that takes an hour to fill; 1800000 is the one that bites |
 
-**Model correction flags** (default off, byte-identical):
+**Model correction flags** (corrected defaults; `legacy` selects the old behaviour):
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
-| `--position-dedup-order` | `off` | `firmware` runs ordinary duplicate/role handling before the position dedup filter, so a ROUTER/ROUTER_LATE keeps a queued relay of the same ID and the filter applies only to fresh IDs; `off` keeps the old order |
-| `--interval-units` | `off` | `firmware` makes the position/telemetry interval helpers return `3600/rate` seconds and checks an explicit `--broadcast-interval-s` before role defaults; `off` keeps the legacy helper |
-| `--prune-overlap` | `off` | `firmware` retains transmissions whose end time is after the earliest outstanding start (or the airtime cutoff when none is outstanding); `off` keeps the legacy start-time filter |
-| `--retry-defer-queued` | `off` | `firmware` defers a retransmission timer when the original packet is still in the TX queue, without consuming an attempt or enqueuing a duplicate; `off` keeps the legacy retry |
-| `--dupe-reack` | `off` | `firmware` re-sends the ACK for a repeated addressed `want_ack` message when no ACK for that message is still in the TX queue; `off` keeps the legacy silence |
-| `--payload-free-texts` | `off` | `ignore` excludes payload-free replay text rows from received-text metrics and labels their offered/reception/delivery counts under `baseline`; `off` keeps the legacy `None` reception |
-| `--availability-key` | `fixed` | `seed` salts the per-link presence draw with the run seed (`seed|tx|rx|id`), keeping same-seed reproducibility while changing draws across seeds; `fixed` keeps the legacy seed-free key |
+| `--busy-union` | `exact` | merges overlapping channel-busy frames with bounded history and per-bucket credit; `legacy` keeps the latest-end rule |
+| `--capture-lock` | `consistent` | resolves receiver lock across all audible overlapping frames; `legacy` compares only with the earliest interferer |
+| `--position-dedup-order` | `firmware` | runs ordinary duplicate/role handling before the position dedup filter, so a ROUTER/ROUTER_LATE keeps a queued relay of the same ID; `legacy` keeps the position filter first |
+| `--interval-units` | `firmware` | makes the position/telemetry interval helpers return `3600/rate` seconds and checks an explicit `--broadcast-interval-s` before role defaults; `legacy` keeps the old helper |
+| `--prune-overlap` | `firmware` | retains transmissions whose end time is after the earliest outstanding start (or the airtime cutoff when none is outstanding); `legacy` keeps the old start-time filter |
+| `--retry-defer-queued` | `firmware` | defers a retransmission timer when the original packet is still in the TX queue, without consuming an attempt or enqueuing a duplicate; `legacy` keeps the old retry |
+| `--dupe-reack` | `firmware` | re-sends the ACK for a repeated addressed `want_ack` message when no ACK for that message is still in the TX queue; `legacy` keeps the old silence |
+| `--payload-free-texts` | `ignore` | excludes payload-free replay text rows from received-text metrics and labels their offered/reception/delivery counts under `baseline`; `legacy` keeps the old `None` reception |
+| `--availability-key` | `fixed` | `seed` salts the per-link presence draw with the run seed (`seed|tx|rx|id`), keeping same-seed reproducibility while changing draws across seeds; `fixed` keeps the legacy seed-free key (still off by default) |
+
+Every resolved value of these flags is recorded in the run document's `opts` metadata.
 
 **The ground under the mesh** (§5.10). Terrain, land cover, and real node geometry. Without
 `--scenario` the world is flat and every figure below is inert, which is what every run before this

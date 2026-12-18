@@ -56,8 +56,8 @@ class DupeReack(unittest.TestCase):
             1,
         )
 
-    def test_default_off_does_not_reack(self):
-        mesh = _mesh("off")
+    def test_legacy_does_not_reack(self):
+        mesh = _mesh("legacy")
         p = _want_ack(mesh)
         mesh.now = 1000.0
         mesh._receive(2, p, -80.0)

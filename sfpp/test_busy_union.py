@@ -44,7 +44,7 @@ class BusyUnionScenarios(unittest.TestCase):
         self.assertEqual(second, 100.0)
         self.assertEqual(sum(ch.util_ring), 150.0)
 
-    def test_default_off_keeps_the_legacy_latest_end_behaviour(self):
+    def test_legacy_channel_keeps_the_old_latest_end_behaviour(self):
         ch = M.RadioChannel()
         self.assertEqual(ch.sense_busy(50.0, 100.0), 50.0)
         self.assertEqual(ch.sense_busy(0.0, 150.0), 50.0)
@@ -116,8 +116,15 @@ class BusyUnionScenarios(unittest.TestCase):
         self.assertEqual(node.channel_utilization_percent(9000.0),
                          9000.0 / 60000.0 * 100.0)
 
-    def test_node_default_off_is_legacy(self):
+    def test_node_default_is_exact(self):
         mesh = _mesh()
+        node = mesh.nodes[1]
+        self.assertEqual(node.sense_busy(50.0, 100.0), 50.0)
+        self.assertEqual(node.sense_busy(0.0, 150.0), 100.0)
+        self.assertEqual(sum(node.util_ring), 150.0)
+
+    def test_node_legacy_mode_keeps_the_latest_end_rule(self):
+        mesh = _mesh(busy_union="legacy")
         node = mesh.nodes[1]
         self.assertEqual(node.sense_busy(50.0, 100.0), 50.0)
         self.assertEqual(node.sense_busy(0.0, 150.0), 50.0)
@@ -125,9 +132,9 @@ class BusyUnionScenarios(unittest.TestCase):
 
     def test_the_cli_and_build_accept_the_flag(self):
         opts = C.build_parser().parse_args([])
-        self.assertEqual(opts.busy_union, "off")
-        opts = C.build_parser().parse_args(["--busy-union", "exact"])
         self.assertEqual(opts.busy_union, "exact")
+        opts = C.build_parser().parse_args(["--busy-union", "legacy"])
+        self.assertEqual(opts.busy_union, "legacy")
         self.assertEqual(_mesh(busy_union="exact").busy_union, "exact")
         with self.assertRaises(ValueError):
             _mesh(busy_union="bogus")

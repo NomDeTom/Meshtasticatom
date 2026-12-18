@@ -38,7 +38,7 @@ class IntervalUnits(unittest.TestCase):
     def test_moved_router_uses_the_configured_interval_not_twelve_seconds(self):
         mesh = M.build(
             M.make_config(preset="MEDIUM_FAST", region="US"), 4, 3000.0,
-            random.Random(1), min_dist=10.0, position_dedup_order="off",
+            random.Random(1), min_dist=10.0, position_dedup_order="legacy",
         )
         mesh.nodes[0].role = M.ROUTER
         gen = _gen(mesh)
@@ -56,8 +56,8 @@ class IntervalUnits(unittest.TestCase):
         )
         self.assertIsNone(second)
 
-    def test_default_off_keeps_the_legacy_helper(self):
-        gen = _gen(_mesh(), interval_s=43200.0, units="off")
+    def test_legacy_keeps_the_old_helper(self):
+        gen = _gen(_mesh(), interval_s=43200.0, units="legacy")
         self.assertEqual(gen.position_interval_s(0), 43200.0)
         self.assertEqual(gen.telemetry_interval_s(0), 12.0)
 
