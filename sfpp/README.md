@@ -556,6 +556,7 @@ doing nothing.
 | `--retry-defer-queued` | `off` | `firmware` defers a retransmission timer when the original packet is still in the TX queue, without consuming an attempt or enqueuing a duplicate; `off` keeps the legacy retry |
 | `--dupe-reack` | `off` | `firmware` re-sends the ACK for a repeated addressed `want_ack` message when no ACK for that message is still in the TX queue; `off` keeps the legacy silence |
 | `--payload-free-texts` | `off` | `ignore` excludes payload-free replay text rows from received-text metrics and labels their offered/reception/delivery counts under `baseline`; `off` keeps the legacy `None` reception |
+| `--availability-key` | `fixed` | `seed` salts the per-link presence draw with the run seed (`seed|tx|rx|id`), keeping same-seed reproducibility while changing draws across seeds; `fixed` keeps the legacy seed-free key |
 
 **The ground under the mesh** (§5.10). Terrain, land cover, and real node geometry. Without
 `--scenario` the world is flat and every figure below is inert, which is what every run before this

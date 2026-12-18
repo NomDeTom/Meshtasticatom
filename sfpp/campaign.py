@@ -2391,6 +2391,8 @@ class Campaign:
             availability_scale=getattr(opts, "availability_scale", 1.0),
             availability_constant=getattr(opts, "availability_constant", None),
             availability_class_scale=_availability_class_scale(opts),
+            availability_key=getattr(opts, "availability_key", "fixed"),
+            availability_seed=seed,
             rx_busy_mode=getattr(opts, "rx_busy_mode", "legacy"),
             rx_crc_share=float(getattr(opts, "rx_crc_share", 0.0) or 0.0),
             busy_union=getattr(opts, "busy_union", "off"),
@@ -11642,6 +11644,9 @@ class Campaign:
                         and getattr(self.opts, k, "off") == "off")
                     or (k == "payload_free_texts"
                         and getattr(self.opts, k, "off") == "off")
+                    or (k == "availability_key"
+                        and getattr(self.opts, k, "fixed") == "fixed")
+                    or (k == "availability_seed")
                 )
             },
             "mesh": {
@@ -14451,6 +14456,15 @@ def build_parser():
              "source's K instead. 1 is raw, 0 takes no draw, unset follows that hop's K",
     )
     ap.add_argument(
+        "--availability-key",
+        dest="availability_key",
+        default="fixed",
+        choices=M.AVAILABILITY_KEY_MODES,
+        help="presence draw key. `seed` adds the run seed to tx|rx|packet_id so draws are "
+        "reproducible per seed but differ across seeds; `fixed` keeps the legacy seed-free key. "
+        "Default fixed",
+    )
+    ap.add_argument(
         "--availability-field", choices=("avail", "avail_base"), default="avail",
         help="v4 worlds only: which per-link availability field the presence gate uses. "
              "avail_base is the three-step value where the world carries one; the source "
@@ -15233,6 +15247,7 @@ def main(argv=None):
         M.validate_prune_overlap(getattr(opts, "prune_overlap", "off"))
         M.validate_retry_defer_queued(getattr(opts, "retry_defer_queued", "off"))
         M.validate_dupe_reack(getattr(opts, "dupe_reack", "off"))
+        M.validate_availability_key(getattr(opts, "availability_key", "fixed"))
         T.validate_interval_units(getattr(opts, "interval_units", "off"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)

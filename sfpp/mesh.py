@@ -2624,9 +2624,24 @@ THERMAL_NOISE_DBM_PER_HZ = -174.0
 RECEIVER_NOISE_FIGURE_DB = 6.0
 
 
-def _availability_uniform(tx, rx, packet_id):
+AVAILABILITY_KEY_MODES = ("fixed", "seed")
+
+
+def validate_availability_key(mode="fixed"):
+    """Reject an unknown availability draw-key mode."""
+    if mode not in AVAILABILITY_KEY_MODES:
+        raise ValueError(
+            f"availability-key must be one of {', '.join(AVAILABILITY_KEY_MODES)}, not {mode!r}"
+        )
+    return mode
+
+
+def _availability_uniform(tx, rx, packet_id, seed=None):
     """A deterministic per-(tx, rx, packet) draw; consumes no shared RNG."""
-    digest = hashlib.sha256(f"{int(tx)}|{int(rx)}|{int(packet_id)}".encode()).digest()
+    key = f"{int(tx)}|{int(rx)}|{int(packet_id)}"
+    if seed is not None:
+        key = f"{int(seed)}|{key}"
+    digest = hashlib.sha256(key.encode()).digest()
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
@@ -3122,6 +3137,8 @@ class Mesh:
         availability_scale=1.0,
         availability_constant=None,
         availability_class_scale=None,
+        availability_key="fixed",
+        availability_seed=None,
         rx_busy_mode="legacy",
         rx_crc_share=0.0,
         busy_union="off",
@@ -3256,6 +3273,8 @@ class Mesh:
         self.availability_class_scale = {
             str(label): float(value) for label, value in (availability_class_scale or {}).items()
         }
+        self.availability_key = validate_availability_key(availability_key)
+        self.availability_seed = availability_seed
         self.snr_penalty_links = set()
         self.background_busy_percent = float(background_busy_percent or 0.0)
         self.background_collision = bool(background_collision)
@@ -4858,6 +4877,11 @@ class Mesh:
             self.conf, self.b_sf, coding_rate or self.b_cr, length,
             self.b_preset["bw"])
 
+    def _availability_draw(self, tx_node, rx, packet_id):
+        """The per-link presence draw, salted by the run seed when asked."""
+        seed = self.availability_seed if self.availability_key == "seed" else None
+        return _availability_uniform(tx_node, rx, packet_id, seed=seed)
+
     def _availability_probability(self, tx_node, rx, hops_taken, single_k=None):
         """The presence-gate probability for one hop, or None when no draw applies.
 
@@ -4958,7 +4982,7 @@ class Mesh:
                 probability = self._availability_probability(
                     tx.tx_node, rx, packet.hops_taken(), single_k=1.0)
                 if probability is not None and (
-                    probability <= 0.0 or _availability_uniform(
+                    probability <= 0.0 or self._availability_draw(
                         tx.tx_node, rx, packet.id
                     ) >= probability
                 ):
@@ -5110,7 +5134,7 @@ class Mesh:
                 probability = self._availability_probability(
                     tx.tx_node, rx, packet.hops_taken())
                 if probability is not None and (
-                    probability <= 0.0 or _availability_uniform(
+                    probability <= 0.0 or self._availability_draw(
                         tx.tx_node, rx, packet.id
                     ) >= probability
                 ):
@@ -8057,6 +8081,8 @@ def build(
     availability_scale=1.0,
     availability_constant=None,
     availability_class_scale=None,
+    availability_key="fixed",
+    availability_seed=None,
     rx_busy_mode="legacy",
     rx_crc_share=0.0,
     busy_union="off",
@@ -8284,6 +8310,8 @@ def build(
         availability_scale=availability_scale,
         availability_constant=availability_constant,
         availability_class_scale=availability_class_scale,
+        availability_key=availability_key,
+        availability_seed=availability_seed,
         rx_busy_mode=rx_busy_mode,
         rx_crc_share=rx_crc_share,
         busy_union=busy_union,
