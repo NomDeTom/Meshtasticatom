@@ -1015,6 +1015,7 @@ def validate_rx_busy_options(opts):
         getattr(opts, "rx_busy_mode", "legacy"),
         getattr(opts, "rx_crc_share", 0.0),
     )
+    M.validate_busy_union(getattr(opts, "busy_union", "off"))
 
 
 def _unseen_traffic_scale(text):
@@ -2392,6 +2393,7 @@ class Campaign:
             availability_class_scale=_availability_class_scale(opts),
             rx_busy_mode=getattr(opts, "rx_busy_mode", "legacy"),
             rx_crc_share=float(getattr(opts, "rx_crc_share", 0.0) or 0.0),
+            busy_union=getattr(opts, "busy_union", "off"),
             unseen_traffic_scale=unseen_scale,
             unseen_traffic_targets=unseen_targets,
             unmeasured_links=bool(getattr(opts, "unmeasured_links", False)),
@@ -11530,6 +11532,8 @@ class Campaign:
                         and getattr(self.opts, k, None) is None)
                     or (k == "hidden_population_scale"
                         and not getattr(self.opts, k, None))
+                    or (k == "busy_union"
+                        and getattr(self.opts, k, "off") == "off")
                 )
             },
             "mesh": {
@@ -13244,6 +13248,14 @@ def build_parser():
         help="receive channel-busy accounting. `legacy` charges every frame above the CAD "
         "floor before decode; `firmware-split` charges only own TX, decoded receptions and the "
         "chosen payload-CRC share of above-sensitivity interference/PHY failures. Default legacy",
+    )
+    ap.add_argument(
+        "--busy-union",
+        dest="busy_union",
+        default="off",
+        choices=M.BUSY_UNION_MODES,
+        help="channel-busy interval merging. `off` keeps the latest-end rule; `exact` merges "
+        "overlapping frames with bounded history and per-bucket credit. Default off",
     )
     ap.add_argument(
         "--rx-crc-share",
