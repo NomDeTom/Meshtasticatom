@@ -113,6 +113,60 @@ class TriggerWiring(unittest.TestCase):
         dm = next(c for c in C.MIX if c.name == "dm")
         self.assertEqual(C._traffic_class(opts, dm).per_hour, 6.0)
 
+    def test_dm_per_hour_wins_over_a_profile_dm_class_with_zero_node_rates(self):
+        """The v4-4 measured profile's dm class carries all-zero node rates; --dm-per-hour must
+        still give every DM sender that rate (the void 2026-12-18 DM/ACK control)."""
+        opts = C.build_parser().parse_args(
+            ["--traffic-profile", "westcoast-v4-4-relays-measured", "--dm-per-hour", "0.1"]
+        )
+        profile_dm = next(
+            c for c in traffic.mix_for_profile("westcoast-v4-4-relays-measured") if c.name == "dm"
+        )
+        self.assertTrue(profile_dm.node_rates, "fixture: the profile dm class has node rates")
+        dm = C._traffic_class(opts, profile_dm)
+        mesh = _mesh()
+        gen = traffic.Generator(mesh, random.Random(7), bytes(range(16)), mix=(dm,))
+        self.assertTrue(gen.emitters["dm"], "no DM emitter was drawn")
+        for node in gen.emitters["dm"]:
+            self.assertAlmostEqual(gen.class_rate("dm", node), 0.1)
+
+    def test_a_dm_spec_on_the_v44_profile_generates_dms(self):
+        opts = C.build_parser().parse_args(
+            ["--traffic-profile", "westcoast-v4-4-relays-measured", "--dm-per-hour", "0.1"]
+        )
+        profile_dm = next(
+            c for c in traffic.mix_for_profile("westcoast-v4-4-relays-measured") if c.name == "dm"
+        )
+        mesh = _mesh()
+        for node in range(len(mesh.nodes)):
+            for peer in range(len(mesh.nodes)):
+                if peer != node:
+                    mesh.note_heard(peer, node)
+                    mesh.nodes[peer].nodedb[node].has_key = True
+        gen = traffic.Generator(
+            mesh, random.Random(7), bytes(range(16)), mix=(C._traffic_class(opts, profile_dm),)
+        )
+        sent = []
+        originate = mesh.originate
+
+        def record(node, portnum, size, **kwargs):
+            packet = originate(node, portnum, size, **kwargs)
+            if packet is not None:
+                sent.append(packet)
+            return packet
+
+        mesh.originate = record
+        gen.schedule(100 * HOUR_MS)
+        mesh.run(100 * HOUR_MS)
+        dms = [p for p in sent if p.kind == "dm"]
+        self.assertTrue(dms, "a --dm-per-hour 0.1 run on the v4-4 profile originated no DM")
+        self.assertTrue(all(p.want_ack and p.destination != M.BROADCAST for p in dms))
+
+    def test_dm_per_hour_zero_keeps_a_profile_dm_class_node_rates(self):
+        opts = C.build_parser().parse_args([])
+        cls = traffic.Class("dm", 1, 0.0, 53, 20, 1.0, directed=True, node_rates=((3, 0.5),))
+        self.assertEqual(C._traffic_class(opts, cls).node_rates, ((3, 0.5),))
+
     def test_traceroute_uses_the_route_discovery_trigger(self):
         sent, _ = _schedule_one("traceroute")
         probes = [p for p in sent if p.portnum == M.TRACEROUTE_PORTNUM]

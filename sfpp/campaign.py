@@ -1115,7 +1115,11 @@ def _hidden_population_mix():
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
-        return replace(cls, per_hour=float(getattr(opts, "dm_per_hour", 0.0)))
+        rate = float(getattr(opts, "dm_per_hour", 0.0))
+        if rate > 0:
+            # An explicit rate wins over the profile's per-node and per-role tables (all zero in v4-4).
+            return replace(cls, per_hour=rate, node_rates=(), role_rates=(), role_spread=())
+        return replace(cls, per_hour=rate)
     interval_option = {
         "position": "position_interval_s",
         "telemetry": "telemetry_interval_s",
