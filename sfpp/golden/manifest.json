@@ -52,5 +52,37 @@
       "reason": "replays rebuilt with the in-world-only entry-hop estimator; orphan sources omitted (bug 14)",
       "rerun": "seeds 7 and 11 re-run from commit e847e70061ff2e5e519dbbc9c851febfbff4ac61; deliberate golden update"
     }
-  ]
+  ],
+  "legacy": {
+    "flags": [
+      "--busy-union",
+      "legacy",
+      "--capture-lock",
+      "legacy",
+      "--position-dedup-order",
+      "legacy",
+      "--interval-units",
+      "legacy",
+      "--prune-overlap",
+      "legacy",
+      "--retry-defer-queued",
+      "legacy",
+      "--dupe-reack",
+      "legacy",
+      "--payload-free-texts",
+      "legacy"
+    ],
+    "runs": {
+      "7": {
+        "path": "sfpp/golden/legacy/v43m-r1__s07.json.gz",
+        "sha256": "f14ad45f250258564d599ffa932d6f4216e065d539269d591421f760ec095820",
+        "bytes": 12667326
+      },
+      "11": {
+        "path": "sfpp/golden/legacy/v43m-r1__s11.json.gz",
+        "sha256": "015b7a219a87a1aadb5dd62eda75c25d0ef2ed0eb57fa360785bdc0a12b1b124",
+        "bytes": 12611247
+      }
+    }
+  }
 }
