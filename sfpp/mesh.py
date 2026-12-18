@@ -630,6 +630,18 @@ def validate_capture_lock(capture_lock="off"):
     return capture_lock
 
 
+DUPE_REACK_MODES = ("off", "firmware")
+
+
+def validate_dupe_reack(mode="off"):
+    """Reject an unknown duplicate re-ACK mode."""
+    if mode not in DUPE_REACK_MODES:
+        raise ValueError(
+            f"dupe-reack must be one of {', '.join(DUPE_REACK_MODES)}, not {mode!r}"
+        )
+    return mode
+
+
 RETRY_DEFER_QUEUED_MODES = ("off", "firmware")
 
 
@@ -3065,6 +3077,7 @@ class Mesh:
         position_dedup_order="off",
         prune_overlap="off",
         retry_defer_queued="off",
+        dupe_reack="off",
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -3294,6 +3307,7 @@ class Mesh:
         self.position_dedup_order = validate_position_dedup_order(position_dedup_order)
         self.prune_overlap = validate_prune_overlap(prune_overlap)
         self.retry_defer_queued = validate_retry_defer_queued(retry_defer_queued)
+        self.dupe_reack = validate_dupe_reack(dupe_reack)
         self._position_dedup_nodes = None
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.firmware_reply_construction = bool(firmware_reply_construction)
@@ -6335,7 +6349,19 @@ class Mesh:
             # The originator is retrying, so its ACK never came back. If we no longer have a copy
             # queued we have to relay it again, or the retry buys nothing.
             if not any(e.packet.id == packet.id for e in node.queue):
-                self.perhaps_rebroadcast(rx, packet)
+                relayed = self.perhaps_rebroadcast(rx, packet)
+                if (
+                    not relayed
+                    and self.dupe_reack == "firmware"
+                    and packet.destination == rx
+                    and packet.want_ack
+                    and packet.origin != rx
+                    and not any(
+                        e.packet.kind == "ack" and e.packet.request_id == packet.id
+                        for e in node.queue
+                    )
+                ):
+                    self._perhaps_ack(rx, packet)
             return
         if we_were_next_hop:
             return  # we were explicitly asked to relay this; a dupe does not excuse us
@@ -8053,6 +8079,7 @@ def build(
     position_dedup_order="off",
     prune_overlap="off",
     retry_defer_queued="off",
+    dupe_reack="off",
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -8224,6 +8251,7 @@ def build(
         position_dedup_order=position_dedup_order,
         prune_overlap=prune_overlap,
         retry_defer_queued=retry_defer_queued,
+        dupe_reack=dupe_reack,
         firmware_relay_retx=firmware_relay_retx,
         firmware_reply_construction=firmware_reply_construction,
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
