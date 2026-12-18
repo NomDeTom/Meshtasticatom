@@ -2424,6 +2424,7 @@ class Campaign:
                 getattr(opts, "snr_jitter_default_sd", M.SNR_JITTER_DEFAULT_SD_DB)
             ),
             jitter_seed=seed,
+            capture_lock=getattr(opts, "capture_lock", "off"),
             tm_rate_window_s=getattr(opts, "tm_rate_window_s", 0.0),
             tm_rate_max_packets=getattr(opts, "tm_rate_max_packets", 0),
             firmware_position_floor=bool(
@@ -11520,7 +11521,9 @@ class Campaign:
                 for k, v in vars(self.opts).items()
                 if not k.startswith("_") and k not in ("func",)
                 and not (
-                    (k in ("snr_stretch_s", "snr_stretch_pivot")
+                    (k == "capture_lock"
+                     and getattr(self.opts, k, "off") == "off")
+                    or (k in ("snr_stretch_s", "snr_stretch_pivot")
                      and getattr(self.opts, "snr_stretch_s", None) is None)
                     or (k in ("relay_presence_base", "availability_evidence_scale")
                         and getattr(self.opts, k, None) is None)
@@ -13301,6 +13304,14 @@ def build_parser():
         "default 18.728",
     )
     ap.add_argument(
+        "--capture-lock",
+        dest="capture_lock",
+        default="off",
+        choices=M.CAPTURE_LOCK_MODES,
+        help="receiver-lock capture model. `off` keeps the earliest-interferer comparison; "
+        "`consistent` resolves lock across all audible overlapping frames. Default off",
+    )
+    ap.add_argument(
         "--position-floor",
         dest="position_floor",
         action=argparse.BooleanOptionalAction,
@@ -15041,6 +15052,7 @@ def main(argv=None):
         validate_outside_entry_options(opts)
         validate_source_fit_options(opts)
         validate_rx_busy_options(opts)
+        M.validate_capture_lock(getattr(opts, "capture_lock", "off"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
         validate_hidden_population_options(opts)
