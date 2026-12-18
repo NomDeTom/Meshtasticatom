@@ -1469,15 +1469,108 @@ class QueueEntry:
         self.backoffs = 0
 
 
+BUSY_UNION_MODES = ("off", "exact")
+
+
+def validate_busy_union(busy_union="off"):
+    """Reject an unknown busy-time union mode."""
+    if busy_union not in BUSY_UNION_MODES:
+        raise ValueError(
+            f"busy-union must be one of {', '.join(BUSY_UNION_MODES)}, not {busy_union!r}"
+        )
+    return busy_union
+
+
+def _roll_util_ring(radio, now):
+    """Roll the 10 s busy ring forward to `now`, matching log_airtime."""
+    elapsed = int((now - radio.util_epoch) // 10000.0)
+    if elapsed > 0:
+        if elapsed >= len(radio.util_ring):
+            radio.util_ring = [0.0] * len(radio.util_ring)
+            radio.util_cat = {k: [0.0] * len(radio.util_ring) for k in radio.util_cat}
+            radio.util_index = 0
+        else:
+            for _ in range(elapsed):
+                radio.util_index = (radio.util_index + 1) % len(radio.util_ring)
+                radio.util_ring[radio.util_index] = 0.0
+                for ring in radio.util_cat.values():
+                    ring[radio.util_index] = 0.0
+        radio.util_epoch += elapsed * 10000.0
+
+
+def _credit_util_bucket(radio, t, ms, kind=None):
+    """Credit `ms` to the 10 s bucket containing `t` if it is still in the ring."""
+    bucket = int(math.floor(t / 10000.0))
+    back = int(round((radio.util_epoch - bucket * 10000.0) / 10000.0))
+    if back < 0 or back >= len(radio.util_ring):
+        return
+    index = (radio.util_index - back) % len(radio.util_ring)
+    radio.util_ring[index] += ms
+    if kind in radio.util_cat:
+        radio.util_cat[kind][index] += ms
+
+
+def _sense_busy_exact(radio, start, end, kind=None):
+    """Merge [start, end] into recent intervals and credit only newly covered time."""
+    if end <= start:
+        return 0.0
+    intervals = radio._busy_intervals
+    portions = []
+    cursor = start
+    for s, e in intervals:
+        if e <= cursor:
+            continue
+        if s >= end:
+            break
+        if s > cursor:
+            portions.append((cursor, min(s, end)))
+        cursor = max(cursor, e)
+        if cursor >= end:
+            break
+    if cursor < end:
+        portions.append((cursor, end))
+    merged = []
+    for s, e in sorted(intervals + [(start, end)]):
+        if merged and s <= merged[-1][1]:
+            if e > merged[-1][1]:
+                merged[-1] = (merged[-1][0], e)
+        else:
+            merged.append((s, e))
+    max_end = max(radio._busy_max_end, end)
+    radio._busy_max_end = max_end
+    horizon = max_end - radio.busy_history_ms
+    radio._busy_intervals = [iv for iv in merged if iv[1] > horizon]
+    if end > radio.sense_until:
+        radio.sense_until = end
+    charged = 0.0
+    _roll_util_ring(radio, end)
+    for a, b in portions:
+        charged += b - a
+        pos = a
+        while pos < b:
+            bucket = int(math.floor(pos / 10000.0))
+            stop = min(b, (bucket + 1) * 10000.0)
+            if stop <= pos:
+                stop = b
+            _credit_util_bucket(radio, pos, stop - pos, kind)
+            pos = stop
+    return charged
+
+
 class RadioChannel:
     """A second radio's own busy time and utilisation rings. No shared state with channel A."""
 
     __slots__ = ("sense_until", "busy_until", "util_ring", "util_cat", "util_cat_index",
-                 "util_index", "util_epoch", "tx_ring", "tx_index", "tx_epoch")
+                 "util_index", "util_epoch", "tx_ring", "tx_index", "tx_epoch",
+                 "busy_union", "busy_history_ms", "_busy_intervals", "_busy_max_end")
 
-    def __init__(self):
+    def __init__(self, busy_union=False, history_ms=MAX_AIRTIME_MS):
         self.sense_until = 0.0
         self.busy_until = 0.0
+        self.busy_union = bool(busy_union)
+        self.busy_history_ms = float(history_ms)
+        self._busy_intervals = []
+        self._busy_max_end = 0.0
         self.util_ring = [0.0] * 6
         self.util_cat = {k: [0.0] * 6 for k in ("own_tx", "rx_first", "rx_dup", "rx_all", "background")}
         self.util_cat_index = 0
@@ -1509,6 +1602,8 @@ class RadioChannel:
             self.util_cat[kind][self.util_index] += ms
 
     def sense_busy(self, start, end, kind=None):
+        if self.busy_union:
+            return _sense_busy_exact(self, start, end, kind)
         charged = max(0.0, end - max(start, self.sense_until))
         if end > self.sense_until:
             self.sense_until = end
@@ -1592,6 +1687,10 @@ class Node:
         "util_cat",
         "util_index",
         "util_epoch",
+        "busy_union",
+        "busy_history_ms",
+        "_busy_intervals",
+        "_busy_max_end",
         "tx_ring",
         "tx_index",
         "tx_epoch",
@@ -1652,6 +1751,10 @@ class Node:
         # What the energy detector saw, ours and everyone else's, where busy_until is only our
         # own transmission. It exists so overlapping signals are charged once - TRAPS 5.
         self.sense_until = 0.0
+        self.busy_union = False
+        self.busy_history_ms = MAX_AIRTIME_MS
+        self._busy_intervals = []
+        self._busy_max_end = 0.0
         # A sensitivity arm: channel time occupied by traffic the capture cannot see. It is added
         # to the utilisation the node reports and to the gate that reads it; zero is byte-identical.
         self.background_busy_percent = 0.0
@@ -1938,6 +2041,8 @@ class Node:
 
         The union of busy stretches, not their sum: one detector cannot count transmitters. TRAPS 5.
         """
+        if self.busy_union:
+            return _sense_busy_exact(self, start, end, kind)
         charged = max(0.0, end - max(start, self.sense_until))
         if end > self.sense_until:
             self.sense_until = end
@@ -2952,6 +3057,7 @@ class Mesh:
         availability_class_scale=None,
         rx_busy_mode="legacy",
         rx_crc_share=0.0,
+        busy_union="off",
         unseen_traffic_scale=0.0,
         unseen_traffic_targets=None,
         unmeasured_links=False,
@@ -2965,6 +3071,7 @@ class Mesh:
         self.rx_busy_mode, self.rx_crc_share = validate_rx_busy(
             rx_busy_mode, rx_crc_share
         )
+        self.busy_union = validate_busy_union(busy_union)
         self.unseen_traffic_scale, self.unseen_traffic_targets = validate_unseen_traffic(
             unseen_traffic_scale, unseen_traffic_targets
         )
@@ -3213,6 +3320,9 @@ class Mesh:
         # A per-node receiver noise-floor offset for the physical-noise dial; None is the base.
         self.receiver_noise_extra = None
         self._set_airtime_window()
+        for node in nodes:
+            node.busy_union = self.busy_union == "exact"
+            node.busy_history_ms = self.max_airtime_ms
         # A moving noise floor, or None for the static one. See NoiseField.
         self.noise = noise
         self._static_noise_cache = {}
@@ -4646,6 +4756,8 @@ class Mesh:
                             self.b_neighbours[b].append(a)
         for node in self.nodes:
             node.channel_b = RadioChannel()
+            node.channel_b.busy_union = node.busy_union
+            node.channel_b.busy_history_ms = node.busy_history_ms
         self.b_tx_airtime_ms_by_node = [0.0] * len(self.nodes)
         self.away_ms = [0.0] * len(self.nodes)
 
@@ -7778,6 +7890,7 @@ def build(
     availability_class_scale=None,
     rx_busy_mode="legacy",
     rx_crc_share=0.0,
+    busy_union="off",
     unseen_traffic_scale=0.0,
     unseen_traffic_targets=None,
     unmeasured_links=False,
@@ -7995,6 +8108,7 @@ def build(
         availability_class_scale=availability_class_scale,
         rx_busy_mode=rx_busy_mode,
         rx_crc_share=rx_crc_share,
+        busy_union=busy_union,
         unseen_traffic_scale=unseen_traffic_scale,
         unseen_traffic_targets=unseen_traffic_targets,
         unmeasured_links=unmeasured_links,
