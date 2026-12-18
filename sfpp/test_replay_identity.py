@@ -19,7 +19,7 @@ from . import replay
 REPLAYS = Path(__file__).resolve().parent / "replays"
 BASE = "v4-3-pooled-0006-all44.json"
 SLOT1 = "v4-3-pooled-0006-all44-slot1.json"
-SLOT1_SHA256 = "f1b594df5f3a931a25d8036efc36634877ad4ebb20c34217b06e065cfb34cc6d"
+SLOT1_SHA256 = "473774518d1d11c413f6e256af8c9f29027fda671dd2109a9e62de3d4e4323a7"
 
 
 def load(name):
@@ -148,7 +148,7 @@ class StableThinning(unittest.TestCase):
             H.sha256((REPLAYS / SLOT1).read_bytes()).hexdigest(),
             SLOT1_SHA256,
         )
-        self.assertEqual(len(self.base_ids), 1896)
+        self.assertEqual(len(self.base_ids), 1330)
 
 
 if __name__ == "__main__":

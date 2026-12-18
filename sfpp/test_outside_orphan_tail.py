@@ -110,12 +110,12 @@ class OrphanTailHop(unittest.TestCase):
             [(5, 4, False), (6, 0, False), (7, 3, False), (8, 5, False),
              (5, 4, True), (6, 0, True), (7, 3, True), (8, 5, True)])
 
-    def test_slot1_fixture_selects_the_634_orphan_tail_rows(self):
+    def test_slot1_fixture_selects_the_70_orphan_tail_rows(self):
         fixture = json.loads(FIXTURE.read_text())
         doc = json.loads(REPLAY.read_text())
         out, report = R.apply_orphan_tail_hop(doc, 0, fixture)
-        self.assertEqual(report["rows_selected"], 634)
-        self.assertEqual(report["rows_changed"], 618)
+        self.assertEqual(report["rows_selected"], 70)
+        self.assertEqual(report["rows_changed"], 66)
         changed = 0
         for old, new in zip(doc["packets"], out["packets"]):
             if old == new:
@@ -126,7 +126,7 @@ class OrphanTailHop(unittest.TestCase):
             self.assertEqual(new["hop_limit"], 0)
             self.assertEqual({k: v for k, v in old.items() if k != "hop_limit"},
                              {k: v for k, v in new.items() if k != "hop_limit"})
-        self.assertEqual(changed, 618)
+        self.assertEqual(changed, 66)
 
     def test_campaign_spec_has_off_and_three_orphan_hop_arms_per_lead(self):
         base = json.loads((ROOT / "campaigns" / "v43m-load-base.json").read_text())

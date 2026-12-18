@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-golden-runs-v1",
   "tag": "sim-link-base",
-  "commit": "3d133058fc095c37abd4a0aa36bdaf2cf9d5c701",
+  "commit": "e847e70061ff2e5e519dbbc9c851febfbff4ac61",
   "spec": {
     "path": "sfpp/campaigns/v43m-r1-cmp-packet.json",
     "sha256": "a6495d6bbf190f51da6543af73a7ea9e74de3253b4431aa2bac43a84db102f5e"
@@ -18,18 +18,18 @@
   },
   "replay": {
     "path": "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
-    "sha256": "f1b594df5f3a931a25d8036efc36634877ad4ebb20c34217b06e065cfb34cc6d"
+    "sha256": "473774518d1d11c413f6e256af8c9f29027fda671dd2109a9e62de3d4e4323a7"
   },
   "runs": {
     "7": {
       "path": "sfpp/golden/v43m-r1__s07.json",
-      "sha256": "fb7a1e87cf741d8eb499674d68af76d94882a91ad6abbd28acb85f9cb552adf6",
-      "bytes": 13415086
+      "sha256": "f14ad45f250258564d599ffa932d6f4216e065d539269d591421f760ec095820",
+      "bytes": 12667326
     },
     "11": {
       "path": "sfpp/golden/v43m-r1__s11.json",
-      "sha256": "76727b48b526de97371fc4f394c721fffa13f2e147185192b187258858f767ec",
-      "bytes": 13315840
+      "sha256": "015b7a219a87a1aadb5dd62eda75c25d0ef2ed0eb57fa360785bdc0a12b1b124",
+      "bytes": 12611247
     }
   },
   "ignored_fields": [
@@ -46,6 +46,11 @@
       "date": "2026-12-17",
       "reason": "the measured traffic profile now carries the 262-sender capture active set for --source-fit; 32 senders that were relay-only now originate",
       "rerun": "seeds 7 and 11 re-run from commit 3d133058fc095c37abd4a0aa36bdaf2cf9d5c701; deliberate golden update"
+    },
+    {
+      "date": "2026-12-18",
+      "reason": "replays rebuilt with the in-world-only entry-hop estimator; orphan sources omitted (bug 14)",
+      "rerun": "seeds 7 and 11 re-run from commit e847e70061ff2e5e519dbbc9c851febfbff4ac61; deliberate golden update"
     }
   ]
 }

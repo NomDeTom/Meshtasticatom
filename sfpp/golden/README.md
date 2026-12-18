@@ -4,15 +4,15 @@ Two stored run documents for the lead real-rate cell, packet m 1.25 with every d
 
 - cell `v43m-r1`, arm `v43m-r1-cmp-packet-m125`, seeds 7 and 11
 - spec `sfpp/campaigns/v43m-r1-cmp-packet.json`
-- golden updated 2026-12-17 from commit `3d133058fc095c37abd4a0aa36bdaf2cf9d5c701`
-  on `sim-link-base` (base tag `sim-snap-55b9601`, `55b96011a371ea89a8b321ce9c96cc49c59b9070`,
-  plus the measured-profile active-sender list; see the notices below)
+- golden updated 2026-12-18 from commit `e847e70061ff2e5e519dbbc9c851febfbff4ac61`
+  on `sim-link-base` (base `26fa7fd9d14720c4881e522310ce60e3d2401750`,
+  plus the in-world-only entry-hop replays, bug 14; see the notices below)
 - world `sfpp/worlds/290_westcoast-v4-3-relays/topology.json`,
   sha256 `abfc44ff404e59c9809bfdb44f91d82b04c50cfff9345c7856afd522482ba7aa`
 
 `manifest.json` records the base tag, commit, spec sha256, world and replay sha256 and each
 document's sha256. `v43m-r1__s07.json` and `v43m-r1__s11.json` are the complete run
-documents from the 2026-12-17 update commit.
+documents from the 2026-12-18 update commit.
 
 The `Golden runs` CI workflow re-runs that cell on every push to a branch, using the
 native decoder, and compares each result with its stored document. Only fields that name
@@ -47,3 +47,9 @@ the documents with `check_golden.py run`, refresh the sha256/byte entries in
   `3d133058fc095c37abd4a0aa36bdaf2cf9d5c701` and the documents and manifest hashes
   refreshed. Re-run decision: the lead results at tag `sim-snap-55b9601` used the old
   258-sender set; this and later runs use the 262-sender set.
+- **2026-12-18 — deliberate update (bug 14, in-world-only entry-hop replays).** The
+  builder now takes per-packet remaining `hop_limit` maxima only from hearings by the
+  290 world nodes and omits outside sources with no in-world hearing. All replays were
+  rebuilt; the golden cell's run documents were refreshed for seeds 7 and 11 from
+  commit `e847e70061ff2e5e519dbbc9c851febfbff4ac61`. Re-run decision: every run on the pre-bug-14 replays is void for
+  outside reach; these documents replace the golden anchors.
