@@ -617,6 +617,18 @@ NEXTHOP_NEIGHBOR_FRESH_MSEC = 60 * 60 * 2 * 1000.0
 # interferer, or loses if the interferer locked the preamble first and is not this much weaker.
 CAPTURE_DB = 6.0
 
+CAPTURE_LOCK_MODES = ("off", "consistent")
+
+
+def validate_capture_lock(capture_lock="off"):
+    """Reject an unknown receiver-lock capture mode."""
+    if capture_lock not in CAPTURE_LOCK_MODES:
+        raise ValueError(
+            f"capture-lock must be one of {', '.join(CAPTURE_LOCK_MODES)}, "
+            f"not {capture_lock!r}"
+        )
+    return capture_lock
+
 # Fallback lookback for the overlap scan, used only before a Mesh has computed its own. Every live
 # scan uses `mesh.max_airtime_ms`, derived from the preset actually in use - see _set_airtime_window.
 #
@@ -3051,6 +3063,7 @@ class Mesh:
         snr_jitter=False,
         snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
         jitter_seed=0,
+        capture_lock="off",
         availability_uniform_sources=False,
         availability_scale=1.0,
         availability_constant=None,
@@ -3219,6 +3232,7 @@ class Mesh:
         self.snr_jitter = bool(snr_jitter)
         self.snr_jitter_default_sd = float(snr_jitter_default_sd)
         self.jitter_seed = int(jitter_seed or 0)
+        self.capture_lock = validate_capture_lock(capture_lock)
         self._jitter_rngs = {}
         self._lift_to_terrain()
         # The mesh-wide default. Individual nodes carry their own and may disagree with it; this
@@ -5162,6 +5176,8 @@ class Mesh:
             return True
         if getattr(self.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
             return self._survives_capture_detailed(tx, rssi, audible, heard)
+        if getattr(self, "capture_lock", "off") == "consistent":
+            return self._survives_capture_consistent(tx, rssi, audible, heard)
         # Whichever preamble arrived first holds the receiver. A later packet needs the capture
         # margin to break that lock; an earlier one keeps it unless something much louder arrives.
         earliest = min(audible, key=lambda o: o.start)
@@ -5169,6 +5185,56 @@ class Mesh:
             # Both sides carry the same lift, so the margin comparison is unchanged by it.
             return rssi >= heard(earliest) + CAPTURE_DB
         return all(rssi >= heard(o) + CAPTURE_DB for o in audible)
+
+    def _survives_capture_consistent(self, tx, rssi, audible, heard):
+        """Resolve preamble lock across every audible frame in start-time order."""
+        frames = [[o.start, o.end, heard(o)] for o in audible]
+        frames.append([tx.start, tx.end, rssi])
+        tx_index = len(frames) - 1
+        lost = set()
+        incumbent = None
+        for start in sorted({f[0] for f in frames}):
+            if incumbent is not None and frames[incumbent][1] <= start:
+                incumbent = None
+            starters = [i for i, f in enumerate(frames) if f[0] == start]
+            if incumbent is None:
+                if len(starters) == 1:
+                    incumbent = starters[0]
+                else:
+                    winners = [
+                        i for i in starters
+                        if all(frames[i][2] >= frames[j][2] + CAPTURE_DB
+                               for j in starters if j != i)
+                    ]
+                    if winners:
+                        incumbent = winners[0]
+                        lost.update(i for i in starters if i != incumbent)
+                    else:
+                        lost.update(starters)
+                        incumbent = max(
+                            starters, key=lambda i: (frames[i][2], frames[i][1])
+                        )
+                continue
+            cands = [
+                i for i in starters
+                if frames[i][2] >= frames[incumbent][2] + CAPTURE_DB
+            ]
+            if not cands:
+                lost.update(starters)
+            elif len(cands) == 1 and all(
+                frames[cands[0]][2] >= frames[j][2] + CAPTURE_DB
+                for j in starters if j != cands[0]
+            ):
+                lost.add(incumbent)
+                lost.update(i for i in starters if i != cands[0])
+                incumbent = cands[0]
+            else:
+                lost.add(incumbent)
+                lost.update(starters)
+                incumbent = max(
+                    starters, key=lambda i: (frames[i][2], frames[i][1])
+                )
+        return tx_index not in lost
 
     def _survives_capture_detailed(self, tx, rssi, audible, heard):
         """lib.phy's capture model: capture, the preamble lock window, and a tolerated short tail."""
@@ -7927,6 +7993,7 @@ def build(
     snr_jitter=False,
     snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
     jitter_seed=0,
+    capture_lock="off",
 ):
     """A mesh with positions drawn from `rng` and a share of the nodes promoted to ROUTER.
 
@@ -8135,6 +8202,7 @@ def build(
         snr_jitter=snr_jitter,
         snr_jitter_default_sd=snr_jitter_default_sd,
         jitter_seed=jitter_seed,
+        capture_lock=capture_lock,
     )
     # The per-link policies' knobs. Set here rather than in Mesh's signature: they belong to a
     # proposal, and a transport that has never been asked for one should not carry three more
