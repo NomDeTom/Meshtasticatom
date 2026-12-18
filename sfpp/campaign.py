@@ -2439,6 +2439,7 @@ class Campaign:
                 getattr(opts, "position_relay_dedup_share", 1.0)
             ),
             position_dedup_order=getattr(opts, "position_dedup_order", "off"),
+            prune_overlap=getattr(opts, "prune_overlap", "off"),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             firmware_reply_construction=bool(
                 getattr(opts, "firmware_reply_construction", False)
@@ -11544,6 +11545,8 @@ class Campaign:
                         and getattr(self.opts, k, "off") == "off")
                     or (k == "interval_units"
                         and getattr(self.opts, k, "off") == "off")
+                    or (k == "prune_overlap"
+                        and getattr(self.opts, k, "off") == "off")
                 )
             },
             "mesh": {
@@ -13365,6 +13368,15 @@ def build_parser():
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
     ap.add_argument(
+        "--prune-overlap",
+        dest="prune_overlap",
+        default="off",
+        choices=M.PRUNE_OVERLAP_MODES,
+        help="transmission prune filter. `firmware` retains entries by end time back to the "
+        "earliest outstanding start, so in-flight frames keep overlapping interferers; `off` "
+        "keeps the legacy start-time filter. Default off",
+    )
+    ap.add_argument(
         "--position-dedup-order",
         dest="position_dedup_order",
         default="off",
@@ -15090,6 +15102,7 @@ def main(argv=None):
         validate_rx_busy_options(opts)
         M.validate_capture_lock(getattr(opts, "capture_lock", "off"))
         M.validate_position_dedup_order(getattr(opts, "position_dedup_order", "off"))
+        M.validate_prune_overlap(getattr(opts, "prune_overlap", "off"))
         T.validate_interval_units(getattr(opts, "interval_units", "off"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
