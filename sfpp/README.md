@@ -551,6 +551,7 @@ doing nothing.
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
 | `--position-dedup-order` | `off` | `firmware` runs ordinary duplicate/role handling before the position dedup filter, so a ROUTER/ROUTER_LATE keeps a queued relay of the same ID and the filter applies only to fresh IDs; `off` keeps the old order |
+| `--interval-units` | `off` | `firmware` makes the position/telemetry interval helpers return `3600/rate` seconds and checks an explicit `--broadcast-interval-s` before role defaults; `off` keeps the legacy helper |
 
 **The ground under the mesh** (§5.10). Terrain, land cover, and real node geometry. Without
 `--scenario` the world is flat and every figure below is inert, which is what every run before this

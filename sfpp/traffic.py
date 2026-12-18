@@ -37,6 +37,17 @@ ROUTER_LATE = "ROUTER_LATE"
 HASH_SIZE = 16  # SFPP_HASH_SIZE
 BROADCAST = 0xFFFFFFFF
 
+INTERVAL_UNITS_MODES = ("off", "firmware")
+
+
+def validate_interval_units(mode="off"):
+    """Reject an unknown periodic interval helper mode."""
+    if mode not in INTERVAL_UNITS_MODES:
+        raise ValueError(
+            f"interval-units must be one of {', '.join(INTERVAL_UNITS_MODES)}, not {mode!r}"
+        )
+    return mode
+
 
 @dataclass(frozen=True)
 class Class:
@@ -304,6 +315,7 @@ class Generator:
         online_cap=120,
         congestion_input="hotstore",
         broadcast_interval_s=None,
+        interval_units="off",
         diurnal="flat",
         archive_dms=False,
         start_hour=8.0,
@@ -400,6 +412,7 @@ class Generator:
         # per-class mix. This is the denominator every SF++ airtime share is quoted against, so it
         # deserves to be a knob rather than an assumption.
         self.broadcast_interval_s = broadcast_interval_s
+        self.interval_units = validate_interval_units(interval_units)
         self.diurnal = diurnal
         self.diurnal_classes = {"text", "position", "dm"}
         self.start_hour = start_hour
@@ -654,6 +667,13 @@ class Generator:
         rate here stays the configured one so a moving node is not slowed.
         """
         cls = next(c for c in self.mix if c.name == "position")
+        if self.interval_units == "firmware":
+            if self.broadcast_interval_s:
+                seconds = float(self.broadcast_interval_s)
+                return max(seconds, 43200.0) if self._unscaled_role(node_index) else seconds
+            if self._unscaled_role(node_index) and cls.router_per_hour is not None:
+                return 3600.0 / cls.router_per_hour
+            return 3600.0 / cls.per_hour
         if self._unscaled_role(node_index):
             if self.broadcast_interval_s:
                 return max(float(self.broadcast_interval_s), 43200.0)
@@ -674,6 +694,12 @@ class Generator:
             rate = self.rate_by_node["telemetry"][node_index]
             if rate > 0:
                 return 3600.0 / rate
+        if self.interval_units == "firmware":
+            if self.broadcast_interval_s:
+                return float(self.broadcast_interval_s)
+            if self._unscaled_role(node_index) and cls.router_per_hour is not None:
+                return 3600.0 / cls.router_per_hour
+            return 3600.0 / cls.per_hour
         if self._unscaled_role(node_index) and cls.router_per_hour is not None:
             return 1.0 / cls.router_per_hour
         if self.broadcast_interval_s:
