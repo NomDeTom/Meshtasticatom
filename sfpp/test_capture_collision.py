@@ -1,9 +1,8 @@
 """The capture-aware collision model as an opt-in arm.
 
-Off, the SF++ mesh keeps the collision rule it has always used. On, an overlap is decided by the
-fuller lib.phy model: capture above the threshold, the preamble lock window, and the tolerated
-payload tail. The tail is the discriminating case here - the always-on rule loses it, the arm does
-not.
+Off, the SF++ mesh uses the consistent receiver lock by default (legacy was the old rule). On, an
+overlap is decided by the fuller lib.phy model: capture above the threshold, the preamble lock
+window, and the tolerated payload tail.
 """
 
 import random
@@ -47,10 +46,14 @@ class CaptureCollisionFlag(unittest.TestCase):
         tx, other, rssi = _pair(mesh)
         self.assertTrue(mesh._survives_capture(tx, 1, rssi, [other], -200.0))
 
-    def test_off_the_short_late_tail_still_loses(self):
-        mesh = _mesh()
-        tx, other, rssi = _pair(mesh)
-        self.assertFalse(mesh._survives_capture(tx, 1, rssi, [other], -200.0))
+    def test_default_lock_survives_a_short_late_tail_but_legacy_loses_it(self):
+        tx, other, rssi = _pair(_mesh())
+        self.assertTrue(_mesh()._survives_capture(tx, 1, rssi, [other], -200.0))
+        conf = M.make_config()
+        legacy = M.build(conf, 8, 3000.0, random.Random(5), hop_limit=3, profile="2.8",
+                         capture_lock="legacy")
+        tx, other, rssi = _pair(legacy)
+        self.assertFalse(legacy._survives_capture(tx, 1, rssi, [other], -200.0))
 
 
 if __name__ == "__main__":

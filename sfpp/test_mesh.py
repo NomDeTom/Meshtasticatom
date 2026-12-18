@@ -2008,6 +2008,7 @@ class EarlyFloodM4(unittest.TestCase):
         mesh.note_route_failure(0, 3)  # so the route is no longer verified
         packet = mesh.originate(0, 1, 40, destination=3, want_ack=True)
         self.assertIsNotNone(packet)
+        mesh.nodes[0].queue.clear()
         mesh._do_retransmission(0, packet.id)
         self.assertEqual(mesh.stats["early_floods"], 1)
         self.assertEqual(mesh.nodes[0].nodedb[3].next_hop, M.NO_NEXT_HOP_PREFERENCE)
@@ -2022,6 +2023,7 @@ class EarlyFloodM4(unittest.TestCase):
         mesh.nodes[0].nodedb[3].next_hop = mesh.nodes[neighbour].relay_byte
         mesh.note_route_learned(0, 3, mesh.nodes[neighbour].relay_byte)
         packet = mesh.originate(0, 1, 40, destination=3, want_ack=True)
+        mesh.nodes[0].queue.clear()
         mesh._do_retransmission(0, packet.id)
         self.assertEqual(mesh.stats["early_floods"], 0)
 

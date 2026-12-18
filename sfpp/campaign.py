@@ -5903,7 +5903,7 @@ class Campaign:
         kind = packet.kind or str(packet.portnum)
         if (
             getattr(self, "payload_free_texts", "ignore") == "ignore"
-            and packet.payload is None
+            and getattr(packet, "payload", None) is None
             and kind == "text"
         ):
             return
@@ -5937,7 +5937,7 @@ class Campaign:
         kind = packet.kind or str(packet.portnum)
         if (
             getattr(self, "payload_free_texts", "ignore") == "ignore"
-            and packet.payload is None
+            and getattr(packet, "payload", None) is None
             and kind == "text"
             and getattr(packet, "replay_row", None) is not None
         ):
@@ -5977,7 +5977,7 @@ class Campaign:
             self._archive_text(server, packet.payload, path="own", packet=packet)
 
     def _on_text(self, node, packet):
-        message_hash = packet.payload
+        message_hash = getattr(packet, "payload", None)
         if (
             getattr(self, "payload_free_texts", "ignore") == "ignore"
             and message_hash is None
