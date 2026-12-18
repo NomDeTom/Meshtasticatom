@@ -1,0 +1,109 @@
+{
+ "schema": "sfpp-campaign-spec-v1",
+ "name": "v44m-test2-stationary",
+ "question": "Deep review Test 2, first long trial: does the sender-side stationary position floor save TX without losing position or text coverage, crossed with relay-side position dedup (the two world cells), on the v4-4 world with generated stationary demand only (no replay, which does not tile past 6 h), 36 h after a 6 h warm-up, on the two closest leads at invisible 1.0.",
+ "tool": "campaign",
+ "world": "none",
+ "schedule": false,
+ "seeds": [
+  7,
+  11,
+  13,
+  17,
+  19
+ ],
+ "base": [
+  "--hours",
+  "36",
+  "--warmup-hours",
+  "6",
+  "--region",
+  "US",
+  "--preset",
+  "MEDIUM_FAST",
+  "--protocol",
+  "none",
+  "--topology-inclusion",
+  "all",
+  "--no-congestion-scaling",
+  "--density",
+  "1.0",
+  "--text-per-hour",
+  "0.0335",
+  "--rx-busy-mode",
+  "firmware-split",
+  "--rx-crc-share",
+  "1.0"
+ ],
+ "cells": {
+  "v44m-r1": [
+   "--topology-file",
+   "sfpp/worlds/275_westcoast-v4-4/topology.json",
+   "--traffic-profile",
+   "westcoast-v4-4-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/275_westcoast-v4-4/275_westcoast-v4-4-mask-all44.json",
+   "--no-position-relay-dedup"
+  ],
+  "v44m-dd-r1": [
+   "--topology-file",
+   "sfpp/worlds/275_westcoast-v4-4/topology-dedup.json",
+   "--traffic-profile",
+   "westcoast-v4-4-relays-measured",
+   "--observer-uptime-mask",
+   "sfpp/worlds/275_westcoast-v4-4/275_westcoast-v4-4-mask-all44.json",
+   "--position-relay-dedup"
+  ]
+ },
+ "arms": {
+  "packet-m150-s100-floor-on": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--position-floor"
+  ],
+  "packet-m150-s100-floor-off": [
+   "--availability-field",
+   "avail_base",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "1.50",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--no-position-floor"
+  ],
+  "presence-m200-s100-floor-on": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--position-floor"
+  ],
+  "presence-m200-s100-floor-off": [
+   "--availability-field",
+   "avail",
+   "--availability-k",
+   "1",
+   "--availability-uniform-sources",
+   "--availability-scale",
+   "2.00",
+   "--invisible-traffic-scale",
+   "1.0",
+   "--no-position-floor"
+  ]
+ },
+ "decision": "Per seed, floor-on minus floor-off within each relay-dedup cell: total and position TX, position floor suppressions and relay dedup drops, position recipients per message, nodes receiving no position, per-node position reception p10 and text reception p10. The floor passes this stage if TX falls in every seed and neither p10 falls by more than one percentage point; first-fix-after-join and age-at-check need new instrumentation and are not judged here."
+}
