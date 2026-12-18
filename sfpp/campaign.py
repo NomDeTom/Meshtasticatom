@@ -2441,6 +2441,7 @@ class Campaign:
             position_dedup_order=getattr(opts, "position_dedup_order", "off"),
             prune_overlap=getattr(opts, "prune_overlap", "off"),
             retry_defer_queued=getattr(opts, "retry_defer_queued", "off"),
+            dupe_reack=getattr(opts, "dupe_reack", "off"),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             firmware_reply_construction=bool(
                 getattr(opts, "firmware_reply_construction", False)
@@ -11550,6 +11551,8 @@ class Campaign:
                         and getattr(self.opts, k, "off") == "off")
                     or (k == "retry_defer_queued"
                         and getattr(self.opts, k, "off") == "off")
+                    or (k == "dupe_reack"
+                        and getattr(self.opts, k, "off") == "off")
                 )
             },
             "mesh": {
@@ -13371,6 +13374,15 @@ def build_parser():
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
     ap.add_argument(
+        "--dupe-reack",
+        dest="dupe_reack",
+        default="off",
+        choices=M.DUPE_REACK_MODES,
+        help="re-acknowledge a repeated addressed want_ack message. `firmware` re-sends the "
+        "ACK when no ACK for that message is still queued; `off` keeps the legacy silence. "
+        "Default off",
+    )
+    ap.add_argument(
         "--retry-defer-queued",
         dest="retry_defer_queued",
         default="off",
@@ -15116,6 +15128,7 @@ def main(argv=None):
         M.validate_position_dedup_order(getattr(opts, "position_dedup_order", "off"))
         M.validate_prune_overlap(getattr(opts, "prune_overlap", "off"))
         M.validate_retry_defer_queued(getattr(opts, "retry_defer_queued", "off"))
+        M.validate_dupe_reack(getattr(opts, "dupe_reack", "off"))
         T.validate_interval_units(getattr(opts, "interval_units", "off"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
