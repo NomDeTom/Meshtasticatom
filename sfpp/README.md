@@ -546,6 +546,12 @@ doing nothing.
 | `--burst-loss` | 0.0     | chance a node is deaf for a whole window                                                                              |
 | `--burst-ms`   | 60000   | length of that window. A 60 s outage is nothing to a bucket that takes an hour to fill; 1800000 is the one that bites |
 
+**Model correction flags** (default off, byte-identical):
+
+| Flag | Default | Meaning |
+| ---- | ------- | ------- |
+| `--position-dedup-order` | `off` | `firmware` runs ordinary duplicate/role handling before the position dedup filter, so a ROUTER/ROUTER_LATE keeps a queued relay of the same ID and the filter applies only to fresh IDs; `off` keeps the old order |
+
 **The ground under the mesh** (§5.10). Terrain, land cover, and real node geometry. Without
 `--scenario` the world is flat and every figure below is inert, which is what every run before this
 assumed without saying so.

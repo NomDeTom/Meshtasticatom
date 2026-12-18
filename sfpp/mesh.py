@@ -629,6 +629,19 @@ def validate_capture_lock(capture_lock="off"):
         )
     return capture_lock
 
+
+POSITION_DEDUP_ORDER_MODES = ("off", "firmware")
+
+
+def validate_position_dedup_order(mode="off"):
+    """Reject an unknown position-dedup ordering mode."""
+    if mode not in POSITION_DEDUP_ORDER_MODES:
+        raise ValueError(
+            f"position-dedup-order must be one of {', '.join(POSITION_DEDUP_ORDER_MODES)}, "
+            f"not {mode!r}"
+        )
+    return mode
+
 # Fallback lookback for the overlap scan, used only before a Mesh has computed its own. Every live
 # scan uses `mesh.max_airtime_ms`, derived from the preset actually in use - see _set_airtime_window.
 #
@@ -3024,6 +3037,7 @@ class Mesh:
         firmware_position_floor=True,
         firmware_position_relay_dedup=True,
         firmware_position_relay_dedup_share=1.0,
+        position_dedup_order="off",
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -3250,6 +3264,7 @@ class Mesh:
         self.firmware_position_relay_dedup_share = min(
             1.0, max(0.0, float(firmware_position_relay_dedup_share))
         )
+        self.position_dedup_order = validate_position_dedup_order(position_dedup_order)
         self._position_dedup_nodes = None
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.firmware_reply_construction = bool(firmware_reply_construction)
@@ -5912,6 +5927,55 @@ class Mesh:
         self.position_cell[key] = cell
         return cell
 
+    def _position_dedup_drop(self, rx, packet, heard):
+        """TrafficManagementModule position filter; True when the copy is consumed."""
+        if not (
+            self.firmware_position_relay_dedup
+            and rx in self.position_dedup_nodes()
+            and self.well_known_channel
+            and packet.channel == 0
+            and heard.portnum == POSITION_PORTNUM
+            and packet.origin != rx
+            and packet.destination != rx
+        ):
+            return False
+        node = self.nodes[rx]
+        origin = self.nodes[packet.origin]
+        fingerprint = packet.position_cell
+        if fingerprint is None:
+            fingerprint = position_fingerprint(origin.x, origin.y)
+        window_ms = FIRMWARE_POSITION_DEDUP_MS
+        if origin.role in ("TRACKER", "TAK_TRACKER"):
+            window_ms = min(window_ms, FIRMWARE_TRACKER_DEDUP_MS)
+        elif origin.role == "LOST_AND_FOUND":
+            window_ms = min(window_ms, FIRMWARE_LOST_FOUND_DEDUP_MS)
+        # The firmware's cache is quantised to 6-minute ticks with a uint8 window.
+        window_ticks = min(255, max(1, int(window_ms // FIRMWARE_POS_TICK_MS)))
+        now_tick = int(self.now // FIRMWARE_POS_TICK_MS) & 0xFF
+        dedup_key = (
+            packet.position_key
+            if packet.position_key is not None
+            else packet.origin
+        )
+        last = node.tm_position.get(dedup_key)
+        if last is not None and (
+            (now_tick - last[1]) & 0xFF
+        ) >= FIRMWARE_POS_TTL_TICKS:
+            last = None
+        if (
+            last is not None
+            and last[0] == fingerprint
+            and ((now_tick - last[1]) & 0xFF) < window_ticks
+        ):
+            # TrafficManagementModule: only an unchanged position inside the window is
+            # consumed. A changed cell passes and refreshes the record.
+            self.stats["position_dedup_drops"] += 1
+            self._cancel_sending(rx, packet.id)
+            node.pending.pop(packet.id, None)
+            return True
+        node.tm_position[dedup_key] = (fingerprint, now_tick)
+        return False
+
     def _receive(self, rx, packet, rssi):
         node = self.nodes[rx]
         snr = rssi - self.conf.NOISE_LEVEL
@@ -5957,48 +6021,10 @@ class Mesh:
             self.on_heard(node, packet, snr)
 
         if (
-            self.firmware_position_relay_dedup
-            and rx in self.position_dedup_nodes()
-            and self.well_known_channel
-            and packet.channel == 0
-            and heard.portnum == POSITION_PORTNUM
-            and packet.origin != rx
-            and packet.destination != rx
+            self.position_dedup_order != "firmware"
+            and self._position_dedup_drop(rx, packet, heard)
         ):
-            origin = self.nodes[packet.origin]
-            fingerprint = packet.position_cell
-            if fingerprint is None:
-                fingerprint = position_fingerprint(origin.x, origin.y)
-            window_ms = FIRMWARE_POSITION_DEDUP_MS
-            if origin.role in ("TRACKER", "TAK_TRACKER"):
-                window_ms = min(window_ms, FIRMWARE_TRACKER_DEDUP_MS)
-            elif origin.role == "LOST_AND_FOUND":
-                window_ms = min(window_ms, FIRMWARE_LOST_FOUND_DEDUP_MS)
-            # The firmware's cache is quantised to 6-minute ticks with a uint8 window.
-            window_ticks = min(255, max(1, int(window_ms // FIRMWARE_POS_TICK_MS)))
-            now_tick = int(self.now // FIRMWARE_POS_TICK_MS) & 0xFF
-            dedup_key = (
-                packet.position_key
-                if packet.position_key is not None
-                else packet.origin
-            )
-            last = node.tm_position.get(dedup_key)
-            if last is not None and (
-                (now_tick - last[1]) & 0xFF
-            ) >= FIRMWARE_POS_TTL_TICKS:
-                last = None
-            if (
-                last is not None
-                and last[0] == fingerprint
-                and ((now_tick - last[1]) & 0xFF) < window_ticks
-            ):
-                # TrafficManagementModule: only an unchanged position inside the window is
-                # consumed. A changed cell passes and refreshes the record.
-                self.stats["position_dedup_drops"] += 1
-                self._cancel_sending(rx, packet.id)
-                node.pending.pop(packet.id, None)
-                return
-            node.tm_position[dedup_key] = (fingerprint, now_tick)
+            return
 
         if self._tm_rate_limited(rx, heard):
             self.stats["tm_rate_limit_drops"] += 1
@@ -6032,6 +6058,12 @@ class Mesh:
             if upgraded and self._handle_upgraded(rx, heard):
                 return
             self._handle_dupe(rx, heard, we_were_next_hop)
+            return
+
+        if (
+            self.position_dedup_order == "firmware"
+            and self._position_dedup_drop(rx, packet, heard)
+        ):
             return
 
         # NodeDB::updateFrom. getHopsAway is hop_start - hop_limit, so a packet that has not been
@@ -7973,6 +8005,7 @@ def build(
     firmware_position_floor=True,
     firmware_position_relay_dedup=True,
     firmware_position_relay_dedup_share=1.0,
+    position_dedup_order="off",
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -8141,6 +8174,7 @@ def build(
         firmware_position_floor=firmware_position_floor,
         firmware_position_relay_dedup=firmware_position_relay_dedup,
         firmware_position_relay_dedup_share=firmware_position_relay_dedup_share,
+        position_dedup_order=position_dedup_order,
         firmware_relay_retx=firmware_relay_retx,
         firmware_reply_construction=firmware_reply_construction,
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
