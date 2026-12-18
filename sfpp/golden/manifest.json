@@ -1,7 +1,7 @@
 {
   "schema": "sfpp-golden-runs-v1",
   "tag": "sim-link-base",
-  "commit": "e847e70061ff2e5e519dbbc9c851febfbff4ac61",
+  "commit": "3cc1c472d0602bb0c76a8f239ac87cb7d0d1f2ca",
   "spec": {
     "path": "sfpp/campaigns/v43m-r1-cmp-packet.json",
     "sha256": "a6495d6bbf190f51da6543af73a7ea9e74de3253b4431aa2bac43a84db102f5e"
@@ -23,13 +23,13 @@
   "runs": {
     "7": {
       "path": "sfpp/golden/v43m-r1__s07.json",
-      "sha256": "f14ad45f250258564d599ffa932d6f4216e065d539269d591421f760ec095820",
-      "bytes": 12667326
+      "sha256": "200612e05c0698ced493edcb8cd6ed88f310c5d39a761a9b72974874a2460352",
+      "bytes": 12569804
     },
     "11": {
       "path": "sfpp/golden/v43m-r1__s11.json",
-      "sha256": "015b7a219a87a1aadb5dd62eda75c25d0ef2ed0eb57fa360785bdc0a12b1b124",
-      "bytes": 12611247
+      "sha256": "f34ed0f84b8b923f810c7b5ec984fa52a2ae98b0f6a6c63bfee1fb7637458a08",
+      "bytes": 12574732
     }
   },
   "ignored_fields": [
@@ -51,6 +51,11 @@
       "date": "2026-12-18",
       "reason": "replays rebuilt with the in-world-only entry-hop estimator; orphan sources omitted (bug 14)",
       "rerun": "seeds 7 and 11 re-run from commit e847e70061ff2e5e519dbbc9c851febfbff4ac61; deliberate golden update"
+    },
+    {
+      "date": "2026-12-18",
+      "reason": "corrected radio and fix-batch A behaviour became defaults; resolved model flags recorded in opts",
+      "rerun": "seeds 7 and 11 re-run from commit 3cc1c472d0602bb0c76a8f239ac87cb7d0d1f2ca; old documents kept as legacy golden under sfpp/golden/legacy/"
     }
   ],
   "legacy": {

@@ -4,9 +4,8 @@ Two stored run documents for the lead real-rate cell, packet m 1.25 with every d
 
 - cell `v43m-r1`, arm `v43m-r1-cmp-packet-m125`, seeds 7 and 11
 - spec `sfpp/campaigns/v43m-r1-cmp-packet.json`
-- golden updated 2026-12-18 from commit `e847e70061ff2e5e519dbbc9c851febfbff4ac61`
-  on `sim-link-base` (base `26fa7fd9d14720c4881e522310ce60e3d2401750`,
-  plus the in-world-only entry-hop replays, bug 14; see the notices below)
+- golden updated 2026-12-18 from commit `3cc1c472d0602bb0c76a8f239ac87cb7d0d1f2ca`
+  on `sim-link-base` (corrected radio and fix-batch A defaults; see the notices below)
 - world `sfpp/worlds/290_westcoast-v4-3-relays/topology.json`,
   sha256 `abfc44ff404e59c9809bfdb44f91d82b04c50cfff9345c7856afd522482ba7aa`
 
@@ -53,3 +52,11 @@ the documents with `check_golden.py run`, refresh the sha256/byte entries in
   rebuilt; the golden cell's run documents were refreshed for seeds 7 and 11 from
   commit `e847e70061ff2e5e519dbbc9c851febfbff4ac61`. Re-run decision: every run on the pre-bug-14 replays is void for
   outside reach; these documents replace the golden anchors.
+- **2026-12-18 — deliberate update (corrected defaults).** `--busy-union exact`,
+  `--capture-lock consistent` and the fix-batch A corrections (`--position-dedup-order`,
+  `--interval-units`, `--prune-overlap`, `--retry-defer-queued`, `--dupe-reack`,
+  `--payload-free-texts`) are now defaults, and every resolved value is recorded in
+  `opts`. Seeds 7 and 11 were re-run from commit
+  `3cc1c472d0602bb0c76a8f239ac87cb7d0d1f2ca`. The old documents are kept gzipped under
+  `sfpp/golden/legacy/`; the `legacy` flags reproduce them exactly apart from the newly
+  recorded resolved `opts` keys.
