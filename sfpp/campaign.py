@@ -2438,6 +2438,7 @@ class Campaign:
             firmware_position_relay_dedup_share=float(
                 getattr(opts, "position_relay_dedup_share", 1.0)
             ),
+            position_dedup_order=getattr(opts, "position_dedup_order", "off"),
             firmware_relay_retx=bool(getattr(opts, "firmware_relay_retx", False)),
             firmware_reply_construction=bool(
                 getattr(opts, "firmware_reply_construction", False)
@@ -11537,6 +11538,8 @@ class Campaign:
                         and not getattr(self.opts, k, None))
                     or (k == "busy_union"
                         and getattr(self.opts, k, "off") == "off")
+                    or (k == "position_dedup_order"
+                        and getattr(self.opts, k, "off") == "off")
                 )
             },
             "mesh": {
@@ -13350,6 +13353,15 @@ def build_parser():
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
     ap.add_argument(
+        "--position-dedup-order",
+        dest="position_dedup_order",
+        default="off",
+        choices=M.POSITION_DEDUP_ORDER_MODES,
+        help="position dedup ordering. `off` keeps the position filter before duplicate/role "
+        "handling; `firmware` runs duplicate and role handling first and filters fresh IDs only. "
+        "Default off",
+    )
+    ap.add_argument(
         "--firmware-relay-retx",
         action="store_true",
         help="give an intermediate next-hop relay its own directed retransmission ladder and "
@@ -15065,6 +15077,7 @@ def main(argv=None):
         validate_source_fit_options(opts)
         validate_rx_busy_options(opts)
         M.validate_capture_lock(getattr(opts, "capture_lock", "off"))
+        M.validate_position_dedup_order(getattr(opts, "position_dedup_order", "off"))
         validate_unseen_traffic_options(opts)
         validate_unmeasured_options(opts)
         validate_hidden_population_options(opts)
