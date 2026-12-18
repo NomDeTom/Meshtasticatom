@@ -1203,6 +1203,15 @@ def metrics_of(result):
     m23 = client.get("m23") or {}
     out["m23_tau90_s"] = m23.get("tau90_s")
     out["m23_completeness"] = m23.get("completeness")
+    for key in (
+        "sessions", "sessions_total", "sessions_nonempty", "missing_pairs",
+        "held_pairs", "sessions_reaching_50", "sessions_reaching_90",
+        "sessions_reaching_100", "censored_sessions", "tau50_s",
+        "tau90_denominator", "tau100_s", "completeness_denominator",
+        "completeness_all_pairs", "tau90_summary",
+    ):
+        target = "m23_sessions" if key == "sessions" else f"m23_{key}"
+        out[target] = m23.get(key)
     for kind in ("position", "telemetry", "nodeinfo"):
         class_tau = out.get(f"{kind}_m13_tau90_s")
         text_tau = out.get("m13_tau90_s")

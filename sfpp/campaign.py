@@ -6384,11 +6384,27 @@ class Campaign:
         )
 
     def _note_client_held(self, node_index, message_hash):
-        for session in self.client_sessions:
-            if session["client"] != node_index:
+        now = self.mesh.now
+        sessions = [s for s in self.client_sessions if s["client"] == node_index]
+        for index, session in enumerate(sessions):
+            start = float(session.get("start_ms", 0.0))
+            if now < start:
+                continue
+            end = session.get("end_ms")
+            if end is None:
+                end = session.get("until_ms")
+            if end is None:
+                latest = max(
+                    (float(s.get("start_ms", 0.0)) for s in sessions
+                     if float(s.get("start_ms", 0.0)) <= now),
+                    default=start,
+                )
+                if now > start and latest > start:
+                    continue
+            elif now > float(end):
                 continue
             if message_hash in session["missing"] and message_hash not in session["held"]:
-                session["held"][message_hash] = self.mesh.now
+                session["held"][message_hash] = now
 
     def _file_bystander(
         self,
@@ -10371,6 +10387,9 @@ class Campaign:
                         for h in other.held
                         if self.generator.objects[h].rx_time >= since
                     )
+            for old in self.client_sessions:
+                if old["client"] == node and "end_ms" not in old:
+                    old["end_ms"] = self.mesh.now
             self.client_sessions.append(
                 {
                     "client": node,
@@ -10638,11 +10657,44 @@ class Campaign:
             return None
         taus = [r["tau_90_s"] for r in rows if r["tau_90_s"] is not None]
         comps = [r["completeness"] for r in rows if r["completeness"] is not None]
-        return {
-            "sessions": len(rows),
-            "tau90_s": round(sum(taus) / len(taus), 1) if taus else None,
-            "completeness": round(sum(comps) / len(comps), 4) if comps else None,
+        nonempty = [r for r in rows if r["missing"] > 0]
+        missing_pairs = sum(r["missing"] for r in rows)
+        held_pairs = sum(r["held"] for r in rows)
+        reaching = {
+            share: sum(1 for r in nonempty if r[f"tau_{share}_s"] is not None)
+            for share in (50, 90, 100)
         }
+        censored = sum(1 for r in nonempty if r["tau_90_s"] is None)
+        tau90 = round(sum(taus) / len(taus), 1) if taus else None
+        out = {
+            "sessions": len(rows),
+            "sessions_total": len(rows),
+            "sessions_nonempty": len(nonempty),
+            "missing_pairs": missing_pairs,
+            "held_pairs": held_pairs,
+            "sessions_reaching_50": reaching[50],
+            "sessions_reaching_90": reaching[90],
+            "sessions_reaching_100": reaching[100],
+            "censored_sessions": censored,
+            "tau90_s": tau90,
+            "completeness": round(sum(comps) / len(comps), 4) if comps else None,
+            "completeness_denominator": len(comps),
+            "completeness_all_pairs": (
+                round(held_pairs / missing_pairs, 4) if missing_pairs else None
+            ),
+            "tau90_summary": (
+                f"{tau90} s ({reaching[90]}/{len(nonempty)} non-empty; "
+                f"{censored} censored)"
+            ),
+        }
+        for share in (50, 90, 100):
+            key = f"tau{share}_s"
+            values = [r[f"tau_{share}_s"] for r in rows
+                      if r[f"tau_{share}_s"] is not None]
+            out[key] = round(sum(values) / len(values), 1) if values else None
+            out[f"tau{share}_denominator"] = len(values)
+            out[f"tau_{share}_denominator"] = len(values)
+        return out
 
     def _manual_catchup_report(self):
         if not (self.manual_catchup_0hop or self.manual_catchup_control):
