@@ -19,6 +19,12 @@ class GoldenManifest(unittest.TestCase):
             stored = G.load_json(G.ROOT / manifest["runs"][str(seed)]["path"])
             self.assertEqual(G.diff_docs(stored, copy.deepcopy(stored)), [])
 
+    def test_the_stored_legacy_golden_decompresses_to_the_manifest_hash(self):
+        manifest = G.load_json(G.MANIFEST)
+        for seed in manifest["seeds"]:
+            doc = G.load_legacy_doc(seed, manifest)
+            self.assertEqual(doc["seed"], seed)
+
 
 class GoldenCompare(unittest.TestCase):
     def _base(self):
@@ -81,6 +87,26 @@ class GoldenCompare(unittest.TestCase):
         paths = [row[0] for row in G.diff_docs(stored, new)]
         self.assertIn("traffic.airtime_ms", paths)
         self.assertIn("traffic.extra", paths)
+
+    def test_legacy_check_accepts_recorded_flags_and_rejects_measurement_drift(self):
+        manifest = G.load_json(G.MANIFEST)
+        for seed in manifest["seeds"]:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / manifest["arm"] / f"{manifest['cell']}__s{seed:02d}.json"
+                path.parent.mkdir(parents=True)
+                doc = G.load_legacy_doc(seed, manifest)
+                doc.setdefault("opts", {}).update({
+                    "busy_union": "legacy", "capture_lock": "legacy",
+                    "position_dedup_order": "legacy", "interval_units": "legacy",
+                    "prune_overlap": "legacy", "retry_defer_queued": "legacy",
+                    "dupe_reack": "legacy", "payload_free_texts": "legacy",
+                    "availability_key": "fixed",
+                })
+                path.write_text(json.dumps(doc))
+                self.assertEqual(G.check_legacy_seed(seed, folder), 0)
+                doc["traffic"]["airtime_ms"] += 1.0
+                path.write_text(json.dumps(doc))
+                self.assertEqual(G.check_legacy_seed(seed, folder), 1)
 
     def test_check_seed_finds_one_produced_document_and_compares(self):
         manifest = G.load_json(G.MANIFEST)

@@ -12,9 +12,9 @@ SPEC = ROOT / "campaigns" / "v43m-radio-2x2.json"
 LOAD = ROOT / "campaigns" / "v43m-load-base.json"
 
 CONFIGS = {
-    "0": ("off", "off"),
-    "a": ("exact", "off"),
-    "b": ("off", "consistent"),
+    "0": ("legacy", "legacy"),
+    "a": ("exact", "legacy"),
+    "b": ("legacy", "consistent"),
     "ab": ("exact", "consistent"),
 }
 
@@ -49,11 +49,7 @@ class Radio2x2Spec(unittest.TestCase):
             cflags = spec["cells"][cell]
             extra = cflags[len(base["cells"][orig]):]
             busy, capture = CONFIGS[tag]
-            want = []
-            if busy != "off":
-                want += ["--busy-union", busy]
-            if capture != "off":
-                want += ["--capture-lock", capture]
+            want = ["--busy-union", busy, "--capture-lock", capture]
             self.assertEqual(extra, want, cell)
             for arm, aflags in spec["arms"].items():
                 opts = parser.parse_args(spec["base"] + cflags + aflags)

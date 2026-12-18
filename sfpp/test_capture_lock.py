@@ -152,18 +152,18 @@ class CaptureLockPredicate(unittest.TestCase):
         self.assertTrue(_survives(mesh, a, [a, b], powers))
         self.assertFalse(_survives(mesh, b, [a, b], powers))
 
-    def test_default_off_keeps_the_legacy_two_winner_result(self):
+    def test_legacy_mode_keeps_the_two_winner_result(self):
         frames, powers = _abc()
-        mesh = _mesh(capture_lock="off")
+        mesh = _mesh(capture_lock="legacy")
         _set(mesh, powers)
         self.assertTrue(_survives(mesh, frames[1], frames, powers))
         self.assertTrue(_survives(mesh, frames[2], frames, powers))
 
     def test_cli_and_build_accept_the_flag(self):
         opts = C.build_parser().parse_args([])
-        self.assertEqual(opts.capture_lock, "off")
-        opts = C.build_parser().parse_args(["--capture-lock", "consistent"])
         self.assertEqual(opts.capture_lock, "consistent")
+        opts = C.build_parser().parse_args(["--capture-lock", "legacy"])
+        self.assertEqual(opts.capture_lock, "legacy")
         self.assertEqual(_mesh().capture_lock, "consistent")
         with self.assertRaises(ValueError):
             _mesh(capture_lock="bogus")
@@ -200,9 +200,9 @@ class CaptureLockDelivery(unittest.TestCase):
         _set(mesh, powers)
         self.assertEqual(sorted(_deliver_all(mesh, frames)), [(RX, 1), (RX, 2)])
 
-    def test_default_off_delivery_still_decodes_both_b_and_c(self):
+    def test_legacy_delivery_still_decodes_both_b_and_c(self):
         frames, powers = _abc()
-        mesh = _mesh(capture_lock="off")
+        mesh = _mesh(capture_lock="legacy")
         _set(mesh, powers)
         received = _deliver_all(mesh, frames)
         self.assertEqual(sorted(received), [(RX, 2), (RX, 3)])

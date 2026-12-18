@@ -66,8 +66,8 @@ class PositionDedupOrder(unittest.TestCase):
         self.assertEqual(mesh.stats["position_dedup_drops"], 1)
         self.assertEqual(len(mesh.nodes[1].queue), 1)
 
-    def test_default_off_keeps_legacy_cancellation(self):
-        mesh = _mesh(M.ROUTER, "off")
+    def test_legacy_keeps_legacy_cancellation(self):
+        mesh = _mesh(M.ROUTER, "legacy")
         p = _first_position(mesh)
         mesh._receive(1, p, -80.0)
         self.assertEqual(len(mesh.nodes[1].queue), 1)

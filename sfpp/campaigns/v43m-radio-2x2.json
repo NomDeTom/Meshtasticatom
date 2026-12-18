@@ -48,7 +48,11 @@
    "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
    "--replay",
    "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
-   "--no-position-relay-dedup"
+   "--no-position-relay-dedup",
+   "--busy-union",
+   "legacy",
+   "--capture-lock",
+   "legacy"
   ],
   "v43m-r1-a": [
    "--topology-file",
@@ -63,7 +67,9 @@
    "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
    "--no-position-relay-dedup",
    "--busy-union",
-   "exact"
+   "exact",
+   "--capture-lock",
+   "legacy"
   ],
   "v43m-r1-b": [
    "--topology-file",
@@ -77,6 +83,8 @@
    "--replay",
    "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
    "--no-position-relay-dedup",
+   "--busy-union",
+   "legacy",
    "--capture-lock",
    "consistent"
   ],
@@ -108,7 +116,11 @@
    "sfpp/worlds/290_westcoast-v4-3-relays/290_westcoast-v4-3-relays-mask-all44.json",
    "--replay",
    "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
-   "--position-relay-dedup"
+   "--position-relay-dedup",
+   "--busy-union",
+   "legacy",
+   "--capture-lock",
+   "legacy"
   ],
   "v43m-dd-r1-a": [
    "--topology-file",
@@ -123,7 +135,9 @@
    "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
    "--position-relay-dedup",
    "--busy-union",
-   "exact"
+   "exact",
+   "--capture-lock",
+   "legacy"
   ],
   "v43m-dd-r1-b": [
    "--topology-file",
@@ -137,6 +151,8 @@
    "--replay",
    "sfpp/replays/v4-3-pooled-0006-all44-slot1.json",
    "--position-relay-dedup",
+   "--busy-union",
+   "legacy",
    "--capture-lock",
    "consistent"
   ],

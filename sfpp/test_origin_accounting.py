@@ -201,6 +201,7 @@ class RelaysAndRetries(unittest.TestCase):
             "packet": packet, "left": 2, "initial": 2,
             "token": mesh.at(mesh.now + 1000, lambda: None),
         }
+        mesh.nodes[0].queue.clear()
         mesh._do_retransmission(0, packet.id)
         retry = captured[0][1]
         self.assertFalse(retry.relay)
@@ -215,6 +216,7 @@ class RelaysAndRetries(unittest.TestCase):
             "packet": relay, "left": 2, "initial": 2,
             "token": mesh.at(mesh.now + 1000, lambda: None),
         }
+        mesh.nodes[1].queue.clear()
         mesh._do_retransmission(1, relay.id)
         retried = captured[0][1]
         self.assertTrue(retried.relay)

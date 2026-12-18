@@ -118,14 +118,14 @@ class DefaultIsUnchanged(unittest.TestCase):
         both_on = _small_cell()
         self.assertEqual(both_off["advert_bytes_d22"], 40404)
         self.assertEqual(both_off["whole_window_adverts"], 182)
-        self.assertEqual(floor_off["advert_bytes_d22"], 40404)
+        self.assertEqual(floor_off["advert_bytes_d22"], 40182)
         self.assertEqual(relay_off["advert_bytes_d22"], 40182)
         self.assertEqual(relay_off["whole_window_adverts"], 181)
-        self.assertEqual(both_on["advert_bytes_d22"], 39960)
-        self.assertEqual(both_on["whole_window_adverts"], 180)
+        self.assertEqual(both_on["advert_bytes_d22"], 40182)
+        self.assertEqual(both_on["whole_window_adverts"], 181)
         self.assertEqual(both_off["traffic"]["packets_by_kind"]["position"], 33)
         self.assertEqual(relay_off["traffic"]["packets_by_kind"]["position"], 15)
-        self.assertEqual(both_on["traffic"]["packets_by_kind"]["position"], 12)
+        self.assertEqual(both_on["traffic"]["packets_by_kind"]["position"], 15)
 
 
 class ReplyHopLimit(unittest.TestCase):

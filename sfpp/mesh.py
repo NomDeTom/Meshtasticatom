@@ -617,10 +617,10 @@ NEXTHOP_NEIGHBOR_FRESH_MSEC = 60 * 60 * 2 * 1000.0
 # interferer, or loses if the interferer locked the preamble first and is not this much weaker.
 CAPTURE_DB = 6.0
 
-CAPTURE_LOCK_MODES = ("off", "consistent")
+CAPTURE_LOCK_MODES = ("legacy", "consistent")
 
 
-def validate_capture_lock(capture_lock="off"):
+def validate_capture_lock(capture_lock="consistent"):
     """Reject an unknown receiver-lock capture mode."""
     if capture_lock not in CAPTURE_LOCK_MODES:
         raise ValueError(
@@ -630,10 +630,10 @@ def validate_capture_lock(capture_lock="off"):
     return capture_lock
 
 
-DUPE_REACK_MODES = ("off", "firmware")
+DUPE_REACK_MODES = ("legacy", "firmware")
 
 
-def validate_dupe_reack(mode="off"):
+def validate_dupe_reack(mode="firmware"):
     """Reject an unknown duplicate re-ACK mode."""
     if mode not in DUPE_REACK_MODES:
         raise ValueError(
@@ -642,10 +642,10 @@ def validate_dupe_reack(mode="off"):
     return mode
 
 
-RETRY_DEFER_QUEUED_MODES = ("off", "firmware")
+RETRY_DEFER_QUEUED_MODES = ("legacy", "firmware")
 
 
-def validate_retry_defer_queued(mode="off"):
+def validate_retry_defer_queued(mode="firmware"):
     """Reject an unknown retry-while-queued mode."""
     if mode not in RETRY_DEFER_QUEUED_MODES:
         raise ValueError(
@@ -655,10 +655,10 @@ def validate_retry_defer_queued(mode="off"):
     return mode
 
 
-PRUNE_OVERLAP_MODES = ("off", "firmware")
+PRUNE_OVERLAP_MODES = ("legacy", "firmware")
 
 
-def validate_prune_overlap(mode="off"):
+def validate_prune_overlap(mode="firmware"):
     """Reject an unknown transmission-prune mode."""
     if mode not in PRUNE_OVERLAP_MODES:
         raise ValueError(
@@ -667,10 +667,10 @@ def validate_prune_overlap(mode="off"):
     return mode
 
 
-POSITION_DEDUP_ORDER_MODES = ("off", "firmware")
+POSITION_DEDUP_ORDER_MODES = ("legacy", "firmware")
 
 
-def validate_position_dedup_order(mode="off"):
+def validate_position_dedup_order(mode="firmware"):
     """Reject an unknown position-dedup ordering mode."""
     if mode not in POSITION_DEDUP_ORDER_MODES:
         raise ValueError(
@@ -1531,10 +1531,10 @@ class QueueEntry:
         self.backoffs = 0
 
 
-BUSY_UNION_MODES = ("off", "exact")
+BUSY_UNION_MODES = ("legacy", "exact")
 
 
-def validate_busy_union(busy_union="off"):
+def validate_busy_union(busy_union="exact"):
     """Reject an unknown busy-time union mode."""
     if busy_union not in BUSY_UNION_MODES:
         raise ValueError(
@@ -3089,10 +3089,10 @@ class Mesh:
         firmware_position_floor=True,
         firmware_position_relay_dedup=True,
         firmware_position_relay_dedup_share=1.0,
-        position_dedup_order="off",
-        prune_overlap="off",
-        retry_defer_queued="off",
-        dupe_reack="off",
+        position_dedup_order="firmware",
+        prune_overlap="firmware",
+        retry_defer_queued="firmware",
+        dupe_reack="firmware",
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -3132,7 +3132,7 @@ class Mesh:
         snr_jitter=False,
         snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
         jitter_seed=0,
-        capture_lock="off",
+        capture_lock="consistent",
         availability_uniform_sources=False,
         availability_scale=1.0,
         availability_constant=None,
@@ -3141,7 +3141,7 @@ class Mesh:
         availability_seed=None,
         rx_busy_mode="legacy",
         rx_crc_share=0.0,
-        busy_union="off",
+        busy_union="exact",
         unseen_traffic_scale=0.0,
         unseen_traffic_targets=None,
         unmeasured_links=False,
@@ -5258,7 +5258,7 @@ class Mesh:
             return True
         if getattr(self.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
             return self._survives_capture_detailed(tx, rssi, audible, heard)
-        if getattr(self, "capture_lock", "off") == "consistent":
+        if getattr(self, "capture_lock", "consistent") == "consistent":
             return self._survives_capture_consistent(tx, rssi, audible, heard)
         # Whichever preamble arrived first holds the receiver. A later packet needs the capture
         # margin to break that lock; an earlier one keeps it unless something much louder arrives.
@@ -8085,7 +8085,7 @@ def build(
     availability_seed=None,
     rx_busy_mode="legacy",
     rx_crc_share=0.0,
-    busy_union="off",
+    busy_union="exact",
     unseen_traffic_scale=0.0,
     unseen_traffic_targets=None,
     unmeasured_links=False,
@@ -8102,10 +8102,10 @@ def build(
     firmware_position_floor=True,
     firmware_position_relay_dedup=True,
     firmware_position_relay_dedup_share=1.0,
-    position_dedup_order="off",
-    prune_overlap="off",
-    retry_defer_queued="off",
-    dupe_reack="off",
+    position_dedup_order="firmware",
+    prune_overlap="firmware",
+    retry_defer_queued="firmware",
+    dupe_reack="firmware",
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -8126,7 +8126,7 @@ def build(
     snr_jitter=False,
     snr_jitter_default_sd=SNR_JITTER_DEFAULT_SD_DB,
     jitter_seed=0,
-    capture_lock="off",
+    capture_lock="consistent",
 ):
     """A mesh with positions drawn from `rng` and a share of the nodes promoted to ROUTER.
 

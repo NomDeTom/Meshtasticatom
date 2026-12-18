@@ -65,6 +65,8 @@ Channel utilisation charged every
 audible transmission its full airtime, so overlapping signals billed a node twice or three times and
 the figure ran to **184% of wall-clock**. A radio has one energy detector: overlapping signals are
 one busy stretch, and on failure it learns that an Rx failed, not why or how many were talking.
+The union is now exact by default (`--busy-union exact`); `--busy-union legacy` keeps the old
+latest-end rule for historical comparisons.
 
 > **Assert** `node_channel_util_percent.max <= 100`. Cheap, and a physical invariant rather than an
 > opinion.

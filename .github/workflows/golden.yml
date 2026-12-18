@@ -59,3 +59,47 @@ jobs:
           python3 sfpp/golden/check_golden.py check \
             --seed "$SEED" \
             --produced-root "$RUNNER_TEMP/golden-out/seed-$SEED"
+
+  legacy:
+    name: Legacy flags v43m-r1 packet m1.25 seed ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [7, 11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the scenario loader
+        run: pip install --quiet "PyYAML>=6.0"
+
+      - name: Build the native decoder
+        run: python3 -m sfpp.native_sketch --build
+
+      - name: Re-run the golden cell with legacy flags
+        env:
+          SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          python3 sfpp/golden/check_golden.py run --legacy \
+            --seed "$SEED" \
+            --out "$RUNNER_TEMP/golden-legacy/seed-$SEED" \
+            --snapshot-root "$RUNNER_TEMP/golden-legacy-snapshots" \
+            --oracle "$GITHUB_WORKSPACE/sfpp/oracle" \
+            --commit "$GITHUB_SHA"
+
+      - name: Compare with the old legacy golden
+        env:
+          SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          python3 sfpp/golden/check_golden.py check --legacy \
+            --seed "$SEED" \
+            --produced-root "$RUNNER_TEMP/golden-legacy/seed-$SEED"

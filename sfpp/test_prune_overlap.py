@@ -73,8 +73,8 @@ class PruneOverlap(unittest.TestCase):
         self.assertIn(a, mesh.transmissions)
         self.assertIn(0.0, seen[0])
 
-    def test_default_off_keeps_legacy_start_time_prune(self):
-        mesh = _mesh("off")
+    def test_legacy_keeps_old_start_time_prune(self):
+        mesh = _mesh("legacy")
         a, b, c = _seed(mesh, 3997)
         mesh.now = 800.0
         mesh._prune()

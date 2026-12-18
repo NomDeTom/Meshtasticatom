@@ -22,10 +22,12 @@ accidental change is reverted.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +36,18 @@ MANIFEST = HERE / "manifest.json"
 
 # Only fields that name when, where or by which code commit the run happened.
 TOP_IGNORED = ("wall_seconds", "transport", "stamp", "stamp_start", "stamp_end")
+LEGACY_FLAGS = (
+    "--busy-union", "legacy", "--capture-lock", "legacy",
+    "--position-dedup-order", "legacy", "--interval-units", "legacy",
+    "--prune-overlap", "legacy", "--retry-defer-queued", "legacy",
+    "--dupe-reack", "legacy", "--payload-free-texts", "legacy",
+)
+# Resolved model flags recorded in opts after the corrected-defaults flip.
+RESOLVED_OPTS = (
+    "busy_union", "capture_lock", "position_dedup_order", "interval_units",
+    "prune_overlap", "retry_defer_queued", "dupe_reack", "payload_free_texts",
+    "availability_key",
+)
 
 
 def sha256_file(path):
@@ -182,10 +196,22 @@ def verify_manifest(root=ROOT, manifest_path=MANIFEST):
         if opts.get("replay") and replay_path is not None:
             if Path(opts["replay"]).as_posix() != manifest["replay"]["path"]:
                 errors.append(f"run seed {seed}: replay {opts['replay']!r} is not manifest")
+    legacy = manifest.get("legacy") or {}
+    for seed, entry in (legacy.get("runs") or {}).items():
+        path = root / entry.get("path", "")
+        if not entry.get("path") or not path.is_file():
+            errors.append(f"legacy seed {seed}: missing {entry.get('path')!r}")
+            continue
+        data = gzip.decompress(path.read_bytes())
+        if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+            errors.append(f"legacy seed {seed}: sha256 does not match manifest")
+        if len(data) != entry.get("bytes"):
+            errors.append(f"legacy seed {seed}: {len(data)} bytes != manifest {entry.get('bytes')}")
     return errors
 
 
-def run_golden(seed, out, commit=None, oracle=None, snapshot_root=None, python=None):
+def run_golden(seed, out, commit=None, oracle=None, snapshot_root=None, python=None,
+               legacy=False):
     """Re-run the golden cell's one seed through the campaign matrix runner."""
     manifest = load_json(MANIFEST)
     seed = int(seed)
@@ -208,30 +234,43 @@ def run_golden(seed, out, commit=None, oracle=None, snapshot_root=None, python=N
         )
     out = Path(out)
     snapshot_root = Path(snapshot_root) if snapshot_root else out.parent / "snapshots"
-    cmd = [
-        python,
-        str(root / ".github" / "scripts" / "campaign_matrix.py"),
-        "run",
-        "--spec",
-        str(root / manifest["spec"]["path"]),
-        "--commit",
-        commit,
-        "--cell",
-        manifest["cell"],
-        "--arm",
-        manifest["arm"],
-        "--seed",
-        str(seed),
-        "--out",
-        str(out),
-        "--snapshot-root",
-        str(snapshot_root),
-        "--oracle",
-        str(oracle),
-        "--python",
-        python,
-    ]
-    subprocess.run(cmd, cwd=str(root), check=True)
+    spec_path = root / manifest["spec"]["path"]
+    temp_spec = None
+    if legacy:
+        spec = load_json(spec_path)
+        spec["base"] = list(spec.get("base") or []) + list(LEGACY_FLAGS)
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        with handle:
+            json.dump(spec, handle)
+        temp_spec = spec_path = Path(handle.name)
+    try:
+        cmd = [
+            python,
+            str(root / ".github" / "scripts" / "campaign_matrix.py"),
+            "run",
+            "--spec",
+            str(spec_path),
+            "--commit",
+            commit,
+            "--cell",
+            manifest["cell"],
+            "--arm",
+            manifest["arm"],
+            "--seed",
+            str(seed),
+            "--out",
+            str(out),
+            "--snapshot-root",
+            str(snapshot_root),
+            "--oracle",
+            str(oracle),
+            "--python",
+            python,
+        ]
+        subprocess.run(cmd, cwd=str(root), check=True)
+    finally:
+        if temp_spec is not None:
+            temp_spec.unlink(missing_ok=True)
     return out
 
 
@@ -279,6 +318,55 @@ def check_seed(seed, produced_root, manifest_path=MANIFEST):
     return 0
 
 
+def load_legacy_doc(seed, manifest):
+    entry = (manifest.get("legacy") or {}).get("runs", {}).get(str(int(seed)))
+    if not entry:
+        raise KeyError(f"no legacy golden for seed {seed}")
+    data = gzip.decompress((ROOT / entry["path"]).read_bytes())
+    return json.loads(data.decode("utf-8"))
+
+
+def check_legacy_seed(seed, produced_root, manifest_path=MANIFEST):
+    root = ROOT
+    manifest = load_json(manifest_path)
+    errors = verify_manifest(root, manifest_path)
+    if errors:
+        print("golden manifest is invalid:")
+        for error in errors:
+            print("  " + error)
+        return 1
+    seed = int(seed)
+    stored = load_legacy_doc(seed, manifest)
+    matches = find_produced(produced_root, manifest["cell"], seed)
+    if len(matches) != 1:
+        print(f"seed {seed}: expected one {manifest['cell']}__s{seed:02d}.json under "
+              f"{produced_root}, found {len(matches)}: {[str(p) for p in matches]}")
+        return 1
+    produced = load_json(matches[0])
+    expected_legacy = {
+        "busy_union": "legacy", "capture_lock": "legacy",
+        "position_dedup_order": "legacy", "interval_units": "legacy",
+        "prune_overlap": "legacy", "retry_defer_queued": "legacy",
+        "dupe_reack": "legacy", "payload_free_texts": "legacy",
+    }
+    opts = produced.get("opts") or {}
+    for key, value in expected_legacy.items():
+        if opts.get(key) != value:
+            print(f"seed {seed}: produced opts.{key}={opts.get(key)!r}, want {value!r}")
+            return 1
+    for key in RESOLVED_OPTS:
+        opts.pop(key, None)
+    differences = diff_docs(stored, produced)
+    if differences:
+        print(f"seed {seed}: {len(differences)} difference(s) from the old legacy golden:")
+        for path, left, right in differences:
+            print(f"DIFF {path}: stored={left} new={right}")
+        return 1
+    print(f"seed {seed}: legacy flags reproduce the old golden exactly outside the newly "
+          f"recorded resolved opts")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -291,10 +379,12 @@ def main(argv=None):
     runp.add_argument("--commit", default=None)
     runp.add_argument("--oracle", default=None)
     runp.add_argument("--snapshot-root", default=None)
+    runp.add_argument("--legacy", action="store_true")
 
     chk = sub.add_parser("check", help="compare one re-run document with its golden")
     chk.add_argument("--seed", type=int, required=True)
     chk.add_argument("--produced-root", required=True)
+    chk.add_argument("--legacy", action="store_true")
 
     args = parser.parse_args(argv)
     if args.mode == "verify":
@@ -318,9 +408,12 @@ def main(argv=None):
             commit=args.commit,
             oracle=args.oracle,
             snapshot_root=args.snapshot_root,
+            legacy=args.legacy,
         )
         print(f"seed {args.seed}: wrote {out}")
         return 0
+    if args.legacy:
+        return check_legacy_seed(args.seed, args.produced_root)
     return check_seed(args.seed, args.produced_root)
 
 
