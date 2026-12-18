@@ -3193,6 +3193,8 @@ class Mesh:
         self.well_known_channel = True
         # Per origin, the current 19-bit cell token for the measured change-share model.
         self.position_cell = {}
+        # The physical fingerprint each in-world origin had at its last report: a real move is a new cell.
+        self.position_cell_physical = {}
         # Indices are converted to the bytes that travel in the header: firmware matches
         # IgnoreRelayNodes by the transmitted last byte, so two nodes sharing a byte collide.
         raw_ignore = list(ignore_relays or [])
@@ -5983,7 +5985,12 @@ class Mesh:
             else float(position_change_share)
         )
         previous = self.position_cell.get(key)
-        if previous is None:
+        physical = position_fingerprint(node.x, node.y) if position_key is None else None
+        moved = (physical is not None and key in self.position_cell_physical
+                 and self.position_cell_physical[key] != physical)
+        if physical is not None:
+            self.position_cell_physical[key] = physical
+        if previous is None or moved:
             cell = position_fingerprint(node.x, node.y)
         elif share > 0.0 and unit_interval(packet_id, "position-cell") < share:
             cell = 1 + int(unit_interval(packet_id, "position-cell-step") * 254)
