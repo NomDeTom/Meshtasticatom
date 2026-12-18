@@ -630,6 +630,18 @@ def validate_capture_lock(capture_lock="off"):
     return capture_lock
 
 
+PRUNE_OVERLAP_MODES = ("off", "firmware")
+
+
+def validate_prune_overlap(mode="off"):
+    """Reject an unknown transmission-prune mode."""
+    if mode not in PRUNE_OVERLAP_MODES:
+        raise ValueError(
+            f"prune-overlap must be one of {', '.join(PRUNE_OVERLAP_MODES)}, not {mode!r}"
+        )
+    return mode
+
+
 POSITION_DEDUP_ORDER_MODES = ("off", "firmware")
 
 
@@ -3038,6 +3050,7 @@ class Mesh:
         firmware_position_relay_dedup=True,
         firmware_position_relay_dedup_share=1.0,
         position_dedup_order="off",
+        prune_overlap="off",
         firmware_relay_retx=False,
         firmware_reply_construction=False,
         firmware_nodeinfo_suppression=False,
@@ -3265,6 +3278,7 @@ class Mesh:
             1.0, max(0.0, float(firmware_position_relay_dedup_share))
         )
         self.position_dedup_order = validate_position_dedup_order(position_dedup_order)
+        self.prune_overlap = validate_prune_overlap(prune_overlap)
         self._position_dedup_nodes = None
         self.firmware_relay_retx = bool(firmware_relay_retx)
         self.firmware_reply_construction = bool(firmware_reply_construction)
@@ -7325,6 +7339,12 @@ class Mesh:
         if len(self.transmissions) < 4000:
             return
         cutoff = self.now - self.max_airtime_ms
+        if self.prune_overlap == "firmware":
+            inflight = [t.start for t in self.transmissions if t.end > self.now]
+            if inflight:
+                cutoff = min(inflight)
+            self.transmissions = [t for t in self.transmissions if t.end > cutoff]
+            return
         self.transmissions = [t for t in self.transmissions if t.start > cutoff]
 
     def hop_limit_for(self, node):
@@ -8006,6 +8026,7 @@ def build(
     firmware_position_relay_dedup=True,
     firmware_position_relay_dedup_share=1.0,
     position_dedup_order="off",
+    prune_overlap="off",
     firmware_relay_retx=False,
     firmware_reply_construction=False,
     firmware_nodeinfo_suppression=False,
@@ -8175,6 +8196,7 @@ def build(
         firmware_position_relay_dedup=firmware_position_relay_dedup,
         firmware_position_relay_dedup_share=firmware_position_relay_dedup_share,
         position_dedup_order=position_dedup_order,
+        prune_overlap=prune_overlap,
         firmware_relay_retx=firmware_relay_retx,
         firmware_reply_construction=firmware_reply_construction,
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
