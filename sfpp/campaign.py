@@ -2908,6 +2908,11 @@ class Campaign:
             else int(getattr(opts, "client_lane"))
         )
         self.client_sessions = []
+        self.payload_free_texts = str(getattr(opts, "payload_free_texts", "off"))
+        self.payload_free_text_seen = set()
+        self.payload_free_text_receptions = 0
+        self.payload_free_text_deliveries = 0
+        self.payload_free_text_offered = 0
         # Reassembly state per receiving node: hash prefix -> slot. A slot is a partly received
         # ITEM_FRAME set, keyed on the message, so frames from two archives can complete one set.
         self.frame_slots = {}
@@ -3474,6 +3479,16 @@ class Campaign:
         if _packet_origin_class(packet, getattr(self, "mesh", None)) == "hidden":
             return
         kind = packet.kind or str(packet.portnum)
+        if (
+            getattr(self, "payload_free_texts", "off") == "ignore"
+            and packet.payload is None
+            and kind == "text"
+        ):
+            key = (node.index, packet.id)
+            if key not in self.payload_free_text_seen:
+                self.payload_free_text_seen.add(key)
+                self.payload_free_text_receptions += 1
+            return
         # A direct copy can arrive after a relayed first copy; the direct set is updated
         # before the first-copy dedup so any 0-hop copy counts.
         origin_class = _packet_origin_class(packet, getattr(self, "mesh", None))
@@ -5884,6 +5899,12 @@ class Campaign:
         if self.observer_mask is None or packet.destination != M.BROADCAST:
             return
         kind = packet.kind or str(packet.portnum)
+        if (
+            getattr(self, "payload_free_texts", "off") == "ignore"
+            and packet.payload is None
+            and kind == "text"
+        ):
+            return
         heard = self.observer_by_class.setdefault(kind, {})
         heard.setdefault(
             packet.id,
@@ -5912,6 +5933,13 @@ class Campaign:
         It is not a reception: the delivery and bystander counters are untouched.
         """
         kind = packet.kind or str(packet.portnum)
+        if (
+            getattr(self, "payload_free_texts", "off") == "ignore"
+            and packet.payload is None
+            and kind == "text"
+            and getattr(packet, "replay_row", None) is not None
+        ):
+            self.payload_free_text_offered += 1
         origin_class = self._origin_class_of(packet)
         source = getattr(packet, "source_ref", None)
         warmup = bool(self.warmup_ms and self.mesh.now < self.warmup_ms)
@@ -5948,6 +5976,13 @@ class Campaign:
 
     def _on_text(self, node, packet):
         message_hash = packet.payload
+        if (
+            getattr(self, "payload_free_texts", "off") == "ignore"
+            and message_hash is None
+            and packet.kind == "text"
+        ):
+            self.payload_free_text_deliveries += 1
+            return
         obj = self.generator.objects.get(message_hash)
         is_text = obj is None or obj.kind == "text"
         self._note_collision(message_hash)
@@ -11553,6 +11588,8 @@ class Campaign:
                         and getattr(self.opts, k, "off") == "off")
                     or (k == "dupe_reack"
                         and getattr(self.opts, k, "off") == "off")
+                    or (k == "payload_free_texts"
+                        and getattr(self.opts, k, "off") == "off")
                 )
             },
             "mesh": {
@@ -11803,6 +11840,12 @@ class Campaign:
                 "gate_retry_known_error_bound": self._gate_retry_bound(),
             },
             "baseline": {
+                **({
+                    "payload_free_text_policy": "ignore",
+                    "payload_free_text_offered": self.payload_free_text_offered,
+                    "payload_free_text_receptions": self.payload_free_text_receptions,
+                    "payload_free_text_deliveries": self.payload_free_text_deliveries,
+                } if getattr(self, "payload_free_texts", "off") == "ignore" else {}),
                 "text_reception_mean": round(statistics.mean(rates), 4) if rates else 0,
                 "text_reception_median": (
                     round(statistics.median(rates), 4) if rates else 0
@@ -13372,6 +13415,15 @@ def build_parser():
         default=1.0,
         help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
+    )
+    ap.add_argument(
+        "--payload-free-texts",
+        dest="payload_free_texts",
+        default="off",
+        choices=("off", "ignore"),
+        help="payload-free replay text rows. `ignore` excludes them from received-text "
+        "metrics and labels the ignored counts; `off` keeps their legacy None reception. "
+        "Default off",
     )
     ap.add_argument(
         "--dupe-reack",
