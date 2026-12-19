@@ -1568,6 +1568,25 @@ def _progress(outcome):
     print(f"{mark:8} {job['kind']:5} {job['cell']} {job['arm']} s{job['seed']:02d}", flush=True)
 
 
+def _uses_warmup(spec):
+    groups = [spec.get("base") or []] + list((spec.get("cells") or {}).values()) \
+        + list((spec.get("arms") or {}).values())
+    for args in groups:
+        args = list(args or [])
+        for index, arg in enumerate(args[:-1]):
+            if arg == "--warmup-hours" and float(args[index + 1]) > 0.0:
+                return True
+    return False
+
+
+def preflight_cell_args(spec, cell_args, hours):
+    """A cell's arguments for the short trial run; a warm-up is inside --hours, so it shrinks too."""
+    extra = ["--hours", str(hours)]
+    if _uses_warmup(spec):
+        extra += ["--warmup-hours", str(hours / 2.0)]
+    return list(cell_args) + extra
+
+
 def preflight(spec, snapshot, python, use_systemd=True, hours=0.1):
     """Run every cell and arm for a few simulated minutes before the matrix starts.
 
@@ -1579,7 +1598,7 @@ def preflight(spec, snapshot, python, use_systemd=True, hours=0.1):
     trial["paired"] = False
     trial["no_absence"] = False
     for cell in list(trial["cells"]):
-        trial["cells"][cell] = list(trial["cells"][cell]) + ["--hours", str(hours)]
+        trial["cells"][cell] = preflight_cell_args(spec, trial["cells"][cell], hours)
     world, world_args = world_identity(
         trial, snapshot if trial.get("world") == "reference" else None
     )
