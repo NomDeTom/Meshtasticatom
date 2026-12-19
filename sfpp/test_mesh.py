@@ -3717,9 +3717,11 @@ print(",".join(failed))
         section = readme[
             readme.index("## 4. Every parameter") : readme.index("## 5. Topologies")
         ]
+        parser = build_parser()
+        resolved = parser.parse_args([])
         defaults = {
-            a.option_strings[0]: a.default
-            for a in build_parser()._actions
+            a.option_strings[0]: getattr(resolved, a.dest, a.default)
+            for a in parser._actions
             if a.option_strings
         }
         prose = {

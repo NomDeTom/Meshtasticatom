@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from sfpp import bench, campaign as C, replay
 
@@ -13,6 +14,15 @@ class MigrationModes(unittest.TestCase):
         self.assertEqual(opts.payload_free_texts,"ignore")
         self.assertFalse(opts.firmware_lengths)
         self.assertIsNone(opts.hidden_dm_model)
+
+    def test_payload_free_text_default_follows_selected_mode(self):
+        for mode, expected in (("legacy", "ignore"), ("capture", "count")):
+            with self.subTest(mode=mode), patch.object(C, "LENGTH_DEFAULTS_MODE", mode):
+                parser = C.build_parser()
+                self.assertEqual(parser.parse_args([]).payload_free_texts, expected)
+                self.assertEqual(parser.parse_args(["--length-defaults", "legacy"]).payload_free_texts, "ignore")
+                self.assertEqual(parser.parse_args(["--length-defaults", "capture"]).payload_free_texts, "count")
+                self.assertEqual(parser.parse_args(["--payload-free-texts", "legacy"]).payload_free_texts, "legacy")
 
     def test_capture_mode_explicit_overrides(self):
         opts = C.build_parser().parse_args(["--length-defaults","capture",
