@@ -31,6 +31,7 @@ ensure_on_path()
 
 from . import utilgate as UG
 from .wire_lengths import routing_data_length
+from .transactions import Transactions
 
 BROADCAST = 0xFFFFFFFF
 NO_NEXT_HOP_PREFERENCE = 0
@@ -3379,6 +3380,7 @@ class Mesh:
         # Called for a packet this node composed, before it reaches the air. The campaign uses it
         # to archive a server's own text, which no receive path can deliver to its originator.
         self.on_originate = None
+        self.transactions = None
         # Called when a store-and-forward packet is lost on the air: fn(src, rx, kind). The Wsf
         # arm uses it to charge the loss to the archive that sent the packet.
         self.on_sr_loss = None
@@ -6195,6 +6197,13 @@ class Mesh:
         fresh.note_relayer(packet.relay_node)
         node.remember(packet.id, fresh)
 
+        if self.transactions is not None:
+            if (self.transactions.is_hidden(packet.id) and packet.destination == rx
+                    and not node.knows_key(packet.origin)):
+                heard.opaque = True
+                self._maybe_pki_failure(rx, heard, force=True)
+                return
+            self.transactions.delivered(rx, heard)
         self._sniff_ack_or_reply(rx, heard)
         self._traceroute_learn(rx, heard)
         if self.on_receive is not None:
@@ -6397,7 +6406,9 @@ class Mesh:
     def _handle_dupe(self, rx, packet, we_were_next_hop):
         """FloodingRouter / NextHopRouter::shouldFilterReceived, the seen-recently branch."""
         node = self.nodes[rx]
-        self._stop_retransmission(rx, packet.id)
+        stopped = self._stop_retransmission(rx, packet.id)
+        if stopped and self.transactions is not None:
+            self.transactions.implicit(rx, packet)
 
         is_repeated = packet.hops_taken() == 0
         if is_repeated:
@@ -6785,10 +6796,10 @@ class Mesh:
             want_response=True,
         )
 
-    def _maybe_pki_failure(self, rx, packet):
+    def _maybe_pki_failure(self, rx, packet, force=False):
         """ReliableRouter: unknown-key encrypted packet -> PKI_UNKNOWN_PUBKEY NAK + NodeInfo."""
         if (
-            not self.firmware_pki_failure
+            not (self.firmware_pki_failure or force)
             or not packet.opaque
             or packet.destination != rx
             or packet.origin == rx
@@ -7101,6 +7112,7 @@ class Mesh:
             priority=PRIORITY_ACK,
             request_id=packet.id,
             pki=fallback,
+            invisible=fallback and self.transactions is not None,
             channel=packet.channel if self.firmware_lengths and not fallback else 0,
             length_source="calculated" if self.firmware_lengths else None,
         )
@@ -7113,6 +7125,8 @@ class Mesh:
 
         Two gates: it must have carried the original, and its byte must resolve to one node.
         """
+        if self.transactions is not None and packet.portnum == ROUTING_PORTNUM:
+            self.transactions.routing(rx, packet)
         if not self.nodes[rx].profile.next_hop_routing or not packet.is_ack_or_reply():
             return
         node = self.nodes[rx]
@@ -7146,6 +7160,10 @@ class Mesh:
 
     # ---- reliable delivery (ReliableRouter, NextHopRouter::doRetransmissions) ----------
 
+    def enable_transactions(self):
+        if self.transactions is None:
+            self.transactions = Transactions()
+
     def _start_retransmission(self, node, packet, attempts):
         if not self.nodes[node].profile.reliable_retx:
             return
@@ -7174,6 +7192,8 @@ class Mesh:
         if record["left"] <= 0:
             radio.reliable.pop(packet_id, None)
             self.stats["reliable_failures"] += 1
+            if self.transactions is not None:
+                self.transactions.exhausted(node, packet_id)
             return
         if self.retry_defer_queued == "firmware" and any(
             e.packet.id == packet_id and e.packet.origin == packet.origin
@@ -7867,6 +7887,8 @@ class Mesh:
             self.length_sources[packet.id] = length_source or self.current_length_source or "fallback"
         if prepare_object is not None:
             prepare_object(packet)
+        if self.transactions is not None:
+            self.transactions.originated(packet, self.now)
         own = SeenRecord(node, packet.hop_limit, packet.next_hop, self.now)
         own.note_relayer(radio.relay_byte)
         radio.remember(packet.id, own)

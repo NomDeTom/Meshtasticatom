@@ -2592,6 +2592,23 @@ class Campaign:
             mix = T.apply_profile_to_mix(
                 mix, profile_doc, profile_nodes, world=world
             )
+        self.hidden_dm_model = None
+        hidden_dm_path = getattr(opts, "hidden_dm_model", None)
+        if hidden_dm_path:
+            if not getattr(opts, "paired_demand", False) or not self.mesh.firmware_lengths:
+                raise ValueError("hidden DM model requires paired demand and firmware lengths")
+            model_bytes = Path(hidden_dm_path).read_bytes()
+            model = json.loads(model_bytes)
+            self.hidden_dm_model_sha256 = hashlib.sha256(model_bytes).hexdigest()
+            profile_hash = hashlib.sha256(json.dumps(
+                profile_doc, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            if profile_hash != model.get("profile_sha256"):
+                raise ValueError("hidden DM model does not match the traffic profile")
+            scale = getattr(opts, "hidden_dm_size_scale", 1.0)
+            if not math.isfinite(scale) or scale <= 0:
+                raise ValueError("invalid hidden DM size scale")
+            self.hidden_dm_model = model
+            mix = T.hidden_dm_mix(mix, model, self.mesh.nodes[:self._base_node_count])
         if getattr(opts, "source_fit", None):
             hop_map = None
             if getattr(opts, "source_hop_map", None):
@@ -2695,6 +2712,8 @@ class Campaign:
                 self.length_hash = hashlib.sha256(data).hexdigest()
             self.mesh.length_sources = {}
             self.generator.configure_lengths(model)
+            if self.hidden_dm_model is not None:
+                self.generator.configure_hidden_dm(self.hidden_dm_model, getattr(opts, "hidden_dm_size_scale", 1.0))
             if self.hidden_generator is not None:
                 self.hidden_generator.configure_lengths(model)
         self.observer_mask = None
@@ -5977,6 +5996,8 @@ class Campaign:
         source = getattr(packet, "source_ref", None)
         warmup = bool(self.warmup_ms and self.mesh.now < self.warmup_ms)
         if warmup:
+            if getattr(self.mesh, "transactions", None) is not None and packet.portnum == M.ROUTING_PORTNUM:
+                self.generator.warmup_ids.add(packet.id)
             _origin_add(self._oa_warmup, origin_class, kind, source)
         else:
             _origin_add(self._oa_offered, origin_class, kind, source)
@@ -11699,6 +11720,8 @@ class Campaign:
                         and not getattr(self.opts, k, None))
                     or (k == "availability_seed")
                     or (k == "firmware_lengths" and not v)
+                    or (k == "hidden_dm_model" and v is None)
+                    or (k == "hidden_dm_size_scale" and v == 1.0)
                 )
             },
             "mesh": {
@@ -11806,6 +11829,12 @@ class Campaign:
                 else {}
             ),
             "traffic": {
+                **({"transactions": self.mesh.transactions.report(self.warmup_ms),
+                    "hidden_transactions": self.mesh.transactions.report(self.warmup_ms, hidden_only=True),
+                    "transaction_intent_sha256": self.mesh.transactions.intent_hash(self.warmup_ms),
+                    "hidden_dm_model": self.hidden_dm_model,
+                    "hidden_dm_model_sha256": self.hidden_dm_model_sha256}
+                   if getattr(self.mesh, "transactions", None) is not None else {}),
                 **({"calculated_length_assumptions": {"store_forward": "heartbeat period 900 s, secondary 0",
                        "routing": "selected error_reason, request_id, one-byte bitfield and optional proof/PKC"}}
                    if getattr(self.mesh, "firmware_lengths", False) else {}),
@@ -13605,6 +13634,12 @@ def build_parser():
         help="TrafficManagement's cached NodeInfo direct answers: a router may answer a request "
         "within one hop from a <6 h key-proven entry, hop 0, with the per-requester/target/global "
         "throttles. Off by default (the firmware config is 0)",
+    )
+    ap.add_argument(
+        "--hidden-dm-model", default=None, help="pooled hidden-request and residual-routing inference model",
+    )
+    ap.add_argument(
+        "--hidden-dm-size-scale", type=float, default=1.0, help="scale inferred DM Data length before PKC overhead",
     )
     ap.add_argument(
         "--firmware-lengths", action="store_true",

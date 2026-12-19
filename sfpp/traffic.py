@@ -665,7 +665,68 @@ class Generator:
                     raise ValueError("insufficient node length samples")
                 self.histograms[node, name] = tuple(zip(*rows))
 
+    def configure_hidden_dm(self, model, size_scale=1.0):
+        self.mesh.enable_transactions()
+        self.hidden_sizes = sorted((int(k), float(v)) for k, v in model["size_weights"].items())
+        self.hidden_size_scale = size_scale
+        if self.demand is None:
+            self.configure_lengths({})
+
+    def _schedule_paired_dm(self, node, cls, when, key, dropped):
+        tracker = self.mesh.transactions
+        hidden = cls.name == "hidden_dm"
+        candidates = range(self.traffic_node_count) if hidden else self.dm_targets
+        pool = [i for i in candidates if i != node and not self.mesh.nodes[i].relay_only]
+        target = random.Random("target|" + key).choice(pool) if pool else None
+        sizes, weights = zip(*self.hidden_sizes)
+        data = random.Random("size|" + key).choices(sizes, weights)[0]
+        size = max(8, min(227, round(data * self.hidden_size_scale))) + 12
+        intent = hashlib.sha256(key.encode()).hexdigest()
+        tracker.offer(intent, node, target, when, size, hidden=hidden)
+
+        def emit():
+            if target is not None and not self.mesh.nodes[target].online:
+                tracker.records[intent]["unavailable_recipient"] = True
+            if dropped:
+                tracker.refuse(intent, "dropped")
+            elif target is None:
+                tracker.refuse(intent, "no_target")
+                if not hidden:
+                    self.dm_no_addressable += 1
+            elif not self.mesh.nodes[node].online:
+                tracker.refuse(intent, "unavailable_sender")
+            elif not self.mesh.nodes[node].knows_key(target):
+                tracker.refuse(intent, "no_key")
+                if not hidden:
+                    self.dm_no_key += 1
+            else:
+                refusal = {}
+                packet = self.mesh.originate(
+                    node, TEXT_MESSAGE_APP, size, kind=cls.name, destination=target,
+                    invisible=hidden or cls.invisible, want_ack=True, pki=True, refusal=refusal,
+                    payload=None if hidden or self.archive_dms else b"",
+                    prepare_object=lambda packet: tracker.compose(intent, packet),
+                    length_source="inferred_dm",
+                )
+                if packet is None:
+                    tracker.refuse(intent, refusal.get("reason", "refused"))
+                else:
+                    if not hidden:
+                        self.dm_sent[packet.id] = (node, target, self.mesh.now)
+                        if self.archive_dms:
+                            obj = self._make_object(node, packet.id, size - 12, destination=target,
+                                                    packet=packet, stream=random.Random("object|" + key))
+                            packet.payload = obj.message_hash
+                            self.objects[obj.message_hash] = obj
+                            self.text_order.append(obj.message_hash)
+                            self.class_order.setdefault("text", []).append(obj.message_hash)
+                    self._count(cls.name, node)
+        self.mesh.at(when, emit)
+
     def draw_length(self, cls, node, rng):
+        if cls.name.startswith("routing_residual_"):
+            source = "fallback" if cls.name.endswith(("route_request", "unknown")) else "calculated"
+            return int(cls.mean_bytes), source
         if getattr(self.mesh, "firmware_lengths", False) and cls.portnum == 65 and not cls.directed:
             return heartbeat_data_length(), "calculated"
         name = cls.name.removesuffix("_invisible")
@@ -912,7 +973,10 @@ class Generator:
                 return
             self._count(cls.name, node)
             return
-        peers = [p for p in radio.nodedb if p != node and self.mesh.nodes[p].online]
+        if cls.name.startswith("routing_residual_"):
+            peers = [p for p in range(self.traffic_node_count) if p != node]
+        else:
+            peers = [p for p in radio.nodedb if p != node and self.mesh.nodes[p].online]
         if not peers:
             return
         target = rng.choice(peers)
@@ -962,6 +1026,9 @@ class Generator:
             self._ordinals[slot] += 1
             key = f"v1|{self._invisible_seed_token}|{self.origin_class}|{slot}|{self._ordinals[slot]}"
             self.demand.update(f"{when!r}|{key}\n".encode())
+            if cls.name in ("hidden_dm", "dm", "pki_dm") and hasattr(self, "hidden_sizes"):
+                self._schedule_paired_dm(node, cls, when, key, dropped)
+                return
             size, source = self.draw_length(cls, node, random.Random("size|" + key))
 
         def emit(node=node, cls=cls, size=size):
@@ -1221,6 +1288,41 @@ _OBSERVED = {
                   Class("text", TEXT_MESSAGE_APP, 0.2975, 53, 20, 0.4, archived=True)),
 }
 _PROFILE_DIR = Path(__file__).with_name("profiles")
+
+
+ROUTING_RESIDUALS = ("ack", "nak_no_response", "nak_pki_unknown_pubkey",
+                     "nak_no_channel", "nak_other_key", "nak_other", "route_request", "unknown")
+
+
+def hidden_dm_mix(mix, model, nodes):
+    """Replace independent routing offers with pooled transaction and residual rates."""
+    if model.get("schema") != "sfpp-hidden-dm-v1" or model.get("nodes_count") != len(nodes):
+        raise ValueError("hidden DM model does not match node count or schema")
+    weights = model["size_weights"]
+    if not weights or any(not 8 <= int(k) <= 227 or not math.isfinite(v) or v <= 0
+                          for k, v in weights.items()):
+        raise ValueError("invalid inferred DM length distribution")
+    eligible = sum(not n.relay_only for n in nodes)
+    if eligible < 2:
+        raise ValueError("hidden DM model requires two eligible nodes")
+    rates = {"hidden_dm": model["dm_per_hour"]}
+    for kind, rate in model["residual_per_hour"].items():
+        if kind not in ROUTING_RESIDUALS:
+            raise ValueError("unknown residual routing outcome")
+        rates["routing_residual_" + kind] = rate
+    result = [cls for cls in mix if cls.name != "routing"]
+    for name, rate in rates.items():
+        if not math.isfinite(rate) or rate < 0:
+            raise ValueError("invalid inferred routing rate")
+        if rate == 0:
+            continue
+        dm = name == "hidden_dm"
+        size = 48 if dm else 29 if name.endswith(("route_request", "unknown")) else 13
+        result.append(Class(name, 1 if dm else 5, rate, size, 0, 1.0,
+                            directed=True, invisible=dm, congestion_scaled=False,
+                            node_rates=tuple((i, rate / eligible if not n.relay_only else 0)
+                                             for i, n in enumerate(nodes))))
+    return tuple(result)
 
 
 def _class_from_json(row):

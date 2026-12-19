@@ -2373,3 +2373,24 @@ Generated broadcast store-and-forward traffic assumes the firmware's primary
 heartbeat (period 900 s, secondary 0), which encodes as 13 B of Data. The run
 records this assumption. Map reports stay uplink-only; status and beacon sizes
 retain their profile fallbacks.
+
+### Hidden request model
+
+`--hidden-dm-model` loads an aggregate inference model for its matching profile
+and world size (default off). It requires `--paired-demand` and
+`--firmware-lengths`. A supplied model replaces independent routing with
+pooled hidden DM requests and separate residual routing outcomes by cause.
+The original routing class remains available when the option is absent.
+
+The schedule fixes each opaque transaction's sender, recipient, time and size
+before admission. Missing keys refuse the intended send. An offline recipient
+is recorded, and a keyed sender may still transmit. Inferred request Data
+lengths have their own distribution, plus 12 B PKC overhead;
+`--hidden-dm-size-scale` scales the Data assumption (default 1.0).
+
+Run documents include aggregate intent and admission counts, combined
+explicit/implicit acknowledgement success among composed transactions,
+explicit destination confirmation among directed transactions, NAKs,
+retry exhaustion, late confirmation and right-censoring. Independent expiry
+is unavailable in the event model. Endpoint pairs remain in memory; the
+intent hash and aggregate model are recorded for paired comparison.
