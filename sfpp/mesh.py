@@ -30,7 +30,7 @@ from .vendor import ensure_on_path
 ensure_on_path()
 
 from . import utilgate as UG
-from .wire_lengths import routing_data_length
+from .wire_lengths import routing_data_length, traceroute_payload_field_size
 from .transactions import Transactions
 
 BROADCAST = 0xFFFFFFFF
@@ -3339,6 +3339,7 @@ class Mesh:
         self.firmware_nodeinfo_direct = bool(firmware_nodeinfo_direct)
         self.firmware_pki_failure = bool(firmware_pki_failure)
         self.firmware_lengths = bool(firmware_lengths)
+        self.origin_trace_lengths = False
         self.firmware_traceroute_response = bool(firmware_traceroute_response)
         # One pending gate retry per (node, kind): the firmware keeps one send per module.
         # The value is the first refusal time, so a delayed send can report how long it waited.
@@ -6688,7 +6689,9 @@ class Mesh:
         leg = relay.route if outbound else relay.route_back
         if leg is None or len(leg) >= TRACEROUTE_MAX_HOPS:
             return
+        old_size = traceroute_payload_field_size(relay) if self.origin_trace_lengths else 0
         leg.append(rx)
+        snr_leg = None
         if self.firmware_traceroute_response:
             snr_leg = relay.route_snr if outbound else relay.route_back_snr
             if snr_leg is not None:
@@ -6696,7 +6699,16 @@ class Mesh:
         # The packet grows with every hop either leg records, which is the airtime a traceroute
         # costs; both arrays ride the same RouteDiscovery.
         recorded = len(relay.route) + len(relay.route_back or [])
-        relay.length = TRACEROUTE_BASE_BYTES + recorded * TRACEROUTE_BYTES_PER_HOP
+        if self.origin_trace_lengths:
+            length = relay.length + traceroute_payload_field_size(relay) - old_size
+            if length + MESHTASTIC_HEADER_LENGTH > MAX_LORA_PAYLOAD_LEN:
+                leg.pop()
+                if snr_leg is not None:
+                    snr_leg.pop()
+                return
+            relay.length = length
+        else:
+            relay.length = TRACEROUTE_BASE_BYTES + recorded * TRACEROUTE_BYTES_PER_HOP
 
     # ---- reply / trigger helpers (gap items 4, 5, 6, 9) --------------------------------
 
@@ -6959,10 +6971,13 @@ class Mesh:
             hop_limit = None
             want_ack = False
             priority = None
+        length = packet.length + (5 if self.origin_trace_lengths else 0)
+        if self.origin_trace_lengths and length + MESHTASTIC_HEADER_LENGTH > MAX_LORA_PAYLOAD_LEN:
+            return None
         reply = self.originate(
             rx,
             TRACEROUTE_PORTNUM,
-            packet.length,
+            length,
             kind="traceroute_reply",
             destination=packet.origin,
             request_id=packet.id,

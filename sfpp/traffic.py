@@ -656,6 +656,8 @@ class Generator:
         self.demand = hashlib.sha256()
         self._ordinals = collections.Counter()
         self.histograms = {}
+        self.length_schema = model.get("schema")
+        self.length_class_sources = model.get("class_sources", {})
         for node, classes in [(None, model.get("classes", {})), *model.get("nodes", {}).items()]:
             for name, counts in classes.items():
                 rows = sorted((int(k), int(v)) for k, v in counts.items())
@@ -730,11 +732,13 @@ class Generator:
         if getattr(self.mesh, "firmware_lengths", False) and cls.portnum == 65 and not cls.directed:
             return heartbeat_data_length(), "calculated"
         name = cls.name.removesuffix("_invisible")
-        if name in ("dm", "pki_dm"):
+        if name in ("dm", "pki_dm") and (self.length_schema != "sfpp-length-v2" or (None, name) not in self.histograms):
             name = "text"
         for key, source in ((str(node), "empirical_node"), (None, "empirical_class")):
             if (key, name) in self.histograms:
                 values, weights = self.histograms[key, name]
+                if self.length_class_sources.get(name) == "calculated":
+                    source = "calculated"
                 return rng.choices(values, weights)[0], source
         return self._size(cls, rng), "fallback"
 
@@ -1515,7 +1519,8 @@ def apply_source_fit(mesh, path, in_world=None, hop_map=None, profile=None):
     if isinstance(in_world, bool) or not isinstance(in_world, int) or not 0 < in_world <= len(mesh.nodes):
         raise ValueError(
             f"source-fit in_world {in_world!r} outside 1..{len(mesh.nodes)}")
-    data = json.loads(path.read_text())
+    from . import replay as replay_mod
+    data = replay_mod.load(path)
     if mapping is not None:
         declared = int(mapping.get("in_world_new") or 0)
         sources = [int(p["src"]) for p in data.get("packets") or []

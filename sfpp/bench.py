@@ -414,6 +414,7 @@ def _replay_text(c, row):
         kind="text",
         payload=obj.message_hash,
         destination=destination,
+        length_source=row.get("length_source"),
     )
     if packet is None:
         # An away sender composes nothing, so this text does not exist in the run.

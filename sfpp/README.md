@@ -2394,3 +2394,24 @@ explicit destination confirmation among directed transactions, NAKs,
 retry exhaustion, late confirmation and right-censoring. Independent expiry
 is unavailable in the event model. Endpoint pairs remain in memory; the
 intent hash and aggregate model are recorded for paired comparison.
+
+### Capture length models and replay frame sizes
+
+With `--paired-demand --length-model empirical`, a linked length model in the
+traffic profile supplies the default `--length-profile`. World-scoped models
+validate the profile digest, model digest, topology and ordered index map.
+Class-only models carry no world-node histograms. Existing explicit v1 length
+files remain supported. Normal-length runs keep the former profile sizes.
+
+The v4-4 model in `sfpp/fidelity-v2` uses reconstructed individual Data
+lengths and capture histograms. Each replay input is a length overlay bound
+to the existing legacy replay digest; loading it retains all packet identities,
+placements and shifted times. Its manifest identifies reused replays and masks. Origin-like traceroute samples are separated from
+accumulated routes and replies. With that model, packed route growth and
+request-ID framing contribute to subsequent frames, subject to the radio
+frame limit.
+
+The eastcoast model uses the recorded radio frame size less the 16-byte
+Meshtastic header. The replay-schedule builder's opt-in `--wire-lengths`
+also applies this correction to each selected text row, labels the recorded
+size `wire_observed`, and writes a separate `-wire` schedule.

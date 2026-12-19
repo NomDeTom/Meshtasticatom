@@ -38,6 +38,7 @@ class TextRow:
     recipient: str
     payload_len: int
     packet_id: int = None
+    length_source: str = None
 
 
 def key_hash(value):
@@ -113,7 +114,7 @@ def rank_ne_nodes(nodes):
 
 def load_sender_counts(siphon_path=DEFAULT_SIPHON):
     """Every siphon sender, with its text count and its total packet count."""
-    connection = sqlite3.connect(str(siphon_path))
+    connection = sqlite3.connect(Path(siphon_path).resolve().as_uri()+"?mode=ro&immutable=1", uri=True)
     try:
         rows = connection.execute(
             """
@@ -226,6 +227,9 @@ def write_schedule_metadata(rows, path, topology_path):
         "rows": len(rows),
         "schedule_sha256": schedule_digest(rows),
     }
+    if any(r.get("length_source") == "wire_observed" for r in rows):
+        payload["topology"]["path"] = Path(topology_path).name
+        payload["length_source"] = "wire_observed"
     schedule_sidecar(path).write_text(
         json.dumps(payload, indent=2) + "\n", encoding="utf-8"
     )
@@ -264,14 +268,14 @@ def check_schedule_world(schedule_path, topology_path):
         )
 
 
-def load_text_rows(siphon_path=DEFAULT_SIPHON, with_packet_ids=False):
+def load_text_rows(siphon_path=DEFAULT_SIPHON, with_packet_ids=False, wire_lengths=False):
     """Every text reception in the siphon, in arrival order.
 
     A row is one reception by the siphon's radio, not one text: a text heard again through another
     relay is a second row with the same sender and packet id. `with_packet_ids` also loads the
     packet id so `first_receptions` can tell them apart.
     """
-    connection = sqlite3.connect(str(siphon_path))
+    connection = sqlite3.connect(Path(siphon_path).resolve().as_uri()+"?mode=ro&immutable=1", uri=True)
     try:
         packet_column = "mp.mesh_packet_id" if with_packet_ids else "NULL"
         rows = connection.execute(
@@ -289,8 +293,9 @@ def load_text_rows(siphon_path=DEFAULT_SIPHON, with_packet_ids=False):
                 int(at_ms),
                 str(sender),
                 str(recipient),
-                int(length),
+                int(length) - 16 if wire_lengths else int(length),
                 None if packet_id is None else int(packet_id),
+                "wire_observed" if wire_lengths else None,
             )
             for at_ms, sender, recipient, length, packet_id in rows
         ]
@@ -317,7 +322,7 @@ def first_receptions(rows):
 
 
 def broadcast_node_id(siphon_path=DEFAULT_SIPHON):
-    connection = sqlite3.connect(str(siphon_path))
+    connection = sqlite3.connect(Path(siphon_path).resolve().as_uri()+"?mode=ro&immutable=1", uri=True)
     try:
         row = connection.execute(
             "SELECT id FROM MeshtasticNode WHERE hex_id = '!ffffffff' OR node_num = 4294967295"
@@ -370,6 +375,8 @@ def schedule_rows(rows, mapping, broadcast_id, ne_count, start_ms, end_ms, compo
                 "payload_len": row.payload_len,
             }
         )
+        if row.length_source:
+            out[-1]["length_source"] = row.length_source
     return out
 
 
@@ -379,7 +386,8 @@ def write_schedule(rows, path):
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(
             handle,
-            fieldnames=["t_s", "src_index", "dst_index", "payload_len"],
+            fieldnames=["t_s", "src_index", "dst_index", "payload_len"]
+            + (["length_source"] if any(r.get("length_source") for r in rows) else []),
             extrasaction="ignore",
         )
         writer.writeheader()
@@ -397,6 +405,7 @@ def read_schedule(path):
                     "src_index": int(row["src_index"]),
                     "dst_index": int(row["dst_index"]),
                     "payload_len": int(row["payload_len"]),
+                    **({"length_source": row["length_source"]} if row.get("length_source") else {}),
                 }
             )
     return rows
@@ -405,6 +414,7 @@ def read_schedule(path):
 def schedule_digest(rows):
     body = "\n".join(
         f"{row['t_s']},{row['src_index']},{row['dst_index']},{row['payload_len']}"
+        + (f",{row['length_source']}" if row.get("length_source") else "")
         for row in rows
     )
     return hashlib.sha256(body.encode()).hexdigest()
@@ -462,6 +472,7 @@ def build_inputs(
     unique=False,
     window=None,
     topology_file=None,
+    wire_lengths=False,
 ):
     nodes = load_ne_nodes(links_path, corescope_path)
     ne_count = len(nodes)
@@ -471,7 +482,7 @@ def build_inputs(
     counts = load_sender_counts(siphon_path)
     senders = rank_senders(counts)
     mapping = build_mapping(senders, ne_count, component=component)
-    rows = load_text_rows(siphon_path, with_packet_ids=unique)
+    rows = load_text_rows(siphon_path, with_packet_ids=unique, wire_lengths=wire_lengths)
     if unique:
         # The sender ranking above still counts every reception, so the same senders map to the
         # same nodes as in the standard replay and only the repeats are gone.
@@ -590,6 +601,7 @@ def main(argv=None):
         help="START_MS,END_MS: replay this window instead of the busiest 24 h (for example the "
         "standard replay's, read without its repeats)",
     )
+    parser.add_argument("--wire-lengths", action="store_true", help="use observed frame bytes less the radio header")
     args = parser.parse_args(argv)
 
     window = None if not args.window else tuple(int(v) for v in args.window.split(","))
@@ -600,10 +612,11 @@ def main(argv=None):
         unique=args.unique,
         window=window,
         topology_file=args.topology_file,
+        wire_lengths=args.wire_lengths,
     )
     report = make_report(inputs)
     out_dir = Path(args.out_dir)
-    suffix = "-unique" if args.unique else ""
+    suffix = ("-unique" if args.unique else "") + ("-wire" if args.wire_lengths else "")
     window_path = out_dir / f"eastcoast-mesh-replay-busiest24h{suffix}.csv"
     full_path = out_dir / f"eastcoast-mesh-replay-full{suffix}.csv"
     write_schedule(report["window_rows"], window_path)

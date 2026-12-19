@@ -1141,6 +1141,38 @@ def _hidden_population_mix():
     return tuple(out)
 
 
+def validate_length_model(model, data, profile, profile_name, node_count, topology):
+    if not model.get("classes") or model.get("profile") != profile_name:
+        raise ValueError("length profile does not match traffic profile")
+    if model.get("schema") == "sfpp-length-v1":
+        if model.get("nodes_count") != node_count:
+            raise ValueError("length profile does not match node count")
+        return
+    if model.get("schema") != "sfpp-length-v2" or profile is None:
+        raise ValueError("unsupported length profile schema")
+    linked = profile.get("length_model") or {}
+    if linked.get("sha256") != hashlib.sha256(data).hexdigest():
+        raise ValueError("length model digest does not match profile declaration")
+    canonical = dict(profile)
+    canonical.pop("length_model", None)
+    digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if model.get("profile_sha256") != digest:
+        raise ValueError("length model belongs to a different traffic profile")
+    if model.get("scope") == "class_only":
+        if model.get("nodes") or model.get("nodes_count") is not None:
+            raise ValueError("class-only model cannot contain world node histograms")
+        return
+    if model.get("scope") != "world" or model.get("nodes_count") != node_count or not topology:
+        raise ValueError("length model does not match world scope")
+    path = Path(topology)
+    index = path.with_name("index_map.json")
+    if (not index.is_file() or hashlib.sha256(index.read_bytes()).hexdigest() != model.get("index_map_sha256")
+            or hashlib.sha256(path.read_bytes()).hexdigest() != model.get("topology_sha256")):
+        raise ValueError("length model topology or ordered index map differs")
+    if any(not 0 <= int(n) < node_count for n in model.get("nodes", {})):
+        raise ValueError("length model node outside world")
+
+
 def _traffic_class(opts, cls):
     """One mix entry with any command-line rate override applied, per class."""
     if cls.name == "dm":
@@ -2593,7 +2625,8 @@ class Campaign:
         for kind in self.archived_kinds:
             self.archived_mask |= ARCHIVED_CLASS_BIT.get(CONTENT_CLASS.get(kind, 0), 0)
         profile_doc = (
-            T.profile_document(profile_name) if T.profile_exists(profile_name) else None
+            T.profile_document(profile_name) if T.profile_exists(profile_name)
+            and (profile_name != "eastcoast" or getattr(opts, "length_model", "normal") == "empirical") else None
         )
         scenario_world = not world and getattr(opts, "scenario", None) is not None
         profile_nodes = (
@@ -2730,14 +2763,18 @@ class Campaign:
             model = {}
             if self.length_model == "empirical":
                 path = getattr(opts, "length_profile", None)
+                if not path and profile_doc:
+                    linked = profile_doc.get("length_model", {}).get("path")
+                    if linked:
+                        path = Path(__file__).resolve().parent / linked
                 if not path:
-                    raise ValueError("empirical lengths require --length-profile")
+                    raise ValueError("empirical lengths require --length-profile or a profile model declaration")
                 data = Path(path).read_bytes()
                 model = json.loads(data)
-                if (model.get("schema") != "sfpp-length-v1" or not model.get("classes")
-                        or model.get("profile") != opts.traffic_profile
-                        or model.get("nodes_count") != (self._base_node_count or len(self.mesh.nodes))):
-                    raise ValueError("length profile does not match traffic profile and node count")
+                validate_length_model(model, data, profile_doc, opts.traffic_profile,
+                                      self._base_node_count or len(self.mesh.nodes), getattr(opts, "topology_file", None))
+                self.mesh.origin_trace_lengths = (model.get("schema") == "sfpp-length-v2"
+                                                  and "traceroute" in model["classes"])
                 self.length_hash = hashlib.sha256(data).hexdigest()
             self.mesh.length_sources = {}
             self.generator.configure_lengths(model)

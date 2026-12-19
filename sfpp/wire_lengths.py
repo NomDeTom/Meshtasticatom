@@ -17,3 +17,11 @@ def heartbeat_data_length(period=900):
     return 2 + 2 + 1 + _varint_bytes(app) + app
 
 
+def traceroute_payload_field_size(packet):
+    """Packed route and SNR arrays, framed as the Data payload."""
+    fixed = [4*len(leg or []) for leg in (packet.route, packet.route_back)]
+    snr = [sum(10 if value is None or round(value*4) < 0 else _varint_bytes(round(value*4))
+               for value in (leg or []))
+           for leg in (packet.route_snr, packet.route_back_snr)]
+    payload = sum(1 + _varint_bytes(size) + size for size in fixed + snr if size)
+    return 1 + _varint_bytes(payload) + payload if payload else 0
