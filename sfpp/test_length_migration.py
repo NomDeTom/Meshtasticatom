@@ -7,6 +7,15 @@ from sfpp import bench, campaign as C, replay
 
 
 class MigrationModes(unittest.TestCase):
+    def test_capture_is_the_default(self):
+        opts = C.build_parser().parse_args([])
+        self.assertEqual(opts.length_defaults, "capture")
+        self.assertTrue(opts.paired_demand)
+        self.assertEqual(opts.length_model, "empirical")
+        self.assertEqual(opts.replay_text_identity, "on")
+        self.assertEqual(opts.payload_free_texts, "count")
+        self.assertTrue(opts.firmware_lengths)
+
     def test_named_legacy_preserves_prior_switches(self):
         opts = C.build_parser().parse_args(["--length-defaults","legacy"])
         self.assertFalse(getattr(opts,"paired_demand",False))
@@ -49,6 +58,8 @@ class MigrationModes(unittest.TestCase):
         self.assertEqual(opts.length_model,"empirical")
         self.assertTrue(str(opts.replay).endswith("fidelity-v2/v4-4-pooled-6h-all44-slot1-pplen.json"))
         self.assertTrue(opts.hidden_dm_model.endswith("hidden-dm-v44.json"))
+        self.assertFalse(Path(opts.replay).is_absolute())
+        self.assertFalse(Path(opts.hidden_dm_model).is_absolute())
         doc=replay.load(opts.replay)
         self.assertTrue(all("sampling_ref" in r for r in doc["packets"]))
         self.assertEqual(C.check_run_coverage(6,0,doc["window"])["measured_h"],6)

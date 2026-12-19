@@ -86,7 +86,7 @@ a replayed object and filing it via the replay header.
 
 ## 2. Quick start
 
-A flat run needs nothing installed: `python3 -m sfpp.campaign --no-charts` is standard library only,
+A flat run needs nothing installed: `python3 -m sfpp.campaign --length-defaults legacy --no-charts` is standard library only,
 and so are the vendored modules it reaches for the link budget - `lib.phy`, `lib.config`,
 `lib.radio_loss`, `lib.link_model`. The test suite is stdlib apart from one case: the Batumi envelope
 check imports `lib.presets`, which needs `PyYAML` and pulls `simpy` in through `lib.node`. Without
@@ -121,7 +121,7 @@ python3 -m unittest discover -s sfpp -t . -p 'test_*.py'   # a gate, not a forma
 python3 -m pytest sfpp -q                                  # the same suite, shorter output
 
 # one scenario. JSON, statistics report and charts are all written by the run itself
-python3 -m sfpp.campaign --hours 24 --seed 1 --protocol sr --out /tmp/r/run.json
+python3 -m sfpp.campaign --length-defaults legacy --hours 24 --seed 1 --protocol sr --out /tmp/r/run.json
 
 # a swept arm, three seeds; same three outputs per block
 python3 -m sfpp.sweep --list
@@ -557,7 +557,7 @@ doing nothing.
 | `--prune-overlap` | `firmware` | retains transmissions whose end time is after the earliest outstanding start (or the airtime cutoff when none is outstanding); `legacy` keeps the old start-time filter |
 | `--retry-defer-queued` | `firmware` | defers a retransmission timer when the original packet is still in the TX queue, without consuming an attempt or enqueuing a duplicate; `legacy` keeps the old retry |
 | `--dupe-reack` | `firmware` | re-sends the ACK for a repeated addressed `want_ack` message when no ACK for that message is still in the TX queue; `legacy` keeps the old silence |
-| `--payload-free-texts` | `ignore` | excludes payload-free replay text rows from received-text metrics and labels their offered/reception/delivery counts under `baseline`; `legacy` keeps the old `None` reception |
+| `--payload-free-texts` | `count` | counts payload-free replay text packet receipts; `ignore` excludes them from received-text metrics and labels the ignored counts; `legacy` keeps the old `None` reception |
 | `--availability-key` | `fixed` | `seed` salts the per-link presence draw with the run seed (`seed|tx|rx|id`), keeping same-seed reproducibility while changing draws across seeds; `fixed` keeps the legacy seed-free key (still off by default) |
 
 Every resolved value of these flags is recorded in the run document's `opts` metadata.
@@ -2342,7 +2342,7 @@ receiver, even when it has no application payload. `traffic.text_packets`
 separates generated, replayed and combined offers and receipts. The default
 `ignore` and historical `legacy` reproduce earlier reports.
 
-With `--replay-text-identity on` (default off), visible replay texts require
+With `--replay-text-identity on` (capture default), visible replay texts require
 a stable opaque sampling_ref or capture_ref. They become synthetic text objects
 before origin callbacks and may enter SF++ archives. Use count for paired runs.
 
@@ -2363,7 +2363,7 @@ against audible interference before later PHY losses.
 
 ### Calculated firmware lengths
 
-`--firmware-lengths` (default off) sizes generated Routing ACKs and small-enum NAKs
+`--firmware-lengths` (capture default) sizes generated Routing ACKs and small-enum NAKs
 from the selected protobuf oneof, request ID and bitfield (13 B). With ACK proof
 enabled by the existing reply policy, its field adds 10 B. The model recognises an
 out-of-range incoming channel index and accounts for the 12 B PKC fallback when
@@ -2377,7 +2377,7 @@ retain their profile fallbacks.
 ### Hidden request model
 
 `--hidden-dm-model` loads an aggregate inference model for its matching profile
-and world size (default off). It requires `--paired-demand` and
+and world size (selected by capture defaults for the measured v4-4 profile). It requires `--paired-demand` and
 `--firmware-lengths`. A supplied model replaces independent routing with
 pooled hidden DM requests and separate residual routing outcomes by cause.
 The original routing class remains available when the option is absent.
@@ -2423,9 +2423,11 @@ and hidden-request defaults. Existing campaign specs name this mode, and
 explicit overrides continue to apply. Legacy replays need no sampling reference
 unless a paired-demand or text-identity option requires one.
 
-`--length-defaults capture` selects paired demand, empirical lengths, replay
+`--length-defaults capture` (the campaign CLI default) selects paired demand, empirical lengths, replay
 text identity, payload-free text counting and calculated firmware sizes. It
-requires a traffic profile declaring a bound length model. The measured v4-4
+requires a traffic profile declaring a bound length model. Use legacy mode for the
+reference and generated worlds unless a compatible profile is explicitly named.
+The measured v4-4
 profile also selects its inferred hidden-request model and resolves the
 published replay overlays and masks. Explicit switches can override these
 choices. The bench CLI accepts both modes and an explicit traffic profile;

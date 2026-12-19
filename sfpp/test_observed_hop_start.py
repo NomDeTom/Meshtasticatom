@@ -72,15 +72,15 @@ class ConfiguredHopBase(unittest.TestCase):
 
     def test_the_parser_uses_the_observed_hop_base_by_default(self):
         # The measured per-role configured hop base is the neutral default.
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.hop_assign, "observed")
         self.assertEqual(opts.hop_target_nodes, M.HopScaling.TARGET_AFFECTED_NODES)
         self.assertTrue(opts.observed_per_role_rates)
-        old = C.build_parser().parse_args(["--hop-assign", "centrality"])
+        old = C.build_parser(length_defaults="legacy").parse_args(["--hop-assign", "centrality"])
         self.assertEqual(old.hop_assign, "centrality")
 
     def test_the_opt_out_restores_the_old_base(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--no-observed-per-role-rates", "--hop-assign", "centrality"]
         )
         self.assertFalse(opts.observed_per_role_rates)

@@ -56,7 +56,7 @@ class TestGrid(unittest.TestCase):
         self.assertEqual(len(M.cells()), len(M.PRESETS) * len(M.MIRRORS))
 
     def test_every_combination_parses(self):
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         for preset, mirror in M.cells().values():
             parser.parse_args(M.cell_argv(preset, mirror, baseline=True))
             for place in M.PLACES:
@@ -64,7 +64,7 @@ class TestGrid(unittest.TestCase):
                     parser.parse_args(M.cell_argv(preset, mirror, place, servers))
 
     def test_the_baseline_arm_asks_for_no_archive(self):
-        opts = build_parser().parse_args(M.cell_argv("LONG_FAST", 1, baseline=True))
+        opts = build_parser(length_defaults="legacy").parse_args(M.cell_argv("LONG_FAST", 1, baseline=True))
         self.assertTrue(opts.baseline)
 
     def test_the_server_counts_straddle_the_router_cap(self):
@@ -124,12 +124,12 @@ class TestDuration(unittest.TestCase):
 
         At two hours a time-of-day effect and where --start-hour landed are the same reading.
         """
-        opts = build_parser().parse_args(M.cell_argv("LONG_FAST", 1, "random-any", 2))
+        opts = build_parser(length_defaults="legacy").parse_args(M.cell_argv("LONG_FAST", 1, "random-any", 2))
         self.assertGreaterEqual(opts.hours, 72)
 
     def test_the_duration_is_the_same_for_every_cell(self):
         """Duration is held fixed, not crossed - it is not one of the matrix's axes."""
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         hours = {
             parser.parse_args(M.cell_argv(preset, mirror, place, servers)).hours
             for preset, mirror in M.cells().values()
@@ -231,7 +231,7 @@ class PlacementIsolation(unittest.TestCase):
         from .campaign import build_parser, run_once
 
         report = run_once(
-            build_parser().parse_args(
+            build_parser(length_defaults="legacy").parse_args(
                 ["--hours", "2", "--nodes", "25", "--no-charts", "--traffic-profile", "neutral", "--hop-spread", *flags]
             ),
             4242,

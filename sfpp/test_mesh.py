@@ -2136,7 +2136,7 @@ class ExtraRepeats(unittest.TestCase):
     def test_the_campaign_flag_engages_the_module(self):
         from . import campaign as C
 
-        opts = C.build_parser().parse_args(["--extra-repeats"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--extra-repeats"])
         self.assertTrue(C._profile_for(opts).extra_repeats)
 
     def test_a_busy_channel_forces_the_threshold_back_to_one(self):
@@ -2356,7 +2356,7 @@ class PacketSigning(unittest.TestCase):
         """`--signed` makes the designated archives BALANCED and leaves every other node alone."""
         from .campaign import Campaign, build_parser
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             [
                 "--nodes", "12", "--servers", "2", "--signed", "--protocol", "sr",
                 "--no-charts",
@@ -2510,7 +2510,7 @@ class D1Arms(unittest.TestCase):
             "--nodes", "12", "--servers", "3", "--protocol", protocol,
             "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral",
         ] + list(extra or [])
-        return Campaign(build_parser().parse_args(args), seed)
+        return Campaign(build_parser(length_defaults="legacy").parse_args(args), seed)
 
     def test_the_pacer_is_one_frame_per_interval_and_a_window_cap(self):
         from .campaign import Pacer
@@ -2688,7 +2688,7 @@ class D1Arms(unittest.TestCase):
         """G15: the firmware's C advert carries a 16-byte capacity-4 sketch."""
         from .campaign import SR_CHECKSUM, SR_ENVELOPE, Campaign, build_parser
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "12", "--servers", "3", "--protocol", "enum",
              "--enum-advert-sketch", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
@@ -2720,7 +2720,7 @@ class D1Arms(unittest.TestCase):
         """G18: a deliberately wrong archive clock is visible in heard_ago_s."""
         from .campaign import Campaign, build_parser
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "12", "--servers", "3", "--protocol", "enum",
              "--clock-skew-ms", "5000", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
@@ -2744,7 +2744,7 @@ class D1Arms(unittest.TestCase):
     def test_an_archive_can_have_sixteen_slots_by_flag(self):
         from .campaign import Campaign, build_parser
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "12", "--servers", "1", "--protocol", "enum",
              "--archive-frame-slots", "16", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
@@ -2782,7 +2782,7 @@ class D1Arms(unittest.TestCase):
     def test_a_per_advert_salt_is_charged_and_carried(self):
         from .campaign import Campaign, build_parser
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "12", "--servers", "3", "--protocol", "sketch",
              "--short-id-salt", "per-advert", "--no-charts", "--hours", "0.1", "--traffic-profile", "neutral"]
         )
@@ -2809,7 +2809,7 @@ class D1Arms(unittest.TestCase):
     def test_a_sliding_window_run_holds_and_audits(self):
         from .campaign import build_parser, run_once
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "8", "--servers", "2", "--protocol", "sketch",
              "--bucket-mode", "window", "--window-size", "16", "--hours", "0.2",
              "--advert-interval-s", "60", "--no-charts", "--traffic-profile", "neutral"]
@@ -3363,7 +3363,7 @@ print(",".join(failed))
         from .sweep import BLOCKS
 
         known = set()
-        for action in build_parser()._actions:
+        for action in build_parser(length_defaults="legacy")._actions:
             known.update(opt.lstrip("-") for opt in action.option_strings)
         unknown = sorted({arm for arm, _, _ in BLOCKS.values()} - known)
         self.assertEqual(
@@ -3429,7 +3429,7 @@ print(",".join(failed))
         from .campaign import build_parser
         from .sweep import BLOCKS, cell_argv
 
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         dest = {}
         for action in parser._actions:
             for opt in action.option_strings:
@@ -3487,7 +3487,7 @@ print(",".join(failed))
     def test_the_traffic_block_carries_the_router_tail_and_the_polite_gate_share(self):
         from .campaign import build_parser, run_once
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--hours", "0.1", "--nodes", "24", "--no-charts", "--protocol", "none",
              "--role-mix", "all-routers", "--traffic-profile", "neutral"]
         )
@@ -3518,6 +3518,7 @@ print(",".join(failed))
                 sys.executable,
                 "-m",
                 "sfpp.campaign",
+                "--length-defaults", "legacy",
                 "--hours",
                 "1",
                 "--nodes",
@@ -3543,7 +3544,7 @@ print(",".join(failed))
         """sweep calls run_once directly, so stamping the commit in main() missed every block."""
         from .campaign import build_parser, run_once
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--hours", "1", "--nodes", "12", "--no-charts", "--protocol", "none", "--traffic-profile", "neutral"]
         )
         report = run_once(opts, seed=3)
@@ -3553,7 +3554,7 @@ print(",".join(failed))
         """p10 and p90 are the pair conclusions are drawn from, and `all` is the row that shows a trade."""
         from .campaign import build_parser, run_once
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--hours", "2", "--nodes", "18", "--text-per-hour", "0.16",
              "--no-charts", "--protocol", "none", "--traffic-profile", "neutral"]
         )
@@ -3582,7 +3583,7 @@ print(",".join(failed))
         from .report import report_one
 
         base = ["--nodes", "12", "--hours", "1", "--no-charts", "--protocol", "none", "--traffic-profile", "neutral"]
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         scaled = report_one(
             run_once(parser.parse_args(base + ["--congestion-scaling"]), seed=3)
         )
@@ -3603,7 +3604,7 @@ print(",".join(failed))
         from .campaign import build_parser, run_once
 
         base = ["--scenario", "batumi", "--protocol", "none", "--hours", "1", "--no-charts", "--traffic-profile", "neutral"]
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         locked = run_once(parser.parse_args(base + ["--role-mix", "all-routers"]), seed=11)
         self.assertEqual(locked["ground"]["locks"], ["roles", "hop-limits"])
         self.assertEqual(locked["ground"]["unlocked"], [])
@@ -3784,7 +3785,7 @@ print(",".join(failed))
 
         readme = _manual()
         choices = None
-        for action in build_parser()._actions:
+        for action in build_parser(length_defaults="legacy")._actions:
             if "--profile" in action.option_strings:
                 choices = set(action.choices)
         self.assertEqual(choices, set(M.VERSIONS) | {"legacy"})
@@ -3833,7 +3834,7 @@ class TextDeliveryPaths(unittest.TestCase):
     def _report(self, protocol="sr", hours=6, seed=4242):
         from .campaign import build_parser, run_once
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             [
                 "--nodes", "20", "--topology", "line", "--no-link-shadowing",
                 "--no-hop-spread", "--hop-limit", "3", "--servers", "7",
@@ -3892,7 +3893,7 @@ class TextDeliveryPaths(unittest.TestCase):
         """
         from .campaign import Campaign, build_parser
 
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "4", "--servers", "1", "--protocol", "chain", "--hours", "0.1", "--no-charts", "--traffic-profile", "neutral"]
         )
         c = Campaign(opts, seed=3)

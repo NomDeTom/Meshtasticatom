@@ -6,7 +6,7 @@ from .campaign import Campaign, build_parser
 
 
 def _campaign(*extra):
-    opts = build_parser().parse_args(
+    opts = build_parser(length_defaults="legacy").parse_args(
         [
             "--nodes", "8", "--area", "1000", "--servers", "1",
             "--protocol", "enum", "--hours", "0.05", "--no-charts",

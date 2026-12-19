@@ -8,7 +8,7 @@ from .campaign import build_parser, run_once
 
 class ClientRecovery(unittest.TestCase):
     def test_a_returning_client_recovers_a_missed_text(self):
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             [
                 "--nodes", "8",
                 "--area", "1000",
@@ -35,7 +35,7 @@ class ClientRecovery(unittest.TestCase):
         self.assertGreater(client["reply_bytes"], 0)
 
     def test_the_claim_rule_lets_one_archive_answer(self):
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             [
                 "--nodes", "10",
                 "--area", "1000",
@@ -60,7 +60,7 @@ class ClientRecovery(unittest.TestCase):
         self.assertEqual(report["sfpp"]["duplicate_serves"], 0)
 
     def test_a_lying_archive_shows_up_in_placement_error(self):
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             [
                 "--nodes", "8",
                 "--area", "1000",

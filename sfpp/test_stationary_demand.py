@@ -103,7 +103,7 @@ class LongTrialSpec(unittest.TestCase):
     def test_floor_arms_differ_only_by_the_floor_and_run_36_hours_without_a_replay(self):
         root = Path(__file__).resolve().parent / "campaigns"
         spec = json.loads((root / "v44m-test2-stationary.json").read_text())
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         for cell, flags in spec["cells"].items():
             for lead in ("packet-m150-s100", "presence-m200-s100"):
                 on = vars(parser.parse_args(spec["base"] + flags + spec["arms"][f"{lead}-floor-on"]))

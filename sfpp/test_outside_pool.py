@@ -138,7 +138,7 @@ class OutsidePoolSpec(unittest.TestCase):
 
     def test_variant_cells_use_their_night_replay_for_replay_and_source_fit(self):
         spec = self._spec()
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         base = load(LOAD_BASE)
         for cell, flags in spec["cells"].items():
             replay = flags[flags.index("--replay") + 1]

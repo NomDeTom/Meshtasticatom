@@ -663,7 +663,7 @@ BATCHES = {
 
 def run_block(name, seeds, out_dir, grid=None, allow_dirty=False, allow_python_decoder=False):
     arm, values, extra = BLOCKS[name]
-    parser = build_parser()
+    parser = build_parser(length_defaults="legacy")
     results = []
     for value in values:
         for seed in seeds:

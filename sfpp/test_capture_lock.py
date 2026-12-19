@@ -160,9 +160,9 @@ class CaptureLockPredicate(unittest.TestCase):
         self.assertTrue(_survives(mesh, frames[2], frames, powers))
 
     def test_cli_and_build_accept_the_flag(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.capture_lock, "consistent")
-        opts = C.build_parser().parse_args(["--capture-lock", "legacy"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--capture-lock", "legacy"])
         self.assertEqual(opts.capture_lock, "legacy")
         self.assertEqual(_mesh().capture_lock, "consistent")
         with self.assertRaises(ValueError):

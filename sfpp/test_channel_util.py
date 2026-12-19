@@ -71,28 +71,28 @@ class ChannelUtil(unittest.TestCase):
 
 class RxBusyOptions(unittest.TestCase):
     def test_the_default_is_legacy_and_the_dial_is_validated(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.rx_busy_mode, "legacy")
         self.assertEqual(opts.rx_crc_share, 0.0)
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "0.5"]
         )
         self.assertEqual(opts.rx_busy_mode, "firmware-split")
         self.assertEqual(opts.rx_crc_share, 0.5)
         with self.assertRaises((SystemExit, ValueError)):
-            C.build_parser().parse_args(["--rx-crc-share", "1.5"])
+            C.build_parser(length_defaults="legacy").parse_args(["--rx-crc-share", "1.5"])
         with self.assertRaises(ValueError):
             _pair(rx_busy_mode="firmware-split", rx_crc_share=1.5)
         for argv in (["--rx-busy-mode", "legacy", "--rx-crc-share", "1.0"],
                      ["--rx-crc-share", "0.5"]):
-            opts = C.build_parser().parse_args(argv)
+            opts = C.build_parser(length_defaults="legacy").parse_args(argv)
             with self.assertRaisesRegex(ValueError, "inert.*legacy"):
                 C.validate_rx_busy_options(opts)
         with self.assertRaisesRegex(ValueError, "inert.*legacy"):
             _pair(rx_busy_mode="legacy", rx_crc_share=0.5)
-        C.validate_rx_busy_options(C.build_parser().parse_args(
+        C.validate_rx_busy_options(C.build_parser(length_defaults="legacy").parse_args(
             ["--rx-busy-mode", "legacy"]))
-        C.validate_rx_busy_options(C.build_parser().parse_args(
+        C.validate_rx_busy_options(C.build_parser(length_defaults="legacy").parse_args(
             ["--rx-busy-mode", "firmware-split", "--rx-crc-share", "1.0"]))
 
 

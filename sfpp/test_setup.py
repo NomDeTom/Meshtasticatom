@@ -15,7 +15,7 @@ def opts(*args):
     args = list(args)
     if "--traffic-profile" not in args:
         args += ["--traffic-profile", "neutral"]
-    return build_parser().parse_args(args)
+    return build_parser(length_defaults="legacy").parse_args(args)
 
 
 class OverrideRefusal(unittest.TestCase):
@@ -172,7 +172,7 @@ class Flags(unittest.TestCase):
     def test_every_sfpp_switch_is_in_the_sfpp_help_group(self):
         from .campaign import build_parser
 
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         group = next(g for g in parser._action_groups if g.title == "SF++ protocol")
         shown = {o for action in group._group_actions for o in action.option_strings}
         self.assertEqual(

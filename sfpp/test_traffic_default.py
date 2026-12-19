@@ -8,7 +8,7 @@ from sfpp import traffic
 
 class NeutralDefault(unittest.TestCase):
     def test_parser_defaults_are_the_measured_profile(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.traffic_profile, "default")
         self.assertFalse(opts.traffic_profile_named)
         self.assertTrue(opts.no_congestion_scaling)
@@ -17,11 +17,11 @@ class NeutralDefault(unittest.TestCase):
         self.assertIsNone(opts.text_per_hour)
         # The CLI keeps `default`; Campaign resolves it to `neutral` at fit time when it does
         # not fit the world.
-        self.assertEqual(C.resolve_defaults(C.build_parser().parse_args([])).traffic_profile,
+        self.assertEqual(C.resolve_defaults(C.build_parser(length_defaults="legacy").parse_args([])).traffic_profile,
                          "default")
         self.assertEqual(
             C.resolve_defaults(
-                C.build_parser().parse_args(["--topology", "uniform"])
+                C.build_parser(length_defaults="legacy").parse_args(["--topology", "uniform"])
             ).traffic_profile,
             "default",
         )
@@ -56,14 +56,14 @@ class NeutralDefault(unittest.TestCase):
         self.assertEqual({c.name for c in mix}, {"position", "telemetry", "nodeinfo", "text", "dm"})
 
     def test_text_rate_override_wins_over_the_role_table(self):
-        opts = C.build_parser().parse_args(["--text-per-hour", "0.16"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--text-per-hour", "0.16"])
         mix = [C._traffic_class(opts, c) for c in traffic.mix_for_profile("default")]
         text = next(c for c in mix if c.name == "text")
         self.assertAlmostEqual(text.per_hour, 0.16)
         self.assertEqual(text.role_rates, ())
 
     def test_a_measured_directed_class_can_be_dropped(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--drop-class", "nodeinfo_directed,traceroute,neighbourinfo_nolora"])
         self.assertEqual(opts.drop_class,
                          [["nodeinfo_directed", "traceroute", "neighbourinfo_nolora"]])
@@ -106,13 +106,13 @@ class NeutralDefault(unittest.TestCase):
         self.assertEqual(traffic.default_profile_for_world(str(reference)), "neutral")
         # The parsed option is still `default`; only the fit changes it.
         opts = C.resolve_defaults(
-            C.build_parser().parse_args(["--topology-file", str(reference)])
+            C.build_parser(length_defaults="legacy").parse_args(["--topology-file", str(reference)])
         )
         self.assertEqual(opts.traffic_profile, "default")
 
     def test_a_named_default_profile_is_not_overridden(self):
         opts = C.resolve_defaults(
-            C.build_parser().parse_args(
+            C.build_parser(length_defaults="legacy").parse_args(
                 ["--topology", "uniform", "--traffic-profile", "default"]
             )
         )
@@ -120,7 +120,7 @@ class NeutralDefault(unittest.TestCase):
         self.assertTrue(opts.traffic_profile_named)
 
     def test_a_named_default_is_refused_on_a_generated_world(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "6", "--hours", "0.01", "--no-charts", "--protocol", "none",
              "--traffic-profile", "default"]
         )
@@ -128,7 +128,7 @@ class NeutralDefault(unittest.TestCase):
             C.Campaign(opts, 1)
 
     def test_a_direct_generated_campaign_resolves_neutral(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "6", "--hours", "0.01", "--no-charts", "--protocol", "none"]
         )
         campaign = C.Campaign(opts, 1)

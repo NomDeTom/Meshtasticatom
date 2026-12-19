@@ -63,7 +63,7 @@ class HiddenOverlay(unittest.TestCase):
         self.assertEqual(scenario.links, links)
         self.assertEqual(len(scenario.points), 290)
         self.assertEqual(rng.getstate(), before)
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         opts = parser.parse_args([])
         self.assertIsNone(opts.hidden_population_scale)
         C.validate_hidden_population_options(opts)
@@ -187,7 +187,7 @@ class HiddenPopulationSpec(unittest.TestCase):
         self.assertEqual(set(arms), {
             f"{lead}-{tag}" for lead in LEADS for tag in TAGS})
         self.assertEqual(len(arms) * len(spec["cells"]) * len(SEEDS), 210)
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         for cell, cflags in spec["cells"].items():
             for lead in LEADS:
                 for tag in TAGS:

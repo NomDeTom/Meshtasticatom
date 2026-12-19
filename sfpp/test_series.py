@@ -51,7 +51,7 @@ def run(hours_override=3, **flags):
             "--hop-assign", "centrality", "--no-charts"]
     for key, value in flags.items():
         argv += [f"--{key.replace('_', '-')}"] + ([] if value is True else [str(value)])
-    return run_once(build_parser().parse_args(argv), 77)
+    return run_once(build_parser(length_defaults="legacy").parse_args(argv), 77)
 
 
 class Inertness(unittest.TestCase):

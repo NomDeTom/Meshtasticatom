@@ -131,9 +131,9 @@ class BusyUnionScenarios(unittest.TestCase):
         self.assertEqual(sum(node.util_ring), 100.0)
 
     def test_the_cli_and_build_accept_the_flag(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.busy_union, "exact")
-        opts = C.build_parser().parse_args(["--busy-union", "legacy"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--busy-union", "legacy"])
         self.assertEqual(opts.busy_union, "legacy")
         self.assertEqual(_mesh(busy_union="exact").busy_union, "exact")
         with self.assertRaises(ValueError):

@@ -381,7 +381,7 @@ def _write_replay(path, packets, span_s=2.0):
 def _replay_campaign(tmpdir, packets, hours=0.0006):
     path = Path(tmpdir) / "replay.json"
     _write_replay(path, packets, span_s=max(2.0, hours * 3600.0))
-    opts = C.build_parser().parse_args([
+    opts = C.build_parser(length_defaults="legacy").parse_args([
         "--nodes", "4", "--area", "1000", "--min-dist", "10",
         "--servers", "1", "--protocol", "none", "--hours", str(hours),
         "--no-charts", "--traffic-profile", "neutral",

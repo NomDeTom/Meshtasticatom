@@ -87,7 +87,7 @@ class ReplayTextPayload(unittest.TestCase):
         self.assertIn(None, c.heard_text[0])
 
     def test_cli_flag_defaults_to_ignore_and_accepts_legacy(self):
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         opts = parser.parse_args(["--payload-free-texts", "legacy"])
         self.assertEqual(opts.payload_free_texts, "legacy")
         self.assertEqual(parser.parse_args([]).payload_free_texts, "ignore")

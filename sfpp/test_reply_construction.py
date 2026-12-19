@@ -25,7 +25,7 @@ def _mesh(**kwargs):
 
 class Defaults(unittest.TestCase):
     def test_all_levers_default_off(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         for name in (
             "firmware_reply_construction",
             "firmware_nodeinfo_suppression",
@@ -217,8 +217,8 @@ class CalculatedLengths(unittest.TestCase):
     HEARTBEAT = bytes.fromhex("08411207080222030884074801")
 
     def test_parser_defaults_off(self):
-        self.assertFalse(C.build_parser().parse_args([]).firmware_lengths)
-        self.assertTrue(C.build_parser().parse_args(["--firmware-lengths"]).firmware_lengths)
+        self.assertFalse(C.build_parser(length_defaults="legacy").parse_args([]).firmware_lengths)
+        self.assertTrue(C.build_parser(length_defaults="legacy").parse_args(["--firmware-lengths"]).firmware_lengths)
 
     def test_selected_routing_oneof_with_proof(self):
         self.assertEqual(routing_data_length(35, proof=True), len(self.PROVEN_NAK))

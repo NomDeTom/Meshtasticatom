@@ -65,12 +65,12 @@ class DropClass(unittest.TestCase):
 
 class Parser(unittest.TestCase):
     def test_a_comma_list_is_flattened(self):
-        opts = C.build_parser().parse_args(["--drop-class", "position,telemetry"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--drop-class", "position,telemetry"])
         self.assertEqual(opts.drop_class, [["position", "telemetry"]])
 
     def test_an_unknown_class_is_a_parser_error(self):
         with self.assertRaises(SystemExit):
-            C.build_parser().parse_args(["--drop-class", "position,bogus"])
+            C.build_parser(length_defaults="legacy").parse_args(["--drop-class", "position,bogus"])
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ class TestGrid(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
     def test_every_combination_parses(self):
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         for _, mesh_flags in D.MESHES:
             for _, rival_flags in D.RIVALS:
                 for _, archive_flags in D.archives():
@@ -109,7 +109,7 @@ class TestReproducesBaseline(unittest.TestCase):
         hop_flag = self.flags_for("hop-scaling-80")[0]
         congestion_flag = self.flags_for("congestion-80")[0]
         self.assertNotEqual(hop_flag, congestion_flag)
-        parser = build_parser()
+        parser = build_parser(length_defaults="legacy")
         hop = parser.parse_args(D.TRAFFIC + self.flags_for("hop-scaling-80"))
         congestion = parser.parse_args(D.TRAFFIC + self.flags_for("congestion-80"))
         # Moving one arm must leave the other at its base default, or the cross is measuring

@@ -52,6 +52,15 @@ class GoldenCompare(unittest.TestCase):
         new["opts"]["out"] = "/tmp/other/golden.json"
         self.assertEqual(G.diff_docs(stored, new), [])
 
+    def test_fingerprint_ignores_only_bookkeeping(self):
+        stored = self._base()
+        new = copy.deepcopy(stored)
+        new["opts"]["out"] = "different.json"
+        new["stamp"]["commit"] = "bbb"
+        self.assertEqual(G.fingerprint(stored), G.fingerprint(new))
+        new["traffic"]["counts"][0] += 1
+        self.assertNotEqual(G.fingerprint(stored), G.fingerprint(new))
+
     def test_a_measurement_difference_is_reported(self):
         stored = self._base()
         new = copy.deepcopy(stored)

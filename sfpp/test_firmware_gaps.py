@@ -28,7 +28,7 @@ def _mesh(**kwargs):
 
 class Defaults(unittest.TestCase):
     def test_the_floor_and_relay_dedup_default_on_and_relay_retx_off(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertTrue(opts.position_floor)
         self.assertTrue(opts.position_relay_dedup)
         self.assertFalse(opts.firmware_relay_retx)
@@ -468,9 +468,9 @@ class PositionFloorAndDedup(unittest.TestCase):
             self.assertEqual(mesh.stats["position_dedup_drops"], expected, share)
 
     def test_the_share_flag_reaches_the_mesh(self):
-        opts = C.build_parser().parse_args(["--position-relay-dedup-share", "0.25"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--position-relay-dedup-share", "0.25"])
         self.assertEqual(opts.position_relay_dedup_share, 0.25)
-        self.assertEqual(C.build_parser().parse_args([]).position_relay_dedup_share, 1.0)
+        self.assertEqual(C.build_parser(length_defaults="legacy").parse_args([]).position_relay_dedup_share, 1.0)
 
     def test_a_deduped_position_still_reports_the_hearing(self):
         mesh = _mesh(firmware_position_floor=False)

@@ -68,6 +68,20 @@ def _ignored(path):
     return path == ("opts", "out")
 
 
+def fingerprint(doc):
+    """Hash all deterministic fields using the same exclusions as the comparator."""
+    def filtered(value, path=()):
+        if isinstance(value, dict):
+            return {key: filtered(item, path + (key,)) for key, item in value.items()
+                    if not _ignored(path + (key,))}
+        if isinstance(value, list):
+            return [filtered(item, path + (i,)) for i, item in enumerate(value)]
+        return value
+
+    data = json.dumps(filtered(doc), sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
 def _fmt_path(path):
     out = ""
     for part in path:

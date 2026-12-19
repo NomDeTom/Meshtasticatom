@@ -51,7 +51,7 @@ class Spec(unittest.TestCase):
 
 class CampaignCapacity(unittest.TestCase):
     def _campaign(self, *args):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--hours", "0.01", "--nodes", "8", "--area", "1000", "--min-dist", "20",
              "--no-charts", "--traffic-profile", "neutral", *args]
         )
@@ -91,7 +91,7 @@ class BenchSwitch(unittest.TestCase):
 
 class MvpPrecedence(unittest.TestCase):
     def _opts(self, *args):
-        return C.build_parser().parse_args(["--mvp", *args])
+        return C.build_parser(length_defaults="legacy").parse_args(["--mvp", *args])
 
     def test_mvp_turns_window_aware_on(self):
         opts = C.apply_mvp(self._opts())

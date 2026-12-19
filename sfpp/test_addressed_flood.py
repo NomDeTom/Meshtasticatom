@@ -21,7 +21,7 @@ def _topology(directory, nodes, links):
 
 
 def _campaign(directory, nodes, links, *flags):
-    args = C.build_parser().parse_args(
+    args = C.build_parser(length_defaults="legacy").parse_args(
         [
             "--topology-file",
             _topology(directory, nodes, links),
@@ -173,11 +173,11 @@ class AddressedFlood(unittest.TestCase):
 
 class Selection(unittest.TestCase):
     def test_hop_by_hop_stays_the_default(self):
-        opts = C.build_parser().parse_args(["--protocol", "enum"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--protocol", "enum"])
         self.assertEqual(opts.dm_transport, "hop-by-hop")
 
     def test_flood_is_selectable_by_name(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--protocol", "enum", "--dm-transport", "flood"]
         )
         self.assertEqual(opts.dm_transport, "flood")

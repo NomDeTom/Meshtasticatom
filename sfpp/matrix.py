@@ -144,7 +144,7 @@ def run_cell(name, preset, mirror, seeds, out_dir, tag=None, shard=None):
 
     `tag` names a shard's file; without it merged artifacts overwrite and one seed wears the cell.
     """
-    parser = build_parser()
+    parser = build_parser(length_defaults="legacy")
     results = []
     chosen = arms()
     if shard:

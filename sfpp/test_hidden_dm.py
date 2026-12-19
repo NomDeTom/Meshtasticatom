@@ -109,7 +109,7 @@ class HiddenTransactions(unittest.TestCase):
             path.write_text(json.dumps(dict(schema="sfpp-hidden-dm-v1", nodes_count=4,
                                             profile_sha256=digest, size_weights={"48": 1},
                                             dm_per_hour=2, residual_per_hour={"ack": 1})))
-            opts = C.build_parser().parse_args([
+            opts = C.build_parser(length_defaults="legacy").parse_args([
                 "--nodes", "4", "--area", "1000", "--min-dist", "10", "--servers", "1",
                 "--protocol", "none", "--hours", ".001", "--no-charts", "--traffic-profile",
                 "neutral", "--paired-demand", "--firmware-lengths", "--dm-per-hour", "0.1",

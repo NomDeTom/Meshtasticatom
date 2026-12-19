@@ -16,7 +16,7 @@ class _Object:
 
 
 def _opts(extra=()):
-    return C.build_parser().parse_args(
+    return C.build_parser(length_defaults="legacy").parse_args(
         [
             "--protocol",
             "enum",

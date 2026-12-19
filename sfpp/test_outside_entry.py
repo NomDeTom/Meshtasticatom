@@ -72,7 +72,7 @@ class _Gen:
 
 class OutsideEntryMode(unittest.TestCase):
     def test_parser_default_is_replay_and_accepts_hop0_and_direct(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         self.assertEqual(parser.parse_args([]).outside_entry_mode, "replay")
         for mode in ("hop0", "direct"):
             opts = parser.parse_args(["--outside-entry-mode", mode])
@@ -252,7 +252,7 @@ class OutsideEntryMode(unittest.TestCase):
         self.assertEqual(spec["base"], base["base"])
         self.assertEqual(spec["cells"], base["cells"])
         self.assertEqual(len(spec["arms"]), 9)
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         for lead, flags in base["arms"].items():
             for mode in ("replay", "hop0", "direct"):
                 arm = lead + "-" + mode
