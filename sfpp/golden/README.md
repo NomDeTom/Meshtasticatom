@@ -60,3 +60,11 @@ the documents with `check_golden.py run`, refresh the sha256/byte entries in
   `3cc1c472d0602bb0c76a8f239ac87cb7d0d1f2ca`. The old documents are kept gzipped under
   `sfpp/golden/legacy/`; the `legacy` flags reproduce them exactly apart from the newly
   recorded resolved `opts` keys.
+
+- **2026-12-19 — capture length defaults.** The measured v4-4 capture default golden
+  uses the invisible-scale 1.0 packet m1.25 cell with seeds 23 and 29, generated
+  on Actions from commit `7482f56481607c529241cde5f20bcbe7ffba8192`. `capture-manifest.json`
+  anchors the inputs and hashes all deterministic run fields, excluding only
+  the same bookkeeping fields as the document comparator. The v4-3 golden
+  documents and the earlier legacy checks remain byte-identical, using the
+  named legacy length mode. The three capture calibration sets are a new sample.

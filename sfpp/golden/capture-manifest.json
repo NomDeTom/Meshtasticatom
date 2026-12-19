@@ -1,0 +1,23 @@
+{
+  "schema": "sfpp-capture-golden-v1",
+  "date": "2026-12-19",
+  "commit": "7482f56481607c529241cde5f20bcbe7ffba8192",
+  "spec": "sfpp/campaigns/v44m-invisible-dial-capture-lengths.json",
+  "cell": "v44m-r1",
+  "arm": "packet-m125-s100",
+  "inputs": {
+    "sfpp/campaigns/v44m-invisible-dial-capture-lengths.json": "27bed598ae00900eed6fb56de07c79896347c4714393a6e0982c7eb0e2c4ba6d",
+    "sfpp/worlds/275_westcoast-v4-4/topology.json": "40de0af9ec7dd25b33aa5ff299c48f13dae40df93090e7899192810492caa227",
+    "sfpp/worlds/275_westcoast-v4-4/index_map.json": "4989e22e2b3a3e535d250ee93137ff5f8796e2a7d98496b47a27be69b4a37f59",
+    "sfpp/fidelity-v2/v4-4-pooled-6h-all44-slot1-pplen.json": "1a9e9d8662ce6102c4fd2b578f404ae433b300b591932e9be9e182e18d68e73d",
+    "sfpp/fidelity/v4-4-pooled-6h-all44-slot1-legacy.json": "3c4441a1cb49216c55c33f439cf1d3c2e62d2b73b33807a104d611ebb681fb9c",
+    "sfpp/fidelity/fidelity-mask-all.json": "980ef81751d05117c7c9f5823fde46c3944d5a042e2b2be9dd01640cf6682756",
+    "sfpp/fidelity-v2/westcoast-v4-4-length-model.json": "8ffd7b153c5f13e451d0738198b8a8efbb5db435f9d1d18a39ee8b77f4146e59",
+    "sfpp/profiles/westcoast-v4-4-relays-measured.json": "1db3abcbc1fe2f8b5f30cf7c5948144e1bb2212975286caa074028f6fa0df279",
+    "sfpp/profiles/hidden-dm-v44.json": "8cc54dec7fe9c0025e031ccc1aa6c115991ada1373d40f7d681bc3b7635dd616"
+  },
+  "runs": {
+    "23": "8289b4f446d92e574afd25f270b27e1d1123aca623d26fca51f44a30c6b9ae18",
+    "29": "95c4803613be670fb4993bedaa1f08f4eb15ce8207c73b316404593e88c7fc9e"
+  }
+}

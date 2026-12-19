@@ -13,6 +13,9 @@ class GoldenManifest(unittest.TestCase):
     def test_the_stored_golden_and_manifest_verify(self):
         self.assertEqual(G.verify_manifest(), [])
 
+    def test_capture_golden_manifest_verifies(self):
+        self.assertEqual(G.verify_capture_manifest(), [])
+
     def test_the_stored_goldens_pair_with_themselves(self):
         manifest = G.load_json(G.MANIFEST)
         for seed in manifest["seeds"]:

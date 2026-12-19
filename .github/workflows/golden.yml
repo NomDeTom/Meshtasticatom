@@ -134,7 +134,8 @@ jobs:
           python3 - <<'PY'
           import json, os
           from pathlib import Path
-          from sfpp.golden.check_golden import fingerprint, find_produced
+          from sfpp.golden.check_golden import (CAPTURE_MANIFEST, fingerprint, find_produced,
+                                               load_json, verify_capture_manifest)
           root = Path(os.environ["RUNNER_TEMP"])
           seed = int(os.environ["SEED"])
           matches = find_produced(root / "capture-golden", "v44m-r1", seed)
@@ -143,7 +144,10 @@ jobs:
           assert doc["opts"]["length_defaults"] == "capture"
           assert doc["opts"]["payload_free_texts"] == "count"
           assert doc["decoder"] == "native" and doc["stamp_ok"] and not doc["dirty"]
+          assert not verify_capture_manifest()
+          manifest = load_json(CAPTURE_MANIFEST)
           result = {"seed": seed, "sha256": fingerprint(doc)}
+          assert result["sha256"] == manifest["runs"][str(seed)], f"capture golden differs for seed {seed}"
           (root / "capture-golden-fingerprint.json").write_text(json.dumps(result) + "\n")
           PY
       - uses: actions/upload-artifact@v4
