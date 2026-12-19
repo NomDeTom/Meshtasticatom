@@ -54,17 +54,121 @@ def load(path):
     return replay
 
 
-def _schedule(generator, duration_ms, keep):
-    data = generator.replay
-    start = data["window"][0]
+def _finite_window(window, what):
+    if (not isinstance(window, (list, tuple)) or len(window) != 2
+            or not all(isinstance(t, (int, float)) and not isinstance(t, bool)
+                       and math.isfinite(t) for t in window)
+            or window[1] <= window[0]):
+        raise ValueError(f"{what} needs a finite coverage window with an end after its start")
+    return float(window[0]), float(window[1])
+
+
+def _window_ns(window, what):
+    start, end = _finite_window(window, what)
+    return start, round((end - start) * 1_000_000_000)
+
+
+def tile_count(spec, span_s, hours):
+    """The tile count for --replay-tile: a positive integer, or `auto` to cover the run."""
+    if spec == "auto":
+        return max(1, math.ceil(hours * 3600.0 / span_s - 1e-9))
+    if not isinstance(spec, int) or isinstance(spec, bool) or spec < 1:
+        raise ValueError(f"--replay-tile needs a positive integer or auto, not {spec!r}")
+    return spec
+
+
+def tile_mask(data, count):
+    """Repeat an observer mask `count` times; spans clipped to the window, half-open, merged.
+
+    `data` is {"window": [start, end], "mask": {observer: [[a, b], ...]}}. Times are held as
+    integer nanoseconds from the window start, so a span running over a seam merges exactly.
+    """
+    start, span = _window_ns(data.get("window"), "observer mask")
+    mask = data.get("mask")
+    if not isinstance(mask, dict):
+        raise ValueError("observer mask must declare a mapping of observer to spans")
+    out = {}
+    for observer, spans in mask.items():
+        if not isinstance(spans, (list, tuple)):
+            raise ValueError("observer spans must be a list")
+        clipped = []
+        for interval in spans:
+            if (not isinstance(interval, (list, tuple)) or len(interval) != 2
+                    or not all(isinstance(t, (int, float)) and math.isfinite(t) for t in interval)
+                    or interval[1] < interval[0]):
+                raise ValueError("observer span needs a finite start and an end not before it")
+            a = max(0, round((interval[0] - start) * 1_000_000_000))
+            b = min(span, round((interval[1] - start) * 1_000_000_000))
+            if a < b:
+                clipped.append((a, b))
+        clipped.sort()
+        merged = []
+        for tile in range(count):
+            for a, b in clipped:
+                a, b = a + tile * span, b + tile * span
+                if merged and a <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], b)
+                else:
+                    merged.append([a, b])
+        out[observer] = [[start + a / 1e9, start + b / 1e9] for a, b in merged]
+    return dict(data, window=[start, start + count * span / 1e9], mask=out)
+
+
+def occurrence_ref(packet):
+    """The reference for a row's own draws: its tile occurrence, else its capture sampling ref."""
+    return packet.get("occurrence_ref") or packet["sampling_ref"]
+
+
+def tile_replay(data, count):
+    """Repeat a replay `count` times back to back; tile 0 is the replay unchanged.
+
+    Later tiles copy the rows inside the window with their capture identity (sampling ref, source,
+    host, position key) intact, plus a `when_ms` and an `occurrence_ref` derived from the base ref,
+    tile and copy ordinal for the row's own demand, text and clone draws.
+    """
+    start, span = _window_ns(data.get("window"), "replay")
+    span_ms = span / 1e6
+    base, ordinals = [], {}
     for row, packet in enumerate(data["packets"]):
+        when = round((packet["t"] - start) * 1000.0, 6)
+        if not 0.0 <= when < span_ms:
+            continue
+        key = _capture_identity_key(packet)
+        ordinals[key] = ordinals.get(key, -1) + 1
+        base.append((when, packet, key, ordinals[key]))
+    packets = list(data["packets"])
+    for tile in range(1, count):
+        for when, packet, key, ordinal in base:
+            copy = dict(packet, when_ms=when + tile * span / 1e6)
+            copy["occurrence_ref"] = hashlib.sha256(
+                f"replay-occurrence-v1|{key}|{tile}|{ordinal}".encode()).hexdigest()
+            packets.append(copy)
+    mask = tile_mask({"window": data["window"], "mask": data.get("mask") or {}}, count)
+    out = dict(data, window=mask["window"], mask=mask["mask"], packets=packets)
+    out["replay_tile"] = {"count": count, "span_ms": span_ms, "base_rows": len(base)}
+    return out
+
+
+def occurrences(data, duration_ms):
+    """(when_ms, row, packet) for every replay row inside [0, duration_ms), in row order."""
+    start = data["window"][0]
+    span_ms = (data.get("replay_tile") or {}).get("span_ms")
+    for row, packet in enumerate(data["packets"]):
+        when = packet.get("when_ms")
+        if when is None:
+            when = round((packet["t"] - start) * 1000.0, 6)
+            if span_ms is not None and when >= span_ms:
+                continue
+        if 0.0 <= when < duration_ms:
+            yield when, row, packet
+
+
+def _schedule(generator, duration_ms, keep):
+    for when, row, packet in occurrences(generator.replay, duration_ms):
         if not keep(packet):
             continue
-        when = round((packet["t"] - start) * 1000.0, 6)
-        if when < 0.0 or when >= duration_ms:
-            continue
         if getattr(generator, "demand", None) is not None:
-            token = (when, packet["src"], packet["portnum"], packet.get("dst"), packet["sampling_ref"])
+            token = (when, packet["src"], packet["portnum"], packet.get("dst"), occurrence_ref(packet))
             generator.demand.update((repr(token) + "\n").encode())
         generator.mesh.at(
             when,
@@ -199,7 +303,7 @@ def apply_orphan_tail_hop(replay_doc, hop_limit, entry_map):
 def _invisible_clone_key(packet):
     """Stable capture identity for a replay row, independent of mutable row fields and order."""
     if packet.get("sampling_ref"):
-        return "invisible-replay-v2|" + packet["sampling_ref"]
+        return "invisible-replay-v2|" + occurrence_ref(packet)
     return "invisible-replay-v1|%s|%s|%s" % (
         packet.get("source_id"), packet.get("capture_packet_id"), packet.get("t"))
 
@@ -227,13 +331,8 @@ def _invisible_clones(scale, packet):
 def _schedule_invisible_outside(generator, duration_ms, scale):
     if scale <= 0.0:
         return
-    data = generator.replay
-    start = data["window"][0]
-    for row, packet in enumerate(data["packets"]):
+    for when, _row, packet in occurrences(generator.replay, duration_ms):
         if not _outside_row(packet):
-            continue
-        when = round((packet["t"] - start) * 1000.0, 6)
-        if when < 0.0 or when >= duration_ms:
             continue
         for _copy in range(_invisible_clones(scale, packet)):
             generator.mesh.at(
@@ -293,7 +392,7 @@ def emit(generator, packet, replay_row=None, invisible=False):
         position_fields["position_change_share"] = packet.get("position_change_share")
     if (kind == "text" and not invisible and origin_class != "hidden"
             and getattr(generator, "replay_text_identity", False)):
-        ref = packet.get("sampling_ref") or packet.get("capture_ref")
+        ref = packet.get("occurrence_ref") or packet.get("sampling_ref") or packet.get("capture_ref")
         if not ref:
             raise ValueError("replay text identity requires a stable sampling_ref")
         stream = random.Random(f"replay-text-v1|{ref}")

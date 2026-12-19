@@ -668,6 +668,7 @@ rest of the mesh keeps believing routes through a node that has gone. Not yet ex
 | `--allow-python-decoder` | off      | fall back to the Python sketch decoder when the native one cannot be built or loaded; without it that failure stops the run |
 | `--allow-dirty` | off      | run a campaign or bench cell from a dirty tree; the result records `dirty=true` and is not quoted as frozen |
 | `--replay-ordering`   | `tip`       | `heard` files a replay by its `heard_ago_s` into the receiver's own stream                                             |
+| `--replay-tile` | unset | repeat the replay and the observer uptime mask this many times back to back, or `auto` for as many as the run needs; tile 0 is the untiled replay, later tiles keep each row's source, host and position key and take their own occurrence ref for demand, text and clone draws; masks are half-open and merged across seams; the run document records `coverage.tiling` |
 | `--sr-retries`        | 2           | retries per addressed hop                                                                                              |
 | `--chain-walk-cap`    | 4.0         | abandon a chain walk after this many round trips per object                                                            |
 | `--backlog-limit`     | 100         | a follower more links behind than this dumps its chain and restarts from the tip                                       |

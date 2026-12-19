@@ -47,13 +47,16 @@ def hop_states(at_hop, up, observers):
     return {label: states(heard, up, observers) for label, heard in groups.items()}
 
 
-def up_at(mask, window, observer, sim_ms):
+def up_at(mask, window, observer, sim_ms, half_open=False):
     """Whether an observer was up at a packet's sim time, mapped onto the capture window.
 
     `sim_ms` is the mesh clock; sim t=0 maps to `window[0]`, exactly as replay lays packets out.
-    No mask means every observer counts.
+    No mask means every observer counts. A tiled mask is explicit (`half_open`): spans are
+    [a, b), and an observer with no span is down.
     """
-    if not mask or not window:
+    if not window or (not mask and not half_open):
         return True
     epoch = float(window[0]) + float(sim_ms) / 1000.0
+    if half_open:
+        return any(float(a) <= epoch < float(b) for a, b in mask.get(str(observer), ()))
     return any(float(a) <= epoch <= float(b) for a, b in mask.get(str(observer), ()))
