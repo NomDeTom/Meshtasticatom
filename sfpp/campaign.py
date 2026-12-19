@@ -90,6 +90,35 @@ def _origin_add(bucket, origin_class, kind, source=None, amount=1):
         bucket["by_source"][key] = bucket["by_source"].get(key, 0) + amount
 
 
+def check_run_coverage(hours, warmup_hours, replay_window=None, mask_window=None):
+    """Coverage of [0, hours) by the replay and the observer mask; refuse any gap.
+
+    `--hours` is the whole run, warm-up included, so a replay or mask must span all of it.
+    """
+    hours, warmup_hours = float(hours), float(warmup_hours)
+    if not (math.isfinite(hours) and math.isfinite(warmup_hours)):
+        raise ValueError(f"run hours must be finite (hours {hours}, warm-up {warmup_hours})")
+    if hours <= 0.0 or warmup_hours < 0.0 or warmup_hours >= hours:
+        raise ValueError(
+            f"run needs hours > warm-up >= 0 and a measured period (hours {hours}, "
+            f"warm-up {warmup_hours})")
+    need_s = hours * 3600.0
+    out = {"run_h": hours, "warmup_h": warmup_hours, "measured_h": hours - warmup_hours}
+    for name, window in (("replay", replay_window), ("mask", mask_window)):
+        if window is None:
+            out[f"{name}_coverage_h"] = None
+            continue
+        if len(window) != 2 or not all(math.isfinite(float(x)) for x in window):
+            raise ValueError(f"{name} window is malformed: {window!r}")
+        span_s = float(window[1]) - float(window[0])
+        if span_s < need_s - 1e-6:
+            raise ValueError(
+                f"{name} covers {span_s / 3600.0:.3f} h of a {hours:g} h run "
+                f"(warm-up {warmup_hours:g} h): its packet history must cover the whole run")
+        out[f"{name}_coverage_h"] = round(min(span_s, need_s) / 3600.0, 6)
+    return out
+
+
 def _packet_origin_class(packet, mesh=None):
     cls = getattr(packet, "origin_class", None)
     if cls:
@@ -2783,6 +2812,13 @@ class Campaign:
             data = json.loads(open(uptime_path, encoding="utf-8").read())
             self.uptime_mask = data.get("mask") or {}
             self.uptime_window = data.get("window")
+        # Refuse a run longer than its packet history or observer mask (TRAPS: replay coverage).
+        self.coverage = check_run_coverage(
+            opts.hours, getattr(opts, "warmup_hours", 0.0) or 0.0,
+            replay_window=(self.generator.replay or {}).get("window")
+            if getattr(opts, "replay", None) else None,
+            mask_window=self.uptime_window if uptime_path else None,
+        )
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
         self.placement_rng = random.Random(int(seed) ^ 0x504C4143)
@@ -11703,6 +11739,8 @@ class Campaign:
             ),
             "world": self.world_identity(),
             "wall_seconds": round(wall_seconds, 1),
+            # A plain run passing the guard is fully covered; record the detail where it can differ.
+            **({"coverage": self.coverage} if self.coverage["warmup_h"] > 0.0 else {}),
             "opts": {
                 k: v
                 for k, v in vars(self.opts).items()
