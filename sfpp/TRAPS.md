@@ -545,6 +545,21 @@ measures saw only the first 6 h. Nothing warned.
 > their own `occurrence_ref` (base ref, tile, copy ordinal) for demand, text and clone draws and
 > keep the capture ref for host lookup; the spec audit multiplies each window by its tile count.
 
+### 29. A cold six-hour run cannot show recurring dedup, and an off arm primes nothing
+
+Found 2026-12-19, planning the long dedup runs.
+
+Dedup state is written only on a relay that enforces it, so an off or partial-share arm's warm-up
+leaves the cache empty and its first hours are not comparable with a dedup arm's. A position change
+was drawn from the packet id, so a suppressed send removed a movement opportunity. And the 8-bit
+6-minute tick makes a record untouched for 25 h 36 min look young again (the firmware does the same).
+
+> **Enforced behind flags**: `--position-priming` keeps a shadow history on every eligible relay
+> during the warm-up and starts the arm's treatment at its end; `--position-truth common` draws
+> changes from origin and candidate ordinal; the boundary state is hashed into the run document and
+> `position_freshness.check_common_boundary` refuses a group whose arms differ.
+> `sfpp.test_position_study` pins each.
+
 ## The shapes worth recognising
 
 - **A default that silently substitutes.** 1, 2 and 3 all had a working fallback that produced a

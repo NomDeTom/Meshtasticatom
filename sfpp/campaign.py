@@ -3195,6 +3195,7 @@ class Campaign:
         if not self.mesh.nolora_observers:
             self.mesh.nolora_observers = set(self._target_observers)
         self.warmup_ms = float(getattr(opts, "warmup_hours", 0.0) or 0.0) * 3600_000.0
+        self._setup_position_study(opts)
         if self.warmup_ms:
             self.generator.warmup_until_ms = self.warmup_ms
             if self.hidden_generator is not None:
@@ -11491,12 +11492,63 @@ class Campaign:
             },
         }
 
+    def _setup_position_study(self, opts):
+        """Common position truth, priming and freshness: each off by default, none changes a plain run."""
+        truth = getattr(opts, "position_truth", "packet")
+        priming = bool(getattr(opts, "position_priming", False))
+        fresh = bool(getattr(opts, "position_freshness", False))
+        self.position_freshness = None
+        self.treatment_boundary = None
+        self._study_boundary = priming or fresh
+        if fresh and truth != "common":
+            raise ValueError("--position-freshness needs --position-truth common")
+        if priming and not self.warmup_ms:
+            raise ValueError("--position-priming needs --warmup-hours: the warm-up is the priming")
+        self.mesh.position_truth = truth
+        if priming:
+            self.mesh._priming_active = True
+        if fresh:
+            from .position_freshness import PositionFreshness
+            receivers = list(range(self.generator.traffic_node_count))
+            degree = {i: len(self.mesh.neighbours[i]) for i in receivers}
+            ranked = sorted(degree.values())
+            cutoff = ranked[(len(ranked) - 1) // 4] if ranked else 0
+            weak = [i for i in receivers if degree[i] <= cutoff]
+            self.position_freshness = PositionFreshness(
+                receivers, {"weak": weak}, getattr(opts, "position_freshness_check_s", 900.0))
+            self.mesh.on_position_truth = self.position_freshness.on_truth
+
+            def received(rx, packet, now, tracker=self.position_freshness):
+                key = packet.position_key if packet.position_key is not None else packet.origin
+                tracker.on_received(rx, key, packet.position_cell, packet.fix_ms, now)
+
+            self.mesh.on_position_received = received
+
+    def _freshness_report(self):
+        self.position_freshness.finish(self.duration_ms)
+        return self.position_freshness.report()
+
+    def _treatment_boundary(self):
+        """The one event that ends priming and starts measuring; hashes the state it leaves."""
+        self.treatment_boundary = {"ms": self.mesh.now, "digest": self.mesh.state_digest(),
+                                   "primed": bool(self.mesh._priming_active)}
+        self.mesh.end_priming()
+        if self.position_freshness is not None:
+            self.position_freshness.start_measurement(self.mesh.now)
+            step = self.position_freshness.check_every_ms
+            at = self.mesh.now + step
+            while at <= self.duration_ms:
+                self.mesh.at(at, lambda t=at: self.position_freshness.check(t))
+                at += step
+
     def run(self):
         started = time.time()
         started_cpu = time.process_time()
         if os.environ.get("SFPP_TRACE_OUT"):
             self._enable_trace(os.environ["SFPP_TRACE_OUT"])
         self.generator.bin_ms = self.bin_ms
+        if self._study_boundary:
+            self.mesh.at(self.warmup_ms, self._treatment_boundary)
         self.generator.schedule(self.duration_ms)
         if self.hidden_generator is not None:
             self.hidden_generator.schedule(self.duration_ms)
@@ -11885,6 +11937,8 @@ class Campaign:
             # A plain run passing the guard is fully covered; record the detail where it can differ.
             **({"coverage": self.coverage}
                if self.coverage["warmup_h"] > 0.0 or "tiling" in self.coverage else {}),
+            **({"treatment_boundary": self.treatment_boundary} if self.treatment_boundary else {}),
+            **({"position_freshness": self._freshness_report()} if self.position_freshness else {}),
             "opts": {
                 k: v
                 for k, v in vars(self.opts).items()
@@ -11899,6 +11953,9 @@ class Campaign:
                     or (k == "outside_orphan_tail_hop"
                         and getattr(self.opts, k, None) is None)
                     or (k == "replay_tile" and v is None)
+                    or (k == "position_truth" and v == "packet")
+                    or (k in ("position_priming", "position_freshness") and not v)
+                    or (k == "position_freshness_check_s" and v == 900.0)
                     or (k == "hidden_population_scale"
                         and not getattr(self.opts, k, None))
                     or (k == "availability_seed")
@@ -13755,6 +13812,40 @@ def build_parser(length_defaults=None):
         default=1.0,
         help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
+    )
+    ap.add_argument(
+        "--position-truth",
+        dest="position_truth",
+        choices=("packet", "common"),
+        default="packet",
+        help="`common` draws each origin's position changes from one stream keyed by origin and "
+        "candidate ordinal, so suppression and retries cannot move the truth; `packet` (default, "
+        "byte-identical) draws them from the packet id",
+    )
+    ap.add_argument(
+        "--position-priming",
+        dest="position_priming",
+        action="store_true",
+        default=False,
+        help="treat the warm-up as priming: every eligible relay keeps a shadow dedup history and "
+        "each sender its stationary-floor state, nothing is dropped or held back, and the arm's "
+        "dedup and floor settings take effect at the warm-up's end. Needs --warmup-hours",
+    )
+    ap.add_argument(
+        "--position-freshness",
+        dest="position_freshness",
+        action="store_true",
+        default=False,
+        help="measure position freshness per origin and receiver (age of the last fix, share "
+        "fresh within 15 min, 1 h, 6 h and 24 h, never-reached pairs, delay to a changed "
+        "position) from the end of the warm-up; needs --position-truth common",
+    )
+    ap.add_argument(
+        "--position-freshness-check-s",
+        dest="position_freshness_check_s",
+        type=float,
+        default=900.0,
+        help="seconds between freshness checks",
     )
     ap.add_argument("--length-defaults", choices=("legacy", "capture"),
                     default=length_defaults or LENGTH_DEFAULTS_MODE,
