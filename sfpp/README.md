@@ -2415,3 +2415,18 @@ The eastcoast model uses the recorded radio frame size less the 16-byte
 Meshtastic header. The replay-schedule builder's opt-in `--wire-lengths`
 also applies this correction to each selected text row, labels the recorded
 size `wire_observed`, and writes a separate `-wire` schedule.
+
+### Named length defaults
+
+`--length-defaults legacy` retains the former length, demand, text-identity
+and hidden-request defaults. Existing campaign specs name this mode, and
+explicit overrides continue to apply. Legacy replays need no sampling reference
+unless a paired-demand or text-identity option requires one.
+
+`--length-defaults capture` selects paired demand, empirical lengths, replay
+text identity, payload-free text counting and calculated firmware sizes. It
+requires a traffic profile declaring a bound length model. The measured v4-4
+profile also selects its inferred hidden-request model and resolves the
+published replay overlays and masks. Explicit switches can override these
+choices. The bench CLI accepts both modes and an explicit traffic profile;
+its synthetic fixtures retain legacy mode.

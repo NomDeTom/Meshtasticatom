@@ -6,6 +6,7 @@
   "world": "reference",
   "schedule": false,
   "base": [
+    "--length-defaults", "legacy",
     "--hours",
     "2",
     "--region",

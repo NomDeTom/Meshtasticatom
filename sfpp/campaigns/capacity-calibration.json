@@ -5,6 +5,7 @@
   "tool": "campaign",
   "world": "none",
   "base": [
+    "--length-defaults", "legacy",
     "--protocol",
     "enum",
     "--change-adverts",
