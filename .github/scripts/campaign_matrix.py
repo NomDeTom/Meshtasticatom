@@ -196,7 +196,8 @@ def merge(args):
                 # Root metadata, logs and the per-job paired scorecard are output; the collate
                 # rebuilds the paired views and summary from the result JSONs.
                 continue
-            payload = path.read_bytes()
+            raw = path.read_bytes()
+            payload = raw
             if path.suffix == ".gz":
                 import gzip
 
@@ -204,6 +205,11 @@ def merge(args):
                     payload = gzip.decompress(payload)
                 except OSError:
                     pass
+                else:
+                    if path.name.endswith(".json.gz"):
+                        # Jobs upload compressed run documents; the collate reads plain JSON.
+                        rel = rel.with_name(rel.name[: -len(".gz")])
+                        raw = payload
             if path.suffix in (".json", ".gz"):
                 try:
                     payload = json.dumps(
@@ -218,7 +224,7 @@ def merge(args):
                 seen[rel] = payload
                 target = out / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(path.read_bytes())
+                target.write_bytes(raw)
             elif previous != payload:
                 conflicts.append(rel.as_posix())
     if conflicts:
