@@ -45,16 +45,16 @@ def _tx(packet_id=1, start=0.0, end=100.0, tx_node=0):
 
 class UnseenTrafficOptions(unittest.TestCase):
     def test_the_default_is_off_and_the_scale_is_validated(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.unseen_traffic_scale, 0.0)
         self.assertIsNone(opts.unseen_traffic_target_file)
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--unseen-traffic-scale", "0.5", "--unseen-traffic-target-file", "x.json"]
         )
         self.assertEqual(opts.unseen_traffic_scale, 0.5)
         self.assertEqual(opts.unseen_traffic_target_file, "x.json")
         with self.assertRaises((SystemExit, ValueError)):
-            C.build_parser().parse_args(["--unseen-traffic-scale", "1.5"])
+            C.build_parser(length_defaults="legacy").parse_args(["--unseen-traffic-scale", "1.5"])
         with self.assertRaises(ValueError):
             _mesh(scale=0.5, targets=None)
 
@@ -71,7 +71,7 @@ class UnseenTrafficOptions(unittest.TestCase):
                 C.load_unseen_traffic_targets(path)
         with self.assertRaises(ValueError):
             C.validate_unseen_traffic_options(
-                C.build_parser().parse_args(["--unseen-traffic-scale", "0.5"])
+                C.build_parser(length_defaults="legacy").parse_args(["--unseen-traffic-scale", "0.5"])
             )
 
 

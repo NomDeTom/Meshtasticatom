@@ -11,7 +11,7 @@ from .campaign import Campaign, build_parser, run_once
 
 
 def _opts():
-    return build_parser().parse_args(
+    return build_parser(length_defaults="legacy").parse_args(
         ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
          "--traffic-profile", "neutral", "--protocol", "none", "--allow-dirty"]
     )
@@ -26,7 +26,7 @@ class ReplayObserverSet(unittest.TestCase):
             json.dump({"window": [0.0, 3600.0], "packets": [], "mask": {"0": [], "2": []}}, handle)
             path = handle.name
         try:
-            opts = build_parser().parse_args(
+            opts = build_parser(length_defaults="legacy").parse_args(
                 ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
                  "--traffic-profile", "neutral", "--protocol", "none", "--allow-dirty",
                  "--replay", path]
@@ -63,7 +63,7 @@ class ReplayInjection(unittest.TestCase):
             }, handle)
             fit_path = handle.name
         try:
-            opts = build_parser().parse_args(
+            opts = build_parser(length_defaults="legacy").parse_args(
                 ["--nodes", "4", "--servers", "1", "--hours", "0.1", "--no-charts",
                  "--protocol", "none", "--allow-dirty", "--replay", replay_path,
                  "--traffic-profile", "broadcast-only", "--source-fit", fit_path]

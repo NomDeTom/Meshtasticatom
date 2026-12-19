@@ -92,19 +92,19 @@ def _schedule_one(name, duration_ms=1000 * HOUR_MS):
 
 class TriggerWiring(unittest.TestCase):
     def test_traffic_profile_defaults_off(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertEqual(opts.traffic_profile, "default")
 
     def test_traffic_profile_names_a_profile(self):
-        opts = C.build_parser().parse_args(["--traffic-profile", "westcoast"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--traffic-profile", "westcoast"])
         self.assertEqual(opts.traffic_profile, "westcoast")
 
     def test_an_unknown_profile_is_a_parser_error(self):
         with self.assertRaises(SystemExit):
-            C.build_parser().parse_args(["--traffic-profile", "bogus"])
+            C.build_parser(length_defaults="legacy").parse_args(["--traffic-profile", "bogus"])
 
     def test_dm_per_hour_does_not_zero_the_profile_classes(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--traffic-profile", "westcoast", "--dm-per-hour", "6"]
         )
         mix = [C._traffic_class(opts, c) for c in traffic.mix_for_profile("westcoast")]
@@ -116,7 +116,7 @@ class TriggerWiring(unittest.TestCase):
     def test_dm_per_hour_wins_over_a_profile_dm_class_with_zero_node_rates(self):
         """The v4-4 measured profile's dm class carries all-zero node rates; --dm-per-hour must
         still give every DM sender that rate (the void 2026-12-18 DM/ACK control)."""
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--traffic-profile", "westcoast-v4-4-relays-measured", "--dm-per-hour", "0.1"]
         )
         profile_dm = next(
@@ -131,7 +131,7 @@ class TriggerWiring(unittest.TestCase):
             self.assertAlmostEqual(gen.class_rate("dm", node), 0.1)
 
     def test_a_dm_spec_on_the_v44_profile_generates_dms(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--traffic-profile", "westcoast-v4-4-relays-measured", "--dm-per-hour", "0.1"]
         )
         profile_dm = next(
@@ -163,7 +163,7 @@ class TriggerWiring(unittest.TestCase):
         self.assertTrue(all(p.want_ack and p.destination != M.BROADCAST for p in dms))
 
     def test_dm_per_hour_zero_keeps_a_profile_dm_class_node_rates(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         cls = traffic.Class("dm", 1, 0.0, 53, 20, 1.0, directed=True, node_rates=((3, 0.5),))
         self.assertEqual(C._traffic_class(opts, cls).node_rates, ((3, 0.5),))
 

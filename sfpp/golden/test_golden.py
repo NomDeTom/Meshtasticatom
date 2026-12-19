@@ -13,6 +13,9 @@ class GoldenManifest(unittest.TestCase):
     def test_the_stored_golden_and_manifest_verify(self):
         self.assertEqual(G.verify_manifest(), [])
 
+    def test_capture_golden_manifest_verifies(self):
+        self.assertEqual(G.verify_capture_manifest(), [])
+
     def test_the_stored_goldens_pair_with_themselves(self):
         manifest = G.load_json(G.MANIFEST)
         for seed in manifest["seeds"]:
@@ -51,6 +54,15 @@ class GoldenCompare(unittest.TestCase):
         new["stamp_end"] = {"commit": "bbb", "at_utc": "still later"}
         new["opts"]["out"] = "/tmp/other/golden.json"
         self.assertEqual(G.diff_docs(stored, new), [])
+
+    def test_fingerprint_ignores_only_bookkeeping(self):
+        stored = self._base()
+        new = copy.deepcopy(stored)
+        new["opts"]["out"] = "different.json"
+        new["stamp"]["commit"] = "bbb"
+        self.assertEqual(G.fingerprint(stored), G.fingerprint(new))
+        new["traffic"]["counts"][0] += 1
+        self.assertNotEqual(G.fingerprint(stored), G.fingerprint(new))
 
     def test_a_measurement_difference_is_reported(self):
         stored = self._base()

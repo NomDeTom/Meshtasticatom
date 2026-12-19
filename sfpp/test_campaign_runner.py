@@ -809,11 +809,11 @@ class MixDefaults(unittest.TestCase):
             self.assertFalse(by["dm"].congestion_scaled, "a DM is a person, like text")
             self.assertAlmostEqual(by["position"].router_per_hour, 1.0 / 12, msg="12 h router position")
             self.assertAlmostEqual(by["telemetry"].router_per_hour, 1.0 / 12, msg="12 h router telemetry")
-        ns = C.build_parser().parse_args([])
+        ns = C.build_parser(length_defaults="legacy").parse_args([])
         # The flags stay unset and inherit the mix: no second stale default to drift.
         self.assertIsNone(ns.position_interval_s)
         self.assertIsNone(ns.telemetry_interval_s)
-        self.assertEqual(C.build_parser().parse_args(["--density", "2"]).density, 2.0)
+        self.assertEqual(C.build_parser(length_defaults="legacy").parse_args(["--density", "2"]).density, 2.0)
 
 
 class PresetLoadSpec(unittest.TestCase):
@@ -829,7 +829,7 @@ class PresetLoadSpec(unittest.TestCase):
             "--scenario" in spec["base"] and "--topology-file" in spec["base"],
             "--topology-file and --scenario are alternatives in the campaign",
         )
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         seen = set()
         for cell, extra in spec["cells"].items():
             sf = cell.split("-")[0]

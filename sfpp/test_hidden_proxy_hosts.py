@@ -119,7 +119,7 @@ class HiddenHostSpec(unittest.TestCase):
         self.assertEqual(sorted(self.spec["arms"]), sorted(ARMS))
 
     def test_each_cell_names_its_dial_replay_and_dedup_setting(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         for k, (off_cell, on_cell) in CELL_DIALS.items():
             replay = "sfpp/replays/" + (PREFIX % k)
             for cell, dedup in ((off_cell, False), (on_cell, True)):
@@ -135,7 +135,7 @@ class HiddenHostSpec(unittest.TestCase):
                     "topology-dedup.json" if dedup else "topology.json"), cell)
 
     def test_the_families_are_at_the_real_rate_lead_dials(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         cell = CELL_DIALS[DIALS[0]][0]
         opts = {
             arm: parser.parse_args(

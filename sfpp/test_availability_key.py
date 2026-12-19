@@ -37,7 +37,7 @@ class AvailabilityKey(unittest.TestCase):
         self.assertAlmostEqual(M._availability_uniform(0, 1, 2), 0.32835380427244554)
 
     def test_cli_flag_defaults_to_fixed_and_accepts_seed(self):
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         self.assertEqual(parser.parse_args([]).availability_key, "fixed")
         opts = parser.parse_args(["--availability-key", "seed"])
         self.assertEqual(opts.availability_key, "seed")

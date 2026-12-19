@@ -85,7 +85,7 @@ class ObservedRoleSpread(unittest.TestCase):
         self.assertEqual(len(clients) - len(zeros), setup["senders"])
 
     def test_the_flag_attaches_the_spread_to_the_plain_mix(self):
-        opts = C.build_parser().parse_args(["--observed-per-role-rates"])
+        opts = C.build_parser(length_defaults="legacy").parse_args(["--observed-per-role-rates"])
         self.assertTrue(opts.observed_per_role_rates)
         position = next(c for c in C.MIX if c.name == "position")
         tuned = C._traffic_class(opts, position)
@@ -93,7 +93,7 @@ class ObservedRoleSpread(unittest.TestCase):
         self.assertEqual(tuned.per_hour, position.per_hour)
 
     def test_an_explicit_interval_overrides_the_spread(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--observed-per-role-rates", "--position-interval-s", "3600"]
         )
         position = next(c for c in C.MIX if c.name == "position")

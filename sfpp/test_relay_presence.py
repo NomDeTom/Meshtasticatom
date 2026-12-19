@@ -103,7 +103,7 @@ class RelayPresenceDial(unittest.TestCase):
         self.assertIs(vals, base)
         vals, _ = C._availability_field_pair(scenario, "avail_base")
         self.assertIs(vals, base_base)
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         opts = parser.parse_args([])
         self.assertIsNone(opts.relay_presence_base)
         self.assertIsNone(opts.availability_evidence_scale)
@@ -194,7 +194,7 @@ class RelayPresenceDial(unittest.TestCase):
         self.assertAlmostEqual(hi[(1, 0)], 0.20 * 1.2, places=12)
 
     def test_refusals(self):
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         for value in ("0", "-0.5", "nan", "inf"):
             opts = parser.parse_args(["--relay-presence-base", value])
             with self.assertRaisesRegex(ValueError, "relay-presence-base"):
@@ -228,7 +228,7 @@ class RelayPresenceDial(unittest.TestCase):
                 "--traffic-profile", "neutral",
                 "--allow-dirty",
             ]
-            parser = C.build_parser()
+            parser = C.build_parser(length_defaults="legacy")
             off_opts = parser.parse_args(base_args)
             on_opts = parser.parse_args(
                 base_args + ["--relay-presence-base", "1.2"])
@@ -302,7 +302,7 @@ class RelayPresenceSpec(unittest.TestCase):
         self.assertEqual(set(spec["arms"]), want)
         self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]),
                          240)
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         for cell, cflags in spec["cells"].items():
             dedup = cell == "v43m-dd-r1"
             for arm, aflags in spec["arms"].items():

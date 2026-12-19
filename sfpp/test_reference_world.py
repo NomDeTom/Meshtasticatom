@@ -167,7 +167,7 @@ class ReferenceSchedule(unittest.TestCase):
 
 class CampaignDefault(unittest.TestCase):
     def _resolve(self, argv):
-        return C.resolve_defaults(C.build_parser().parse_args(argv))
+        return C.resolve_defaults(C.build_parser(length_defaults="legacy").parse_args(argv))
 
     def test_a_bare_campaign_uses_the_reference_world_and_no_sfpp(self):
         opts = self._resolve(["--hours", "0.01", "--no-charts"])
@@ -192,7 +192,7 @@ class CampaignDefault(unittest.TestCase):
         self.assertEqual(opts.protocol, "sketch")
 
     def test_a_direct_campaign_keeps_its_historical_defaults(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             ["--hours", "0.01", "--traffic-profile", "neutral"]
         )
         campaign = C.Campaign(opts, 1)
@@ -206,7 +206,7 @@ class CampaignDefault(unittest.TestCase):
 
 class TrafficRateSwitches(unittest.TestCase):
     def test_intervals_and_text_rate_override_the_mix(self):
-        opts = C.build_parser().parse_args(
+        opts = C.build_parser(length_defaults="legacy").parse_args(
             [
                 "--topology-file", str(RW.TOPOLOGY_PATH),
                 "--text-per-hour", "9",
@@ -224,7 +224,7 @@ class TrafficRateSwitches(unittest.TestCase):
     def test_no_override_keeps_the_mix_with_the_observed_spread(self):
         # The observed per-role sender spread is the default now, so the three device classes
         # carry their role_spread; text and DM keep their class unchanged.
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         for cls in C.MIX:
             tuned = C._traffic_class(opts, cls)
             if cls.name in T.OBSERVED_ROLE_SPREAD:

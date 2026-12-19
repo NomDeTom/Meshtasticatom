@@ -33,6 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MANIFEST = HERE / "manifest.json"
+CAPTURE_MANIFEST = HERE / "capture-manifest.json"
 
 # Only fields that name when, where or by which code commit the run happened.
 TOP_IGNORED = ("wall_seconds", "transport", "stamp", "stamp_start", "stamp_end")
@@ -66,6 +67,34 @@ def _ignored(path):
     if len(path) == 1 and path[0] in TOP_IGNORED:
         return True
     return path == ("opts", "out")
+
+
+def fingerprint(doc):
+    """Hash all deterministic fields using the same exclusions as the comparator."""
+    def filtered(value, path=()):
+        if isinstance(value, dict):
+            return {key: filtered(item, path + (key,)) for key, item in value.items()
+                    if not _ignored(path + (key,))}
+        if isinstance(value, list):
+            return [filtered(item, path + (i,)) for i, item in enumerate(value)]
+        return value
+
+    data = json.dumps(filtered(doc), sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify_capture_manifest(root=ROOT, manifest_path=CAPTURE_MANIFEST):
+    manifest = load_json(manifest_path)
+    errors = []
+    if manifest.get("schema") != "sfpp-capture-golden-v1":
+        errors.append("unexpected capture golden schema")
+    for rel, expected in manifest["inputs"].items():
+        path = Path(root) / rel
+        if not path.is_file() or sha256_file(path) != expected:
+            errors.append(f"capture golden input differs: {rel}")
+    if set(manifest["runs"]) != {"23", "29"}:
+        errors.append("capture golden seeds differ")
+    return errors
 
 
 def _fmt_path(path):
@@ -388,7 +417,7 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.mode == "verify":
-        errors = verify_manifest()
+        errors = verify_manifest() + verify_capture_manifest()
         if errors:
             print("golden manifest is invalid:")
             for error in errors:

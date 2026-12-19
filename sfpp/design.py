@@ -211,7 +211,7 @@ def run_cell(name, mesh, mesh_flags, rival, rival_flags, seeds, out_dir, tag=Non
 
     `tag` names a shard's file; every shard keeps the same `block`, which the digest groups on.
     """
-    parser = build_parser()
+    parser = build_parser(length_defaults="legacy")
     results = []
     chosen = archives()
     if shard:

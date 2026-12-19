@@ -1141,13 +1141,13 @@ def _hidden_population_mix():
     return tuple(out)
 
 
-LENGTH_DEFAULTS_MODE = "legacy"
+LENGTH_DEFAULTS_MODE = "capture"
 
 
 def fill_length_defaults(opts):
-    mode = getattr(opts, "length_defaults", LENGTH_DEFAULTS_MODE)
+    mode = getattr(opts, "length_defaults", "legacy")
+    opts.length_defaults = mode
     if mode == "capture":
-        opts.length_defaults = mode
         for name, value in (("paired_demand", True), ("length_model", "empirical"),
                             ("replay_text_identity", "on"), ("payload_free_texts", "count"),
                             ("firmware_lengths", True)):
@@ -1173,9 +1173,14 @@ def resolve_capture_inputs(opts, profile_name):
     if not T.profile_exists(profile_name) or not T.profile_document(profile_name).get("length_model"):
         raise ValueError("capture defaults require a profile with a linked length model")
     root = Path(__file__).resolve().parent
+    cwd = Path.cwd()
+
+    def input_path(path):
+        return str(path.relative_to(cwd) if path.is_relative_to(cwd) else path)
+
     v44 = profile_name == "westcoast-v4-4-relays-measured"
     if not hasattr(opts, "hidden_dm_model"):
-        opts.hidden_dm_model = str(root/"profiles/hidden-dm-v44.json") if v44 else None
+        opts.hidden_dm_model = input_path(root/"profiles/hidden-dm-v44.json") if v44 else None
     if not v44:
         return
     for flag in ("replay", "source_fit"):
@@ -1188,17 +1193,17 @@ def resolve_capture_inputs(opts, profile_name):
         stem = path.stem.removesuffix("-legacy").removesuffix("-pplen")
         candidate = root/"fidelity-v2"/(stem+"-pplen.json")
         if candidate.is_file():
-            setattr(opts, flag, str(candidate))
+            setattr(opts, flag, input_path(candidate))
     value = getattr(opts, "observer_uptime_mask", None)
     if value:
         path = Path(value).resolve()
         world = root/"worlds/275_westcoast-v4-4"
         if path.parent == world:
             if path.name.endswith("-mask-all44.json"):
-                opts.observer_uptime_mask = str(root/"fidelity/fidelity-mask-all.json")
+                opts.observer_uptime_mask = input_path(root/"fidelity/fidelity-mask-all.json")
             elif path in sorted(world.glob("*-mask-heldout-*.json")):
                 index = sorted(world.glob("*-mask-heldout-*.json")).index(path)+1
-                opts.observer_uptime_mask = str(root/f"fidelity/fidelity-mask-held-{index:02}.json")
+                opts.observer_uptime_mask = input_path(root/f"fidelity/fidelity-mask-held-{index:02}.json")
 
 
 def validate_capture_replay(opts, doc):
@@ -13391,7 +13396,7 @@ class _NamedProfileAction(argparse.Action):
         setattr(namespace, "traffic_profile_named", True)
 
 
-def build_parser():
+def build_parser(length_defaults=None):
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
 
@@ -13720,7 +13725,8 @@ def build_parser():
         help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
-    ap.add_argument("--length-defaults", choices=("legacy", "capture"), default=argparse.SUPPRESS,
+    ap.add_argument("--length-defaults", choices=("legacy", "capture"),
+                    default=length_defaults or LENGTH_DEFAULTS_MODE,
                     help="historical sizing defaults or linked capture models with paired demands")
     ap.add_argument("--paired-demand", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS)
     ap.add_argument("--length-model", choices=("normal", "empirical"), default=argparse.SUPPRESS)
@@ -13733,7 +13739,7 @@ def build_parser():
         choices=("legacy", "ignore", "count"),
         help="payload-free replay text rows. count includes packet receipts only. `ignore` excludes them from received-text "
         "metrics and labels the ignored counts; `legacy` keeps their old None reception. "
-        "Default ignore",
+        "Default count in capture mode, ignore in legacy mode",
     )
     ap.add_argument(
         "--dupe-reack",
@@ -13806,7 +13812,7 @@ def build_parser():
     )
     ap.add_argument(
         "--firmware-lengths", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
-        help="calculate Routing ACK/NAK and store-forward heartbeat Data lengths; off by default",
+        help="calculate Routing ACK/NAK and store-forward heartbeat Data lengths; on in capture mode",
     )
     ap.add_argument(
         "--firmware-pki-failure",

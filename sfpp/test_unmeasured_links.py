@@ -59,12 +59,12 @@ def _tx(packet_id=1, start=0.0, end=100.0, tx_node=0):
 
 class UnmeasuredOptions(unittest.TestCase):
     def test_the_default_is_off_and_the_dials_are_validated(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         self.assertFalse(opts.unmeasured_links)
         self.assertEqual(opts.unmeasured_density, 1.0)
         self.assertEqual(opts.unmeasured_fade_db, 2.0)
         self.assertEqual(opts.unmeasured_shadow_db, M.UNMEASURED_SHADOW_SD_DB)
-        opts = C.build_parser().parse_args([
+        opts = C.build_parser(length_defaults="legacy").parse_args([
             "--unmeasured-links", "--unmeasured-density", "0.5",
             "--unmeasured-fade-db", "4", "--unmeasured-shadow-db", "0",
         ])
@@ -76,12 +76,12 @@ class UnmeasuredOptions(unittest.TestCase):
                             ("--unmeasured-fade-db", "-1"),
                             ("--unmeasured-shadow-db", "-1")):
             with self.assertRaises((SystemExit, ValueError)):
-                C.build_parser().parse_args([flag, value])
+                C.build_parser(length_defaults="legacy").parse_args([flag, value])
         with self.assertRaises(ValueError):
             _mesh(enabled=True, fit=None)
 
     def test_enabled_dial_refuses_dead_density_and_fade_and_records_mode(self):
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         for flag, value in (("--unmeasured-density", "0"),
                             ("--unmeasured-fade-db", "0")):
             opts = parser.parse_args(["--unmeasured-links", flag, value])

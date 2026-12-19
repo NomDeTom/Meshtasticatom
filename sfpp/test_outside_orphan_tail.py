@@ -52,7 +52,7 @@ class _Gen:
 
 class OrphanTailHop(unittest.TestCase):
     def test_parser_default_is_off_and_rejects_negative(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         self.assertIsNone(parser.parse_args([]).outside_orphan_tail_hop)
         for value in (0, 1, 2):
             opts = parser.parse_args(["--outside-orphan-tail-hop", str(value)])
@@ -137,7 +137,7 @@ class OrphanTailHop(unittest.TestCase):
         self.assertEqual(spec["cells"], base["cells"])
         self.assertEqual(spec["seeds"], base["seeds"])
         self.assertEqual(len(spec["arms"]), 12)
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         for lead, flags in base["arms"].items():
             self.assertEqual(spec["arms"][lead], flags)
             for value in (0, 1, 2):

@@ -166,7 +166,7 @@ class Deferral(unittest.TestCase):
 
 class OffByDefault(unittest.TestCase):
     def test_the_sfpp_gate_is_off_and_never_counts_a_refusal(self):
-        opts = build_parser().parse_args(
+        opts = build_parser(length_defaults="legacy").parse_args(
             ["--nodes", "8", "--area", "1000", "--servers", "1",
              "--protocol", "enum", "--hours", "0.2", "--no-charts",
              "--traffic-profile", "neutral"]

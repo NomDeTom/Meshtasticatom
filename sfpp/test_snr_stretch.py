@@ -92,7 +92,7 @@ class SnrStretchDial(unittest.TestCase):
         links = {(0, 1): 4.0, (1, 0): -20.0}
         self.assertIs(C._snr_stretch_links(links), links)
         self.assertEqual(C._snr_stretch_links(links), links)
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         opts = parser.parse_args([])
         self.assertIsNone(opts.snr_stretch_s)
         self.assertEqual(opts.snr_stretch_pivot, -12.0)
@@ -129,7 +129,7 @@ class SnrStretchDial(unittest.TestCase):
         )
 
     def test_refusals(self):
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         opts = parser.parse_args(["--snr-stretch-pivot", "-6"])
         with self.assertRaisesRegex(ValueError, "snr-stretch-pivot.*snr-stretch"):
             C.validate_snr_stretch_options(opts)
@@ -156,7 +156,7 @@ class SnrStretchDial(unittest.TestCase):
                 "--traffic-profile", "neutral",
                 "--allow-dirty",
             ]
-            parser = C.build_parser()
+            parser = C.build_parser(length_defaults="legacy")
             off_opts = parser.parse_args(base_args)
             on_opts = parser.parse_args(base_args + ["--snr-stretch", "1.3"])
             real_build = M.build
@@ -216,7 +216,7 @@ class SnrStretchSpec(unittest.TestCase):
         self.assertEqual(set(spec["arms"]), want)
         self.assertEqual(len(spec["arms"]) * len(spec["cells"]) * len(spec["seeds"]),
                          240)
-        parser = C.build_parser()
+        parser = C.build_parser(length_defaults="legacy")
         for cell, cflags in spec["cells"].items():
             dedup = cell == "v43m-dd-r1"
             self.assertEqual(cflags[cflags.index("--traffic-profile") + 1],

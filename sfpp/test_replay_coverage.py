@@ -55,7 +55,7 @@ class CoverageRule(unittest.TestCase):
 
 
 def _campaign(extra, hours):
-    opts = C.build_parser().parse_args([
+    opts = C.build_parser(length_defaults="legacy").parse_args([
         "--nodes", "4", "--area", "1000", "--min-dist", "10", "--servers", "1",
         "--protocol", "none", "--hours", str(hours), "--no-charts",
         "--preset", "SHORT_FAST", "--region", "US", *extra])

@@ -41,7 +41,7 @@ class Fidelity(unittest.TestCase):
         self.assertEqual(c.payload_free_text_deliveries, 1)
 
     def test_flags(self):
-        opts = campaign.build_parser().parse_args(["--payload-free-texts", "count", "--replay-text-identity", "on"])
+        opts = campaign.build_parser(length_defaults="legacy").parse_args(["--payload-free-texts", "count", "--replay-text-identity", "on"])
         self.assertEqual(opts.replay_text_identity, "on")
 
     def test_retry_snapshot_has_payload(self):
@@ -97,7 +97,7 @@ class Fidelity(unittest.TestCase):
             path = Path(folder)/"model.json"
             path.write_text(json.dumps(dict(schema="sfpp-length-v1", profile="neutral", nodes_count=4,
                                              classes={"text": {"39": 21}})))
-            opts = campaign.build_parser().parse_args([
+            opts = campaign.build_parser(length_defaults="legacy").parse_args([
                 "--nodes", "4", "--area", "1000", "--min-dist", "10", "--servers", "1",
                 "--protocol", "none", "--hours", ".001", "--no-charts", "--traffic-profile", "neutral",
                 "--paired-demand", "--length-model", "empirical", "--length-profile", str(path),

@@ -31,7 +31,7 @@ LEGACY = {
 
 class CorrectedDefaults(unittest.TestCase):
     def test_parser_defaults_are_the_corrected_modes(self):
-        opts = C.build_parser().parse_args([])
+        opts = C.build_parser(length_defaults="legacy").parse_args([])
         for name, value in DEFAULTS.items():
             self.assertEqual(getattr(opts, name), value, name)
 
@@ -39,7 +39,7 @@ class CorrectedDefaults(unittest.TestCase):
         argv = []
         for name, value in LEGACY.items():
             argv += ["--" + name.replace("_", "-"), value]
-        opts = C.build_parser().parse_args(argv)
+        opts = C.build_parser(length_defaults="legacy").parse_args(argv)
         for name, value in LEGACY.items():
             self.assertEqual(getattr(opts, name), value, name)
         conf = M.make_config(preset="MEDIUM_FAST", region="US")
@@ -66,7 +66,7 @@ class CorrectedDefaults(unittest.TestCase):
         self.assertEqual(legacy_gen.interval_units, "legacy")
 
     def test_run_metadata_records_every_resolved_flag(self):
-        opts = C.build_parser().parse_args([
+        opts = C.build_parser(length_defaults="legacy").parse_args([
             "--nodes", "4", "--hours", "0.05", "--topology", "uniform",
             "--protocol", "none", "--traffic-profile", "neutral",
             "--no-charts", "--allow-dirty",
@@ -83,7 +83,7 @@ class CorrectedDefaults(unittest.TestCase):
         ]
         for name, value in LEGACY.items():
             argv += ["--" + name.replace("_", "-"), value]
-        report = C.run_once(C.build_parser().parse_args(argv), seed=1)
+        report = C.run_once(C.build_parser(length_defaults="legacy").parse_args(argv), seed=1)
         for name, value in LEGACY.items():
             self.assertEqual(report["opts"].get(name), value, name)
 

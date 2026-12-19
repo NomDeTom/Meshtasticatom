@@ -111,7 +111,7 @@ class CaptureModels(unittest.TestCase):
         for flag in ("--source-fit", "--replay"):
             offset = args.index(flag)+1
             args[offset] = args[offset].replace("sfpp/fidelity/", "sfpp/fidelity-v2/")
-        opts = C.build_parser().parse_args(args)
+        opts = C.build_parser(length_defaults="legacy").parse_args(args)
         for field in ("source_fit", "replay", "topology_file", "observer_uptime_mask"):
             setattr(opts, field, str(root.parent/getattr(opts, field)))
         c = C.Campaign(opts, 7)

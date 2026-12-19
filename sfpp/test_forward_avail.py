@@ -58,7 +58,7 @@ class ForwardAvailDial(unittest.TestCase):
         presence, _ = campaign._availability_field_pair(scenario, "avail")
         self.assertIs(presence, scenario.link_availability)
         self.assertEqual(presence[(1, 0)], 0.25)
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         self.assertIsNone(parser.parse_args([]).forward_avail_factor)
 
     def test_steps_scale_synthesised_forward_rows_from_reverse_avail_base(self):
@@ -82,7 +82,7 @@ class ForwardAvailDial(unittest.TestCase):
             self.assertEqual(values[(0, 1)], 0.75)
 
     def test_out_of_range_factor_and_missing_reverse_are_refused(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         opts = parser.parse_args(["--forward-avail-factor", "1.25"])
         with self.assertRaisesRegex(ValueError, "forward-avail-factor"):
             campaign.validate_availability_options(opts)
@@ -101,7 +101,7 @@ class ForwardAvailDial(unittest.TestCase):
                 scenario, "avail_base", forward_factor=0.5)
 
     def test_help_and_steps_say_one_is_the_reverse_value_not_identity(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         action = next(a for a in parser._actions
                       if a.dest == "forward_avail_factor")
         text = (action.help or "").lower()
@@ -124,7 +124,7 @@ class ForwardAvailDial(unittest.TestCase):
                             for pair in synth))
 
     def test_cli_parses_the_dial_steps(self):
-        parser = campaign.build_parser()
+        parser = campaign.build_parser(length_defaults="legacy")
         self.assertEqual(
             parser.parse_args(["--forward-avail-factor", "0"]).forward_avail_factor, 0.0)
         self.assertEqual(

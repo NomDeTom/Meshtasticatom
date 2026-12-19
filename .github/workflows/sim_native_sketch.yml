@@ -125,7 +125,7 @@ jobs:
               out = f"/tmp/{label}.json"
               start = time.time()
               run = subprocess.run(
-                  [sys.executable, "-m", "sfpp.campaign", "--nodes", nodes, "--hours", hours,
+                  [sys.executable, "-m", "sfpp.campaign", "--length-defaults", "legacy", "--nodes", nodes, "--hours", hours,
                    "--seed", "4242", "--protocol", "sr", "--topology", "uniform", *base,
                    "--out", out,
                    *(["--allow-python-decoder"] if forced else [])],

@@ -103,3 +103,54 @@ jobs:
           python3 sfpp/golden/check_golden.py check --legacy \
             --seed "$SEED" \
             --produced-root "$RUNNER_TEMP/golden-legacy/seed-$SEED"
+
+  capture:
+    name: Capture default golden seed ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [23, 29]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet "PyYAML>=6.0"
+      - run: python3 -m sfpp.native_sketch --build
+      - name: Run the capture default cell
+        env:
+          SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/campaign_matrix.py run \
+            --spec sfpp/campaigns/v44m-invisible-dial-capture-lengths.json \
+            --commit "$GITHUB_SHA" --cell v44m-r1 --arm packet-m125-s100 --seed "$SEED" \
+            --out "$RUNNER_TEMP/capture-golden" --snapshot-root "$RUNNER_TEMP/capture-snapshots" \
+            --oracle "$GITHUB_WORKSPACE/sfpp/oracle"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from sfpp.golden.check_golden import (CAPTURE_MANIFEST, fingerprint, find_produced,
+                                               load_json, verify_capture_manifest)
+          root = Path(os.environ["RUNNER_TEMP"])
+          seed = int(os.environ["SEED"])
+          matches = find_produced(root / "capture-golden", "v44m-r1", seed)
+          assert len(matches) == 1
+          doc = json.loads(matches[0].read_bytes())
+          assert doc["opts"]["length_defaults"] == "capture"
+          assert doc["opts"]["payload_free_texts"] == "count"
+          assert doc["decoder"] == "native" and doc["stamp_ok"] and not doc["dirty"]
+          assert not verify_capture_manifest()
+          manifest = load_json(CAPTURE_MANIFEST)
+          result = {"seed": seed, "sha256": fingerprint(doc)}
+          assert result["sha256"] == manifest["runs"][str(seed)], f"capture golden differs for seed {seed}"
+          (root / "capture-golden-fingerprint.json").write_text(json.dumps(result) + "\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capture-golden-${{ matrix.seed }}
+          path: ${{ runner.temp }}/capture-golden-fingerprint.json

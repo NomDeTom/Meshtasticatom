@@ -113,10 +113,10 @@ class CentralBodyInclusion(unittest.TestCase):
 
     def test_central_is_the_default(self):
         self.assertEqual(
-            build_parser().parse_args([]).topology_inclusion, "central"
+            build_parser(length_defaults="legacy").parse_args([]).topology_inclusion, "central"
         )
         self.assertEqual(
-            build_parser().parse_args(["--topology-inclusion", "all"]).topology_inclusion,
+            build_parser(length_defaults="legacy").parse_args(["--topology-inclusion", "all"]).topology_inclusion,
             "all",
         )
 
