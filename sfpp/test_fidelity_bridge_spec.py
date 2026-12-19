@@ -26,5 +26,16 @@ class FidelityBridgeSpec(unittest.TestCase):
         self.assertEqual(len(bridge["arms"]) * len(bridge["cells"]) * len(bridge["seeds"]), 20)
 
 
+class DefaultsPairedSpec(unittest.TestCase):
+    def test_differs_from_the_bridge_only_in_length_defaults(self):
+        paired = json.loads((ROOT / "v44m-defaults-paired.json").read_text())
+        bridge = json.loads((ROOT / "v44m-fidelity-bridge.json").read_text())
+        swap = json.dumps(bridge).replace('"--length-defaults", "legacy"', '"--length-defaults", "capture"')
+        expected = json.loads(swap)
+        for key in ("arms", "base", "cells", "seeds", "tool", "world", "schedule"):
+            self.assertEqual(paired[key], expected[key])
+        self.assertIn('"--length-defaults", "capture"', json.dumps(paired))
+
+
 if __name__ == "__main__":
     unittest.main()
