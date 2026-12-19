@@ -3950,5 +3950,6 @@
   272,
   273,
   274
- ]
+ ],
+ "length_model": {"schema": "sfpp-length-v2", "path": "fidelity-v2/westcoast-v4-4-length-model.json", "sha256": "8ffd7b153c5f13e451d0738198b8a8efbb5db435f9d1d18a39ee8b77f4146e59"}
 }

@@ -26,8 +26,32 @@ def mask_observers(mask):
 
 
 def load(path):
-    with open(path) as handle:
-        return json.load(handle)
+    path = Path(path)
+    with path.open() as handle:
+        doc = json.load(handle)
+    if doc.get("schema") != "sfpp-replay-length-overlay-v1":
+        return doc
+    base = doc["base"]
+    if Path(base).name != base or not base.endswith("-legacy.json"):
+        raise ValueError("length overlay base must be a published legacy replay name")
+    data = (path.parent.parent / "fidelity" / base).read_bytes()
+    if hashlib.sha256(data).hexdigest() != doc["base_sha256"]:
+        raise ValueError("length overlay legacy replay digest differs")
+    replay = json.loads(data)
+    for packet, values in zip(replay["packets"], doc["lengths"], strict=True):
+        length, source, bitfield = values
+        if not isinstance(length, int) or isinstance(length, bool) or not 1 <= length <= 239:
+            raise ValueError("invalid overlay Data length")
+        if source not in ("decoded_reconstructed", "calculated", "empirical_node",
+                          "empirical_class", "fallback", "wire_observed"):
+            raise ValueError("invalid overlay length provenance")
+        packet.update(length=length, length_source=source)
+        if bitfield is None:
+            packet.pop("bitfield_source", None)
+        else:
+            packet["bitfield_source"] = bitfield
+    replay["length_note"] = doc["length_note"]
+    return replay
 
 
 def _schedule(generator, duration_ms, keep):

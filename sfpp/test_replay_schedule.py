@@ -469,3 +469,15 @@ class ScheduleWorldCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ObservedLengths(unittest.TestCase):
+    def test_subtract_radio_header(self):
+        with tempfile.TemporaryDirectory() as root:
+            fx = _fixture(Path(root))
+            legacy = R.load_text_rows(fx["siphon"])
+            observed = R.load_text_rows(fx["siphon"], wire_lengths=True)
+            self.assertEqual(len(legacy), len(observed))
+            for old, new in zip(legacy, observed):
+                self.assertEqual(new.payload_len, old.payload_len - 16)
+                self.assertEqual(new.length_source, "wire_observed")
