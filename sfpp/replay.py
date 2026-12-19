@@ -8,6 +8,7 @@ it entered the world. The schedule is installed on the generator by the campaign
 import hashlib
 import json
 import math
+import random
 from pathlib import Path
 
 BROADCAST = 0xFFFFFFFF
@@ -38,6 +39,9 @@ def _schedule(generator, duration_ms, keep):
         when = round((packet["t"] - start) * 1000.0, 6)
         if when < 0.0 or when >= duration_ms:
             continue
+        if getattr(generator, "demand", None) is not None:
+            token = (when, packet["src"], packet["portnum"], packet.get("dst"), packet["sampling_ref"])
+            generator.demand.update((repr(token) + "\n").encode())
         generator.mesh.at(
             when,
             lambda packet=packet, row=row: emit(generator, packet, replay_row=row),
@@ -58,7 +62,7 @@ def _capture_identity(packet):
 
 
 def _capture_identity_key(packet):
-    return "|".join(str(part) for part in _capture_identity(packet))
+    return packet.get("sampling_ref") or "|".join(str(part) for part in _capture_identity(packet))
 
 
 def _hop0_digest(packet, host):
@@ -170,6 +174,8 @@ def apply_orphan_tail_hop(replay_doc, hop_limit, entry_map):
 
 def _invisible_clone_key(packet):
     """Stable capture identity for a replay row, independent of mutable row fields and order."""
+    if packet.get("sampling_ref"):
+        return "invisible-replay-v2|" + packet["sampling_ref"]
     return "invisible-replay-v1|%s|%s|%s" % (
         packet.get("source_id"), packet.get("capture_packet_id"), packet.get("t"))
 
@@ -255,10 +261,20 @@ def emit(generator, packet, replay_row=None, invisible=False):
     source_ref = packet.get("source_id")
     refusal = {}
     position_fields = {}
+    if packet.get("length_source"):
+        position_fields["length_source"] = packet["length_source"]
     if packet.get("position_key") is not None:
         position_fields["position_key"] = packet.get("position_key")
     if packet.get("position_change_share") is not None:
         position_fields["position_change_share"] = packet.get("position_change_share")
+    if (kind == "text" and not invisible and origin_class != "hidden"
+            and getattr(generator, "replay_text_identity", False)):
+        ref = packet.get("sampling_ref") or packet.get("capture_ref")
+        if not ref:
+            raise ValueError("replay text identity requires a stable sampling_ref")
+        stream = random.Random(f"replay-text-v1|{ref}")
+        position_fields["prepare_object"] = lambda p: generator.register_text(
+            p, packet["length"], stream, replayed=True)
     proxy_flag = bool(packet.get("proxy", False))
     tail_flag = bool(packet.get("tail", False))
     if origin_class == "proxy":

@@ -2334,3 +2334,29 @@ without its enabling flag produces well-formed identical rows - which is exactly
 | `--chain-walk-cap`              | `--protocol chain`                                        |
 | the `adaptive` JSON section     | `--trace-interval-s` is above 0                           |
 | `--hop-spread`                  | nothing - it is already the default. `--no-hop-spread` is the control |
+
+### Replay text accounting
+
+Use `--payload-free-texts count` to count each eligible text packet once per
+receiver, even when it has no application payload. `traffic.text_packets`
+separates generated, replayed and combined offers and receipts. The default
+`ignore` and historical `legacy` reproduce earlier reports.
+
+With `--replay-text-identity on` (default off), visible replay texts require
+a stable opaque sampling_ref or capture_ref. They become synthetic text objects
+before origin callbacks and may enter SF++ archives. Use count for paired runs.
+
+### Paired length experiments
+
+`--paired-demand` separates the schedule, size, gate, target and object streams.
+Use it on both sides of comparisons. `--length-model normal` keeps existing size
+distributions. `--length-model empirical --length-profile PATH` reads a matching
+sfpp-length-v1 histogram sidecar and falls back to legacy sizes for unsupported
+classes. Inferred DM sizes use the text distribution. Replay rows carry lengths
+directly and require opaque sampling references in paired mode.
+
+`traffic.fidelity` records input and demand hashes, frames and milliseconds by
+length source, and per-node means of the firmware utilization components. The
+components are allocated by the busy interval accounting order. They can differ
+from raw overlapping frame durations. Capture wins count receiver decisions
+against audible interference before later PHY losses.

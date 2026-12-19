@@ -3580,6 +3580,11 @@ class Mesh:
             "role_unavailable_in_version": 0,
         }
         self.airtime_by_kind = {}
+        self.length_sources = None
+        self.length_airtime = {}
+        self.current_length_source = None
+        self.collisions_by_kind = {}
+        self.capture_wins_by_kind = {}
         # Packets and bytes on the air per kind, beside the airtime. Three different questions:
         # airtime is what the channel was occupied for, bytes are what was carried, and packets are
         # how many times the mesh had to contend for it at all.
@@ -4724,6 +4729,12 @@ class Mesh:
         ):
             self.sr_tx_bytes_by_node[node] += packet.length
         key = packet.kind or packet.portnum
+        if self.length_sources is not None:
+            sources = self.length_airtime.setdefault(str(key), {})
+            source = self.length_sources.get(packet.id, "fallback")
+            row = sources.setdefault(source, {"frames": 0, "ms": 0.0})
+            row["frames"] += 1
+            row["ms"] += duration
         self.airtime_by_kind[key] = self.airtime_by_kind.get(key, 0.0) + duration
         self.packets_by_kind[key] = self.packets_by_kind.get(key, 0) + 1
         self.bytes_by_kind[key] = self.bytes_by_kind.get(key, 0) + packet.length
@@ -4992,6 +5003,9 @@ class Mesh:
                     continue
             if not self._survives_capture_b(tx, rssi):
                 self.stats["lost_to_collision"] += 1
+                if self.length_sources is not None:
+                    key = str(packet.kind or packet.portnum)
+                    self.collisions_by_kind[key] = self.collisions_by_kind.get(key, 0) + 1
                 if split and self._rx_crc_counted(tx, rx):
                     self.nodes[rx].channel_b.sense_busy(
                         tx.start, tx.end, kind="rx_all"
@@ -5258,6 +5272,13 @@ class Mesh:
         audible = [o for o in interferers if o.tx_node != rx and heard(o) >= cad_floor]
         if not audible:
             return True
+        survived = self._resolve_capture(tx, rssi, audible, heard)
+        if survived and getattr(self, "length_sources", None) is not None:
+            key = str(tx.packet.kind or tx.packet.portnum)
+            self.capture_wins_by_kind[key] = self.capture_wins_by_kind.get(key, 0) + 1
+        return survived
+
+    def _resolve_capture(self, tx, rssi, audible, heard):
         if getattr(self.conf, "CAPTURE_COLLISION_MODEL_ENABLED", False):
             return self._survives_capture_detailed(tx, rssi, audible, heard)
         if getattr(self, "capture_lock", "consistent") == "consistent":
@@ -7564,6 +7585,8 @@ class Mesh:
         position_change_share=None,
         invisible=False,
         refusal=None,
+        prepare_object=None,
+        length_source=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -7826,6 +7849,10 @@ class Mesh:
         )
         if packet.next_hop != NO_NEXT_HOP_PREFERENCE:
             self.stats["next_hop_unicast"] += 1
+        if self.length_sources is not None:
+            self.length_sources[packet.id] = length_source or self.current_length_source or "fallback"
+        if prepare_object is not None:
+            prepare_object(packet)
         own = SeenRecord(node, packet.hop_limit, packet.next_hop, self.now)
         own.note_relayer(radio.relay_byte)
         radio.remember(packet.id, own)

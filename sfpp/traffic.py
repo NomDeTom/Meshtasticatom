@@ -429,6 +429,10 @@ class Generator:
         self.originated = {c.name: 0 for c in mix if not c.invisible}
         self.warmup_until_ms = 0.0
         self.warmup_ids = set()
+        self.replay_text_identity = False
+        self.corrected_counts = False
+        self.demand = None
+        self.text_provenance = {}
         # The same count split by the emitting node's role, so the run can be compared with the
         # observed per-role send frequency instead of only the population mean.
         self.originated_by_role = {}
@@ -646,6 +650,29 @@ class Generator:
             event_mode=node.profile.event_relay_hop_limit is not None,
         )
 
+    def configure_lengths(self, model):
+        self.demand = hashlib.sha256()
+        self._ordinals = collections.Counter()
+        self.histograms = {}
+        for node, classes in [(None, model.get("classes", {})), *model.get("nodes", {}).items()]:
+            for name, counts in classes.items():
+                rows = sorted((int(k), int(v)) for k, v in counts.items())
+                if not rows or any(not 1 <= k <= 239 or v <= 0 for k, v in rows):
+                    raise ValueError("invalid Data length histogram")
+                if node is not None and sum(v for _, v in rows) < 20:
+                    raise ValueError("insufficient node length samples")
+                self.histograms[node, name] = tuple(zip(*rows))
+
+    def draw_length(self, cls, node, rng):
+        name = cls.name.removesuffix("_invisible")
+        if name in ("dm", "pki_dm"):
+            name = "text"
+        for key, source in ((str(node), "empirical_node"), (None, "empirical_class")):
+            if (key, name) in self.histograms:
+                values, weights = self.histograms[key, name]
+                return rng.choices(values, weights)[0], source
+        return self._size(cls, rng), "fallback"
+
     def _size(self, cls, stream=None):
         rng = self.rng if stream is None else stream
         if cls.name in ("text", "dm"):
@@ -804,6 +831,8 @@ class Generator:
                 else:
                     stream = None
                 draw = self.rng if stream is None else stream
+                if self.demand is not None:
+                    draw = random.Random(f"schedule|{self._invisible_seed_token}|{self.origin_class}|{cls.name}|{node}")
                 t = draw.expovariate(1.0 / mean_gap_ms)
                 while t < duration_ms:
                     keep = True
@@ -817,7 +846,7 @@ class Generator:
                         )
                     t += draw.expovariate(1.0 / mean_gap_ms)
 
-    def _emit_directed(self, node, cls, size, dropped, stream=None):
+    def _emit_directed(self, node, cls, size, dropped, stream=None, entropy=None):
         """The trigger a directed class carries: a DM, a request, a probe or a broadcast.
 
         A reply class (nodeinfo_reply, routing_ack) is not emitted here - a request goes out and
@@ -858,7 +887,7 @@ class Generator:
             if self.archive_dms:
                 obj = self._make_object(
                     node, packet.id, size, destination=target, packet=packet,
-                    stream=stream,
+                    stream=entropy if entropy is not None else stream,
                 )
                 packet.payload = obj.message_hash
                 self.objects[obj.message_hash] = obj
@@ -919,23 +948,46 @@ class Generator:
 
     def _schedule_one(self, node, cls, when, adaptive=False, dropped=False,
                       stream=None):
-        size = self._size(cls, stream)
+        key = None
+        if self.demand is None:
+            size = self._size(cls, stream)
+        else:
+            slot = (cls.name, node, cls.invisible)
+            self._ordinals[slot] += 1
+            key = f"v1|{self._invisible_seed_token}|{self.origin_class}|{slot}|{self._ordinals[slot]}"
+            self.demand.update(f"{when!r}|{key}\n".encode())
+            size, source = self.draw_length(cls, node, random.Random("size|" + key))
 
         def emit(node=node, cls=cls, size=size):
             rng = self.rng if stream is None else stream
+            entropy = stream
+            if key is not None:
+                rng = random.Random("gate|" + key)
+                entropy = random.Random("object|" + key)
             if adaptive:
                 # A candidate survives with probability floor/coefficient, so a node whose store
                 # says the mesh is large sends proportionally less often.
                 if rng.random() > self.congestion_floor / self.node_congestion(node):
                     return
             if cls.directed:
-                self._emit_directed(node, cls, size, dropped, stream=stream)
+                self._emit_directed(node, cls, size, dropped,
+                                    stream=random.Random("target|" + key) if key else stream,
+                                    entropy=entropy)
                 return
             if cls.archived:
                 if dropped:
                     # The object entropy is drawn here too, so a dropped class leaves the stream
                     # where it would have been for every class after it.
                     rng.randbytes(size)
+                    return
+                if cls.name == "text" and (self.corrected_counts or self.replay_text_identity):
+                    kwargs = {} if cls.invisible or self.origin_class == "hidden" else {
+                        "prepare_object": lambda p: self.register_text(p, size, entropy)}
+                    packet = self.mesh.originate(
+                        node, cls.portnum, size, kind=cls.name, invisible=cls.invisible,
+                        origin_class=self.origin_class, **kwargs)
+                    if packet is not None and not cls.invisible:
+                        self._count(cls.name, node)
                     return
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, payload=None,
@@ -946,7 +998,7 @@ class Generator:
                 if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
                     self.warmup_ids.add(packet.id)
                 obj = self._make_object(
-                    node, packet.id, size, packet=packet, kind=cls.name, stream=stream
+                    node, packet.id, size, packet=packet, kind=cls.name, stream=entropy
                 )
                 packet.payload = obj.message_hash
                 self.objects[obj.message_hash] = obj
@@ -978,7 +1030,16 @@ class Generator:
             if not cls.invisible:
                 self._count(cls.name, node)
 
-        self.mesh.at(when, emit)
+        if key is None:
+            self.mesh.at(when, emit)
+        else:
+            def paired_emit():
+                self.mesh.current_length_source = source
+                try:
+                    emit()
+                finally:
+                    self.mesh.current_length_source = None
+            self.mesh.at(when, paired_emit)
 
     def _count(self, name, node):
         if self.warmup_until_ms and self.mesh.now < self.warmup_until_ms:
@@ -1023,6 +1084,18 @@ class Generator:
             share = (value >> 32) / float(1 << 32)
             has_reference = share >= self.no_time_reference_fraction
         return int(margin), has_reference
+
+    def register_text(self, packet, size, stream, replayed=False):
+        obj = self._make_object(packet.origin, packet.id, size, destination=packet.destination,
+                                packet=packet, kind="text", stream=stream)
+        packet.payload = obj.message_hash
+        self.objects[obj.message_hash] = obj
+        if self.mesh.now < self.warmup_until_ms:
+            self.warmup_ids.add(packet.id)
+            return
+        self.text_provenance[packet.id] = (replayed, packet.origin_class, packet.replay_row)
+        self.class_order.setdefault("text", []).append(obj.message_hash)
+        self.text_order.append(obj.message_hash)
 
     def _make_object(
         self, node, packet_id, size, destination=BROADCAST, packet=None, kind="text",
