@@ -2870,6 +2870,11 @@ class Campaign:
                 self.generator.configure_hidden_dm(self.hidden_dm_model, getattr(opts, "hidden_dm_size_scale", 1.0))
             if self.hidden_generator is not None:
                 self.hidden_generator.configure_lengths(model)
+        replay_tile = getattr(opts, "replay_tile", None)
+        if replay_tile is not None and not (getattr(opts, "replay", None) or getattr(opts, "observer_uptime_mask", None)):
+            raise ValueError("--replay-tile needs --replay or --observer-uptime-mask")
+        self.mask_half_open = replay_tile is not None
+        tiles = {"requested": replay_tile}
         self.observer_mask = None
         self.replay_window_start = None
         self.replay_injection = False
@@ -2893,6 +2898,10 @@ class Campaign:
                  self.outside_orphan_tail_report) = replay_mod.apply_orphan_tail_hop(
                     self.generator.replay, orphan_hop, entry_map)
                 self.outside_orphan_tail_report["map_sha256"] = map_hash
+            if replay_tile is not None:
+                span_s = float(self.generator.replay["window"][1]) - float(self.generator.replay["window"][0])
+                tiles["replay"] = replay_mod.tile_count(replay_tile, span_s, opts.hours)
+                self.generator.replay = replay_mod.tile_replay(self.generator.replay, tiles["replay"])
             self.replay_window_start = self.generator.replay["window"][0]
             self.observer_mask = self.generator.replay.get("mask") or {}
             # The pass line is on the observers present in the replay's mask (the two worlds'
@@ -2936,6 +2945,11 @@ class Campaign:
         uptime_path = getattr(opts, "observer_uptime_mask", None)
         if uptime_path:
             data = json.loads(open(uptime_path, encoding="utf-8").read())
+            if replay_tile is not None:
+                from . import replay as replay_mod
+                span_s = float(data["window"][1]) - float(data["window"][0])
+                tiles["mask"] = replay_mod.tile_count(replay_tile, span_s, opts.hours)
+                data = replay_mod.tile_mask(data, tiles["mask"])
             self.uptime_mask = data.get("mask") or {}
             self.uptime_window = data.get("window")
         # Refuse a run longer than its packet history or observer mask (TRAPS: replay coverage).
@@ -2945,6 +2959,8 @@ class Campaign:
             if getattr(opts, "replay", None) else None,
             mask_window=self.uptime_window if uptime_path else None,
         )
+        if replay_tile is not None:
+            self.coverage["tiling"] = tiles
         # Its own stream, for the reason on _place_servers: drawing from self.rng moved the
         # traffic schedule. 0x504C4143 is "PLAC". TRAPS 12.
         self.placement_rng = random.Random(int(seed) ^ 0x504C4143)
@@ -3678,7 +3694,7 @@ class Campaign:
         up = set()
         for node in self._target_observers:
             for start, end in mask.get(str(node), ()):
-                if start <= t <= end:
+                if (start <= t < end) if self.mask_half_open else (start <= t <= end):
                     up.add(node)
                     break
         return up
@@ -3770,7 +3786,8 @@ class Campaign:
                  "at_hop": {}},
             )
             if self.uptime_mask is not None and not reach_mod.up_at(
-                self.uptime_mask, self.uptime_window, node.index, entry["sim_t"]
+                self.uptime_mask, self.uptime_window, node.index, entry["sim_t"],
+                half_open=self.mask_half_open,
             ):
                 return
             _account_gateway_heard(self, node.index, kind, packet)
@@ -11866,7 +11883,8 @@ class Campaign:
             "world": self.world_identity(),
             "wall_seconds": round(wall_seconds, 1),
             # A plain run passing the guard is fully covered; record the detail where it can differ.
-            **({"coverage": self.coverage} if self.coverage["warmup_h"] > 0.0 else {}),
+            **({"coverage": self.coverage}
+               if self.coverage["warmup_h"] > 0.0 or "tiling" in self.coverage else {}),
             "opts": {
                 k: v
                 for k, v in vars(self.opts).items()
@@ -11880,6 +11898,7 @@ class Campaign:
                         and getattr(self.opts, k, "replay") == "replay")
                     or (k == "outside_orphan_tail_hop"
                         and getattr(self.opts, k, None) is None)
+                    or (k == "replay_tile" and v is None)
                     or (k == "hidden_population_scale"
                         and not getattr(self.opts, k, None))
                     or (k == "availability_seed")
@@ -13396,6 +13415,18 @@ class _NamedProfileAction(argparse.Action):
         setattr(namespace, "traffic_profile_named", True)
 
 
+def _replay_tile_arg(text):
+    if text == "auto":
+        return text
+    try:
+        count = int(text)
+    except ValueError:
+        count = 0
+    if count < 1:
+        raise argparse.ArgumentTypeError("--replay-tile needs a positive integer or auto")
+    return count
+
+
 def build_parser(length_defaults=None):
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
@@ -13920,6 +13951,16 @@ def build_parser(length_defaults=None):
         "remaining value as hop_limit, keeping replay entry for rows with no in-world "
         "hearing; direct is the strict direct-hop-0 target-gateway sensitivity arm "
         "(hop_limit - 1, rows without a direct hearing dropped)",
+    )
+    ap.add_argument(
+        "--replay-tile",
+        dest="replay_tile",
+        type=_replay_tile_arg,
+        default=None,
+        help="repeat the replay and the observer uptime mask this many times back to back, or `auto` "
+        "for as many as the run needs, so a run longer than its capture window still has outside "
+        "traffic and observers throughout; tile 0 is the untiled replay. Absent keeps the single "
+        "window (default, byte-identical)",
     )
     ap.add_argument(
         "--outside-orphan-tail-hop",

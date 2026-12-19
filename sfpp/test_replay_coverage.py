@@ -7,6 +7,7 @@ refuses that at start-up; these tests pin the cases the coverage plan lists.
 """
 
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,6 +121,14 @@ def _window(root, path):
     return _WINDOWS[path]
 
 
+def _tiled(window, tile, hours):
+    if window is None:
+        return None
+    span = window[1] - window[0]
+    count = math.ceil(hours * 3600.0 / span - 1e-9) if tile == "auto" else int(tile)
+    return [window[0], window[0] + count * span]
+
+
 class CampaignSpecs(unittest.TestCase):
     def test_every_spec_covers_its_runs(self):
         root = Path(__file__).resolve().parent.parent
@@ -136,6 +145,9 @@ class CampaignSpecs(unittest.TestCase):
                     warmup = float(_value(args, "--warmup-hours", 0.0) or 0.0)
                     replay = _window(root, _value(args, "--replay"))
                     mask = _window(root, _value(args, "--observer-uptime-mask"))
+                    tile = _value(args, "--replay-tile")
+                    if tile is not None:
+                        replay, mask = (_tiled(window, tile, hours) for window in (replay, mask))
                     name = spec.get("name") or path.stem
                     if name in LEGACY_UNCOVERED:
                         continue

@@ -540,6 +540,10 @@ measures saw only the first 6 h. Nothing warned.
 > `--observer-uptime-mask` window is shorter than `--hours`, and any run with no measured period.
 > `sfpp.test_replay_coverage.CampaignSpecs` checks every campaign spec; Test 2 is listed as
 > legacy. A run with a warm-up records `coverage` in its document.
+>
+> `--replay-tile N|auto` repeats the replay and the mask to cover a longer run. Later tiles take
+> their own `occurrence_ref` (base ref, tile, copy ordinal) for demand, text and clone draws and
+> keep the capture ref for host lookup; the spec audit multiplies each window by its tile count.
 
 ## The shapes worth recognising
 
