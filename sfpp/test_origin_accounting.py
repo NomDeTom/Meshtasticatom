@@ -365,9 +365,10 @@ class ReplayMetadata(unittest.TestCase):
         self.assertEqual(hooked.composer, 2)
 
 
-def _write_replay(path, packets):
+def _write_replay(path, packets, span_s=2.0):
+    # The window must cover the whole run: campaign.check_run_coverage refuses shorter ones.
     doc = {
-        "window": [1000.0, 1002.0],
+        "window": [1000.0, 1000.0 + span_s],
         "warmup_s": 0,
         "half_window_s": 300,
         "mask": {"0": [[1000.0, 1003.0]], "1": [[1000.0, 1003.0]],
@@ -379,7 +380,7 @@ def _write_replay(path, packets):
 
 def _replay_campaign(tmpdir, packets, hours=0.0006):
     path = Path(tmpdir) / "replay.json"
-    _write_replay(path, packets)
+    _write_replay(path, packets, span_s=max(2.0, hours * 3600.0))
     opts = C.build_parser().parse_args([
         "--nodes", "4", "--area", "1000", "--min-dist", "10",
         "--servers", "1", "--protocol", "none", "--hours", str(hours),

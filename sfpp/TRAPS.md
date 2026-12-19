@@ -526,6 +526,21 @@ Two shapes compounded it:
 > **Enforced**: `pairfit3` refuses a real run unless told `--real`, and
 > `sfpp.test_pairfit.PlantedRecovery` refits a small planted network.
 
+### 28. A run outlasted its packet history and observer mask
+
+Found 2026-12-19, reading Test 2 (`v44m-test2-stationary`).
+
+A replay supplies only rows inside its own window (`replay.py` `_schedule`), and `--hours` is the
+whole run, warm-up included. A 6 h replay therefore feeds outside traffic into the first 6 h of
+any run and nothing after; a warm-up spends that coverage before measurement starts. An
+observer uptime mask is the same: Test 2 ran 36 h with the 6 h all-44 mask, so its observer-masked
+measures saw only the first 6 h. Nothing warned.
+
+> **Enforced**: `campaign.check_run_coverage` refuses at start-up any run whose `--replay` or
+> `--observer-uptime-mask` window is shorter than `--hours`, and any run with no measured period.
+> `sfpp.test_replay_coverage.CampaignSpecs` checks every campaign spec; Test 2 is listed as
+> legacy. A run with a warm-up records `coverage` in its document.
+
 ## The shapes worth recognising
 
 - **A default that silently substitutes.** 1, 2 and 3 all had a working fallback that produced a
