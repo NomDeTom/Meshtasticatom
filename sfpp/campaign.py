@@ -2458,6 +2458,7 @@ class Campaign:
             firmware_nodeinfo_direct=bool(
                 getattr(opts, "firmware_nodeinfo_direct", False)
             ),
+            firmware_lengths=bool(getattr(opts, "firmware_lengths", False)),
             firmware_pki_failure=bool(
                 getattr(opts, "firmware_pki_failure", False)
             ),
@@ -11697,6 +11698,7 @@ class Campaign:
                     or (k == "hidden_population_scale"
                         and not getattr(self.opts, k, None))
                     or (k == "availability_seed")
+                    or (k == "firmware_lengths" and not v)
                 )
             },
             "mesh": {
@@ -11804,6 +11806,9 @@ class Campaign:
                 else {}
             ),
             "traffic": {
+                **({"calculated_length_assumptions": {"store_forward": "heartbeat period 900 s, secondary 0",
+                       "routing": "selected error_reason, request_id, one-byte bitfield and optional proof/PKC"}}
+                   if getattr(self.mesh, "firmware_lengths", False) else {}),
                 "originated": dict(self.generator.originated),
                 # The same counts split by the emitting role, and the role population, so the
                 # observed per-role frequency can be checked against the realised run.
@@ -13600,6 +13605,10 @@ def build_parser():
         help="TrafficManagement's cached NodeInfo direct answers: a router may answer a request "
         "within one hop from a <6 h key-proven entry, hop 0, with the per-requester/target/global "
         "throttles. Off by default (the firmware config is 0)",
+    )
+    ap.add_argument(
+        "--firmware-lengths", action="store_true",
+        help="calculate Routing ACK/NAK and store-forward heartbeat Data lengths; off by default",
     )
     ap.add_argument(
         "--firmware-pki-failure",
