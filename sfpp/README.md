@@ -2334,3 +2334,14 @@ without its enabling flag produces well-formed identical rows - which is exactly
 | `--chain-walk-cap`              | `--protocol chain`                                        |
 | the `adaptive` JSON section     | `--trace-interval-s` is above 0                           |
 | `--hop-spread`                  | nothing - it is already the default. `--no-hop-spread` is the control |
+
+### Replay text accounting
+
+Use `--payload-free-texts count` to count each eligible text packet once per
+receiver, even when it has no application payload. `traffic.text_packets`
+separates generated, replayed and combined offers and receipts. The default
+`ignore` and historical `legacy` reproduce earlier reports.
+
+With `--replay-text-identity on` (default off), visible replay texts require
+a stable opaque sampling_ref or capture_ref. They become synthetic text objects
+before origin callbacks and may enter SF++ archives. Use count for paired runs.

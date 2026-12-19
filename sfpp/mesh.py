@@ -7564,6 +7564,7 @@ class Mesh:
         position_change_share=None,
         invisible=False,
         refusal=None,
+        prepare_object=None,
     ):
         """Inject a packet from a node's application layer, as if it had composed it.
 
@@ -7826,6 +7827,8 @@ class Mesh:
         )
         if packet.next_hop != NO_NEXT_HOP_PREFERENCE:
             self.stats["next_hop_unicast"] += 1
+        if prepare_object is not None:
+            prepare_object(packet)
         own = SeenRecord(node, packet.hop_limit, packet.next_hop, self.now)
         own.note_relayer(radio.relay_byte)
         radio.remember(packet.id, own)

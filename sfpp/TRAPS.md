@@ -579,3 +579,7 @@ number in the report rather than a chosen few: the first version of that check c
 metrics the digest displays and called `E-signed` inert, when the arm moves `advert_bytes` by 43%
 and nothing else. Some flags legitimately need a second flag before they do anything, which is why
 this warns and names the arm rather than failing - [README.md](README.md) §10.4 lists them.
+
+Identity-enabled replay changes SF++ archive contents and can change recovery traffic.
+Compare RF invariance with SF++ disabled. Packet receipts include observations of
+payload-free traffic in count mode. They do not establish application delivery.

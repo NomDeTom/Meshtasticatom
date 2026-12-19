@@ -429,6 +429,9 @@ class Generator:
         self.originated = {c.name: 0 for c in mix if not c.invisible}
         self.warmup_until_ms = 0.0
         self.warmup_ids = set()
+        self.replay_text_identity = False
+        self.corrected_counts = False
+        self.text_provenance = {}
         # The same count split by the emitting node's role, so the run can be compared with the
         # observed per-role send frequency instead of only the population mean.
         self.originated_by_role = {}
@@ -937,6 +940,15 @@ class Generator:
                     # where it would have been for every class after it.
                     rng.randbytes(size)
                     return
+                if cls.name == "text" and (self.corrected_counts or self.replay_text_identity):
+                    kwargs = {} if cls.invisible or self.origin_class == "hidden" else {
+                        "prepare_object": lambda p: self.register_text(p, size, stream)}
+                    packet = self.mesh.originate(
+                        node, cls.portnum, size, kind=cls.name, invisible=cls.invisible,
+                        origin_class=self.origin_class, **kwargs)
+                    if packet is not None and not cls.invisible:
+                        self._count(cls.name, node)
+                    return
                 packet = self.mesh.originate(
                     node, cls.portnum, size, kind=cls.name, payload=None,
                     invisible=cls.invisible, origin_class=self.origin_class,
@@ -1023,6 +1035,18 @@ class Generator:
             share = (value >> 32) / float(1 << 32)
             has_reference = share >= self.no_time_reference_fraction
         return int(margin), has_reference
+
+    def register_text(self, packet, size, stream, replayed=False):
+        obj = self._make_object(packet.origin, packet.id, size, destination=packet.destination,
+                                packet=packet, kind="text", stream=stream)
+        packet.payload = obj.message_hash
+        self.objects[obj.message_hash] = obj
+        if self.mesh.now < self.warmup_until_ms:
+            self.warmup_ids.add(packet.id)
+            return
+        self.text_provenance[packet.id] = (replayed, packet.origin_class, packet.replay_row)
+        self.class_order.setdefault("text", []).append(obj.message_hash)
+        self.text_order.append(obj.message_hash)
 
     def _make_object(
         self, node, packet_id, size, destination=BROADCAST, packet=None, kind="text",

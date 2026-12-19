@@ -8,6 +8,7 @@ it entered the world. The schedule is installed on the generator by the campaign
 import hashlib
 import json
 import math
+import random
 from pathlib import Path
 
 BROADCAST = 0xFFFFFFFF
@@ -259,6 +260,14 @@ def emit(generator, packet, replay_row=None, invisible=False):
         position_fields["position_key"] = packet.get("position_key")
     if packet.get("position_change_share") is not None:
         position_fields["position_change_share"] = packet.get("position_change_share")
+    if (kind == "text" and not invisible and origin_class != "hidden"
+            and getattr(generator, "replay_text_identity", False)):
+        ref = packet.get("sampling_ref") or packet.get("capture_ref")
+        if not ref:
+            raise ValueError("replay text identity requires a stable sampling_ref")
+        stream = random.Random(f"replay-text-v1|{ref}")
+        position_fields["prepare_object"] = lambda p: generator.register_text(
+            p, packet["length"], stream, replayed=True)
     proxy_flag = bool(packet.get("proxy", False))
     tail_flag = bool(packet.get("tail", False))
     if origin_class == "proxy":

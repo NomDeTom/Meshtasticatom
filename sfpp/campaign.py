@@ -2635,6 +2635,8 @@ class Campaign:
                 getattr(opts, "no_time_reference_fraction", 0.0) or 0.0
             ),
         )
+        self.generator.replay_text_identity = getattr(opts, "replay_text_identity", "off") == "on"
+        self.generator.corrected_counts = getattr(opts, "payload_free_texts", "ignore") == "count"
         if self.hidden_population_meta:
             start = self.hidden_population_meta["hidden_node_start"]
             active_hidden = [
@@ -3486,7 +3488,7 @@ class Campaign:
             return
         kind = packet.kind or str(packet.portnum)
         if (
-            getattr(self, "payload_free_texts", "ignore") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") != "legacy"
             and packet.payload is None
             and kind == "text"
         ):
@@ -3494,7 +3496,8 @@ class Campaign:
             if key not in self.payload_free_text_seen:
                 self.payload_free_text_seen.add(key)
                 self.payload_free_text_receptions += 1
-            return
+            if self.payload_free_texts == "ignore":
+                return
         # A direct copy can arrive after a relayed first copy; the direct set is updated
         # before the first-copy dedup so any 0-hop copy counts.
         origin_class = _packet_origin_class(packet, getattr(self, "mesh", None))
@@ -5940,10 +5943,11 @@ class Campaign:
         """
         kind = packet.kind or str(packet.portnum)
         if (
-            getattr(self, "payload_free_texts", "ignore") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") != "legacy"
             and getattr(packet, "payload", None) is None
             and kind == "text"
             and getattr(packet, "replay_row", None) is not None
+            and (self.payload_free_texts == "ignore" or self.mesh.now >= self.warmup_ms)
         ):
             self.payload_free_text_offered += 1
         origin_class = self._origin_class_of(packet)
@@ -5982,8 +5986,14 @@ class Campaign:
 
     def _on_text(self, node, packet):
         message_hash = getattr(packet, "payload", None)
+        if (getattr(self.generator, "corrected_counts", False)
+                or getattr(self.generator, "replay_text_identity", False)):
+            if packet.invisible or packet.id in self.generator.warmup_ids:
+                if message_hash is not None and not packet.invisible and node.index in self.servers:
+                    self._archive_text(self.servers[node.index], message_hash, packet=packet)
+                return
         if (
-            getattr(self, "payload_free_texts", "ignore") == "ignore"
+            getattr(self, "payload_free_texts", "ignore") != "legacy"
             and message_hash is None
             and packet.kind == "text"
         ):
@@ -11495,6 +11505,22 @@ class Campaign:
             frontier = nxt
         return depth
 
+    def _text_populations(self):
+        replayed = {pid for pid, meta in self.generator.text_provenance.items() if meta[0]}
+        def is_replay(key):
+            return key[1] in replayed or key in self.payload_free_text_seen
+        seen = self.heard_by_class.get("text", {})
+        n = len(replayed) + self.payload_free_text_offered
+        r = sum(is_replay(key) for key in seen)
+        total = self.generator.originated.get("text", 0)
+        return {
+            label: {"offers": count, "receipts": receipts,
+                    "recipients_per_offer": receipts / count if count else None}
+            for label, count, receipts in (
+                ("generated", total - n, len(seen) - r),
+                ("replayed", n, r), ("combined", total, len(seen)))
+        }
+
     def _report(self, wall_seconds):
         total = len(self.generator.text_order)
         depth_all = {}
@@ -11767,6 +11793,8 @@ class Campaign:
                 # between this and the coefficient's input is the saturation round four prices.
                 "observed_senders": T.observed_senders(self.mesh),
                 "text_objects": total,
+                **({"text_packets": self._text_populations()}
+                   if getattr(self.generator, "corrected_counts", False) else {}),
                 "airtime_ms": round(self.mesh.stats["airtime_ms"], 1),
                 # Aggregate demand, NOT the firmware's ChannelUtilization: above 1.0 means a mesh
                 # asking for more than one radio can carry, which is the signal. TRAPS 10.
@@ -11884,11 +11912,11 @@ class Campaign:
             },
             "baseline": {
                 **({
-                    "payload_free_text_policy": "ignore",
+                    "payload_free_text_policy": self.payload_free_texts,
                     "payload_free_text_offered": self.payload_free_text_offered,
                     "payload_free_text_receptions": self.payload_free_text_receptions,
                     "payload_free_text_deliveries": self.payload_free_text_deliveries,
-                } if getattr(self, "payload_free_texts", "ignore") == "ignore" else {}),
+                } if getattr(self, "payload_free_texts", "ignore") != "legacy" else {}),
                 "text_reception_mean": round(statistics.mean(rates), 4) if rates else 0,
                 "text_reception_median": (
                     round(statistics.median(rates), 4) if rates else 0
@@ -13459,12 +13487,13 @@ def build_parser():
         help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
+    ap.add_argument("--replay-text-identity", choices=("off", "on"), default=argparse.SUPPRESS)
     ap.add_argument(
         "--payload-free-texts",
         dest="payload_free_texts",
         default="ignore",
-        choices=("legacy", "ignore"),
-        help="payload-free replay text rows. `ignore` excludes them from received-text "
+        choices=("legacy", "ignore", "count"),
+        help="payload-free replay text rows. count includes packet receipts only. `ignore` excludes them from received-text "
         "metrics and labels the ignored counts; `legacy` keeps their old None reception. "
         "Default ignore",
     )
