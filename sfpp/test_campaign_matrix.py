@@ -185,6 +185,30 @@ class MatrixJob(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 module.merge(args)
 
+    def test_merge_writes_gzipped_job_documents_as_plain_json(self):
+        # Jobs upload run documents gzipped; the collate globs plain *.json, so the merge must
+        # write each one decompressed under its .json name, and still compare gz against plain.
+        import gzip
+        import json as _json
+        module = _load()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            one = root / "artifacts" / "job-0" / "fixed"
+            two = root / "artifacts" / "job-1" / "fixed"
+            one.mkdir(parents=True)
+            two.mkdir(parents=True)
+            base = {"sim_version": "1", "arm": "fixed", "seed": 1, "scorecard": {"x": 1}}
+            (one / "standard__s01.json.gz").write_bytes(gzip.compress(_json.dumps(base).encode()))
+            (two / "standard__s01.json").write_text(_json.dumps(base))
+            args = argparse.Namespace(artifacts=str(root / "artifacts"), out=str(root / "out"))
+            module.merge(args)
+            target = root / "out" / "fixed" / "standard__s01.json"
+            self.assertEqual(_json.loads(target.read_text()), base)
+            self.assertFalse((root / "out" / "fixed" / "standard__s01.json.gz").exists())
+            (two / "standard__s01.json").write_text(_json.dumps(dict(base, scorecard={"x": 2})))
+            with self.assertRaises(SystemExit):
+                module.merge(args)
+
 
 class PlanRoles(unittest.TestCase):
     def test_selecting_arms_keeps_the_role_arms_in_the_matrix(self):
