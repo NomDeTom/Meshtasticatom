@@ -1012,6 +1012,7 @@ class Packet:
         # position relay dedup is per source rather than per proxy/tail host; None is legacy.
         "position_key",
         "position_change_share",
+        "fix_ms",
         # NOT ON THE WIRE: exact origin accounting. composer is the node that offered the frame;
         # origin_class is in_world/no_bit/proxy/tail/synthetic/invisible; source_ref is the
         # anonymised outside source id; replay_row is the replay schedule row; relay marks a
@@ -1094,6 +1095,8 @@ class Packet:
         self.position_cell = None
         self.position_key = None
         self.position_change_share = None
+        # When the position in this packet was taken, set only under the common truth stream.
+        self.fix_ms = None
         # A synthetic emitter added to lift an under-heard gateway's volume; counts in volume and
         # busyness, never in the reach histogram.
         self.synthetic = False
@@ -1154,6 +1157,7 @@ class Packet:
         clone.tail = self.tail
         clone.synthetic = self.synthetic
         clone.position_cell = self.position_cell
+        clone.fix_ms = self.fix_ms
         clone.position_key = self.position_key
         clone.position_change_share = self.position_change_share
         clone.composer = self.composer
@@ -3198,6 +3202,17 @@ class Mesh:
         self.position_cell = {}
         # The physical fingerprint each in-world origin had at its last report: a real move is a new cell.
         self.position_cell_physical = {}
+        # "common" draws each origin's position changes from one stream keyed by origin and candidate
+        # ordinal, so a suppressed or retried send cannot move the truth; "packet" draws from the id.
+        self.position_truth = "packet"
+        self.position_truth_ordinal = {}
+        self.position_truth_cell = {}
+        self.position_truth_physical = {}
+        # Priming: until `end_priming`, every eligible relay records a shadow dedup history and each
+        # sender records its stationary-floor state, but nothing is dropped or held back.
+        self._priming_active = False
+        self.on_position_truth = None
+        self.on_position_received = None
         # Indices are converted to the bytes that travel in the header: firmware matches
         # IgnoreRelayNodes by the transmitted last byte, so two nodes sharing a byte collide.
         raw_ignore = list(ignore_relays or [])
@@ -4246,6 +4261,58 @@ class Mesh:
             if not token[0]:
                 fn()
         self.now = until
+
+    def state_digest(self):
+        """SHA-256 of `state_snapshot()`."""
+        return hashlib.sha256(
+            json.dumps(self.state_snapshot(), sort_keys=True, default=str).encode()).hexdigest()
+
+    def state_snapshot(self):
+        """The decision-relevant state: clock, event queue, RNG, queues and histories.
+
+        An event is identified by its time, order, cancelled flag and callback name, plus the plain
+        values and packet ids its closure holds, so two runs at the same boundary hash alike.
+        """
+        def stable(value):
+            # Floats a closure holds can be wall-clock readings (the progress line), so only
+            # exact values count; the event's own time is hashed separately.
+            if isinstance(value, (int, str, bool, type(None))):
+                return value
+            if isinstance(value, float):
+                return "float"
+            if hasattr(value, "id") and isinstance(getattr(value, "id", None), int):
+                return ["packet", value.id]
+            if isinstance(value, (list, tuple)):
+                return [stable(v) for v in value]
+            return type(value).__name__
+
+        def event(entry):
+            when, seq, fn, token = entry
+            held = [stable(v) for v in (getattr(fn, "__defaults__", None) or ())]
+            held += [stable(c.cell_contents) for c in (getattr(fn, "__closure__", None) or ())
+                     if not callable(getattr(c, "cell_contents", None))]
+            return [when, seq, token[0], getattr(fn, "__qualname__", type(fn).__name__), held]
+
+        nodes = []
+        for node in self.nodes:
+            nodes.append([
+                node.index, node.online, node.busy_until, node.position_sent_at, node.position_sent_fp,
+                sorted((str(k), list(v)) for k, v in node.tm_position.items()),
+                sorted((k, r.last_heard, r.hops_away) for k, r in node.nodedb.items()),
+                sorted((k, r.rx_time, r.highest_hop_limit) for k, r in node.history.items()),
+                sorted(node.seen), sorted(node.pending),
+                [(e.packet.id, e.tx_after, e.sent) for e in node.queue],
+            ])
+        state = {
+            "now": self.now, "seq": self._seq, "processed": self.events_processed,
+            "next_id": self._next_packet_id, "rng": repr(self.rng.getstate()),
+            "events": sorted((event(e) for e in self._queue), key=lambda e: json.dumps(e, default=str)),
+            "nodes": nodes,
+            "stats": sorted((k, v) for k, v in self.stats.items() if isinstance(v, (int, float))),
+            "cells": sorted((str(k), v) for k, v in self.position_cell.items()),
+            "truth": sorted((str(k), v, self.position_truth_ordinal.get(k)) for k, v in self.position_truth_cell.items()),
+        }
+        return state
 
     def new_packet_id(self):
         # Meshtastic IDs are random, not sequential - that is exactly why a receiver cannot detect a
@@ -5995,6 +6062,40 @@ class Mesh:
             self.stats["position_dedup_nodes"] = len(self._position_dedup_nodes)
         return self._position_dedup_nodes
 
+    def _advance_position_truth(self, origin, position_key=None, position_change_share=None):
+        """One position candidate for an origin: advance its common truth stream by one ordinal.
+
+        Runs before any gate or floor, so the stream is the same whether the send is made, held
+        back or retried. A physical move is a change; otherwise the share draw is keyed on the
+        origin and ordinal.
+        """
+        node = self.nodes[origin]
+        key = origin if position_key is None else position_key
+        share = (
+            float(getattr(node, "position_change_share", 0.0) or 0.0)
+            if position_change_share is None
+            else float(position_change_share)
+        )
+        ordinal = self.position_truth_ordinal.get(key, 0) + 1
+        self.position_truth_ordinal[key] = ordinal
+        previous = self.position_truth_cell.get(key)
+        physical = position_fingerprint(node.x, node.y) if position_key is None else None
+        moved = (physical is not None and key in self.position_truth_physical
+                 and self.position_truth_physical[key] != physical)
+        if physical is not None:
+            self.position_truth_physical[key] = physical
+        if previous is None or moved:
+            cell = position_fingerprint(node.x, node.y)
+        elif share > 0.0 and unit_interval(key, ordinal, "position-truth") < share:
+            cell = 1 + int(unit_interval(key, ordinal, "position-truth-step") * 254)
+            if cell == previous:
+                cell = 1 + (cell % 255)
+        else:
+            cell = previous
+        self.position_truth_cell[key] = cell
+        if self.on_position_truth is not None:
+            self.on_position_truth(key, cell, self.now, ordinal, previous is None or cell != previous)
+
     def _position_cell_for(self, origin, packet_id, position_key=None,
                            position_change_share=None):
         """The origin's current 19-bit cell token under the measured change share.
@@ -6006,6 +6107,11 @@ class Mesh:
         """
         node = self.nodes[origin]
         key = origin if position_key is None else position_key
+        if self.position_truth == "common":
+            cell = self.position_truth_cell.get(key)
+            if cell is None:
+                cell = self.position_truth_cell[key] = position_fingerprint(node.x, node.y)
+            return cell
         share = (
             float(getattr(node, "position_change_share", 0.0) or 0.0)
             if position_change_share is None
@@ -6030,6 +6136,8 @@ class Mesh:
 
     def _position_dedup_drop(self, rx, packet, heard):
         """TrafficManagementModule position filter; True when the copy is consumed."""
+        if self._priming_active:
+            return self._position_dedup_shadow(rx, packet, heard)
         if not (
             self.firmware_position_relay_dedup
             and rx in self.position_dedup_nodes()
@@ -6040,6 +6148,23 @@ class Mesh:
             and packet.destination != rx
         ):
             return False
+        return self._position_dedup_record(rx, packet, enforce=True)
+
+    def _position_dedup_shadow(self, rx, packet, heard):
+        """Priming: every eligible relay keeps the dedup history, whatever its arm, and drops nothing."""
+        if (
+            self.well_known_channel
+            and packet.channel == 0
+            and heard.portnum == POSITION_PORTNUM
+            and packet.origin != rx
+            and packet.destination != rx
+            and self.nodes[rx].role != CLIENT_MUTE
+        ):
+            self._position_dedup_record(rx, packet, enforce=False)
+        return False
+
+    def _position_dedup_record(self, rx, packet, enforce):
+        """The filter's cache step. With `enforce` False a would-be drop is only counted."""
         node = self.nodes[rx]
         origin = self.nodes[packet.origin]
         fingerprint = packet.position_cell
@@ -6070,12 +6195,22 @@ class Mesh:
         ):
             # TrafficManagementModule: only an unchanged position inside the window is
             # consumed. A changed cell passes and refreshes the record.
+            if not enforce:
+                self.stats["position_dedup_shadow_hits"] = (
+                    self.stats.get("position_dedup_shadow_hits", 0) + 1)
+                return False
             self.stats["position_dedup_drops"] += 1
             self._cancel_sending(rx, packet.id)
             node.pending.pop(packet.id, None)
             return True
         node.tm_position[dedup_key] = (fingerprint, now_tick)
         return False
+
+    def end_priming(self):
+        """The treatment boundary: enforcement and the sender floor take effect from here."""
+        self._priming_active = False
+        self._position_dedup_nodes = None
+        self.stats.pop("position_dedup_nodes", None)
 
     def _receive(self, rx, packet, rssi):
         node = self.nodes[rx]
@@ -6209,6 +6344,9 @@ class Mesh:
         self._traceroute_learn(rx, heard)
         if self.on_receive is not None:
             self.on_receive(node, packet, rssi, snr)
+        if (self.on_position_received is not None and packet.fix_ms is not None
+                and heard.portnum == POSITION_PORTNUM):
+            self.on_position_received(rx, packet, self.now)
         self._perhaps_ack(rx, heard)
         if self._perhaps_nodeinfo_direct(rx, heard) is not None:
             return
@@ -7656,6 +7794,9 @@ class Mesh:
         # A retry owns the one pending send for this (node, kind). Pop it before any early
         # return so the module is free to schedule again if this attempt is refused; keep the
         # first refusal time so a successful delayed send can report its wait.
+        if (self.position_truth == "common" and not gate_retry and portnum == POSITION_PORTNUM
+                and kind == "position"):
+            self._advance_position_truth(node, position_key, position_change_share)
         refused_at = None
         if gate_retry:
             refused_at = self._gate_retry_pending.pop((node, kind), None)
@@ -7767,6 +7908,7 @@ class Mesh:
                 return _refuse("gate")
         if (
             self.firmware_position_floor
+            and not self._priming_active
             and portnum == POSITION_PORTNUM
             and kind == "position"
             and position_interval_s is not None
@@ -7871,6 +8013,8 @@ class Mesh:
             packet.position_cell = self._position_cell_for(
                 node, packet.id, position_key, position_change_share
             )
+            if self.position_truth == "common":
+                packet.fix_ms = self.now
         if spoof_origin is not None:
             packet.origin = spoof_origin
         if not skip_hop_policy:
@@ -7930,7 +8074,7 @@ class Mesh:
             )
         if (
             sent is not None
-            and self.firmware_position_floor
+            and (self.firmware_position_floor or self._priming_active)
             and portnum == POSITION_PORTNUM
             and kind == "position"
         ):
