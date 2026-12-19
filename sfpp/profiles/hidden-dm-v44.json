@@ -1,0 +1,72 @@
+{
+  "allocation": "uniform pooled world endpoints, including inferred requests whose observed ACK sender is inworld but request endpoint is outside; no pairs or sparse individual rates retained",
+  "dm_per_hour": 2.92022792022792,
+  "dm_per_hour_count_screening_interval": [
+    2.0263444796746164,
+    3.8141113607812236
+  ],
+  "dm_per_hour_probability_sensitivity": [
+    1.1863425925925926,
+    10.168650793650794
+  ],
+  "exposure_hours": 48.0,
+  "fit_counts": {
+    "all_ack": 75,
+    "all_nak_no_channel": 18,
+    "all_nak_no_response": 59,
+    "all_nak_pki_unknown_pubkey": 9,
+    "eligible_inworld_ack": 42,
+    "eligible_inworld_nak_no_channel": 18,
+    "eligible_inworld_nak_no_response": 12,
+    "eligible_inworld_nak_pki_unknown_pubkey": 6,
+    "hidden_both_inworld": 1,
+    "hidden_request_endpoint_outside": 40,
+    "matched_ack": 9,
+    "unmatched_ack": 66
+  },
+  "hidden_positive_acks": 41,
+  "matching": "latest reverse directed non-routing packet in the same window, strictly preceding by up to 60 s",
+  "nodes_count": 275,
+  "observer_detection": 0.65,
+  "probabilities_are_assumptions": true,
+  "probability_sensitivity": {
+    "delivery": [
+      0.3,
+      0.8
+    ],
+    "detection": [
+      0.4,
+      0.9
+    ],
+    "response": [
+      0.7,
+      1.0
+    ]
+  },
+  "profile_sha256": "45144d10f481dee6d429932168bf7622da14c94f7ebf1d6376fe6aed89798675",
+  "request_delivery": 0.5,
+  "residual_counts": {
+    "ack": 1,
+    "nak_no_channel": 18,
+    "nak_no_response": 12,
+    "nak_pki_unknown_pubkey": 6
+  },
+  "residual_note": "Observed residual outcomes are provisional; causal NAK production must be checked against them at calibration.",
+  "residual_per_hour": {
+    "ack": 0.03205128205128205,
+    "nak_no_channel": 0.5769230769230769,
+    "nak_no_response": 0.3846153846153846,
+    "nak_pki_unknown_pubkey": 0.1923076923076923
+  },
+  "response_probability": 0.9,
+  "schema": "sfpp-hidden-dm-v1",
+  "size_scale_sensitivity": [
+    0.5,
+    1.5
+  ],
+  "size_weights": {
+    "24": 1,
+    "48": 2,
+    "96": 1
+  }
+}
