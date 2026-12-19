@@ -6,6 +6,7 @@
   "world": "reference",
   "schedule": true,
   "base": [
+    "--length-defaults", "legacy",
     "--scenario",
     "T2",
     "--arm",

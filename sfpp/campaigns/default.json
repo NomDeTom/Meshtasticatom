@@ -5,6 +5,7 @@
   "tool": "campaign",
   "world": "reference",
   "base": [
+    "--length-defaults", "legacy",
     "--hours", "3",
     "--region", "EU_N_868",
     "--diurnal", "flat",

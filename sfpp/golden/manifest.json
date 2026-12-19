@@ -4,7 +4,7 @@
   "commit": "3cc1c472d0602bb0c76a8f239ac87cb7d0d1f2ca",
   "spec": {
     "path": "sfpp/campaigns/v43m-r1-cmp-packet.json",
-    "sha256": "a6495d6bbf190f51da6543af73a7ea9e74de3253b4431aa2bac43a84db102f5e"
+    "sha256": "7198a8c484ed9ab8e05c20091a0d1433072827a43b28c01c36ec86a56e1431f7"
   },
   "cell": "v43m-r1",
   "arm": "v43m-r1-cmp-packet-m125",

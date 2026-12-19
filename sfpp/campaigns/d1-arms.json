@@ -5,6 +5,7 @@
   "tool": "bench",
   "world": "none",
   "base": [
+    "--length-defaults", "legacy",
     "--preset", "SHORT_FAST",
     "--cadence", "production",
     "--behind", "8",

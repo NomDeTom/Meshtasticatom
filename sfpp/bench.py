@@ -130,6 +130,9 @@ def _opts(
     if loss:
         args += ["--extra-loss", str(loss)]
     extra = list(extra or [])
+    if not any(flag == "--length-defaults" or flag.startswith("--length-defaults=")
+               for flag in extra):
+        extra += ["--length-defaults", "legacy"]
     if not any(
         str(flag) == "--traffic-profile" or str(flag).startswith("--traffic-profile=")
         for flag in extra
@@ -1908,8 +1911,10 @@ SCENARIOS = {
 }
 
 
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--length-defaults", choices=("legacy", "capture"), default="legacy")
+    ap.add_argument("--traffic-profile", choices=sorted(T.PROFILES))
     ap.add_argument("--scenario", required=True, choices=sorted(SCENARIOS))
     ap.add_argument("--arm", default="chain", choices=ARMS)
     ap.add_argument("--preset", default="SHORT_FAST", choices=BENCH_PRESETS)
@@ -2273,7 +2278,11 @@ def main(argv=None):
         default=None,
         help="which PinSketch decoder to use; native is the default",
     )
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     commit, dirty = _git_state()
     if dirty and not args.allow_dirty:
         raise SystemExit(
@@ -2295,7 +2304,9 @@ def main(argv=None):
             raise SystemExit(
                 f"the campaign manifest stamp does not match this tree: {mismatch}"
             )
-    extra = []
+    extra = ["--length-defaults", args.length_defaults]
+    if args.traffic_profile:
+        extra += ["--traffic-profile", args.traffic_profile]
     for override in args.conf:
         extra += ["--conf", override]
     if args.client_requests_per_hour:

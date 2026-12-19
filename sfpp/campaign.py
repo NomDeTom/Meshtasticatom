@@ -1141,6 +1141,72 @@ def _hidden_population_mix():
     return tuple(out)
 
 
+LENGTH_DEFAULTS_MODE = "legacy"
+
+
+def fill_length_defaults(opts):
+    mode = getattr(opts, "length_defaults", LENGTH_DEFAULTS_MODE)
+    if mode == "capture":
+        opts.length_defaults = mode
+        for name, value in (("paired_demand", True), ("length_model", "empirical"),
+                            ("replay_text_identity", "on"), ("payload_free_texts", "count"),
+                            ("firmware_lengths", True)):
+            if not hasattr(opts, name):
+                setattr(opts, name, value)
+    else:
+        for name, value in (("payload_free_texts", "ignore"), ("firmware_lengths", False),
+                            ("hidden_dm_model", None)):
+            if not hasattr(opts, name):
+                setattr(opts, name, value)
+    return opts
+
+
+class LengthDefaultsParser(argparse.ArgumentParser):
+    def parse_known_args(self, args=None, namespace=None):
+        opts, remaining = super().parse_known_args(args, namespace)
+        return fill_length_defaults(opts), remaining
+
+
+def resolve_capture_inputs(opts, profile_name):
+    if getattr(opts, "length_defaults", LENGTH_DEFAULTS_MODE) != "capture":
+        return
+    if not T.profile_exists(profile_name) or not T.profile_document(profile_name).get("length_model"):
+        raise ValueError("capture defaults require a profile with a linked length model")
+    root = Path(__file__).resolve().parent
+    v44 = profile_name == "westcoast-v4-4-relays-measured"
+    if not hasattr(opts, "hidden_dm_model"):
+        opts.hidden_dm_model = str(root/"profiles/hidden-dm-v44.json") if v44 else None
+    if not v44:
+        return
+    for flag in ("replay", "source_fit"):
+        value = getattr(opts, flag, None)
+        if not value:
+            continue
+        path = Path(value).resolve()
+        if path.parent not in (root/"replays", root/"fidelity"):
+            continue
+        stem = path.stem.removesuffix("-legacy").removesuffix("-pplen")
+        candidate = root/"fidelity-v2"/(stem+"-pplen.json")
+        if candidate.is_file():
+            setattr(opts, flag, str(candidate))
+    value = getattr(opts, "observer_uptime_mask", None)
+    if value:
+        path = Path(value).resolve()
+        world = root/"worlds/275_westcoast-v4-4"
+        if path.parent == world:
+            if path.name.endswith("-mask-all44.json"):
+                opts.observer_uptime_mask = str(root/"fidelity/fidelity-mask-all.json")
+            elif path in sorted(world.glob("*-mask-heldout-*.json")):
+                index = sorted(world.glob("*-mask-heldout-*.json")).index(path)+1
+                opts.observer_uptime_mask = str(root/f"fidelity/fidelity-mask-held-{index:02}.json")
+
+
+def validate_capture_replay(opts, doc):
+    if getattr(opts, "length_defaults", LENGTH_DEFAULTS_MODE) == "capture":
+        if any(not row.get("sampling_ref") or not row.get("length_source") for row in doc["packets"]):
+            raise ValueError("capture defaults require reconstructed replay lengths and stable sampling references")
+
+
 def validate_length_model(model, data, profile, profile_name, node_count, topology):
     if not model.get("classes") or model.get("profile") != profile_name:
         raise ValueError("length profile does not match traffic profile")
@@ -1166,9 +1232,22 @@ def validate_length_model(model, data, profile, profile_name, node_count, topolo
         raise ValueError("length model does not match world scope")
     path = Path(topology)
     index = path.with_name("index_map.json")
-    if (not index.is_file() or hashlib.sha256(index.read_bytes()).hexdigest() != model.get("index_map_sha256")
-            or hashlib.sha256(path.read_bytes()).hexdigest() != model.get("topology_sha256")):
-        raise ValueError("length model topology or ordered index map differs")
+    if not index.is_file() or hashlib.sha256(index.read_bytes()).hexdigest() != model.get("index_map_sha256"):
+        raise ValueError("length model ordered index map differs")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != model.get("topology_sha256"):
+        base = path.with_name("topology.json")
+        if path.name != "topology-dedup.json" or not base.is_file():
+            raise ValueError("length model topology differs")
+        base_data = base.read_bytes()
+        if hashlib.sha256(base_data).hexdigest() != model.get("topology_sha256"):
+            raise ValueError("length model base topology differs")
+        # Position deduplication changes report shares within the same ordered world.
+        nodes = json.loads(data)["nodes"]
+        for node in nodes:
+            node.pop("position_change_share", None)
+        if nodes != json.loads(base_data)["nodes"]:
+            raise ValueError("length model variant node table differs")
     if any(not 0 <= int(n) < node_count for n in model.get("nodes", {})):
         raise ValueError("length model node outside world")
 
@@ -1991,6 +2070,7 @@ def progress_line(
 
 class Campaign:
     def __init__(self, opts, seed):
+        fill_length_defaults(opts)
         # A named capacity choice outranks the MVP/ledger defaults, so the write-driven and
         # per-peer arms are expressible.
         self._window_aware_explicit = getattr(opts, "window_aware_capacity", None) is not None
@@ -2002,6 +2082,7 @@ class Campaign:
         if profile_name == "default" and not getattr(opts, "traffic_profile_named", False):
             profile_name = T.default_profile_for_world(world)
             opts.traffic_profile = profile_name
+        resolve_capture_inputs(opts, profile_name)
         self.opts = opts
         snr_stretch_s, snr_stretch_pivot = _snr_stretch_values(opts)
         if snr_stretch_s is not None:
@@ -2771,6 +2852,8 @@ class Campaign:
                     raise ValueError("empirical lengths require --length-profile or a profile model declaration")
                 data = Path(path).read_bytes()
                 model = json.loads(data)
+                if getattr(opts, "length_defaults", LENGTH_DEFAULTS_MODE) == "capture" and model.get("schema") != "sfpp-length-v2":
+                    raise ValueError("capture defaults require a bound v2 length model")
                 validate_length_model(model, data, profile_doc, opts.traffic_profile,
                                       self._base_node_count or len(self.mesh.nodes), getattr(opts, "topology_file", None))
                 self.mesh.origin_trace_lengths = (model.get("schema") == "sfpp-length-v2"
@@ -2790,6 +2873,7 @@ class Campaign:
         if getattr(opts, "replay", None):
             from . import replay as replay_mod
             self.generator.replay = replay_mod.load(opts.replay)
+            validate_capture_replay(opts, self.generator.replay)
             entry_mode = getattr(opts, "outside_entry_mode", "replay")
             if entry_mode in ("hop0", "direct"):
                 entry_map, map_hash = replay_mod.load_outside_entry_map()
@@ -11797,6 +11881,7 @@ class Campaign:
                     or (k == "firmware_lengths" and not v)
                     or (k == "hidden_dm_model" and v is None)
                     or (k == "hidden_dm_size_scale" and v == 1.0)
+                    or (k == "length_defaults" and v == "legacy")
                 )
             },
             "mesh": {
@@ -13310,7 +13395,7 @@ def build_parser():
     # Local: the vendored tree is on the path only once sfpp.mesh has resolved it.
     from lib.phy import PATH_LOSS_MODELS
 
-    ap = argparse.ArgumentParser()
+    ap = LengthDefaultsParser()
     ap.set_defaults(traffic_profile_named=False)
     ap.add_argument("--hours", type=float, default=72.0)
     ap.add_argument("--nodes", type=int, default=60)
@@ -13635,14 +13720,16 @@ def build_parser():
         help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
-    ap.add_argument("--paired-demand", action="store_true", default=argparse.SUPPRESS)
+    ap.add_argument("--length-defaults", choices=("legacy", "capture"), default=argparse.SUPPRESS,
+                    help="historical sizing defaults or linked capture models with paired demands")
+    ap.add_argument("--paired-demand", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS)
     ap.add_argument("--length-model", choices=("normal", "empirical"), default=argparse.SUPPRESS)
     ap.add_argument("--length-profile", default=argparse.SUPPRESS)
     ap.add_argument("--replay-text-identity", choices=("off", "on"), default=argparse.SUPPRESS)
     ap.add_argument(
         "--payload-free-texts",
         dest="payload_free_texts",
-        default="ignore",
+        default=argparse.SUPPRESS,
         choices=("legacy", "ignore", "count"),
         help="payload-free replay text rows. count includes packet receipts only. `ignore` excludes them from received-text "
         "metrics and labels the ignored counts; `legacy` keeps their old None reception. "
@@ -13711,13 +13798,14 @@ def build_parser():
         "throttles. Off by default (the firmware config is 0)",
     )
     ap.add_argument(
-        "--hidden-dm-model", default=None, help="pooled hidden-request and residual-routing inference model",
+        "--hidden-dm-model", default=argparse.SUPPRESS, help="pooled hidden-request and residual-routing inference model",
     )
+    ap.add_argument("--no-hidden-dm-model", dest="hidden_dm_model", action="store_const", const=None, default=argparse.SUPPRESS)
     ap.add_argument(
         "--hidden-dm-size-scale", type=float, default=1.0, help="scale inferred DM Data length before PKC overhead",
     )
     ap.add_argument(
-        "--firmware-lengths", action="store_true",
+        "--firmware-lengths", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
         help="calculate Routing ACK/NAK and store-forward heartbeat Data lengths; off by default",
     )
     ap.add_argument(

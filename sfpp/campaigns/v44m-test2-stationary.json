@@ -13,6 +13,7 @@
   19
  ],
  "base": [
+    "--length-defaults", "legacy",
   "--hours",
   "36",
   "--warmup-hours",
