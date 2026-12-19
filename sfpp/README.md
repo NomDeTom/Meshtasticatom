@@ -2360,3 +2360,16 @@ length source, and per-node means of the firmware utilization components. The
 components are allocated by the busy interval accounting order. They can differ
 from raw overlapping frame durations. Capture wins count receiver decisions
 against audible interference before later PHY losses.
+
+### Calculated firmware lengths
+
+`--firmware-lengths` (default off) sizes generated Routing ACKs and small-enum NAKs
+from the selected protobuf oneof, request ID and bitfield (13 B). With ACK proof
+enabled by the existing reply policy, its field adds 10 B. The model recognises an
+out-of-range incoming channel index and accounts for the 12 B PKC fallback when
+the peer's key is known. It has no per-node channel-key inventory.
+
+Generated broadcast store-and-forward traffic assumes the firmware's primary
+heartbeat (period 900 s, secondary 0), which encodes as 13 B of Data. The run
+records this assumption. Map reports stay uplink-only; status and beacon sizes
+retain their profile fallbacks.

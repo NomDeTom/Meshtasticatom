@@ -30,6 +30,7 @@ from .vendor import ensure_on_path
 ensure_on_path()
 
 from . import utilgate as UG
+from .wire_lengths import routing_data_length
 
 BROADCAST = 0xFFFFFFFF
 NO_NEXT_HOP_PREFERENCE = 0
@@ -392,7 +393,7 @@ CODING_RATE_SLOWEST = 8
 TX_POWER_VAR_STEP_DB = 1.0
 TX_POWER_VAR_MAX_DB = 15.0
 
-# A Routing ACK is a two-byte payload; the header dominates it.
+# Legacy Routing payload size (Data envelope omitted).
 ACK_PAYLOAD_BYTES = 2
 
 # NodeDB.h LastByteResolution. Callers must treat anything but UNIQUE as untrustworthy.
@@ -3098,6 +3099,7 @@ class Mesh:
         firmware_nodeinfo_suppression=False,
         firmware_nodeinfo_direct=False,
         firmware_pki_failure=False,
+        firmware_lengths=False,
         firmware_traceroute_response=False,
         observe_gate_retry=True,
         duty_cycle_percent=None,
@@ -3335,6 +3337,7 @@ class Mesh:
         self.firmware_nodeinfo_suppression = bool(firmware_nodeinfo_suppression)
         self.firmware_nodeinfo_direct = bool(firmware_nodeinfo_direct)
         self.firmware_pki_failure = bool(firmware_pki_failure)
+        self.firmware_lengths = bool(firmware_lengths)
         self.firmware_traceroute_response = bool(firmware_traceroute_response)
         # One pending gate retry per (node, kind): the firmware keeps one send per module.
         # The value is the first refusal time, so a delayed send can report how long it waited.
@@ -6795,11 +6798,12 @@ class Mesh:
         self.originate(
             rx,
             ROUTING_PORTNUM,
-            ACK_PAYLOAD_BYTES,
+            routing_data_length(35) if self.firmware_lengths else ACK_PAYLOAD_BYTES,
             kind="nak",
             destination=packet.origin,
             priority=PRIORITY_ACK,
             request_id=packet.id,
+            length_source="calculated" if self.firmware_lengths else None,
         )
         self.stats["pki_unknown_pubkey_naks"] = (
             self.stats.get("pki_unknown_pubkey_naks", 0) + 1
@@ -7077,9 +7081,16 @@ class Mesh:
             hop_limit = 0
         else:
             hop_limit = self.hop_limit_for_response(rx, packet)
-        ack_length = ACK_PAYLOAD_BYTES
-        if self.firmware_pki_failure and node.knows_key(packet.origin):
-            ack_length += ACK_PROOF_BYTES
+        proof = self.firmware_pki_failure and node.knows_key(packet.origin)
+        ack_length = ACK_PAYLOAD_BYTES + (ACK_PROOF_BYTES if proof else 0)
+        fallback = False
+        if self.firmware_lengths:
+            # Only out-of-range channel indices can be recognised as unavailable here.
+            invalid_channel = not 0 <= packet.channel < 8
+            fallback = invalid_channel and node.knows_key(packet.origin)
+            if invalid_channel and not fallback:
+                return None
+            ack_length = routing_data_length(proof=proof, pki=fallback)
         ack = self.originate(
             rx,
             ROUTING_PORTNUM,
@@ -7089,6 +7100,9 @@ class Mesh:
             destination=packet.origin,
             priority=PRIORITY_ACK,
             request_id=packet.id,
+            pki=fallback,
+            channel=packet.channel if self.firmware_lengths and not fallback else 0,
+            length_source="calculated" if self.firmware_lengths else None,
         )
         if ack is not None:
             self.stats["acks_sent"] += 1
@@ -8145,6 +8159,7 @@ def build(
     firmware_nodeinfo_suppression=False,
     firmware_nodeinfo_direct=False,
     firmware_pki_failure=False,
+    firmware_lengths=False,
     firmware_traceroute_response=False,
     observe_gate_retry=True,
     duty_cycle_percent=None,
@@ -8317,6 +8332,7 @@ def build(
         firmware_nodeinfo_suppression=firmware_nodeinfo_suppression,
         firmware_nodeinfo_direct=firmware_nodeinfo_direct,
         firmware_pki_failure=firmware_pki_failure,
+        firmware_lengths=firmware_lengths,
         firmware_traceroute_response=firmware_traceroute_response,
         observe_gate_retry=observe_gate_retry,
         duty_cycle_percent=duty_cycle_percent,

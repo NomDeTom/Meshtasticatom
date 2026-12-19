@@ -8,6 +8,7 @@ import unittest
 from sfpp import campaign as C
 from sfpp import mesh as M
 from sfpp import traffic as T
+from sfpp.wire_lengths import routing_data_length
 
 
 def _mesh(**kwargs):
@@ -205,3 +206,63 @@ class TracerouteResponse(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalculatedLengths(unittest.TestCase):
+    # Data serialisations using Routing's selected oneof and the firmware proof tag.
+    ACK = bytes.fromhex("080512021800352a0000004801")
+    PROVEN_ACK = bytes.fromhex("0805120c180022080000000000000000352a0000004801")
+    NAK = bytes.fromhex("080512021823352a0000004801")
+    PROVEN_NAK = bytes.fromhex("0805120c182322080000000000000000352a0000004801")
+    HEARTBEAT = bytes.fromhex("08411207080222030884074801")
+
+    def test_parser_defaults_off(self):
+        self.assertFalse(C.build_parser().parse_args([]).firmware_lengths)
+        self.assertTrue(C.build_parser().parse_args(["--firmware-lengths"]).firmware_lengths)
+
+    def test_selected_routing_oneof_with_proof(self):
+        self.assertEqual(routing_data_length(35, proof=True), len(self.PROVEN_NAK))
+
+    def test_ack_size_and_proof(self):
+        mesh = _mesh(firmware_lengths=True, firmware_pki_failure=True)
+        request = M.Packet(42, 0, T.TEXT_MESSAGE_APP, 20, destination=1, want_ack=True)
+        ack = mesh._perhaps_ack(1, request)
+        self.assertEqual(ack.length, len(self.ACK))
+        mesh.note_heard(1, 0).has_key = True
+        ack = mesh._perhaps_ack(1, request)
+        self.assertEqual(ack.length, len(self.PROVEN_ACK))
+
+    def test_nak_size(self):
+        mesh = _mesh(firmware_lengths=True, firmware_pki_failure=True)
+        request = M.Packet(42, 0, T.TEXT_MESSAGE_APP, 20, destination=1)
+        request.opaque = True
+        sent = []
+        mesh.on_originate = lambda node, p: sent.append(p)
+        mesh._maybe_pki_failure(1, request)
+        self.assertEqual(next(p for p in sent if p.kind == "nak").length, len(self.NAK))
+
+    def test_ack_channel_fallback(self):
+        mesh = _mesh(firmware_lengths=True, firmware_pki_failure=True)
+        request = M.Packet(42, 0, T.TEXT_MESSAGE_APP, 20, destination=1, want_ack=True)
+        request.channel = 8
+        self.assertIsNone(mesh._perhaps_ack(1, request))
+        mesh.note_heard(1, 0).has_key = True
+        ack = mesh._perhaps_ack(1, request)
+        self.assertTrue(ack.pki_encrypted)
+        self.assertEqual(ack.length, len(self.PROVEN_ACK) + 12)
+
+    def test_store_forward_heartbeat(self):
+        mesh = _mesh(firmware_lengths=True)
+        generator = T.Generator(mesh, random.Random(7), b"root")
+        cls = T.Class("store_forward", 65, 1, 30, 0, 1.0)
+        self.assertEqual(generator._size(cls), len(self.HEARTBEAT))
+        self.assertEqual(generator.draw_length(cls, 0, random.Random(7)),
+                         (len(self.HEARTBEAT), "calculated"))
+
+    def test_status_beacon_and_map_keep_profile_sizes(self):
+        generator = T.Generator(_mesh(firmware_lengths=True), random.Random(7), b"root")
+        generator.configure_lengths({})
+        for name, port, size in (("node_status", 36, 30), ("mesh_beacon", 37, 14),
+                                 ("map_report", 73, 50)):
+            cls = T.Class(name, port, 1, size, 0, 1.0, nolora=port == 73)
+            self.assertEqual(generator.draw_length(cls, 0, random.Random(7)), (size, "fallback"))

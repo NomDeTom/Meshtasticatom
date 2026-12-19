@@ -19,6 +19,8 @@ import statistics
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .wire_lengths import heartbeat_data_length
+
 # Portnums, from mesh.proto.
 TEXT_MESSAGE_APP = 1
 POSITION_APP = 3
@@ -664,6 +666,8 @@ class Generator:
                 self.histograms[node, name] = tuple(zip(*rows))
 
     def draw_length(self, cls, node, rng):
+        if getattr(self.mesh, "firmware_lengths", False) and cls.portnum == 65 and not cls.directed:
+            return heartbeat_data_length(), "calculated"
         name = cls.name.removesuffix("_invisible")
         if name in ("dm", "pki_dm"):
             name = "text"
@@ -674,6 +678,8 @@ class Generator:
         return self._size(cls, rng), "fallback"
 
     def _size(self, cls, stream=None):
+        if getattr(self.mesh, "firmware_lengths", False) and cls.portnum == 65 and not cls.directed:
+            return heartbeat_data_length()
         rng = self.rng if stream is None else stream
         if cls.name in ("text", "dm"):
             # One empirical draw, not a normal: the 168-byte frame cap makes the tail decide how
