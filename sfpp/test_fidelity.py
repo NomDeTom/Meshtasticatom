@@ -72,3 +72,42 @@ class Fidelity(unittest.TestCase):
                 self.assertFalse(any(None in seen for seen in c.heard_text.values()))
                 results.append((pop, report["traffic"]["airtime_ms"], report["observer_packets"]))
         self.assertEqual(*results)
+
+    def test_paired_demand_and_node_support(self):
+        cls = next(c for c in traffic.DEFAULT_MIX if c.name == "text")
+        logs = []
+        for model in ({}, {"classes": {"text": {"20": 40}}, "nodes": {"0": {"text": {"37": 20}}}}):
+            g = traffic.Generator(_chain("CLIENT"), random.Random(111), b"x"*16, seed=3)
+            g.configure_lengths(model)
+            events = []
+            g.mesh.at = lambda t, cb: events.append(t)
+            g.schedule(3600_000)
+            logs.append((events, g.demand.hexdigest(), g.rng.getstate()))
+            if model:
+                self.assertEqual(g.draw_length(cls, 0, random.Random(1)), (37, "empirical_node"))
+                self.assertEqual(g.draw_length(cls, 1, random.Random(1)), (20, "empirical_class"))
+        self.assertTrue(logs[0][0])
+        self.assertEqual(*logs)
+
+    def test_paired_report(self):
+        import tempfile
+        import json
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"model.json"
+            path.write_text(json.dumps(dict(schema="sfpp-length-v1", profile="neutral", nodes_count=4,
+                                             classes={"text": {"39": 21}})))
+            opts = campaign.build_parser().parse_args([
+                "--nodes", "4", "--area", "1000", "--min-dist", "10", "--servers", "1",
+                "--protocol", "none", "--hours", ".001", "--no-charts", "--traffic-profile", "neutral",
+                "--paired-demand", "--length-model", "empirical", "--length-profile", str(path),
+                "--payload-free-texts", "count", "--preset", "SHORT_FAST", "--region", "US"])
+            c = campaign.Campaign(opts, 7)
+            text = next(cls for cls in traffic.DEFAULT_MIX if cls.name == "text")
+            c.generator._schedule_one(0, text, 5)
+            report = c.run()["traffic"]
+            metadata = report["fidelity"]
+            self.assertEqual(len(metadata["demand_sha256"]), 64)
+            self.assertGreater(metadata["length_airtime"]["text"]["empirical_class"]["ms"], 0)
+            self.assertAlmostEqual(sum(s["ms"] for v in metadata["length_airtime"].values()
+                                       for s in v.values()), report["airtime_ms"], delta=1)

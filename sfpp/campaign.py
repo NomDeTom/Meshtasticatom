@@ -2674,6 +2674,28 @@ class Campaign:
                 origin_class="hidden",
                 emitter_nodes=active_hidden,
             )
+        self.paired_demand = getattr(opts, "paired_demand", False)
+        self.length_hash = None
+        self.length_model = getattr(opts, "length_model", "normal")
+        if self.length_model == "empirical" and not self.paired_demand:
+            raise ValueError("empirical lengths require --paired-demand")
+        if self.paired_demand:
+            model = {}
+            if self.length_model == "empirical":
+                path = getattr(opts, "length_profile", None)
+                if not path:
+                    raise ValueError("empirical lengths require --length-profile")
+                data = Path(path).read_bytes()
+                model = json.loads(data)
+                if (model.get("schema") != "sfpp-length-v1" or not model.get("classes")
+                        or model.get("profile") != opts.traffic_profile
+                        or model.get("nodes_count") != (self._base_node_count or len(self.mesh.nodes))):
+                    raise ValueError("length profile does not match traffic profile and node count")
+                self.length_hash = hashlib.sha256(data).hexdigest()
+            self.mesh.length_sources = {}
+            self.generator.configure_lengths(model)
+            if self.hidden_generator is not None:
+                self.hidden_generator.configure_lengths(model)
         self.observer_mask = None
         self.replay_window_start = None
         self.replay_injection = False
@@ -11505,6 +11527,22 @@ class Campaign:
             frontier = nxt
         return depth
 
+    def _fidelity_report(self):
+        replay = getattr(self.opts, "replay", None)
+        return {
+            "length_model": self.length_model,
+            "length_profile_sha256": self.length_hash,
+            "replay_sha256": hashlib.sha256(Path(replay).read_bytes()).hexdigest() if replay else None,
+            "demand_sha256": self.generator.demand.hexdigest(),
+            "hidden_demand_sha256": self.hidden_generator.demand.hexdigest() if self.hidden_generator else None,
+            "length_airtime": self.mesh.length_airtime,
+            "collisions_by_kind": self.mesh.collisions_by_kind,
+            "capture_wins_by_kind": self.mesh.capture_wins_by_kind,
+            "util_components_pct": [
+                {k: statistics.mean(sample[k] for sample in samples) for k in samples[0]} if samples else {}
+                for samples in self._util_breakdown_samples],
+        }
+
     def _text_populations(self):
         replayed = {pid for pid, meta in self.generator.text_provenance.items() if meta[0]}
         def is_replay(key):
@@ -11793,6 +11831,7 @@ class Campaign:
                 # between this and the coefficient's input is the saturation round four prices.
                 "observed_senders": T.observed_senders(self.mesh),
                 "text_objects": total,
+                **({"fidelity": self._fidelity_report()} if getattr(self, "paired_demand", False) else {}),
                 **({"text_packets": self._text_populations()}
                    if getattr(self.generator, "corrected_counts", False) else {}),
                 "airtime_ms": round(self.mesh.stats["airtime_ms"], 1),
@@ -13487,6 +13526,9 @@ def build_parser():
         help="share (0-1) of relays that run the 2.8.x position dedup; the rest relay every "
         "position. Default 1, every relay. A fixed hashed ranking picks them, so the sets nest",
     )
+    ap.add_argument("--paired-demand", action="store_true", default=argparse.SUPPRESS)
+    ap.add_argument("--length-model", choices=("normal", "empirical"), default=argparse.SUPPRESS)
+    ap.add_argument("--length-profile", default=argparse.SUPPRESS)
     ap.add_argument("--replay-text-identity", choices=("off", "on"), default=argparse.SUPPRESS)
     ap.add_argument(
         "--payload-free-texts",
